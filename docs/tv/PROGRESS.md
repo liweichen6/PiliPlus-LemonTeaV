@@ -152,12 +152,22 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M17: ExoPlayer for HDR and Dolby Vision** | Epic M17.3 | `M17.10` | HUD Capabilities and 播放信息; Why a Quality Can't Play | ✅ Done (2026-11-16; `<vm-tv>` and `<physical-tv>`; 仍要尝试 on after its guarded run: 4K120 HEVC 5.2 and 8K AV1 and HEVC each failed cleanly) | `lib/tv/tv_hud_exo.dart`, `tv_exo_support.dart`, `tv_exo_hud_text.dart`, `tv_hud_actions.dart`, `tv_player_hud.dart`, `tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_view.dart`, `TvExoPlayer.kt`, `TvExoRules.kt`, `header_control.dart`, `lib/http/video.dart`, `<vm-tv>` |
 | **M17: ExoPlayer for HDR and Dolby Vision** | Epic M17.3 | `M17.11` | Tests and CI | ✅ Done (2026-11-17; 327 TV tests, the hooked upstream files analyzed in CI; JVM tests of the Kotlin's pure parts run locally) | `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart`, `.github/workflows/tv-checks.yml`, `android/app/src/test/` |
 | **M17: ExoPlayer for HDR and Dolby Vision** | Epic M17.3 | `M17.12` | Device Pass, Soak and Docs; the Variant's Future | ✅ Done 2026-11-19 (device pass done 2026-11-18 on both devices, with a fix for live rooms' start; the long pause recovered (`R40`, `M19.4`: about 2 minutes still); the soak done 2026-11-19 with no hang; the variant retired 2026-11-19; landed on `main` by PR 42) | `<physical-tv>`, `<vm-tv>`, `tool/tv_m17/` (`05d83ba06`, `de6e08f1c`), `a7d52061d`, `bdd34f034`, `docs/tv/*` |
-| **M19: After M17: Fixes Before M18** | — | `M19.1` | Non-Wide Video on the TV's 图像比例 自动 | ⏳ Planned (found in `M17.12`; after M17 lands, before M18) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt` |
+| **M19: After M17: Fixes Before M18** | — | `M19.1` | Non-Wide Video on the TV's 图像比例 自动 | ⏳ Planned (found in `M17.12`; the review's `N4` added 2026-11-23) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt` |
 | **M19: After M17: Fixes Before M18** | — | `M19.2` | Live Acceleration (BTR's Live Module) and the Upstream Question | ⏳ Planned (found in `M17.12`; starts with a discussion) | `lib/services/thread_ripper/` or the bridge; the sync workflow |
-| **M19: After M17: Fixes Before M18** | — | `M19.3` | Chinese Text Input in Search | ⏳ Planned (reported 2026-11-18) | `TvBridge.kt`, `lib/tv/tv_platform.dart` |
+| **M19: After M17: Fixes Before M18** | — | `M19.3` | Chinese Text Input in Search | ⏳ Planned (reported 2026-11-18; the review's `F1` and `N19` added 2026-11-23) | `TvBridge.kt`, `lib/tv/tv_platform.dart`, `lib/tv/tv_navigation.dart` |
 | **M19: After M17: Fixes Before M18** | — | `M19.4` | A Fresh Link Without the 2-Minute Stall | ⏳ Planned (found in `M17.12`'s long pause; `REVIEW.md` `R40`) | `lib/tv/tv_exo_player.dart`, `lib/services/thread_ripper/range_proxy.dart` |
-| **M19: After M17: Fixes Before M18** | — | `M19.5` | mpv-Only Settings on TV | ⏳ Planned (reported 2026-11-19) | `lib/pages/setting/models/video_settings.dart`, `play_settings.dart` (播放器设置), the player's settings sheet, `lib/tv/tv_exo_settings.dart` |
-| **M19: After M17: Fixes Before M18** | — | `M19.6` | The Media Service Hang on ExoPlayer | ⏳ Planned (found 2026-11-19; proposed first in M19) | `<physical-tv>`, `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_capabilities.dart`, `tool/tv_m17/` |
+| **M19: After M17: Fixes Before M18** | — | `M19.5` | mpv-Only Settings on TV | ⏳ Planned (reported 2026-11-19; the review's `N12`, `N15` and `N21` added 2026-11-23) | `lib/pages/setting/models/video_settings.dart`, `play_settings.dart` (播放器设置), the player's settings sheet (`header_control.dart`), `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_actions.dart`, `lib/plugin/pl_player/controller.dart` |
+| **M19: After M17: Fixes Before M18** | — | `M19.6` | The Media Service Hang on ExoPlayer | ⏳ Planned (found 2026-11-19; proposed first in M19; the review's `F6` added 2026-11-23) | `<physical-tv>`, `TvExoPlayer.kt`, `TvBridge.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_capabilities.dart`, `tool/tv_m17/` |
+| **M19: After M17: Fixes Before M18** | — | `M19.7` | Settings Values That Break Playback | ⏳ Planned (from the 2026-11-23 review) | `TvExoLoadControl.kt`, `TvExoAudio.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_exo.dart`; `lib/plugin/pl_player/controller.dart` (a hook) |
+| **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
+| **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | ⏳ Planned (from the 2026-11-23 review; with `M19.4`) | `lib/tv/tv_exo_player.dart`, `lib/tv/tv_hud_exo.dart`; `lib/pages/video/controller.dart` (a hook) |
+| **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | ⏳ Planned (from the 2026-11-23 review; suggested first of the review's tasks) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
+| **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
+| **M19: After M17: Fixes Before M18** | — | `M19.12` | Focus Engine and SDK Patches | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_layers.dart`, `lib/scripts/tv_gesture_detector.patch`, both `tv_ink_well.patch` files, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md` |
+| **M19: After M17: Fixes Before M18** | — | `M19.13` | Live Rooms and Plain-HTTP Streams | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_exo_player.dart`, the WebView's composition on TV, `network_security_config.xml` |
+| **M19: After M17: Fixes Before M18** | — | `M19.14` | Quality Checks and Labels | ⏳ Planned (from the 2026-11-23 review; `R39`'s audio half) | `lib/tv/tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_support.dart`, `TvExoPlayer.kt` |
+| **M19: After M17: Fixes Before M18** | — | `M19.15` | CI and Tooling | ⏳ Planned (from the 2026-11-23 review; `R34`) | `.github/workflows/tv-checks.yml`, `tv-release.yml`, `tool/tv_patch.sh`, `lib/scripts/patch.ps1`, `docs/tv/REVIEW.md` |
+| **M19: After M17: Fixes Before M18** | — | `M19.16` | Smaller Cleanups and the Review's Leads | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/*`, `TvBridge.kt` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | ⏳ Planned (retargeted to `main` 2026-11-15; after M17 lands and M19) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ⏳ Planned | `<physical-tv>`, `docs/tv/PLAN.md` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Planned (only if `M18.2` says go) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
@@ -2944,3 +2954,69 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **The variant retires** (the user, 2026-11-19). `main` now plays 4K and 2K+ live on the video plane through ExoPlayer, which was the variant's reason to exist. The variant's docs on `main` cover how to update, check and build it, plus M16's history; its design (§2.14, `C24`) is only in that branch's own copies, so the docs alone can't recreate it. So its last commit, `528d925e4`, is tagged `archive/4k-passthrough` and pushed, and the branch stays as it is. `main` is no longer merged into it, because since M17 both hook the same files to own the plane. `tv-variant-build.yml` stays on `main`, so a build from the branch remains one Actions run. `4K_VARIANT.md` is marked retired and says how to bring it back. PiliPlus TVP stays on the TV until the user decides otherwise.
 * **Landed** (2026-11-19): the user merged PR 42 (merge commit `d925a9cf1`) after its TV check passed on the final commit. `tv-sync-build.yml` has been disabled in Actions since 2026-11-16 (its last run, on 2026-11-14, stopped on an upstream merge conflict in `lib/scripts/patch.ps1`), so no release was built from the merge: the release, and upstream's newer code with it, waits for the user.
 * **Next**: M19, then M18 (the user's order).
+
+### [2026-11-23] Milestone M19 (Planning): A Code Review of the Fork's Changes, Planned as `M19.7`–`M19.16`
+* **Status**: ⏳ Planned. No code changed.
+  * The fixes are `M19.7`–`M19.16` in `PLAN.md`, plus items added to `M19.1`, `M19.3`, `M19.5` and `M19.6`.
+  * The review files stayed out of the repository, and were removed once this entry and `PLAN.md` held what they found.
+* **Asked** (the user, 2026-11-23): review everything the fork changed on top of upstream, with two reviewers and cross-checks. Then list every issue, plan the fixes in M19, and keep the review files out of the repository.
+* **Scope**: `34980a145` (upstream `lemonteaau/PiliPlus` 2.2.1, the merge base) to `f3c848ed2` (`v2.2.1-fork.6139`). That's 113 files and about 45,000 added lines, of which about 21,000 are code outside `docs/` and `test/`.
+* **How it ran**:
+  1. **Review A** (Claude Opus 5.5, `/code-review` at max effort):
+     * Five finders went over the whole diff, each from one angle: line by line; removed or bypassed upstream behaviour; callers and callees; Dart, Flutter, Kotlin, Media3 and shell pitfalls; and wrappers and proxies. A conventions check ran alongside them.
+     * Their 46 candidates merged into 32 (`V1`–`V32`). Each was verified by tracing the code, some against Media3 1.11.1's bytecode.
+     * A sweep for what they missed found three more (`S1`–`S3`), each reproduced by a probe test.
+     * The tool reported the 15 most severe as `F1`–`F15`.
+  2. **Review B** (4_Ne at xhigh): an independent review of the same diff.
+  3. **Checking B**: claim by claim, against the code, the Flutter SDK, audio_service at its pinned `9f91eb8`, Media3's bytecode, `android.jar` and `gh workflow list`. What A had missed became `N1`–`N28`.
+  4. **Checking A**: B checked A and that check in turn, and found every one of A's findings real. Its other points were checked again against `material_ui`'s `AlertDialog`, the Flutter embedding and Android's `SurfaceView` source. What held was folded in: `V24` for live rooms, `N28`, and one correction.
+* **IDs**: `F1`–`F15` are A's reported findings (each is also a `V` or `S` candidate), `V` are A's other candidates, and `N` are B's. `PLAN.md`'s M19 tasks carry these IDs; its untagged items are B's smaller notes.
+* **Result**: 63 issues, plus 20 leads nobody verified.
+
+  | Kind | Count | Where |
+  | :--- | :--- | :--- |
+  | Important, confirmed | 20 | `M19.7` (`F9`, `F10`), `M19.8` (`F12`, `V17`, `V26`), `M19.9` (`F4`, `F8`), `M19.10` (`F2`), `M19.11` (`N1`, `F5`, `F7`, `F11`, `F13`, `F14`), `M19.12` (`F3`, `F15`, `V11`), `M19.13` (`N2`), `M19.14` (`V16`), `M19.3` (`F1`) |
+  | Important, plausible | 5 | `M19.6` (`F6`), `M19.13` (`V24`, `V29`), `M19.14` (`N3`, `V10`) |
+  | Smaller | 36 | Each in its area's task; the hygiene in `M19.16` |
+  | Upstream's own | 2 | `M19.7` (`N26`), `M19.16` (`N27`) |
+  | Leads | 20 | `M19.16` (19), `M19.6` (1) |
+
+* **Checks run**:
+  * **Dart TV tests**: 339 pass in a scratch copy with every Flutter and `material_ui` patch applied.
+  * **Analyze**: `flutter analyze --no-pub` on `lib/tv` and the TV tests gives only the 3 expected errors at `tv_sheet_adapter.dart:61`, with `material_ui`'s patches not applied.
+  * **Kotlin JVM tests**: `TvExoAudioTest` and `TvExoRulesTest` pass, 24/24. Locally they need two things:
+    * `-x compileFlutterBuildDebug`, which skips the Dart build that fails without the `material_ui` patches.
+    * A JDK no newer than 25. With Homebrew's JDK 27, Gradle fails on its build scripts ("Unsupported class file major version 71"); Android Studio's JDK 25 works.
+* **Refuted** (checked; don't raise these again):
+  * **A background AudioService start can't latch TV mode off.** audio_service `9f91eb8` starts Dart only from an Activity, and Flutter's `onAttach` registers the bridge in the same main-thread task.
+  * **A WebView over a video page isn't hidden.** The page unmounts its player first, so `V24` holds only over a live room.
+  * **A sheet holding only a text field can take focus.** `EditableText` builds its own `Focus`.
+  * **Retries from the failure screen work with 自动播放 off.** `handlePlay` sets `autoPlay`, and where upstream clears it, it also unmounts the player.
+  * **The refetch's window doesn't cover `initSkip`, `_queryPlayInfo` or `_getDmTrend`.** `playerInit` doesn't await them.
+  * **A huge or infinite `loudnorm` `I` doesn't poison the limiter.** Only NaN does (`N18`).
+  * **`_navigatorSearched` can't latch before the Navigator mounts.**
+  * **The order of `setFormat` and `setZOrderOnTop` doesn't matter.** On an attached `SurfaceView`, each runs `updateSurface()` at once for an app that targets above Q.
+  * **`opaquePending` and the delayed hide don't race** beyond the 500 ms case in `M19.16`.
+  * **Literal `<BGM>` captions aren't a regression.** mpv's WebVTT path drops unknown tags too.
+  * **`_showOverHud` needs no `try/finally`.** `route.popped` never completes with an error.
+  * **A fullscreen toggle during a Select hold doesn't stick at 3×.** The key-up lands on the quick strip or the surface node, and both cancel the hold.
+  * **重启应用 works on the `singleTask` activity**, as seen on `<vm-tv>` on 2026-11-07.
+  * **`setTargetBufferSize(0)` is deliberate.** Media3 trims when a queue resets, not on every release.
+  * **The decoders' alignments need no `maxOf(1, …)`.**
+  * **`tv-variant-build.yml` stays on `main`** by the decision of 2026-11-19.
+  * **An unclosed `Rx` field leaks nothing.**
+  * **`MediaQuery.of` in `TvNavigation.build` is right.** The widget re-provides the whole `MediaQueryData`.
+* **Checked and clean**:
+  * `TvAppExit`'s `_dialogOpen` is reset by `whenComplete` on every close path.
+  * The key-repeat throttle swallows only `KeyRepeatEvent`.
+  * After 导入设置 or 重置所有设置, `watchForResets` reseeds the TV defaults, and imported values still win.
+  * The seeded TV defaults' types and enum indexes match their readers.
+  * `RangeZeroDataSource`, `LiveEdgePlaylistParserFactory`, `TvExoLoadControl` and `TvExoVideoController` forward or implement every method; for `TvExoLoadControl` that's every 1.11.1 interface method.
+  * `_TvTextInputGateControl` and `ImeProxyView` work as designed. Chinese input is `M19.3`.
+  * Forcing `voiceBalance` on TV changes no response shape.
+  * `patch.ps1` resets the SDK and removes `material_ui` from the cache before patching, and the sync's merge or push failures fail the job.
+  * `useBottomNav = !useSideBar` reverts an upstream regression on purpose.
+  * `TvExoView`'s pixel ratio follows 界面缩放.
+  * Offline file paths are safe, unless the user's base folder holds `#` or `%`.
+  * The Android manifest and the build config.
+* **Next**: the user orders M19's tasks. `M19.6` was proposed first, and `PLAN.md` suggests an order for the review's tasks.
