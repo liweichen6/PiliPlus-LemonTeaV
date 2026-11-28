@@ -1,6 +1,7 @@
 # Way B: A Native TV App From the Ground Up
 
 > **Status** (2026-11-14): an outline. The user chose [Way A](./WAY_A_PLAN.md) for now; this way is planned in detail after Way A's planning is done. Nothing here is built.
+> **Parked** (2026-11-15): the user moved this folder aside; it's for much later. [`PLAN.md`](../PLAN.md) doesn't include it, and nothing here starts until the user brings it back (see [`REARCHITECTURE.md`](./REARCHITECTURE.md)).
 > **Beside this file**: [`REARCHITECTURE.md`](./REARCHITECTURE.md) has the review, the requirements and the comparison. [`WAY_C_PLAN.md`](./WAY_C_PLAN.md) is the third way.
 > **One user today** (2026-11-14): the repository's owner is the app's only user. So this way needs no staged rollout and no migration for anyone else: the new app replaces the old one on the user's TV when the user says so. What that postpones is in §10.
 > **A note on size**: the session counts below are milestone-level guesses. Way A's count rose from 57 to 81 when it was planned task by task, and this one should be expected to rise the same way.

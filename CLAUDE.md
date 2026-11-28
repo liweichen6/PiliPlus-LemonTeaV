@@ -72,7 +72,7 @@ Device addresses live in `CLAUDE.local.md` (gitignored), never in the repository
 
 `docs/tv/PLAN.md` (about 330 KB) and `docs/tv/PROGRESS.md` (about 500 KB) are too big to read whole. Read the Roadmap table near the top of `PLAN.md`, then grep for the task ID (`M19.4`) and read that section. In `PROGRESS.md`, read the status table and the latest dated entries for the milestone.
 
-* Other docs in `docs/tv/`: `ARCHITECTURE.md` (design and the invariants `C1`–`C28`), `REVIEW.md` (findings `R1`–`R41`), `PLAYBACK_PARAMETERS.md` (ExoPlayer's buffer and retry defaults), and studies of finished milestones (`M12_CRASH_DEBUG.md`, `M13_BASELINE.md`, `M17_MEDIA3_STUDY.md`).
+* Other docs in `docs/tv/`: `ARCHITECTURE.md` (design and the invariants `C1`–`C28`; `C24` was the retired variant's), `REVIEW.md` (findings `R1`–`R41`), `PLAYBACK_PARAMETERS.md` (ExoPlayer's buffer and retry defaults), and studies of finished milestones (`M12_CRASH_DEBUG.md`, `M13_BASELINE.md`, `M17_MEDIA3_STUDY.md`).
 * `docs/tv/rearchitecture/` is parked by the user. Don't act on it unless asked.
 * `variant/4k-passthrough` is retired (`archive/4k-passthrough`, `docs/tv/4K_VARIANT.md`). Nothing new goes on it.
 * How the docs are written: plain short sentences, absolute dates (`2026-11-19`), "the user" for the owner, task and finding IDs in backticks, and app labels in Chinese as the app shows them (`播放器设置`, `解码能力`). When a decision is the user's, the doc says so.

@@ -4,7 +4,7 @@
 
 > **Retired** (the user, 2026-11-19, in `M17.12`; frozen since 2026-11-15). M17 made ExoPlayer the TV's player on `main`: it plays 4K and 2K+ live on the video plane, with real HDR and Dolby Vision, and doesn't rest on media_kit's internals. Nothing more goes on this branch, and `main` is no longer merged into it.
 >
-> * **The code stays reproducible.** The tag `archive/4k-passthrough` marks the variant's last commit, `528d925e4` (`main` of 2026-11-09 plus M16). The branch is kept as it is, so it can still be built as under "Building" below.
+> * **The code stays reproducible.** The tag `archive/4k-passthrough` marks the variant's last commit, `528d925e4` (`main` of 2026-11-09 plus M16). The branch was deleted on 2026-11-28, and the tag keeps the commit. To build the variant again, recreate the branch from the tag (`git push origin 'archive/4k-passthrough^{commit}:refs/heads/variant/4k-passthrough'`), then follow "Building" below.
 > * **Where it's described.** That commit's `ARCHITECTURE.md` (§2.14, invariant `C24`), `REVIEW.md` and READMEs describe its code. M16 in [`PLAN.md`](./PLAN.md) and [`PROGRESS.md`](./PROGRESS.md) has its history and decisions.
 > * **Don't merge `main` into it.** Since M17, `main` hooks the same files to put ExoPlayer on the plane, so a merge would leave two players competing for it. To bring the variant back, start from the tag, port M16 onto today's `main` on purpose, and pass the device check below.
 >
@@ -41,7 +41,7 @@ No longer done: see the note at the top. Never merge this branch into `main`.
 
    Keep `videoPlane?.configuration` ahead of the texture configuration in `_initPlayer`. Read `android_video_controller/real.dart` in `media_kit_video` if it moved: with `androidAttachSurfaceAfterVideoParameters: true` and a `vo` other than `gpu`, it must still never set `wid` or `vo`.
 3. Apply the patches, run analyze and the TV tests, and build `-Pdev`.
-4. Pass the device check below on `<physical-tv>`, on the `plane` guard from [`tool/tv_m16/run.sh`](https://github.com/liweichen6/PiliPlus-LemonTeaV/blob/variant/4k-passthrough/tool/tv_m16/run.sh).
+4. Pass the device check below on `<physical-tv>`, on the `plane` guard from [`tool/tv_m16/run.sh`](https://github.com/liweichen6/PiliPlus-LemonTeaV/blob/archive/4k-passthrough/tool/tv_m16/run.sh).
 5. Push. A push runs nothing here, so start a build as below.
 
 ## Docs on Both Branches
@@ -66,7 +66,7 @@ The short list. M16.3 in [`PLAN.md`](./PLAN.md) has the full one. Ask before the
 
 ## Building
 
-Only after the device check, on the commit that passed it:
+The branch no longer exists (2026-11-28): recreate it from `archive/4k-passthrough` as in the note at the top, and enable **Build PiliPlus TVP** in Actions if it's disabled. Then, only after the device check, on the commit that passed it:
 
 1. In this repository's **Actions** tab, open **Build PiliPlus TVP** and press **Run workflow**.
 2. Under **Use workflow from**, pick `variant/4k-passthrough`. It defaults to `main`, and a run on any other branch fails at once and builds nothing.
