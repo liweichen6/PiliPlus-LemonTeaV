@@ -294,6 +294,32 @@ void main() {
         ),
       );
 
+      // Danmaku between position ticks (M19.10): one inserted call after the
+      // feeder's guards and before its rounding, which is upstream's.
+      final danmaku = read('lib/pages/danmaku/view.dart');
+      final feeder = danmaku.substring(
+        danmaku.indexOf('void videoPositionListen(Duration position) {'),
+      );
+      expect(
+        'TvExoPlayer.danmakuSkipped('.allMatches(feeder),
+        hasLength(1),
+      );
+      expect(
+        feeder.indexOf(
+          'TvExoPlayer.danmakuSkipped(\n'
+          '      playerController.videoPlayerController,\n'
+          '      latestAddedPosition,\n'
+          '      position,\n'
+          '    ).forEach(videoPositionListen);\n'
+          '\n'
+          '    int currentPosition = position.inMilliseconds;\n'
+          '    currentPosition -= currentPosition % 100;',
+        ),
+        greaterThan(
+          feeder.indexOf('if (!playerController.playerStatus.isPlaying) {'),
+        ),
+      );
+
       // 完整设置 (M17.10): one inserted `if` before each of mpv's entries.
       final header = read('lib/pages/video/widgets/header_control.dart');
       const guard =

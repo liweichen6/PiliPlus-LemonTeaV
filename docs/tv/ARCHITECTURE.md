@@ -32,7 +32,7 @@ flowchart TD
         T3C["lib/utils/connectivity_utils.dart (1-line hook)<br/>(TvPlatform.isOnWifiOrEthernet: Ethernet counts as Wi-Fi on TV)"]
         T3D["lib/pages/video/widgets/player_focus.dart (4 lines)<br/>(Wrap PlayerFocus with TvPlayerHud on TV)"]
         T3E["lib/common/constants.dart & lib/http/api.dart (2 lines)<br/>(Point sourceCodeUrl & latestApp update check to liweichen6/PiliPlus-LemonTeaV)"]
-        T3F["ExoPlayer hooks (M17.9–M17.10), inert off TV<br/>(pl_player controller & view, video & live room controllers, header_control,<br/>http/video.dart, play & video settings; TvBridge.kt registers the bridge)"]
+        T3F["ExoPlayer hooks (M17.9–M17.10, M19.10), inert off TV<br/>(pl_player controller & view, video & live room controllers, header_control,<br/>http/video.dart, play & video settings, the danmaku feeder; TvBridge.kt registers the bridge)"]
     end
 
     Tier1 --> Tier3

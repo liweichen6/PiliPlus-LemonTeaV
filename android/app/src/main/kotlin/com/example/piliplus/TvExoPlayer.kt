@@ -1226,7 +1226,10 @@ class TvExoPlayer private constructor(
         private const val TAG = "TvExoPlayer"
         private const val CHANNEL = "com.example.piliplus/tv_exo"
         private const val TEST_EXTRA = "tv_exo_test"
-        private const val POSITION_MS = 250L
+        // Positions while they change: subtitles change on these, so at most
+        // this late (M19.10; it was 250 ms). The danmaku buckets a tick steps
+        // over are fed in Dart (`TvExoPlayer.danmakuSkipped`).
+        private const val POSITION_MS = 100L
         private const val HIDE_DELAY_MS = 500L
         private const val RATE_WINDOW_MS = 2000L
         private const val MAX_DROPPED_TO_NOTIFY = 50

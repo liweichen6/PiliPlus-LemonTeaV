@@ -6,6 +6,7 @@ import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
+import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:get/get.dart';
@@ -103,6 +104,14 @@ class _PlDanmakuState extends State<PlDanmaku> {
     if (!playerController.playerStatus.isPlaying) {
       return;
     }
+
+    // TV: first the buckets ExoPlayer's position ticks stepped over
+    // (docs/tv/PLAN.md, M19.10). None off TV.
+    TvExoPlayer.danmakuSkipped(
+      playerController.videoPlayerController,
+      latestAddedPosition,
+      position,
+    ).forEach(videoPositionListen);
 
     int currentPosition = position.inMilliseconds;
     currentPosition -= currentPosition % 100; //取整百的毫秒数
