@@ -476,6 +476,28 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
 
   bool get _isVideo => !_pl.isLive;
 
+  /// A downloaded video. From the page, which knows at init; the player's
+  /// own `isFileSource` reads its `late dataSource`, which only
+  /// `setDataSource` sets, so the HUD threw before playback (`F13`).
+  bool get _isFileSource {
+    try {
+      return _videoDetailCtr?.isFileSource ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The page's play URL, or `null` until the first one arrives: its
+  /// `late data` throws before that, so Menu while a video loads drew error
+  /// boxes (`F13`, `V32`).
+  static PlayUrlModel? _playUrlOf(VideoDetailController ctr) {
+    try {
+      return ctr.data;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Upstream's header panels for the current video, or `null` where they
   /// can't open: no video page, upstream's header not mounted, or
   /// picture-in-picture.
@@ -510,11 +532,14 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
         ? null
         : _topRoute(navigator);
     open();
-    final Route<dynamic>? after = navigator == null
-        ? null
-        : _topRoute(navigator);
-    if (after != null && !identical(after, before)) {
-      await after.popped;
+    // A panel can close itself and open another in its place (a 完整设置
+    // item's `Get.back()` and then its own panel): wait for each until the
+    // route from before is on top again (`N7`).
+    Route<dynamic>? waiting = navigator == null ? null : _topRoute(navigator);
+    while (waiting != null && !identical(waiting, before)) {
+      await waiting.popped;
+      if (!mounted) return;
+      waiting = _topRoute(navigator!);
     }
     if (mounted) {
       _syncFocusForMode(_isFullScreen, forceSplitScreenQuickFocus: true);
@@ -606,7 +631,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     if (ctr == null ||
         panels == null ||
         ctr.isFileSource ||
-        ctr.data.dash == null ||
+        _playUrlOf(ctr)?.dash == null ||
         current == null) {
       return null;
     }
@@ -888,7 +913,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   /// Shown under upstream's condition: not an offline file, and the video
   /// offers other languages.
   TvHudAction? _aiTranslateAction() {
-    if (!_isVideo || _pl.isFileSource) return null;
+    if (!_isVideo || _isFileSource) return null;
     final VideoDetailController? ctr = _videoDetailCtr;
     final List<LanguageItem>? languages = ctr?.languages.value;
     if (ctr == null || languages == null || languages.isEmpty) return null;
@@ -942,7 +967,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   /// a chapter jumps to it and the switch shows or hides the marks on the bar.
   TvHudAction? _viewPointsAction() {
     if (!_isVideo ||
-        _pl.isFileSource ||
+        _isFileSource ||
         _pl.isPipMode ||
         !_pl.showViewPoints ||
         Get.key.currentState == null) {
@@ -964,7 +989,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   /// the video's segments loaded.
   TvHudAction? _segmentsAction() {
     if (!_isVideo ||
-        _pl.isFileSource ||
+        _isFileSource ||
         _pl.isPipMode ||
         !_pl.enableBlock ||
         Get.key.currentState == null) {
@@ -980,20 +1005,35 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     );
   }
 
+  /// 播放全部 from 稍后再看, a 收藏夹 or the like: a list upstream plays in
+  /// order. Set at the page's init.
+  bool get _isPlayAll {
+    try {
+      return _videoDetailCtr?.isPlayAll ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   List<TvHudAction> _episodeActions() {
     final CommonIntroController? intro = widget.introController;
-    if (intro == null || !_isVideo || _pl.isFileSource) return const [];
+    if (intro == null || !_isVideo || _isFileSource) return const [];
     final episodes = _collectEpisodes();
-    if (episodes.length > 1) {
+    // In 播放全部 the buttons follow the list even for a single-part entry,
+    // as upstream's `nextPlay` does, never 下个视频's related video (`F14`).
+    final bool list =
+        _isPlayAll &&
+        (episodes.isEmpty || episodes.first.item is MediaListItemModel);
+    if (episodes.length > 1 || _isPlayAll) {
       return [
         TvHudAction(
           id: TvHudActionId.episodes,
           buttonId: 'episodes.prev',
           icon: Icons.skip_previous_rounded,
-          label: '上集',
+          label: list ? '上一个' : '上集',
           onPressed: () {
             if (!intro.prevPlay()) {
-              SmartDialog.showToast('已经是第一集了');
+              SmartDialog.showToast(list ? '已经是第一个了' : '已经是第一集了');
             }
           },
         ),
@@ -1001,10 +1041,10 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
           id: TvHudActionId.episodes,
           buttonId: 'episodes.next',
           icon: Icons.skip_next_rounded,
-          label: '下集',
+          label: list ? '下一个' : '下集',
           onPressed: () {
             if (!intro.nextPlay()) {
-              SmartDialog.showToast('已经是最后一集了');
+              SmartDialog.showToast(list ? '已经是最后一个了' : '已经是最后一集了');
             }
           },
         ),
@@ -1012,7 +1052,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
           id: TvHudActionId.episodes,
           buttonId: 'episodes.list',
           icon: Icons.playlist_play_rounded,
-          label: '选集 (${episodes.length})',
+          label: '${list ? '播放列表' : '选集'} (${episodes.length})',
           onPressed: _showEpisodeDialog,
         ),
       ];
@@ -1039,9 +1079,10 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       SmartDialog.showToast('当前视频无分P或剧集');
       return;
     }
+    final bool list = episodes.first.item is MediaListItemModel;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
-        title: '选集 (${episodes.length})',
+        title: '${list ? '播放列表' : '选集'} (${episodes.length})',
         items: [
           for (final ep in episodes)
             _TvDialogOptionItem(
@@ -1205,7 +1246,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   /// which happens only with its `showDmChart` setting on (on by default on
   /// TV). The chart is drawn over the time bar (`_TvDmChart`).
   TvHudAction? _dmChartAction() {
-    if (!_isVideo || _pl.isFileSource || !_pl.showDmChart) return null;
+    if (!_isVideo || _isFileSource || !_pl.showDmChart) return null;
     final VideoDetailController? ctr = _videoDetailCtr;
     if (ctr == null) return null;
     final List<double>? data = ctr.dmTrend.value?.dataOrNull;
@@ -1238,7 +1279,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   // 互动
 
   CommonIntroController? get _interactIntro {
-    if (!_isVideo || _pl.isFileSource) return null;
+    if (!_isVideo || _isFileSource) return null;
     return widget.introController;
   }
 
@@ -1261,11 +1302,23 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
         intro.onStartTriple();
       },
       onHoldEnd: (bool isTapUp) {
+        // Once per hold: the pill's focus loss, its release and its dispose
+        // can each end it, as can [_cancelTripleHold].
+        if (!_pl.tripling) return;
         _pl.tripling = false;
         intro.onCancelTriple(isTapUp);
         _resetAutoHideTimer();
       },
     );
+  }
+
+  /// Ends a 点赞 hold that's under way without a like (`F5`): the HUD hides
+  /// (Back, Menu, a dialog), or another key goes down. Upstream's timer would
+  /// otherwise finish 三连, spending coins, with `tripling` left set.
+  void _cancelTripleHold() {
+    if (!_pl.tripling) return;
+    _pl.tripling = false;
+    _interactIntro?.onCancelTriple(false);
   }
 
   TvHudAction? _coinAction() {
@@ -1277,10 +1330,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       icon: Icons.monetization_on_rounded,
       label: hasCoin ? '已投币' : '投币',
       active: hasCoin,
-      onPressed: () {
-        _hideHud();
-        intro.actionCoinVideo();
-      },
+      // Through [_openUpstreamPanel], so focus comes back to the player once
+      // the panel closes (`N7`).
+      onPressed: () => _openUpstreamPanel(intro.actionCoinVideo),
     );
   }
 
@@ -1293,10 +1345,8 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       icon: hasFav ? Icons.star_rounded : Icons.star_border_rounded,
       label: hasFav ? '已收藏' : '收藏',
       active: hasFav,
-      onPressed: () {
-        _hideHud();
-        intro.showFavBottomSheet(context);
-      },
+      onPressed: () =>
+          _openUpstreamPanel(() => intro.showFavBottomSheet(context)),
     );
   }
 
@@ -1324,7 +1374,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
         ctr == null ||
         ctr.isFileSource ||
         current == null ||
-        (ctr.data.dash?.audio?.isEmpty ?? true)) {
+        (_playUrlOf(ctr)?.dash?.audio?.isEmpty ?? true)) {
       return null;
     }
     return _single(
@@ -1343,8 +1393,8 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     if (panels == null ||
         ctr == null ||
         ctr.isFileSource ||
-        ctr.data.dash == null ||
-        ctr.data.supportFormats == null) {
+        _playUrlOf(ctr)?.dash == null ||
+        _playUrlOf(ctr)?.supportFormats == null) {
       return null;
     }
     return _single(

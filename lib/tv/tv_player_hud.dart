@@ -11,11 +11,13 @@ import 'package:PiliPlus/models_new/live/live_room_play_info/format.dart'
 import 'package:PiliPlus/models_new/live/live_room_play_info/stream.dart'
     as live_stream;
 import 'package:PiliPlus/models_new/live/live_room_play_info/url_info.dart';
+import 'package:PiliPlus/models_new/media_list/media_list.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/episode.dart' as pgc_ep;
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
+import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/choice.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/setting/models/play_settings.dart'
@@ -493,6 +495,9 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   void _hideHud({bool restoreFocus = true}) {
     _autoHideTimer?.cancel();
     _cancelSelectHold();
+    // The 点赞 pill goes with the HUD, still focused, so its own focus loss
+    // never runs (`F5`).
+    _cancelTripleHold();
     _virtualSeekTarget = null;
     if (_hudVisible && mounted) {
       setState(() {
@@ -595,13 +600,20 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         ? state.duration
         : Duration(seconds: _pl.duration.value);
     final startPos = _virtualSeekTarget ?? state.position;
-    final targetMs = (startPos + delta).inMilliseconds
-        .clamp(0, math.max<int>(0, totalDuration.inMilliseconds))
-        .toInt();
+    // With no length known yet (a video still opening), only 0 bounds it:
+    // the player keeps a seek past the end for when it knows (`F7`).
+    final int endMs = totalDuration.inMilliseconds;
+    final int rawMs = (startPos + delta).inMilliseconds;
+    final int targetMs = endMs > 0
+        ? rawMs.clamp(0, endMs).toInt()
+        : math.max(0, rawMs);
     final target = Duration(milliseconds: targetMs);
     _virtualSeekTarget = target;
 
-    _pl.onForwardBackward(target);
+    // Not upstream's `onForwardBackward`: it clamps to the player's length,
+    // which a new media resets to 0, so a seek while a video opened went to
+    // 0:00 and the resume point was lost (`F7`).
+    _pl.seekTo(target).whenComplete(_pl.play);
 
     final posStr = DurationUtils.formatDuration(target.inSeconds);
     final durStr = DurationUtils.formatDuration(totalDuration.inSeconds);
@@ -653,6 +665,9 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     if (event is KeyRepeatEvent) {
       return _swallowedBack == key ? KeyEventResult.handled : null;
     }
+    // A new press: one taken earlier whose release landed elsewhere no longer
+    // swallows this one's release (`N14`).
+    _swallowedBack = null;
     if (_hudVisible) {
       _hideHud();
       _swallowedBack = key;
@@ -669,8 +684,23 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   KeyEventResult _handleRootKeyEvent(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
 
+    // Any other key ends a 点赞 hold (`F5`); Select is the hold itself.
+    if (event is KeyDownEvent && !_isSelectKey(key)) _cancelTripleHold();
+
     if (_handleBackKey(event) case final KeyEventResult result) {
       return result;
+    }
+
+    // Held, they repeat, as the arrows do in fullscreen (`N14`).
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      if (key == LogicalKeyboardKey.mediaFastForward) {
+        _seekRelative(forward: true);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.mediaRewind) {
+        _seekRelative(forward: false);
+        return KeyEventResult.handled;
+      }
     }
 
     // Media transport keys work anywhere on the player page
@@ -687,14 +717,6 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       }
       if (key == LogicalKeyboardKey.mediaPause) {
         _pause();
-        return KeyEventResult.handled;
-      }
-      if (key == LogicalKeyboardKey.mediaFastForward) {
-        _seekRelative(forward: true);
-        return KeyEventResult.handled;
-      }
-      if (key == LogicalKeyboardKey.mediaRewind) {
-        _seekRelative(forward: false);
         return KeyEventResult.handled;
       }
       if (_isMenuKey(key)) {
@@ -776,12 +798,48 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     return KeyEventResult.ignored;
   }
 
+  /// 互动视频 at a branch point (`F11`): upstream shows the choices as
+  /// buttons over the player, which fullscreen keeps out of focus, so Select
+  /// there replayed the segment. Select offers them as a list instead, and a
+  /// pick does what upstream's button does. Returns whether there were any.
+  bool _offerSteinChoices() {
+    final VideoDetailController? ctr = _videoDetailCtr;
+    final CommonIntroController? intro = widget.introController;
+    if (ctr == null ||
+        intro is! UgcIntroController ||
+        !ctr.showSteinEdgeInfo.value) {
+      return false;
+    }
+    final List<Choice>? choices =
+        ctr.steinEdgeInfo?.edges?.questions?.firstOrNull?.choices;
+    if (choices == null || choices.isEmpty) return false;
+    _showTvDialog((BuildContext dialogContext) {
+      return _TvOptionListDialog(
+        title: '选择分支',
+        items: [
+          for (final Choice choice in choices)
+            _TvDialogOptionItem(
+              title: choice.option ?? '',
+              selected: false,
+              onSelect: () {
+                Navigator.of(dialogContext).pop();
+                intro.onChangeEpisode(choice, isStein: true);
+                ctr.getSteinEdgeInfo(choice.id);
+              },
+            ),
+        ],
+      );
+    });
+    return true;
+  }
+
   /// Select with the HUD hidden answers the oldest of upstream's prompts at
   /// the player's bottom left, as Enter does on a keyboard: a 手动跳过 segment
   /// (upstream's `onSkipSegment`), or `上次看到第XP，点击跳转`, which upstream
   /// only opens by touch and `onSkipSegment` leaves alone. Returns whether
   /// there was one.
   bool _answerPrompt() {
+    if (_offerSteinChoices()) return true;
     if (widget.onSkipSegment?.call() ?? false) return true;
     final VideoDetailController? ctr = _videoDetailCtr;
     if (ctr == null) return false;
@@ -801,7 +859,11 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     return false;
   }
 
+  /// Reads only observables for what can change while the HUD is open (the
+  /// episode's cid, the video's detail, a live room's title), so the `Obx`
+  /// around the title follows them (`N13`).
   String _resolveTitle() {
+    final int? cid = _videoDetailCtr?.cid.value ?? _pl.cid;
     if (_pl.isLive) {
       final liveTitle = _liveRoomCtr?.title.value;
       if (liveTitle != null && liveTitle.isNotEmpty) return liveTitle;
@@ -810,7 +872,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     if (widget.introController case final PgcIntroController pgcCtr) {
       final baseTitle = pgcCtr.pgcItem.title ?? '';
       final ep = pgcCtr.pgcItem.episodes?.firstWhereOrNull(
-        (e) => e.cid == _pl.cid,
+        (e) => e.cid == cid,
       );
       final sub = ep?.showTitle ?? ep?.longTitle ?? ep?.title ?? '';
       if (sub.isNotEmpty && sub != baseTitle) {
@@ -823,7 +885,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       final baseTitle = detail.title ?? '';
       final pages = detail.pages;
       if (pages != null && pages.length > 1) {
-        final currPart = pages.firstWhereOrNull((p) => p.cid == _pl.cid);
+        final currPart = pages.firstWhereOrNull((p) => p.cid == cid);
         if (currPart?.part != null && currPart!.part!.isNotEmpty) {
           return '$baseTitle · P${currPart.page ?? ''} ${currPart.part}';
         }
@@ -866,6 +928,17 @@ class _TvPlayerHudState extends State<TvPlayerHud>
             label: 'P$pNum  ${p.part ?? ''}',
             item: p,
             isCurrent: p.cid == currentCid,
+          ));
+        }
+      } else if (_isPlayAll) {
+        // 播放全部 (`F14`): the list, which upstream's `nextPlay` and
+        // `prevPlay` follow after a video's parts and before its season, and
+        // where they find the current entry by its cid.
+        for (final MediaListItemModel item in _videoDetailCtr!.mediaList) {
+          result.add((
+            label: item.title ?? item.bvid ?? '视频',
+            item: item,
+            isCurrent: item.cid == currentCid,
           ));
         }
       } else if (detail.ugcSeason?.sections case final sections?
@@ -916,6 +989,8 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         onFocusChange: (hasFocus) {
           if (!hasFocus) {
             _cancelSelectHold();
+            // The release of a Back taken here can't arrive here now (`N14`).
+            _swallowedBack = null;
           }
         },
         onKeyEvent: _handleRootKeyEvent,
@@ -1151,7 +1226,6 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   }
 
   Widget _buildTopBar() {
-    final title = _resolveTitle();
     final intro = widget.introController;
     final bool hasViewers = intro != null && intro.isShowOnlineTotal;
     final LiveRoomController? liveCtr = _liveRoomCtr;
@@ -1178,17 +1252,22 @@ class _TvPlayerHudState extends State<TvPlayerHud>
               spacing: 2,
               children: [
                 // Up to three lines; `…` only when three can't hold it.
-                Text(
-                  title,
-                  key: TvPlayerHud.titleKey,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                // `_groups` is always there for the `Obx` to listen to, on a
+                // page with nothing else observable.
+                Obx(() {
+                  _groups.value;
+                  return Text(
+                    _resolveTitle(),
+                    key: TvPlayerHud.titleKey,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  );
+                }),
                 if (liveCtr != null)
                   Obx(() {
                     final String? line = _liveInfoLine(liveCtr);
@@ -1657,16 +1736,17 @@ class _TvTimeBarState extends State<_TvTimeBar> {
 
 /// The name of a focused icon-only button, drawn under it in the overlay so
 /// the row around it doesn't re-lay out on each step (agreed with the user,
-/// 2026-11-07).
+/// 2026-11-07). It follows the button and stays [_TvFocusLabelLayout.margin]
+/// inside the screen's edges (`N17`).
 mixin _TvFocusLabelHost<T extends StatefulWidget> on State<T> {
   final OverlayPortalController _labelPortal = OverlayPortalController();
-  final LayerLink _labelLink = LayerLink();
 
-  @override
-  void initState() {
-    super.initState();
-    // Always attached; the overlay child is empty unless focused.
-    _labelPortal.show();
+  /// From the button's `onFocusChange`. The label is in the overlay only
+  /// while the button has focus, since it lays out again on each frame to
+  /// follow the button.
+  void _setFocusLabel(bool focused) {
+    if (!mounted || focused == _labelPortal.isShowing) return;
+    focused ? _labelPortal.show() : _labelPortal.hide();
   }
 
   Widget _withFocusLabel({
@@ -1677,53 +1757,79 @@ mixin _TvFocusLabelHost<T extends StatefulWidget> on State<T> {
     bool above = false,
   }) {
     if (!iconOnly) return child;
-    return CompositedTransformTarget(
-      link: _labelLink,
-      child: OverlayPortal(
-        controller: _labelPortal,
-        overlayChildBuilder: (_) => !focused
-            ? const SizedBox.shrink()
-            : Align(
-                alignment: Alignment.topLeft,
-                child: CompositedTransformFollower(
-                  link: _labelLink,
-                  showWhenUnlinked: false,
-                  targetAnchor: above
-                      ? Alignment.topCenter
-                      : Alignment.bottomCenter,
-                  followerAnchor: above
-                      ? Alignment.bottomCenter
-                      : Alignment.topCenter,
-                  offset: Offset(0, above ? -6 : 6),
-                  child: IgnorePointer(
-                    child: Container(
-                      key: TvPlayerHud.focusLabelKey,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xE6000000),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          decoration: TextDecoration.none,
-                        ),
-                      ),
-                    ),
-                  ),
+    return OverlayPortal.overlayChildLayoutBuilder(
+      controller: _labelPortal,
+      overlayChildBuilder: (_, OverlayChildLayoutInfo info) {
+        if (!focused) return const SizedBox.shrink();
+        return CustomSingleChildLayout(
+          delegate: _TvFocusLabelLayout(
+            target: MatrixUtils.transformRect(
+              info.childPaintTransform,
+              Offset.zero & info.childSize,
+            ),
+            above: above,
+          ),
+          child: IgnorePointer(
+            child: Container(
+              key: TvPlayerHud.focusLabelKey,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xE6000000),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  decoration: TextDecoration.none,
                 ),
               ),
-        child: child,
-      ),
+            ),
+          ),
+        );
+      },
+      child: child,
     );
   }
+}
+
+/// Puts a focus label [gap] under (or over) its button, centred on it, and
+/// moves it sideways to stay [margin] inside the overlay.
+class _TvFocusLabelLayout extends SingleChildLayoutDelegate {
+  const _TvFocusLabelLayout({required this.target, required this.above});
+
+  /// The button, in the overlay's coordinates.
+  final Rect target;
+  final bool above;
+
+  static const double gap = 6;
+  static const double margin = 8;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(
+        Size(
+          math.max(0, constraints.maxWidth - 2 * margin),
+          constraints.maxHeight,
+        ),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(
+    (target.center.dx - childSize.width / 2).clamp(
+      margin,
+      math.max(margin, size.width - margin - childSize.width),
+    ),
+    above ? target.top - gap - childSize.height : target.bottom + gap,
+  );
+
+  @override
+  bool shouldRelayout(_TvFocusLabelLayout oldDelegate) =>
+      target != oldDelegate.target || above != oldDelegate.above;
 }
 
 BoxDecoration _pillDecoration({
@@ -1830,6 +1936,7 @@ class _TvHudPillButtonState extends State<_TvHudPillButton>
       autofocus: widget.autofocus,
       onFocusChange: (hasFocus) {
         setState(() => _focused = hasFocus);
+        _setFocusLabel(hasFocus);
         if (!hasFocus) {
           widget.onFocusLost?.call();
         }
@@ -1873,7 +1980,11 @@ class _TvHudPillButtonState extends State<_TvHudPillButton>
                   ? Icon(
                       widget.icon,
                       size: widget.compact ? 20 : 22,
-                      color: Colors.white,
+                      // Dimmed as the labelled pill is, so an unavailable
+                      // button reads the same without its label (`N17`).
+                      color: widget.dimmed && !_focused
+                          ? Colors.white38
+                          : Colors.white,
                     )
                   : Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1883,7 +1994,7 @@ class _TvHudPillButtonState extends State<_TvHudPillButton>
                           Icon(
                             widget.icon,
                             size: widget.compact ? 16 : 18,
-                            color: widget.dimmed
+                            color: widget.dimmed && !_focused
                                 ? Colors.white38
                                 : Colors.white,
                           ),
@@ -1996,7 +2107,31 @@ class _TvTripleLikePill extends StatefulWidget {
 class _TvTripleLikePillState extends State<_TvTripleLikePill>
     with _TvFocusLabelHost {
   bool _focused = false;
-  bool _selectKeyDown = false;
+
+  /// Select or a pointer is down on the pill: a hold is under way.
+  bool _holding = false;
+
+  void _startHold() {
+    if (_holding) return;
+    _holding = true;
+    widget.onStartTriple();
+  }
+
+  /// [isTapUp] is true for a release; false when the hold was cut short,
+  /// which upstream ends with no like.
+  void _endHold(bool isTapUp) {
+    if (!_holding) return;
+    _holding = false;
+    widget.onCancelTriple(isTapUp);
+  }
+
+  @override
+  void dispose() {
+    // Gone mid-hold (the HUD or the ⋮ menu closed under it): the hold ends
+    // with no like, or upstream's timer finishes 三连 (`F5`).
+    _endHold(false);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2009,85 +2144,86 @@ class _TvTripleLikePillState extends State<_TvTripleLikePill>
       focusNode: widget.focusNode,
       autofocus: widget.autofocus,
       onFocusChange: (hasFocus) {
-        if (!hasFocus && _selectKeyDown) {
-          _selectKeyDown = false;
-          widget.onCancelTriple(false);
-        }
+        if (!hasFocus) _endHold(false);
         setState(() => _focused = hasFocus);
+        _setFocusLabel(hasFocus);
       },
       onKeyEvent: (node, event) {
         if (!_isSelectKey(event.logicalKey)) {
+          // Any other key ends a hold under way, here as well as in the
+          // HUD's root handler: in the ⋮ menu, a dialog route, the root
+          // never sees keys, and Menu there moves nothing (`F5`).
+          if (event is KeyDownEvent) _endHold(false);
           return KeyEventResult.ignored;
         }
-        if (event is KeyDownEvent) {
-          if (!_selectKeyDown) {
-            _selectKeyDown = true;
-            widget.onStartTriple();
-          }
-          return KeyEventResult.handled;
+        switch (event) {
+          case KeyDownEvent():
+            _startHold();
+          case KeyUpEvent():
+            _endHold(true);
+          case KeyRepeatEvent():
         }
-        if (event is KeyRepeatEvent) {
-          return KeyEventResult.handled;
-        }
-        if (event is KeyUpEvent) {
-          if (_selectKeyDown) {
-            _selectKeyDown = false;
-            widget.onCancelTriple(true);
-          }
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
+        return KeyEventResult.handled;
       },
       child: _withFocusLabel(
         iconOnly: iconOnly,
         focused: _focused,
         label: widget.label,
         above: widget.labelAbove,
-        child: AnimatedBuilder(
-          animation: widget.tripleAnimation,
-          builder: (context, _) {
-            final progress = widget.tripleAnimation.value;
-            final Widget icon = progress > 0
-                ? SizedBox(
-                    width: iconSize,
-                    height: iconSize,
-                    child: CircularProgressIndicator(
-                      value: progress,
-                      strokeWidth: 2.2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Icon(widget.icon, size: iconSize, color: Colors.white);
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              alignment: widget.alignment,
-              padding: _pillPadding(
-                compact: widget.compact,
-                iconOnly: iconOnly,
-                focused: _focused,
-              ),
-              decoration: _pillDecoration(
-                primary: primary,
-                focused: _focused,
-                active: widget.active,
-              ),
-              child: iconOnly
-                  ? icon
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 6,
-                      children: [
-                        icon,
-                        _pillLabel(
-                          widget.label,
-                          compact: widget.compact,
-                          bold: _focused || widget.active,
-                          bounded: widget.alignment != null,
+        // An air mouse: press and hold as upstream's 点赞 button takes it
+        // (`N17`). Excluded from focus as [_TvHudPillButton]'s is (R8).
+        child: ExcludeFocus(
+          child: GestureDetector(
+            onTapDown: (_) => _startHold(),
+            onTapUp: (_) => _endHold(true),
+            onTapCancel: () => _endHold(false),
+            child: AnimatedBuilder(
+              animation: widget.tripleAnimation,
+              builder: (context, _) {
+                final progress = widget.tripleAnimation.value;
+                final Widget icon = progress > 0
+                    ? SizedBox(
+                        width: iconSize,
+                        height: iconSize,
+                        child: CircularProgressIndicator(
+                          value: progress,
+                          strokeWidth: 2.2,
+                          color: Colors.white,
                         ),
-                      ],
-                    ),
-            );
-          },
+                      )
+                    : Icon(widget.icon, size: iconSize, color: Colors.white);
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 120),
+                  alignment: widget.alignment,
+                  padding: _pillPadding(
+                    compact: widget.compact,
+                    iconOnly: iconOnly,
+                    focused: _focused,
+                  ),
+                  decoration: _pillDecoration(
+                    primary: primary,
+                    focused: _focused,
+                    active: widget.active,
+                  ),
+                  child: iconOnly
+                      ? icon
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 6,
+                          children: [
+                            icon,
+                            _pillLabel(
+                              widget.label,
+                              compact: widget.compact,
+                              bold: _focused || widget.active,
+                              bounded: widget.alignment != null,
+                            ),
+                          ],
+                        ),
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
@@ -2164,7 +2300,10 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
 
   /// The extra height of a row with a subtitle line.
   late double _subtitleExtent;
-  late double _listHeight;
+
+  /// The height the list asks for: all rows, up to [_kMaxListHeight].
+  /// [AlertDialog] can give it less (`N28`).
+  double? _listHeight;
   ScrollController? _scrollController;
 
   double _extentOf(int index) {
@@ -2203,11 +2342,9 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
   }
 
   /// Measures the row height once, with the text style the pill labels inherit
-  /// inside the dialog ([contentContext]), and starts the list scrolled so
-  /// the autofocus row is in the middle of the viewport.
-  ScrollController _ensureLayout(BuildContext contentContext) {
-    final ScrollController? existing = _scrollController;
-    if (existing != null) return existing;
+  /// inside the dialog ([contentContext]), and returns the list's height.
+  double _ensureLayout(BuildContext contentContext) {
+    if (_listHeight case final double height) return height;
 
     final TextPainter painter = TextPainter(
       text: TextSpan(
@@ -2240,15 +2377,27 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
       _kMinItemExtent,
       (_kRowChrome + labelHeight).ceilToDouble(),
     );
+    return _listHeight = math.min(
+      _offsetOf(widget.items.length),
+      _kMaxListHeight,
+    );
+  }
+
+  /// Starts the list scrolled so the autofocus row is in the middle of the
+  /// [viewport] the list really got. On the TV at 界面缩放 1.0 with the 1.2
+  /// text scale, [AlertDialog]'s `Flexible` leaves it about 300–350 dp, and a
+  /// row placed for [_kMaxListHeight] could open out of view (`N28`).
+  ScrollController _ensureController(double viewport) {
+    final ScrollController? existing = _scrollController;
+    if (existing != null) return existing;
     final double total = _offsetOf(widget.items.length);
-    _listHeight = math.min(total, _kMaxListHeight);
-    final double maxOffset = math.max(0.0, total - _listHeight);
+    final double maxOffset = math.max(0.0, total - viewport);
     final int at = _autofocusIndex;
     // A section's first row opens with its heading in view.
     final int top = at > 0 && widget.items[at - 1].isHeader ? at - 1 : at;
     final double span =
         _offsetOf(math.min(at + 1, widget.items.length)) - _offsetOf(top);
-    final double centered = _offsetOf(top) - (_listHeight - span) / 2;
+    final double centered = _offsetOf(top) - (viewport - span) / 2;
     return _scrollController = ScrollController(
       initialScrollOffset: centered.clamp(0.0, maxOffset),
     );
@@ -2280,14 +2429,13 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
         ),
       ),
       content: Builder(
-        builder: (BuildContext contentContext) {
-          final ScrollController controller = _ensureLayout(contentContext);
-          return SizedBox(
-            // Rows with a detail line (M17.10) get the room to show it.
-            width: wide ? 720 : 480,
-            height: _listHeight,
-            child: ListView.builder(
-              controller: controller,
+        builder: (BuildContext contentContext) => SizedBox(
+          // Rows with a detail line (M17.10) get the room to show it.
+          width: wide ? 720 : 480,
+          height: _ensureLayout(contentContext),
+          child: LayoutBuilder(
+            builder: (_, BoxConstraints constraints) => ListView.builder(
+              controller: _ensureController(constraints.maxHeight),
               itemExtentBuilder: (index, _) =>
                   index < items.length ? _extentOf(index) : null,
               itemCount: items.length,
@@ -2339,8 +2487,8 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
                 );
               },
             ),
-          );
-        },
+          ),
+        ),
       ),
       actions: [
         _TvHudPillButton(
