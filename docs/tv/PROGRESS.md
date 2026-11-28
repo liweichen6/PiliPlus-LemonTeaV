@@ -161,7 +161,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.7` | Settings Values That Break Playback | ⏳ Planned (from the 2026-11-23 review) | `TvExoLoadControl.kt`, `TvExoAudio.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_exo.dart`; `lib/plugin/pl_player/controller.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
 | **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | ⏳ Planned (from the 2026-11-23 review; with `M19.4`) | `lib/tv/tv_exo_player.dart`, `lib/tv/tv_hud_exo.dart`; `lib/pages/video/controller.dart` (a hook) |
-| **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | 🔄 In Progress (from the 2026-11-23 review; first, the user's pick on 2026-11-28; code and tests done 2026-11-28, the `<physical-tv>` check next) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart`; `lib/pages/danmaku/view.dart` (a hook) |
+| **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | ✅ Done 2026-11-28 (from the 2026-11-23 review; first, the user's pick; checked on `<physical-tv>`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart`; `lib/pages/danmaku/view.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.12` | Focus Engine and SDK Patches | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_layers.dart`, `lib/scripts/tv_gesture_detector.patch`, both `tv_ink_well.patch` files, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.13` | Live Rooms and Plain-HTTP Streams | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_exo_player.dart`, the WebView's composition on TV, `network_security_config.xml` |
@@ -3021,8 +3021,8 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * The Android manifest and the build config.
 * **Next**: the user orders M19's tasks. `M19.6` was proposed first, and `PLAN.md` suggests an order for the review's tasks.
 
-### [2026-11-28] Milestone M19 (Task `M19.10`): Danmaku and Subtitles Between Position Ticks — Code Done; the TV Check Next
-* **Status**: 🔄 In Progress, on `claude/project-thread-8wjy7q`. The code and tests are done. The `<physical-tv>` check is the user's next step. No device was used.
+### [2026-11-28] Milestone M19 (Task `M19.10`): Danmaku and Subtitles Between Position Ticks — Done
+* **Status**: ✅ Done, on `claude/project-thread-8wjy7q` ([PR 50](https://github.com/liweichen6/PiliPlus-LemonTeaV/pull/50)). Checked on `<physical-tv>` (below).
 * **Asked** (the user, 2026-11-28): start M19. The user picked `M19.10` first, the review's suggestion; the order of the other tasks is still theirs.
 * **Files Changed**: `lib/tv/tv_exo_player.dart`, `lib/pages/danmaku/view.dart` (a hook), `TvExoPlayer.kt`, `test/tv_exo_player_test.dart`, `test/tv_exo_hooks_test.dart`, `.github/workflows/tv-checks.yml`, `docs/tv/ARCHITECTURE.md`, `PLAN.md`.
 * **The problem** (`F2`): upstream's feeder (`videoPositionListen` in `lib/pages/danmaku/view.dart`) rounds each position down to 100 ms and adds only that bucket's danmaku. mpv's position came every frame, so no bucket was missed. The bridge sent one every 250 ms, so at 1× six buckets of ten were never added, and more at 2× and in the 3× hold. Subtitles changed only on those ticks too.
@@ -3036,10 +3036,23 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * New tests in `tv_exo_player_test.dart` (`danmaku between position ticks (M19.10)`): over 30 s of the bridge's ticks, each late by 0–60 ms, from an unround start, at 1×, 2× and 3× on 100 ms and on 250 ms ticks, upstream's feeder with the hook adds every 100 ms bucket once. Without the hook it misses some in each case, and more than half on 250 ms ticks at 1×. The helper's edges (off ExoPlayer, no first bucket, back, over 1 s) have their own test.
   * `tv_exo_hooks_test.dart` checks the hook's place in the feeder.
   * The TV checks as CI runs them, with all patches applied: analyze has no errors or warnings, and 342 tests pass (339 before, plus 3).
-  * The Kotlin JVM tests didn't run: the cloud session can't reach Google's Android SDK downloads. The Kotlin change is one constant, which those tests don't cover.
-* **On `<physical-tv>`** (the user's check; 1080p is enough, with 无痕模式 on):
-  1. A busy video with danmaku on: over a minute, the danmaku come at the pace of the video's moments and match its list. Next to the release app, the dev app shows about two and a half times as many.
-  2. The same at 2× and in the 3× hold.
-  3. A video with subtitles: each line changes with the speech.
-  4. A seek forward and back: no burst of old danmaku after it.
-* **Next**: the user's `<physical-tv>` check. Then the next M19 task, in the user's order.
+  * The Kotlin JVM tests pass on the user's Mac, 24/24 (`TvExoRulesTest` 12, `TvExoAudioTest` 12), with Android Studio's JDK 25. The cloud session can't reach Google's Android SDK downloads.
+* **On `<physical-tv>`** (2026-11-28, at the user's request and with the TV's address given in chat; driven from the user's Mac):
+  * **Build**: this branch plus two temporary log lines, never committed: each position as it reaches Dart, and each bucket the feeder adds with its danmaku count. A `-Pdev` `android-arm` build (the TV is 32-bit only, Android 14), installed over `PiliPlus TV dev`, which is signed in. `无痕模式` was on (仅本次) for every run.
+  * **Video**: `BV1Tp1WzyETH` from 热门, 10:31 with 4,814 danmaku, at 1080P+ (AVC 1920 × 1080 on `c2.mtk.avc.decoder`, `hwRender:1, gdec:0`). 默认画质 wasn't touched. Three runs under `tool/tv_m17/run.sh`'s guard, which never fired.
+  * **Results**, with each run's bucket lines checked for gaps and repeats:
+
+    | Stretch | Ticks | Interval median / p95 / max | Buckets fed | Filled by the hook |
+    | :--- | :--- | :--- | :--- | :--- |
+    | 1×, 60 s | 639 | 101 / 111 / 180 ms | 659 of 659, 306 danmaku | 4 % |
+    | 2× (倍速), 30 s | 310 | 101 / 104 / 129 ms | 628 of 628, 302 danmaku | 51 % |
+    | 3× hold, about 2.6 s | 25 | 104 / 165 / 249 ms | 70 of 70 | 67 % |
+    | All three runs | | 101 ms median | 10,638 of 10,638, no gap or repeat | |
+
+  * **Seeks**: two forward and two back with Right and Left, plus five accidental +10 s seeks. The first bucket after each was the seek's target, and a screenshot after a seek showed only new danmaku.
+  * **Subtitles**: the video's 中文（AI） track shows English lines, since the speech is English. In two screenshots the line matched the uploader's burned-in Chinese line for the same sentence. Screenshots took about 30 s each over the TV's slow link, so this shows the cues are in step, not their timing to 100 ms. The 101 ms position cadence above is that bound.
+  * **The 3× hold**: this TV's `input keyevent` has no `--duration`, and `sendevent` to its IR device is denied. A `uinput` virtual keyboard holding Enter for 10 s worked. 3× ran about 2.6 s before the stream rebuffered. On the second try the TV's network had slowed (63–79 ms to the router), and it rebuffered through the whole hold. The decoder logged `C2BqBuffer` "consecutive failures" warnings during those stalls. The first run played the same build smoothly for 8 minutes, so the stalls were the network, not the change.
+  * **Health**: `media.player` answered in 0.14–0.40 s before, between and after the runs, and in 1.60 s once at the end of the slow third run. It never hung. The TV had been up 8 days. There was no crash, ANR or Flutter error, and the app's only exits were force-stops.
+  * **Afterwards**: 1×, `无痕模式` off (it ended with the process), no setting changed, the dev app force-stopped, the TV asleep, and adb disconnected with its server stopped. The SDK patches are reverted on the Mac, and its worktree is removed. `PiliPlus TV dev` on the TV is still the instrumented build, until the next dev build replaces it.
+  * **Found on the way**: the user's clone has no `android/key.properties`. `PiliPlus TV dev` is signed with the Mac's debug key, so a worktree's dev build installs over it with nothing copied. The Gradle wrapper (`gradlew`, `gradle-wrapper.jar`) isn't tracked, so a worktree needs both copied in from the main checkout for the Kotlin tests.
+* **Next**: the next M19 task. The review's suggested order has `M19.11` next.
