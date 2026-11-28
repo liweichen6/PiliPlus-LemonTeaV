@@ -2150,6 +2150,10 @@ class _TvTripleLikePillState extends State<_TvTripleLikePill>
       },
       onKeyEvent: (node, event) {
         if (!_isSelectKey(event.logicalKey)) {
+          // Any other key ends a hold under way, here as well as in the
+          // HUD's root handler: in the ⋮ menu, a dialog route, the root
+          // never sees keys, and Menu there moves nothing (`F5`).
+          if (event is KeyDownEvent) _endHold(false);
           return KeyEventResult.ignored;
         }
         switch (event) {

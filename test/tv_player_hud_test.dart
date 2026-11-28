@@ -5695,6 +5695,32 @@ void _m1911Tests() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  testWidgets('F5: in the ⋮ menu, where 点赞 sits by default, Menu during '
+      'a hold ends it without a like', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    await _focusKey(tester, TvPlayerHud.menuButtonKey);
+    await _press(tester, dpadSelect);
+    expect(find.byKey(TvPlayerHud.menuPanelKey), findsOneWidget);
+    await _focusKey(tester, TvPlayerHud.menuEntryKey('like'));
+
+    await tester.sendKeyDownEvent(dpadSelect);
+    await tester.pump();
+    expect(scene.pl.tripling, isTrue);
+    // Menu moves nothing in the menu, and the HUD's root doesn't see it.
+    await tester.sendKeyEvent(menuKey);
+    await tester.pump();
+    expect(scene.pl.tripling, isFalse);
+    expect(scene.intro.cancelTriples, [false]);
+    await tester.sendKeyUpEvent(dpadSelect);
+    await tester.pumpAndSettle();
+    expect(scene.intro.cancelTriples, [false]);
+    expect(scene.intro.likeCount, 0);
+    await _press(tester, dpadBack);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('N17: the 点赞 pill takes an air mouse\'s press and hold as '
       'upstream\'s button does', (tester) async {
     _saveGroups(
