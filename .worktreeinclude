@@ -1,0 +1,5 @@
+# Gitignored files that Claude Code copies into a new `claude --worktree` checkout.
+# A dev build signs with android/key.properties when it exists, and with the debug key
+# when it doesn't; a worktree without it builds an APK that `adb install -r` refuses
+# over the dev app already on the TV (INSTALL_FAILED_UPDATE_INCOMPATIBLE).
+android/key.properties

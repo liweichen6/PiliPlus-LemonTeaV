@@ -1,0 +1,3 @@
+# Personal Claude Code settings and the worktrees of `claude --worktree`
+settings.local.json
+worktrees/

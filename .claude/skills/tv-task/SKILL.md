@@ -1,0 +1,40 @@
+---
+name: tv-task
+description: Work one task of docs/tv/PLAN.md (an ID such as M19.6) by the plan's Execution Rules - find it, branch, build, check, then update PLAN.md and PROGRESS.md and commit. Use when the user names a task ID or asks for the next task.
+argument-hint: "[task ID, e.g. M19.6]"
+---
+
+# A task from the TV plan
+
+Task: $ARGUMENTS
+
+## Before any code
+
+1. **Read the task, not the whole plan.** `grep -n 'Task <ID>' docs/tv/PLAN.md` and read that task's block, plus its milestone's **Goal** and **Status** lines. Grep `docs/tv/PROGRESS.md` for the ID: its row in the status table and any dated entries. Grep `docs/tv/REVIEW.md` for the `R…` findings and review IDs (`F…`, `V…`, `N…`) it cites.
+2. **Check that it's this task's turn.** Tasks run one at a time, and the order inside a milestone is the user's. If the user didn't name this task, or another task is in progress, ask.
+3. **Decisions first.** If the task lists options (A, B, C), says it starts with a discussion, or its **Done when** says "the user has picked", lay out the options with a recommendation and wait for the user's choice before building.
+4. **Branch** from an up-to-date `main`: `git fetch origin main && git switch -c claude/tv-<milestone>-<topic> origin/main`.
+
+## The work
+
+* Keep changes in fork-only files where possible, and hooks in upstream files to a few lines (`CLAUDE.md`, "Fork-only and upstream files").
+* Device steps follow `CLAUDE.md`'s "Device sessions": ask before anything above 1080p or anything that can shut the TV down, use 无痕模式 on the user's account, and keep logs in `.scratch/`.
+* A new Kotlin test under `android/app/src/test/` needs `git add -f`: upstream's `.gitignore` ignores `test*` outside `/test/`.
+
+## Finishing
+
+1. Run `/tv-checks`.
+2. `docs/tv/PLAN.md`: set the task's marker (`⏳ Planned` → `✅ Done`, with the date) and add a short **Result** line. Update the milestone's row in the Roadmap table if the milestone's status changed.
+3. `docs/tv/PROGRESS.md`: update the task's status row, and add a dated entry after the latest one in the same form as the others:
+
+   ```
+   ### [YYYY-MM-DD] Milestone M19 (Task `M19.6`): <title> — Done
+   * **Status**: ✅ Done, on `<branch>`. <which devices were used, or "No device was used.">
+   * **Files Changed**: …
+   * **<what changed and why>**: …
+   * **Verification**: the checks and device runs, with their results.
+   * **Next**: …
+   ```
+4. Re-read the diff for the privacy rule: placeholders for devices, repository-relative paths, no addresses or serials.
+5. One commit with the work and both docs: `fix(tv): …` (or `feat`, `test`, `docs`, `ci`), the task ID and the why in the body.
+6. Don't push or open a pull request. Tell the user the branch is ready, what to check on `<physical-tv>`, and anything left for them to decide.
