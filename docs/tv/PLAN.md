@@ -1313,7 +1313,7 @@
       * Subtitles also change only on these ticks, up to 250 ms × speed late.
       * Fix: send positions every 100 ms or less while playing, interpolate them in Dart, or feed every bucket since the last position.
     **Done when**: a test with the bridge's ticks shows no 100 ms bucket skipped at 1×, 2× and 3×, and on `<physical-tv>` the danmaku shown over a minute of a busy video match its list.
-    * **Result** (2026-11-28; `PROGRESS.md`): done, and checked on `<physical-tv>` at 1080P+. Over the 1× minute of a video with 4,814 danmaku, 659 of 659 buckets were fed, and 10,638 of 10,638 over all the runs at 1×, 2× and in the 3× hold, with no gap or repeat. Positions came every 101 ms (median), and seeks fed nothing across them.
+    * **Result** (2026-11-28; `PROGRESS.md`): done, and checked on `<physical-tv>` at 1080P+. Over the 1× minute of a video with 4,814 danmaku, 659 of 659 buckets were fed, and 10,638 of 10,638 over all the runs at 1×, 2× and in the 3× hold, with no gap or repeat. Positions came every 101 ms (median), and seeks fed nothing across them. Landed on `main` by [PR 50](https://github.com/liweichen6/PiliPlus-LemonTeaV/pull/50) on 2026-11-28 (merge `ec443cab9`).
       * Danmaku: a hook in upstream's feeder asks `TvExoPlayer.danmakuSkipped` for the buckets a tick stepped over and feeds them first, up to 1 s at a time. A longer jump is a seek, which mpv skips too.
       * Subtitles: the bridge sends positions every 100 ms (it was 250 ms), so a cue shows at most about 100 ms late at any speed.
       * Tests: every bucket is fed once over 30 s of the bridge's ticks, late by up to 60 ms, at 1×, 2× and 3×, on 100 ms and 250 ms ticks. Upstream's feeder alone misses some in each case, and more than half on 250 ms ticks at 1×.

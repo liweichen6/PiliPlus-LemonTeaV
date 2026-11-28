@@ -3022,7 +3022,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Next**: the user orders M19's tasks. `M19.6` was proposed first, and `PLAN.md` suggests an order for the review's tasks.
 
 ### [2026-11-28] Milestone M19 (Task `M19.10`): Danmaku and Subtitles Between Position Ticks — Done
-* **Status**: ✅ Done, on `claude/project-thread-8wjy7q` ([PR 50](https://github.com/liweichen6/PiliPlus-LemonTeaV/pull/50)). Checked on `<physical-tv>` (below).
+* **Status**: ✅ Done. Landed on `main` by [PR 50](https://github.com/liweichen6/PiliPlus-LemonTeaV/pull/50) on 2026-11-28 (merge `ec443cab9`), which the user merged. Checked on `<physical-tv>` (below).
 * **Asked** (the user, 2026-11-28): start M19. The user picked `M19.10` first, the review's suggestion; the order of the other tasks is still theirs.
 * **Files Changed**: `lib/tv/tv_exo_player.dart`, `lib/pages/danmaku/view.dart` (a hook), `TvExoPlayer.kt`, `test/tv_exo_player_test.dart`, `test/tv_exo_hooks_test.dart`, `.github/workflows/tv-checks.yml`, `docs/tv/ARCHITECTURE.md`, `PLAN.md`.
 * **The problem** (`F2`): upstream's feeder (`videoPositionListen` in `lib/pages/danmaku/view.dart`) rounds each position down to 100 ms and adds only that bucket's danmaku. mpv's position came every frame, so no bucket was missed. The bridge sent one every 250 ms, so at 1× six buckets of ten were never added, and more at 2× and in the 3× hold. Subtitles changed only on those ticks too.
