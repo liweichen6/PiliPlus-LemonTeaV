@@ -88,7 +88,7 @@ Download the APK matching your device's CPU architecture from [Releases](../../r
 
 ## Automated Upstream Sync & Updates
 
-This repository syncs weekly (every Saturday at `16:16 UTC`) with [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus) (which tracks [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)) via GitHub Actions, automatically applying the TV patch pipeline and publishing new release APKs when upstream changes land.
+This repository follows [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus) (which tracks [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)). The weekly sync on GitHub Actions (every Saturday at `16:16 UTC`) is paused since 2026-11-19, until the fork settles which upstream to follow; meanwhile upstream changes come in by hand, and releases are published by hand from `main`, each after the TV checks pass.
 
 - Release versions follow the format `2.1.6.2-fork.5720` (`<upstream_version>-fork.<commit_count>`).
 - In-app update checks (**Settings → About → Check for Updates**) point directly to `liweichen6/PiliPlus-LemonTeaV`.
@@ -97,13 +97,13 @@ This repository syncs weekly (every Saturday at `16:16 UTC`) with [`lemonteaau/P
 
 ## TV Architecture & Developer Documentation (`docs/tv/`)
 
-All Android TV functionality is isolated into a **Three-Tier Decoupled TV Control Layer** (`lib/tv/*`, build-time patches in `lib/scripts/tv_*.patch`, and `< 20 lines` of upstream hooks). Full documentation is available in `docs/tv/`:
+All Android TV functionality is isolated into a **Three-Tier Decoupled TV Control Layer** (`lib/tv/*`, build-time patches in `lib/scripts/tv_*.patch`, and small hooks in about 16 upstream files). Full documentation is available in `docs/tv/`:
 
 | Document | Description |
 | :--- | :--- |
 | [**docs/tv/README.en.md**](docs/tv/README.en.md) ([中文](docs/tv/README.md)) | **TV module overview, upstream sync guide (GitHub Actions & local CLI), local APK build guide, and signing setup** |
 | [**docs/tv/ARCHITECTURE.md**](docs/tv/ARCHITECTURE.md) | **Three-Tier Decoupled TV Control Layer specification**, performance & hardening mechanisms (`F1`–`F9`, `M6`–`M13`), ExoPlayer on TV (§2.16), and 27 preserved TV invariants (`C1`–`C23`, `C25`–`C28`) |
-| [**docs/tv/REVIEW.md**](docs/tv/REVIEW.md) | **Comprehensive Android TV layer review**: file-by-file engineering audit, technical observations (`R1`–`R7`), and upstream merge risk matrix |
+| [**docs/tv/REVIEW.md**](docs/tv/REVIEW.md) | **Comprehensive Android TV layer review**: file-by-file engineering audit, technical observations (`R1`–`R41`), and upstream merge risk matrix |
 | [**docs/tv/PLAN.md**](docs/tv/PLAN.md) | Complete milestone, epic, and task roadmap across Phase 1 (Foundation), Phase 2 (Optimization), and Phase 3 (Remediation) |
 | [**docs/tv/PROGRESS.md**](docs/tv/PROGRESS.md) | Task-by-task changelog, performance benchmark tables, and dual-device verification logs |
 | [**docs/thread-ripper.md**](docs/thread-ripper.md) | Architecture and adaptive concurrency design of the Bilibili-thread-ripper (BTR) engine |

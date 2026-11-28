@@ -1,6 +1,7 @@
 # Way C: A Private Fork of MyTVB
 
 > **Status** (2026-11-14): a comparison entry, added at the user's request. The user chose [Way A](./WAY_A_PLAN.md) for now; this way is looked at again after Way A's planning is done. Nothing here is built.
+> **Parked** (2026-11-15): the user moved this folder aside; it's for much later. [`PLAN.md`](../PLAN.md) doesn't include it, and nothing here starts until the user brings it back (see [`REARCHITECTURE.md`](./REARCHITECTURE.md)).
 > **Beside this file**: [`REARCHITECTURE.md`](./REARCHITECTURE.md) has the review, the requirements and the comparison. [`WAY_B_PLAN.md`](./WAY_B_PLAN.md) is the ground-up way.
 
 ---

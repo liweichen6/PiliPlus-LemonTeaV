@@ -1,0 +1,90 @@
+# PiliPlus-LemonTeaV
+
+A fork of [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus), the Flutter Bilibili client, that adds an Android TV layer: D-pad focus, a 10-foot player HUD, and Media3 ExoPlayer on the TV's video plane (M17). App ID `com.lemontea.piliplus.tv`, label `PiliPlus TV`. Phones and tablets behave as upstream does. The repository's owner is the app's only user, and they test on a real TV over adb.
+
+Upstream is still `lemonteaau/PiliPlus`; whether to follow `bggRGjQaUbCoE/PiliPlus` instead is open (`M19.2`).
+
+## Rules
+
+The Execution Rules at the top of `docs/tv/PLAN.md` are the source. They win over this file.
+
+1. **Privacy.** No LAN addresses or ports, local absolute paths, `file://` URLs, local usernames, device serials, account names or UIDs in any committed file or commit message. Name devices `<physical-tv>` and `<vm-tv>`, and use repository-relative paths. Logs, bugreports and dumps go in `.scratch/`, never in the repository (`.claude/hooks/privacy_check.sh` blocks a commit that adds a match).
+2. **Never push to `main`.** Every non-Markdown push to `main` publishes a public release, and the in-app updater offers it. Work on one branch per task (`claude/tv-<topic>`, with the milestone when there is one, for example `claude/tv-m19-mpv-settings`) and land it through a pull request with the **TV analyze and tests** check green.
+3. **Hold pushes and pull requests until the user asks.** Commit on the branch, then say it's ready.
+4. **One task at a time, in the plan's order.** The order of a milestone's tasks is the user's. Don't start the next task, or widen the current one, without asking.
+5. **Each task updates `docs/tv/PROGRESS.md`** (its status row and a dated log entry: what changed, how it was checked, design notes) in the same commit as the work.
+6. **Keep upstream files nearly untouched.** See "Fork-only and upstream files" below.
+
+## Fork-only and upstream files
+
+Fork-only, edit freely:
+
+* `lib/tv/` (focus engine, HUD, `TvExo*` player), `lib/scripts/tv_*.patch` and `lib/scripts/material/tv_ink_well.patch`
+* `android/app/src/main/kotlin/com/example/piliplus/Tv*.kt` and their tests in `android/app/src/test/`
+* `test/tv_*.dart`, `tool/tv_*`, `docs/tv/`, `.github/workflows/tv-*.yml`
+* `README.md` and `README.en.md` (kept on upstream merges by `merge=ours` in `.gitattributes`)
+
+Everything else is upstream's, `lib/services/thread_ripper/` included (change it only by the user's decision). About 16 upstream Dart files carry small TV hooks; `.github/workflows/tv-checks.yml` lists them under "Analyze TV code". In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV, and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. `sync-upstream-build.yml` and the other upstream workflows stay identical to upstream and disabled in Actions.
+
+## Toolchain and patches
+
+* Flutter `3.47.9` stable, pinned in `pubspec.yaml` and `.fvmrc`; Dart `>=3.13.0`; Java 17; Android `compileSdk = 37`.
+* The app needs 39 patches to the Flutter SDK and to `material_ui` in the pub cache. They change the SDK, not this repository. Apply them before analyze, test or build, and revert them when done, since other projects share the SDK:
+
+  ```bash
+  flutter pub get
+  ./tool/tv_patch.sh apply     # status | revert
+  ```
+  CI applies the same set with `lib/scripts/patch.ps1 android`. A patch that stops applying after a Flutter bump is a real failure: fix the patch, don't skip it.
+
+## Checks
+
+Run what CI runs: the `flutter analyze` and `flutter test` commands in `.github/workflows/tv-checks.yml`, with the patches applied. The `/tv-checks` skill does this. Copy the file lists from the workflow, not from the READMEs, which lag behind it.
+
+* Analyze uses `--no-pub --no-fatal-infos`: errors and warnings fail, infos don't.
+* Add a new TV test file to both the analyze list and the test list in `tv-checks.yml`.
+* Upstream's `.gitignore` ignores `test*` outside `/test/`, so a new Kotlin test under `android/app/src/test/` needs `git add -f`.
+* The Kotlin tests (`TvExoRulesTest`, `TvExoAudioTest`) run locally only: `cd android && ./gradlew :app:testDebugUnitTest`.
+* Run single tests while fixing (`flutter test --no-pub test/tv_exo_player_test.dart --plain-name '<name>'`), and the whole TV list once before a commit.
+
+## Building for the TV
+
+The dev app installs beside the release one as `PiliPlus TV dev` (`com.lemontea.piliplus.tv.dev`):
+
+```bash
+./tool/tv_patch.sh apply
+ORG_GRADLE_PROJECT_dev=true flutter build apk --release --target-platform android-arm   # android-arm64 for 64-bit devices
+```
+
+Release APKs and signing: `docs/tv/README.en.md` §4–5. Never print, copy or commit `android/key.properties` or a `.jks` keystore.
+
+## Device sessions
+
+Device addresses live in `CLAUDE.local.md` (gitignored), never in the repository. Set `ANDROID_SERIAL`; the tools in `tool/tv_m12/`, `tool/tv_m13/`, `tool/tv_m17/` and `tool/tv_codecs.sh` read it.
+
+* `<vm-tv>`: signed out, 1080p and below.
+* `<physical-tv>`: the user's own TV and account. Turn on 无痕模式 so nothing reaches their watch history.
+* **Ask first** before anything above 1080p (video or live), the first 4K60 run of a session, memory-pressure runs, a reboot, or anything else that can shut the TV down. Run those through `tool/tv_m17/run.sh`, whose guard stops the dev app if video leaves the video plane, and check the decoder logs `hwRender:1, gdec:0` first.
+* `./tool/tv_m17/health.sh quick` tells whether the TV's media service still answers. If it hangs (`M19.6`), stop and tell the user: only a TV restart clears it, and that's theirs to do.
+* Logs and run folders (`M12_RUNS`) go in `.scratch/` or outside the repository.
+
+## The plan and the log
+
+`docs/tv/PLAN.md` (about 330 KB) and `docs/tv/PROGRESS.md` (about 500 KB) are too big to read whole. Read the Roadmap table near the top of `PLAN.md`, then grep for the task ID (`M19.4`) and read that section. In `PROGRESS.md`, read the status table and the latest dated entries for the milestone.
+
+* Other docs in `docs/tv/`: `ARCHITECTURE.md` (design and the invariants `C1`–`C28`; `C24` was the retired variant's), `REVIEW.md` (findings `R1`–`R41`), `PLAYBACK_PARAMETERS.md` (ExoPlayer's buffer and retry defaults), and studies of finished milestones (`M12_CRASH_DEBUG.md`, `M13_BASELINE.md`, `M17_MEDIA3_STUDY.md`).
+* `docs/tv/rearchitecture/` is parked by the user. Don't act on it unless asked.
+* `variant/4k-passthrough` is retired (`archive/4k-passthrough`, `docs/tv/4K_VARIANT.md`). Nothing new goes on it.
+* How the docs are written: plain short sentences, absolute dates (`2026-11-19`), "the user" for the owner, task and finding IDs in backticks, and app labels in Chinese as the app shows them (`播放器设置`, `解码能力`). When a decision is the user's, the doc says so.
+
+## Commits
+
+* Subjects as in the history: `fix(tv): …`, `feat(tv): …`, `docs(tv): …`, `test(tv): …`, `ci(tv): …`. Say what changes for the user, in the app's own words where it helps (`fix(tv): 改用侧边栏 shows the sidebar again`).
+* A body says why, and names the task ID.
+* One logical task per commit, with its `PROGRESS.md` update.
+
+## Local files
+
+`CLAUDE.local.md` (personal notes; template in `.claude/CLAUDE.local.example.md`), `.claude/settings.local.json`, `.claude/worktrees/` and `.scratch/` are gitignored. Don't commit them or quote them in committed files.
+
+`.claude/` also holds the shared setup: `settings.json` (permissions and the privacy hook), and the skills `/tv-checks` (CI's checks, locally) and `/tv-task` (one plan task, start to finish). `.worktreeinclude` copies `android/key.properties` into new worktrees, so their dev builds keep the dev app's signature.

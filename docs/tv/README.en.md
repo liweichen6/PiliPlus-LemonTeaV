@@ -8,7 +8,7 @@ This directory (`docs/tv/`) contains the architectural specification, milestone/
 
 ## 1. Design Goals
 
-1. **Near-Zero Upstream Merge Conflicts**: Keep upstream modifications to an absolute minimum (**only 5 Dart files in `lib/`, `< 20 lines` total**) so automated weekly merges from `lemonteaau/PiliPlus` run cleanly without manual conflict resolution.
+1. **Near-Zero Upstream Merge Conflicts**: Keep upstream modifications to an absolute minimum (since M17, about 16 upstream Dart files in `lib/` carry small hooks, about 110 lines in all) so automated weekly merges from `lemonteaau/PiliPlus` run cleanly without manual conflict resolution.
 2. **10-Foot D-Pad First Experience**: Provide spatial 2D directional focus traversal (`TvFocusTraversalPolicy`), zero-rebuild focus ring rendering (`ValueNotifier<Rect?>` + `RepaintBoundary` + `CustomPaint`), automatic scroll-into-view (`cacheExtent` pre-rendering), kept-alive offscreen `PageView`/`TabBarView` focus isolation, multi-layer `MiniScaffold` inline sheet focus isolation & LIFO promotion/restoration (`评论详情` / `对话列表` / `选集` / `AI总结`), a unified focus-layer stack that moves D-pad focus into popup menus and overlay dialogs outside the `Navigator` (such as the `SmartDialog` update dialog), keeps the page behind them unreachable, and restores the trigger on close, pinned/floating sliver header dual-coordinate scrolling and D-pad exits, embedded comment action stepping, closed-loop escape from scrollable dialogs/popups/lists, and a dedicated 10-foot TV Player HUD (`TvPlayerHud`) with progressive virtual seek and Hold-Select `3.0x` temporary speed.
 3. **Framework-Level Widget Adaptation (`patch.ps1` / `tool/tv_patch.sh`)**: Fix Flutter/Material D-pad limitations (`GestureDetector` lacking focus, `RadioGroup` trapping arrow keys, `InkResponse` missing keyboard activation for `onTapDown`/`onTapUp` hold-to-triple-like and coordinate menus, plus respecting `enabled && canRequestFocus` in directional mode) at the build-time patch layer rather than editing 40+ upstream business pages.
 4. **Universal APK & Side-by-Side Coexistence**:
@@ -23,14 +23,16 @@ This directory (`docs/tv/`) contains the architectural specification, milestone/
 | Document | Purpose |
 | :--- | :--- |
 | [**README.en.md**](./README.en.md) ([中文](./README.md)) | Overview, package identity, upstream sync guide, local APK build guide, and CI/CD signing setup. |
-| [**ARCHITECTURE.md**](./ARCHITECTURE.md) | Deep dive into the Three-Tier Decoupled TV Control Layer (`lib/tv/*`, `lib/scripts/tv_*.patch`, `TvBridge.kt`), optimization & hardening mechanisms (`F1`–`F9`, `M6`–`M10`), and 23 capability invariants (`C1`–`C23`). |
-| [**4K_VARIANT.md**](./4K_VARIANT.md) | The video plane variant, on `variant/4k-passthrough` (retired 2026-11-19; its last commit is tagged `archive/4k-passthrough`): what differs from `main`, its device check, how to build it, and how to bring it back if needed. |
+| [**ARCHITECTURE.md**](./ARCHITECTURE.md) | Deep dive into the Three-Tier Decoupled TV Control Layer (`lib/tv/*`, `lib/scripts/tv_*.patch`, `TvBridge.kt`), optimization & hardening mechanisms (`F1`–`F9`, `M6`–`M10`), and 27 capability invariants (`C1`–`C23`, `C25`–`C28`; `C24` was the retired variant's). |
+| [**4K_VARIANT.md**](./4K_VARIANT.md) | The video plane variant (retired 2026-11-19; its branch `variant/4k-passthrough` was deleted on 2026-11-28, and its last commit is tagged `archive/4k-passthrough`): what differs from `main`, its device check, how to build it, and how to bring it back if needed. |
 | [**PLAYBACK_PARAMETERS.md**](./PLAYBACK_PARAMETERS.md) | ExoPlayer's (Media3's) buffer, retries and live start on TV, with its 4K60 numbers beside mpv's; and every mpv option tried on the video plane, with results, and which ones became settings. |
 | [**M13_BASELINE.md**](./M13_BASELINE.md) | M13.0: how to time a D-pad step, the run list, the time budget, and the focus bug inventory. |
 | [**M17_MEDIA3_STUDY.md**](./M17_MEDIA3_STUDY.md) | M17's study before its spike: what four PiliPlus forks do with Media3, which pieces to adapt and which to leave, and a TV checklist. |
-| [**REVIEW.md**](./REVIEW.md) | **Comprehensive Android TV Layer Code & Architecture Review**: file-by-file engineering audit, technical observations (`R1`–`R20`), and upstream sync risk matrix. |
+| [**REVIEW.md**](./REVIEW.md) | **Comprehensive Android TV Layer Code & Architecture Review**: file-by-file engineering audit, technical observations (`R1`–`R41`), and upstream sync risk matrix. |
 | [**PLAN.md**](./PLAN.md) | Complete implementation, optimization, and remediation roadmap across **Phase 1–3 → Milestone → Epic → Task**, with verification criteria and privacy rules. |
 | [**PROGRESS.md**](./PROGRESS.md) | Task-by-task execution log, commit hashes, before/after performance benchmarks, and dual-device verification results. |
+| [**rearchitecture/**](./rearchitecture/REARCHITECTURE.md) | An architecture review and three ways forward (2026-11-14). Parked by the user since 2026-11-15; not in the plan's order. |
+| [**../thread-ripper.md**](../thread-ripper.md) | The thread ripper (BTR) in this app: how video downloads are split across connections and CDN nodes. |
 
 ---
 
@@ -47,7 +49,7 @@ The workflow [`.github/workflows/tv-sync-build.yml`](../../.github/workflows/tv-
 What the workflow does:
 1. Fetches `https://github.com/lemonteaau/PiliPlus.git` (`main`) and merges it into `main` (`README.md` and `README.en.md` are protected via `merge=ours` in [`.gitattributes`](../../.gitattributes)).
 2. Computes `version_code = $(git rev-list --count HEAD)` and tags `v<upstream_version>-fork.<version_code>`.
-3. Applies all 38 SDK, pub-cache, and TV patches via [`lib/scripts/patch.ps1 android`](../../lib/scripts/patch.ps1).
+3. Applies the SDK, pub-cache, and TV patches via [`lib/scripts/patch.ps1 android`](../../lib/scripts/patch.ps1).
 4. Signs and builds split-ABI Android release APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`).
 5. Runs the TV checks (below) on the same commit, alongside the build.
 6. Publishes a GitHub Release on `liweichen6/PiliPlus-LemonTeaV` only if both the build and the TV checks passed. A red check means no APK and no release; the version tag from step 2 may already exist and is moved by the next run.
@@ -66,12 +68,12 @@ It tags `main`'s head `v<pubspec version>-fork.<commit count>` (the same numbers
 ### TV Checks (`tv-checks.yml`)
 [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) runs on every pull request into `main` and before every release:
 1. Applies all patches with `lib/scripts/patch.ps1 android` (a patch that no longer applies after a Flutter bump fails here).
-2. `flutter analyze --no-pub --no-fatal-infos` on `lib/tv`, the upstream files that hook into it (`lib/main.dart`, `lib/pages/video/widgets/player_focus.dart`, `lib/utils/connectivity_utils.dart`) and the TV tests. Errors and warnings fail the check; infos don't, so an upstream lint info in a hook file cannot block a release.
-3. `flutter test --no-pub test/tv_navigation_test.dart test/tv_player_hud_test.dart test/tv_paths_test.dart`.
+2. `flutter analyze --no-pub --no-fatal-infos` on `lib/tv`, the upstream files that hook into it and the TV tests. The workflow's "Analyze TV code" step has the current list. Errors and warnings fail the check; infos don't, so an upstream lint info in a hook file cannot block a release.
+3. `flutter test --no-pub` on the TV tests listed in its "Run TV tests" step.
 
 > **Repository setting (owner)**: in GitHub → **Settings** → **Branches**, protect `main` and require the status check **TV analyze and tests**, so a pull request cannot merge while it is red.
 
-### Option B: Syncing Upstream Locally via CLI
+### Option C: Syncing Upstream Locally via CLI
 Always revert local SDK/package patches before pulling or merging so your working tree is clean:
 
 ```bash
@@ -88,9 +90,8 @@ git merge --no-edit upstream/main
 
 # 4. Re-apply patches and verify static analysis & TV automated tests
 ./tool/tv_patch.sh apply
-# (the same commands as tv-checks.yml)
-flutter analyze --no-pub --no-fatal-infos lib/tv lib/main.dart lib/pages/video/widgets/player_focus.dart lib/utils/connectivity_utils.dart test/tv_navigation_test.dart test/tv_player_hud_test.dart test/tv_paths_test.dart test/tv_path_harness.dart
-flutter test --no-pub test/tv_navigation_test.dart test/tv_player_hud_test.dart test/tv_paths_test.dart
+# Then run the commands of tv-checks.yml's "Analyze TV code" and "Run TV tests" steps,
+# copied from the workflow so the file lists are current
 
 # 5. Revert patches before committing or pushing
 ./tool/tv_patch.sh revert
@@ -110,10 +111,10 @@ git push origin HEAD:sync/upstream
 ### Step-by-Step Build Commands
 
 ```bash
-# 1. Apply all 38 Flutter SDK, pub-cache, and local material_ui patches
+# 1. Apply all 39 Flutter SDK and pub-cache material_ui patches
 ./tool/tv_patch.sh apply
 
-# 2. Verify patch status (all 38 patches should report [APPLIED])
+# 2. Verify patch status (all 39 patches should report [APPLIED])
 ./tool/tv_patch.sh status
 
 # 3. Compute build metadata (matches CI's lib/scripts/build.ps1)

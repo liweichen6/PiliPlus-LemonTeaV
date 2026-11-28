@@ -8,7 +8,7 @@
 
 ## 1. 核心设计目标
 
-1. **近零上游合并冲突（Near-Zero Merge Conflicts）**：将上游业务代码改动压缩到极致（**仅触碰 `lib/` 下 5 个文件，共计 `< 20 行`挂载代码**），确保每周自动合并 `lemonteaau/PiliPlus` 时无需人工处理冲突。
+1. **近零上游合并冲突（Near-Zero Merge Conflicts）**：将上游业务代码改动压缩到极致（**M17 起，`lib/` 下约 16 个上游 Dart 文件带有少量挂载代码，合计约 110 行**），确保每周自动合并 `lemonteaau/PiliPlus` 时无需人工处理冲突。
 2. **原生级 10 英尺遥控器交互（D-Pad First Experience）**：提供 2D 空间方向键焦点寻路引擎（`TvFocusTraversalPolicy`）、零重建（Zero-Rebuild）独立重绘焦点高亮框（`ValueNotifier<Rect?>` + `RepaintBoundary` + `CustomPaint`）、离屏预渲染平滑滚动（`cacheExtent`）、保活离屏页面焦点隔离（`PageView`/`TabBarView`）、`MiniScaffold` 多层内嵌面板焦点隔离与自动晋升/还原（`评论详情` / `对话列表` / `选集` / `AI总结`）、弹窗菜单与 `SmartDialog` 覆盖层对话框（如「发现新版本」更新弹窗）的统一焦点层（打开时焦点进入、背后页面不可达、关闭后还原）、吸顶/浮动 Sliver 标题双坐标空间滚动与退出、嵌入式评论操作步进、弹窗/菜单/列表边界闭环跳出，以及支持长按确认键 `3.0x` 倍速与虚拟进度快进的 10 英尺电视播控 HUD（`TvPlayerHud`）。
 3. **框架层补丁适配（`patch.ps1` / `tool/tv_patch.sh`）**：通过构建期补丁解决 Flutter/Material 在电视端的焦点限制（`GestureDetector` 不可聚焦、`RadioGroup` 吞噬上下方向键、`InkResponse` 缺少键盘长按三连/坐标菜单触发及 `NavigationMode.directional` 下忽略 `enabled && canRequestFocus` 的缺陷），无需侵入修改 40+ 个上游业务页面。
 4. **通用安装包与多版本并存（Universal APK & Side-by-Side Coexistence）**：
@@ -23,14 +23,16 @@
 | 文档 | 内容说明 |
 | :--- | :--- |
 | [**README.md**](./README.md)（[English](./README.en.md)） | TV 模块总览、包名与多版本并存说明、上游同步指南、本地 APK 构建指南与签名配置说明。 |
-| [**ARCHITECTURE.md**](./ARCHITECTURE.md) | **三层解耦 TV 控制层架构规范**（`lib/tv/*`、`lib/scripts/tv_*.patch`、`TvBridge.kt`）、核心性能与健壮性机制（`F1`–`F9`、`M6`–`M10`）与 23 项 TV 功能不变量（`C1`–`C23`）。 |
-| [**4K_VARIANT.md**](./4K_VARIANT.md) | 视频直通版本（`variant/4k-passthrough` 分支，2026-11-19 已退役，最后一个提交打了标签 `archive/4k-passthrough`）：与 `main` 的区别、设备检查、构建方法，以及如需恢复该怎么做。 |
+| [**ARCHITECTURE.md**](./ARCHITECTURE.md) | **三层解耦 TV 控制层架构规范**（`lib/tv/*`、`lib/scripts/tv_*.patch`、`TvBridge.kt`）、核心性能与健壮性机制（`F1`–`F9`、`M6`–`M10`）与 27 项 TV 功能不变量（`C1`–`C23`、`C25`–`C28`；`C24` 属于已退役的直通版本）。 |
+| [**4K_VARIANT.md**](./4K_VARIANT.md) | 视频直通版本（2026-11-19 已退役；`variant/4k-passthrough` 分支已于 2026-11-28 删除，最后一个提交保留在标签 `archive/4k-passthrough`）：与 `main` 的区别、设备检查、构建方法，以及如需恢复该怎么做。 |
 | [**PLAYBACK_PARAMETERS.md**](./PLAYBACK_PARAMETERS.md) | 电视端 ExoPlayer（Media3）的缓冲、重试与直播起播等参数及其 4K60 数据，以及视频直通路径上测试过的全部 mpv 参数、结果和哪些做成了设置。 |
 | [**M13_BASELINE.md**](./M13_BASELINE.md) | M13.0：测量 D-pad 每一步耗时的方法、测试清单、时间预算和焦点问题清单。 |
 | [**M17_MEDIA3_STUDY.md**](./M17_MEDIA3_STUDY.md) | M17 在上机试验之前的调研：四个 PiliPlus 分支如何使用 Media3、哪些实现可以借鉴、哪些不采用，以及一份 TV 检查清单。 |
-| [**REVIEW.md**](./REVIEW.md) | **TV 控制层全面代码与架构审查报告**：模块逐文件深度评估、边界条件与代码卫生审查结论（`R1`–`R20`）及上游合并风险矩阵。 |
+| [**REVIEW.md**](./REVIEW.md) | **TV 控制层全面代码与架构审查报告**：模块逐文件深度评估、边界条件与代码卫生审查结论（`R1`–`R41`）及上游合并风险矩阵。 |
 | [**PLAN.md**](./PLAN.md) | 按 **阶段（Phase 1–3）→ 里程碑（Milestone）→ 史诗（Epic）→ 任务（Task）** 组织的完整实施、优化与回归修复路线图。 |
 | [**PROGRESS.md**](./PROGRESS.md) | 任务级执行日志、提交哈希、优化前后性能基准对比与真机/模拟器双端验证记录。 |
+| [**rearchitecture/**](./rearchitecture/REARCHITECTURE.md) | 架构审查与三条后续路线（2026-11-14）。用户已于 2026-11-15 将其搁置，不在计划顺序之内。 |
+| [**../thread-ripper.md**](../thread-ripper.md) | 本应用中的线程撕裂者（BTR）：视频下载如何拆分到多条连接与多个 CDN 节点。 |
 
 ---
 
@@ -47,7 +49,7 @@
 工作流执行步骤：
 1. 拉取 `https://github.com/lemonteaau/PiliPlus.git`（`main` 分支）并合并入本仓库 `main`（通过 [`.gitattributes`](../../.gitattributes) 中的 `merge=ours` 策略自动保留本仓库的 `README.md` 与 `README.en.md`）。
 2. 计算提交计数 `version_code = $(git rev-list --count HEAD)`，生成版本标签 `v<upstream_version>-fork.<version_code>`。
-3. 执行 [`lib/scripts/patch.ps1 android`](../../lib/scripts/patch.ps1) 应用全部 38 个 Flutter SDK、pub-cache 及 TV 框架补丁。
+3. 执行 [`lib/scripts/patch.ps1 android`](../../lib/scripts/patch.ps1) 应用 Flutter SDK、pub-cache 及 TV 框架补丁。
 4. 使用签名密钥构建分架构 Release APK（`arm64-v8a`、`armeabi-v7a`、`x86_64`）。
 5. 与构建并行，对同一提交运行 TV 检查（见下文）。
 6. 仅当构建与 TV 检查都通过时，才发布至本仓库 GitHub Releases。检查失败时不会发布 APK，也不会创建 Release；第 2 步的版本标签可能已经存在，下一次运行会移动它。
@@ -66,12 +68,12 @@ gh workflow run tv-release.yml --ref main
 ### TV 检查（`tv-checks.yml`）
 [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 会在每个合并到 `main` 的 Pull Request 上以及每次发布前运行：
 1. 通过 `lib/scripts/patch.ps1 android` 应用全部补丁（Flutter 升级后补丁无法应用时，这一步就会失败）。
-2. 对 `lib/tv`、接入 TV 层的上游文件（`lib/main.dart`、`lib/pages/video/widgets/player_focus.dart`、`lib/utils/connectivity_utils.dart`）以及 TV 测试执行 `flutter analyze --no-pub --no-fatal-infos`。error 与 warning 会使检查失败；info 不会，因此上游文件中的 lint 提示不会阻止发布。
-3. `flutter test --no-pub test/tv_navigation_test.dart test/tv_player_hud_test.dart test/tv_paths_test.dart`。
+2. 对 `lib/tv`、接入 TV 层的上游文件以及 TV 测试执行 `flutter analyze --no-pub --no-fatal-infos`，当前的文件列表以工作流中 “Analyze TV code” 一步为准。error 与 warning 会使检查失败；info 不会，因此上游文件中的 lint 提示不会阻止发布。
+3. 对工作流 “Run TV tests” 一步列出的 TV 测试执行 `flutter test --no-pub`。
 
 > **仓库设置（仓库所有者操作）**：在 GitHub → **Settings** → **Branches** 中保护 `main` 分支，并将状态检查 **TV analyze and tests** 设为必需，使检查未通过的 Pull Request 无法合并。
 
-### 方式 B：在本地通过命令行同步上游
+### 方式 C：在本地通过命令行同步上游
 在拉取或合并上游前，**请务必先还原本地 SDK 与依赖包补丁**，保持工作区干净：
 
 ```bash
@@ -88,9 +90,8 @@ git merge --no-edit upstream/main
 
 # 4. 重新应用补丁，执行静态分析与 TV 自动化测试验证兼容性
 ./tool/tv_patch.sh apply
-# （与 tv-checks.yml 中的命令相同）
-flutter analyze --no-pub --no-fatal-infos lib/tv lib/main.dart lib/pages/video/widgets/player_focus.dart lib/utils/connectivity_utils.dart test/tv_navigation_test.dart test/tv_player_hud_test.dart test/tv_paths_test.dart test/tv_path_harness.dart
-flutter test --no-pub test/tv_navigation_test.dart test/tv_player_hud_test.dart test/tv_paths_test.dart
+# 然后执行 tv-checks.yml 中 “Analyze TV code” 与 “Run TV tests” 两步的命令，
+# 从工作流中复制，文件列表才是最新的
 
 # 5. 提交或推送前还原补丁，确保 SDK 与工作区干净
 ./tool/tv_patch.sh revert
@@ -110,10 +111,10 @@ git push origin HEAD:sync/upstream
 ### 构建步骤
 
 ```bash
-# 1. 应用全部 38 个 Flutter SDK、pub-cache 及本地 material_ui 补丁
+# 1. 应用全部 39 个 Flutter SDK 及 pub-cache material_ui 补丁
 ./tool/tv_patch.sh apply
 
-# 2. 检查补丁状态（全部 38 项均应显示 [APPLIED]）
+# 2. 检查补丁状态（全部 39 项均应显示 [APPLIED]）
 ./tool/tv_patch.sh status
 
 # 3. 计算构建元信息（与 CI 中的 lib/scripts/build.ps1 保持一致）

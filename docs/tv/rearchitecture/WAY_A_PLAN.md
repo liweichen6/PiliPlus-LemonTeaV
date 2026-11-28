@@ -1,6 +1,7 @@
 # Way A: A New TV Architecture on Upstream PiliPlus
 
 > **Status** (2026-11-14): chosen by the user "for now", and its decisions are settled (§9). This file is the plan; nothing in it is built and no task has started.
+> **Parked** (2026-11-15): the user moved this folder aside; it's for much later. [`PLAN.md`](../PLAN.md) doesn't include it, and nothing here starts until the user brings it back (see [`REARCHITECTURE.md`](./REARCHITECTURE.md)).
 > **Roles**: Claude Fable plans, reviews and runs the gates. Claude Opus executes, one task per session (§10).
 > **Beside this file**: [`REARCHITECTURE.md`](./REARCHITECTURE.md) has the review and the comparison of the three ways. [`WAY_B_PLAN.md`](./WAY_B_PLAN.md) and [`WAY_C_PLAN.md`](./WAY_C_PLAN.md) hold the other two, as outlines.
 > **Rules**: the Execution Rules of [`PLAN.md`](../PLAN.md) hold, privacy included, except where §9 changes one.

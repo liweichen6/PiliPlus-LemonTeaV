@@ -88,7 +88,7 @@
 
 ## 自动跟进上游更新
 
-本仓库通过 GitHub Actions 每周（周六 `16:16 UTC`）自动同步 [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus)（上游同时同步自 [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)），在无侵入合并上游新功能的同时自动应用 TV 补丁并构建发布新版 APK。
+本仓库跟进 [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus)（上游同时同步自 [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)）。GitHub Actions 的每周自动同步（周六 `16:16 UTC`）自 2026-11-19 起暂停，直到确定跟进哪个上游；在此期间上游更新改为手动合并，新版 APK 也从 `main` 手动发布，每次都需先通过 TV 检查。
 
 - 版本号格式为 `2.1.6.2-fork.5720`（前半部分为上游版本号，末尾数字为提交计数 `versionCode`）。
 - 应用内「设置 → 关于 → 检查更新」直接指向本仓库（`liweichen6/PiliPlus-LemonTeaV`），更新不会丢失 TV 控制层。
@@ -103,7 +103,7 @@
 | :--- | :--- |
 | [**docs/tv/README.md**](docs/tv/README.md)（[English](docs/tv/README.en.md)） | **TV 模块总览、上游同步指南（GitHub Actions 与本地命令）、本地 APK 构建指南与签名配置说明** |
 | [**docs/tv/ARCHITECTURE.md**](docs/tv/ARCHITECTURE.md) | **三层解耦 TV 控制层架构规范**、核心性能与健壮性机制（`F1`–`F9`、`M6`–`M13`）、电视端 ExoPlayer（§2.16）与 27 项 TV 功能不变量（`C1`–`C23`、`C25`–`C28`） |
-| [**docs/tv/REVIEW.md**](docs/tv/REVIEW.md) | **TV 控制层全面代码与架构审查报告**：逐文件工程审计、边界细节（`R1`–`R7`）与上游合并风险评估 |
+| [**docs/tv/REVIEW.md**](docs/tv/REVIEW.md) | **TV 控制层全面代码与架构审查报告**：逐文件工程审计、边界细节（`R1`–`R41`）与上游合并风险评估 |
 | [**docs/tv/PLAN.md**](docs/tv/PLAN.md) | 完整实施与演进路线图（Phase 1 基础移植、Phase 2 深度优化 & Phase 3 回归修复） |
 | [**docs/tv/PROGRESS.md**](docs/tv/PROGRESS.md) | 任务级演进日志、性能基准测试对比与真机/模拟器双端验证记录 |
 | [**docs/thread-ripper.md**](docs/thread-ripper.md) | B站线程撕裂者（BTR）多线程加速模块架构与自适应并发设计说明 |
