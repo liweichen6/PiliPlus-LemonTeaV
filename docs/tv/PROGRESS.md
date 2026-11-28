@@ -162,7 +162,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
 | **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | ⏳ Planned (from the 2026-11-23 review; with `M19.4`) | `lib/tv/tv_exo_player.dart`, `lib/tv/tv_hud_exo.dart`; `lib/pages/video/controller.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | ✅ Done 2026-11-28 (from the 2026-11-23 review; first, the user's pick; checked on `<physical-tv>`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart`; `lib/pages/danmaku/view.dart` (a hook) |
-| **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
+| **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | 🔄 In Progress 2026-11-28 (from the 2026-11-23 review; in code with tests, the check on `<physical-tv>` next) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.12` | Focus Engine and SDK Patches | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_layers.dart`, `lib/scripts/tv_gesture_detector.patch`, both `tv_ink_well.patch` files, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.13` | Live Rooms and Plain-HTTP Streams | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_exo_player.dart`, the WebView's composition on TV, `network_security_config.xml` |
 | **M19: After M17: Fixes Before M18** | — | `M19.14` | Quality Checks and Labels | ⏳ Planned (from the 2026-11-23 review; `R39`'s audio half) | `lib/tv/tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_support.dart`, `TvExoPlayer.kt` |
@@ -3056,3 +3056,34 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Afterwards**: 1×, `无痕模式` off (it ended with the process), no setting changed, the dev app force-stopped, the TV asleep, and adb disconnected with its server stopped. The SDK patches are reverted on the Mac, and its worktree is removed. `PiliPlus TV dev` on the TV is still the instrumented build, until the next dev build replaces it.
   * **Found on the way**: the user's clone has no `android/key.properties`. `PiliPlus TV dev` is signed with the Mac's debug key, so a worktree's dev build installs over it with nothing copied. The Gradle wrapper (`gradlew`, `gradle-wrapper.jar`) isn't tracked, so a worktree needs both copied in from the main checkout for the Kotlin tests.
 * **Next**: the next M19 task. The review's suggested order has `M19.11` next.
+
+### [2026-11-28] Milestone M19 (Task `M19.11`): Player HUD — In Progress
+* **Status**: 🔄 In Progress. Every item is in code with tests, and the TV checks pass. The check on `<physical-tv>` is next.
+* **Asked** (the user, 2026-11-28): go on with M19 after `M19.10`, and treat the repository as theirs, asking only for what needs their hands. `M19.11` is the review's next.
+* **Files Changed**: `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`, `tv_navigation.dart`, `lib/main.dart` (a hook), `test/tv_player_hud_test.dart`, `test/tv_navigation_test.dart`, `docs/tv/ARCHITECTURE.md`, `PLAN.md`.
+* **Escape is Back** (`N1`):
+  * Upstream's `_onKeyEvent` in `lib/main.dart` is an early key handler that took every Escape key-down and popped the route itself with `Navigator.pop`. So the HUD never saw Escape, and a route's `PopScope` (the button editor's) was skipped.
+  * A one-line hook at its top returns `ignored` on TV (`TvNavigation.escapeAsBack`). Escape then goes down the focus tree like any key: the HUD hides itself or closes a SuperChat card, and a dialog's `DismissIntent` pops it through `maybePop`, which respects `PopScope`.
+  * An Escape that nothing takes reaches a late key handler that `TvNavigation` adds, once per focus manager. It sends the platform's `popRoute` message, which is what Android's Back sends. So SmartDialog, a route's `PopScope` and the home tab's exit prompt see it as they see Back. Repeats and the release are taken too, so nothing acts on them twice.
+* **The like hold** (`F5`): a 点赞 hold ends without a like when the HUD hides (Back, Menu, a dialog), when another key goes down, and when the pill is disposed mid-hold. The action's end runs once per hold (`tripling` is its guard). Before, upstream's timer finished 三连 and spent coins, and `tripling` stayed set.
+* **Seeks while a video opens** (`F7`): `_seekRelative` keeps its own bound (the player's length, else the page's, else only 0) and calls `seekTo(target)` then `play`. Upstream's `onForwardBackward` clamped to the player's length, which a new media resets to 0, so the seek went to 0:00.
+* **互动视频** (`F11`): Select with the HUD hidden at a branch point opens 选择分支, a list of the choices. A pick does what upstream's button does: `onChangeEpisode(choice, isStein: true)` and `getSteinEdgeInfo(choice.id)`.
+* **Before playback** (`F13`, `V32`): the HUD reads `VideoDetailController.isFileSource`, set at init, instead of the player's, which reads its `late dataSource`. 画质, 音质, 解码格式 and the failure screen's next quality read the page's play URL through `_playUrlOf`, which is `null` until the first one arrives. Before, Menu while a video loaded drew the rows as error boxes.
+* **播放全部** (`F14`): with `isPlayAll`, a single-part entry gets 上一个, 下一个 and 播放列表 (n), bound to upstream's `prevPlay` and `nextPlay`, which follow the list. The list's current entry is found by cid, as upstream's `nextPlay` finds it. A video with parts keeps 上集 and 下集 for its parts, bound to the same two calls.
+* **Smaller**:
+  * The editor scrolls up as well as down while a button is carried (`N5`).
+  * 投币 and 收藏 open through `_openUpstreamPanel`, which now waits until every route opened over the player is gone, so focus comes back after a 完整设置 item that closes its panel and opens another (`N7`).
+  * The title is in an `Obx` and reads the page's `cid`, so it follows the episode and a live room's title that arrives late (`N13`).
+  * Media FF and REW repeat while held. A Back's release that lands outside the HUD no longer swallows the next Back's release: the HUD forgets it on a new press and when it loses focus (`N14`).
+  * Icon-only pills show `dimmed` as labelled ones do. The 点赞 pill takes an air mouse's press and hold, as upstream's button does. The focus label is laid out with `OverlayPortal.overlayChildLayoutBuilder`, so it follows its button and stays 8 dp inside the screen; it's in the overlay only while its button has focus, since it lays out again each frame (`N17`).
+  * Option lists measure the viewport the dialog gives them (a `LayoutBuilder`) before scrolling to the current row. On the TV at 界面缩放 1.0 the dialog leaves less than the 420 dp the list asks for (`N28`).
+* **Verification**:
+  * 18 new tests in `tv_player_hud_test.dart` (`player HUD fixes (M19.11)`) and 4 in `tv_navigation_test.dart` (`Escape as Back (M19.11, N1)`), one or more for each item. The `N5`, `N17` label and `N28` tests were run against the code without their fixes and fail there.
+  * The fakes changed with the code: the player's `isFileSource` throws, as upstream's does before `setDataSource`, so a read anywhere in the HUD fails a test; the page's `data` can be unset; `seekTo` is recorded.
+  * The hook's place in `lib/main.dart` is checked by a test that reads the file.
+  * Escape's `popRoute` arrives through the platform channel, whose handler runs outside the test's fake clock. The tests let it run with `runAsync`.
+  * The TV checks as CI runs them, with all patches applied: analyze has no errors or warnings, and 364 tests pass (342 before, plus 22). No Kotlin changed.
+* **Design notes**:
+  * Escape as Back goes through the platform message, not `Navigator.pop`, so every Back handler sees it in Back's order. `WidgetsBinding.handlePopRoute` would do the same but is for tests only.
+  * Off TV nothing changes: the hook and the late handler both check `TvPlatform.isTv`.
+* **Next**: the check on `<physical-tv>` from the plan's **Done when**. A USB keyboard needs the user's hands, so Escape goes over adb (`KEYCODE_ESCAPE`).

@@ -1426,11 +1426,46 @@ class TvNavigation extends StatefulWidget {
   });
 
   /// Unused. Kept so the `onBack` argument `MyApp._builder` passes in
-  /// `lib/main.dart` still compiles: Escape is handled by that file's early key
-  /// handler, and Back by `PopScope` and the `Navigator`. Remove it together
-  /// with the argument at an upstream-sync window.
+  /// `lib/main.dart` still compiles: Back is handled by `PopScope` and the
+  /// `Navigator`, and Escape as Back ([escapeAsBack]). Remove it together with
+  /// the argument at an upstream-sync window.
   final VoidCallback? onBack;
   final Widget child;
+
+  /// On TV, Escape (a keyboard's, or a remote's that sends it) is Back
+  /// (`M19.11`, `N1`). Upstream's early key handler in `lib/main.dart` took
+  /// every Escape before any `Focus` saw it and popped the route with
+  /// `Navigator.pop`, so the player's HUD never saw it and a route's
+  /// `PopScope` was skipped. Its hook asks this and leaves Escape alone: the
+  /// focus tree sees it first (the HUD, a dialog's dismiss action), and one
+  /// that nothing takes reaches [_escapeAsBack].
+  static bool get escapeAsBack => TvPlatform.isTv;
+
+  /// An Escape that nothing in the focus tree took: what the remote's Back
+  /// does. Its repeats and release are taken too, so nothing else acts on
+  /// them.
+  static KeyEventResult _escapeAsBack(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.escape ||
+        !escapeAsBack ||
+        _TvNavigationState._mounted == null) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) popRoute();
+    return KeyEventResult.handled;
+  }
+
+  /// Sends what Android's Back sends: the platform's `popRoute`. The open
+  /// route's `PopScope`, SmartDialog and the home tab's exit prompt
+  /// (`TvAppExit`) each see it as they see Back.
+  static void popRoute() {
+    ServicesBinding.instance.channelBuffers.push(
+      SystemChannels.navigation.name,
+      SystemChannels.navigation.codec.encodeMethodCall(
+        const MethodCall('popRoute'),
+      ),
+      (_) {},
+    );
+  }
 
   @override
   State<TvNavigation> createState() => _TvNavigationState();
@@ -1498,6 +1533,7 @@ class _TvNavigationState extends State<TvNavigation>
   /// reachable through) its own.
   static _TvNavigationState? _mounted;
   static bool _frameCallbackInstalled = false;
+  static FocusManager? _escapeHandlerOwner;
 
   static void _onPersistentFrame(Duration timeStamp) =>
       _mounted?._onFrame(timeStamp);
@@ -1563,6 +1599,13 @@ class _TvNavigationState extends State<TvNavigation>
     if (!_frameCallbackInstalled) {
       _frameCallbackInstalled = true;
       WidgetsBinding.instance.addPersistentFrameCallback(_onPersistentFrame);
+    }
+    // Once per focus manager (one for the app; tests get a new one each),
+    // as the frame callback is once: it acts only while a TvNavigation is
+    // mounted on a TV.
+    if (!identical(_escapeHandlerOwner, FocusManager.instance)) {
+      _escapeHandlerOwner = FocusManager.instance;
+      FocusManager.instance.addLateKeyEventHandler(TvNavigation._escapeAsBack);
     }
   }
 

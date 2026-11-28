@@ -24,11 +24,16 @@ import 'package:PiliPlus/models_new/live/live_room_play_info/stream.dart'
     as live_stream;
 import 'package:PiliPlus/models_new/live/live_room_play_info/url_info.dart';
 import 'package:PiliPlus/models_new/live/live_superchat/item.dart';
+import 'package:PiliPlus/models_new/media_list/media_list.dart';
 import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/models/video/play/url.dart' as play_url;
 import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
+import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/choice.dart';
+import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/data.dart';
+import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/edges.dart';
+import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/question.dart';
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
@@ -213,6 +218,11 @@ class FakePlPlayerController extends Fake implements PlPlayerController {
     seekTargets.add(target);
   }
 
+  @override
+  Future<void> seekTo(Duration position) async {
+    seekTargets.add(position);
+  }
+
   bool? fullScreenTriggerStatus;
   @override
   Future<void> triggerFullScreen({
@@ -248,8 +258,11 @@ class FakePlPlayerController extends Fake implements PlPlayerController {
   @override
   bool isPipMode = false;
 
+  /// Upstream's reads its `late dataSource`, which only `setDataSource`
+  /// sets; the HUD reads the page's instead (`F13`).
   @override
-  bool isFileSource = false;
+  bool get isFileSource =>
+      throw StateError('PlPlayerController.isFileSource before setDataSource');
 
   @override
   bool showDmChart = true;
@@ -393,29 +406,57 @@ class FakeVideoDetailController extends Fake implements VideoDetailController {
     if (fromReset) reloadCount++;
   }
 
+  /// Upstream's `late data`: `null` stands for before the first play URL,
+  /// when reading it throws (`F13`, `V32`).
+  play_url.PlayUrlModel? playUrl = _defaultPlayUrl();
+
   @override
-  play_url.PlayUrlModel data = play_url.PlayUrlModel.fromJson({
-    'dash': {
-      'duration': 300,
-      'video': [
-        {'id': VideoQuality.high1080.code},
-        {'id': VideoQuality.high720.code},
-      ],
-    },
-    'support_formats': [
-      {
-        'quality': VideoQuality.high1080.code,
-        'new_description': '1080P 高清',
-        'format': 'mp4',
-      },
-      {
-        'quality': VideoQuality.high720.code,
-        'new_description': '720P 高清',
-        'format': 'mp4',
-      },
-    ],
-  });
+  play_url.PlayUrlModel get data =>
+      playUrl ?? (throw StateError('LateInitializationError: data'));
+
+  @override
+  set data(play_url.PlayUrlModel value) => playUrl = value;
+
+  @override
+  EdgeInfoData? steinEdgeInfo;
+
+  @override
+  final RxBool showSteinEdgeInfo = false.obs;
+
+  final List<int?> steinEdges = [];
+  @override
+  Future<void> getSteinEdgeInfo([int? edgeId]) async {
+    steinEdges.add(edgeId);
+  }
+
+  @override
+  bool isPlayAll = false;
+
+  @override
+  final RxList<MediaListItemModel> mediaList = <MediaListItemModel>[].obs;
 }
+
+play_url.PlayUrlModel _defaultPlayUrl() => play_url.PlayUrlModel.fromJson({
+  'dash': {
+    'duration': 300,
+    'video': [
+      {'id': VideoQuality.high1080.code},
+      {'id': VideoQuality.high720.code},
+    ],
+  },
+  'support_formats': [
+    {
+      'quality': VideoQuality.high1080.code,
+      'new_description': '1080P 高清',
+      'format': 'mp4',
+    },
+    {
+      'quality': VideoQuality.high720.code,
+      'new_description': '720P 高清',
+      'format': 'mp4',
+    },
+  ],
+});
 
 class FakeUgcIntroController extends Fake implements UgcIntroController {
   FakeUgcIntroController({required this.videoDetailCtr});
@@ -482,16 +523,28 @@ class FakeUgcIntroController extends Fake implements UgcIntroController {
   @override
   bool isTripling = false;
 
+  int startTripleCount = 0;
   @override
-  void onStartTriple() {}
+  void onStartTriple() {
+    startTripleCount++;
+  }
 
+  /// Each end of a 点赞 hold: `true` for a release, which upstream turns into
+  /// a like; `false` cuts it short with none.
+  final List<bool> cancelTriples = [];
   @override
-  void onCancelTriple([bool isTapUp = false]) {}
+  void onCancelTriple([bool isTapUp = false]) {
+    cancelTriples.add(isTapUp);
+  }
 
   int coinCount = 0;
+
+  /// Upstream's coin flow pushes `PayCoinsPage` on `Get.key`.
+  VoidCallback? onCoin;
   @override
   void actionCoinVideo() {
     coinCount++;
+    onCoin?.call();
   }
 
   int favSheetCount = 0;
@@ -1785,6 +1838,8 @@ void main() {
   group('Back with the HUD shown', _hudBackTests);
 
   group('ExoPlayer entries (M17.10)', _exoTests);
+
+  group('player HUD fixes (M19.11)', _m1911Tests);
 }
 
 /// The remote's menu key, which opens and closes the HUD.
@@ -2850,7 +2905,7 @@ void _actionTableTests() {
     await tester.pumpAndSettle();
     expect(scene.vdc.currLang.value, '');
 
-    scene.pl.isFileSource = true;
+    scene.vdc.isFileSource = true;
     expect(_ids(source, TvHudActionId.aiTranslate), isEmpty);
   });
 
@@ -2879,13 +2934,11 @@ void _actionTableTests() {
     expect(_one(source, TvHudActionId.viewPoints).active, isFalse);
     scene.pl.showViewPoints = false;
     expect(_ids(source, TvHudActionId.viewPoints), isEmpty);
-    scene.pl
-      ..showViewPoints = true
-      ..isFileSource = true;
+    scene.pl.showViewPoints = true;
+    scene.vdc.isFileSource = true;
     expect(_ids(source, TvHudActionId.viewPoints), isEmpty);
-    scene.pl
-      ..isFileSource = false
-      ..isPipMode = true;
+    scene.vdc.isFileSource = false;
+    scene.pl.isPipMode = true;
     expect(_ids(source, TvHudActionId.viewPoints), isEmpty);
   });
 
@@ -2913,11 +2966,10 @@ void _actionTableTests() {
     Navigator.of(tester.element(find.text('showSBDetail'))).pop();
     await tester.pumpAndSettle();
 
-    scene.pl.isFileSource = true;
+    scene.vdc.isFileSource = true;
     expect(_ids(source, TvHudActionId.segments), isEmpty);
-    scene.pl
-      ..isFileSource = false
-      ..isPipMode = true;
+    scene.vdc.isFileSource = false;
+    scene.pl.isPipMode = true;
     expect(_ids(source, TvHudActionId.segments), isEmpty);
     scene.pl.isPipMode = false;
     scene.vdc.segmentProgressList.clear();
@@ -3071,11 +3123,10 @@ void _actionTableTests() {
     next.onPressed();
     expect(scene.intro.playRelatedCount, 1);
 
-    scene.pl.isFileSource = true;
+    scene.vdc.isFileSource = true;
     expect(_ids(source, TvHudActionId.episodes), isEmpty);
-    scene.pl
-      ..isFileSource = false
-      ..isLive = true;
+    scene.vdc.isFileSource = false;
+    scene.pl.isLive = true;
     expect(_ids(source, TvHudActionId.episodes), isEmpty);
   });
 
@@ -3150,9 +3201,8 @@ void _actionTableTests() {
 
     scene.pl.showDmChart = false;
     expect(_ids(source, TvHudActionId.dmChart), isEmpty);
-    scene.pl
-      ..showDmChart = true
-      ..isFileSource = true;
+    scene.pl.showDmChart = true;
+    scene.vdc.isFileSource = true;
     expect(_ids(source, TvHudActionId.dmChart), isEmpty);
     await tester.pump(const Duration(seconds: 3));
   });
@@ -3187,11 +3237,10 @@ void _actionTableTests() {
 
     scene.intro.hasLike.value = true;
     expect(_one(source, TvHudActionId.like).label, '已赞 (长按三连)');
-    scene.pl.isFileSource = true;
+    scene.vdc.isFileSource = true;
     expect(_ids(source, TvHudActionId.like), isEmpty);
-    scene.pl
-      ..isFileSource = false
-      ..isLive = true;
+    scene.vdc.isFileSource = false;
+    scene.pl.isLive = true;
     expect(_ids(source, TvHudActionId.like), isEmpty);
   });
 
@@ -5468,5 +5517,648 @@ void _exoTests() {
     expect(_rowInView(tester, 0), isTrue);
     Navigator.of(tester.element(_optionList)).pop();
     await tester.pumpAndSettle();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// M19.11: the review's player HUD items. Escape is Back (`N1`); an
+// interrupted 点赞 hold spends nothing (`F5`); a seek while a video opens
+// keeps its place (`F7`); 互动视频 choices in fullscreen (`F11`); the HUD
+// before the play URL (`F13`, `V32`); 播放全部 follows its list (`F14`);
+// and the smaller ones (`N5`, `N7`, `N13`, `N14`, `N17`, `N28`).
+
+/// Upstream's early key handler in `lib/main.dart` (`_onKeyEvent`) with its
+/// TV hook (checked in tv_navigation_test.dart): off TV it takes every
+/// Escape before any `Focus` sees it.
+int _upstreamEscapes = 0;
+KeyEventResult _upstreamEarlyEscape(KeyEvent event) {
+  if (TvNavigation.escapeAsBack) return KeyEventResult.ignored;
+  if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+    _upstreamEscapes++;
+    return KeyEventResult.handled;
+  }
+  return KeyEventResult.ignored;
+}
+
+void _withUpstreamEscape() {
+  _upstreamEscapes = 0;
+  FocusManager.instance.addEarlyKeyEventHandler(_upstreamEarlyEscape);
+  addTearDown(
+    () => FocusManager.instance.removeEarlyKeyEventHandler(
+      _upstreamEarlyEscape,
+    ),
+  );
+}
+
+/// Counts the platform's `popRoute` messages, which Android's Back sends,
+/// and lets them go on.
+class _PopRouteCounter with WidgetsBindingObserver {
+  int count = 0;
+
+  @override
+  Future<bool> didPopRoute() async {
+    count++;
+    return false;
+  }
+}
+
+Future<bool> _sendEscape(WidgetTester tester) async {
+  final bool handled = await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+  // An Escape as Back arrives as the platform's `popRoute`, whose handler
+  // runs in the zone it was set in, outside the test's fake clock.
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  await tester.pumpAndSettle();
+  return handled;
+}
+
+Finder _iconIn(Key key) =>
+    find.descendant(of: find.byKey(key), matching: find.byType(Icon));
+
+void _m1911Tests() {
+  testWidgets('N1: Escape does what Back does. With the HUD shown it only '
+      'hides it, in fullscreen it closes a SuperChat card, and upstream\'s '
+      'early handler leaves it alone on TV', (tester) async {
+    _withUpstreamEscape();
+    final _ActionScene scene = _liveScene()..onRefresh = () {};
+    final FakeLiveRoomController live = _liveOf(scene);
+    await scene.pump(tester);
+    live.fsSC.value = SuperChatItem.random;
+    await _press(tester, dpadUp);
+    expect(find.byKey(TvPlayerHud.bottomGroupKey), findsOneWidget);
+
+    expect(await _sendEscape(tester), isTrue);
+    expect(find.byKey(TvPlayerHud.bottomGroupKey), findsNothing);
+    expect(scene.pl.isFullScreen.value, isTrue);
+    expect(live.fsSC.value, isNotNull);
+
+    expect(await _sendEscape(tester), isTrue);
+    expect(live.fsSC.value, isNull);
+    expect(scene.pl.isFullScreen.value, isTrue);
+    expect(_upstreamEscapes, 0);
+  });
+
+  testWidgets('N1: in split view, an Escape the HUD doesn\'t take goes to '
+      'the app as Android\'s Back does', (tester) async {
+    _withUpstreamEscape();
+    final _PopRouteCounter pops = _PopRouteCounter();
+    tester.binding.addObserver(pops);
+    addTearDown(() => tester.binding.removeObserver(pops));
+    final _ActionScene scene = _ActionScene()..pl.isFullScreen.value = false;
+    final _UpstreamPopEntry upstream = _UpstreamPopEntry(scene.pl);
+    scene.child = upstream.build();
+    await scene.pump(tester);
+    await _press(tester, menuKey);
+    expect(find.byKey(TvPlayerHud.bottomGroupKey), findsOneWidget);
+
+    expect(await _sendEscape(tester), isTrue);
+    expect(find.byKey(TvPlayerHud.bottomGroupKey), findsNothing);
+    expect(pops.count, 0);
+
+    // Nothing in the focus tree takes it: TvNavigation sends the platform's
+    // `popRoute`, as Back does, and the route's pop entries see it there.
+    expect(await _sendEscape(tester), isTrue);
+    expect(pops.count, 1);
+    expect(upstream.calls, isEmpty);
+    expect(_upstreamEscapes, 0);
+  });
+
+  testWidgets('N1: Escape in the button editor puts a carried button down, '
+      'and closes the editor only when nothing is carried', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    final TvHudActionSource source = await scene.pump(tester);
+    await _press(tester, dpadUp);
+    _one(source, TvHudActionId.editButtons).onPressed();
+    await tester.pumpAndSettle();
+    String hint() =>
+        tester.widget<Text>(find.byKey(TvPlayerHud.editorHintKey)).data!;
+
+    await _press(tester, dpadSelect);
+    expect(hint(), contains('正在移动'));
+    await _sendEscape(tester);
+    expect(find.byKey(TvPlayerHud.editorKey), findsOneWidget);
+    expect(hint(), isNot(contains('正在移动')));
+
+    await _sendEscape(tester);
+    expect(find.byKey(TvPlayerHud.editorKey), findsNothing);
+    expect(_timeBar, findsOneWidget);
+  });
+
+  testWidgets('F5: a 点赞 hold that Back, Menu or another key cuts short '
+      'ends without a like, and tripling is cleared', (tester) async {
+    _saveGroups(
+      TvHudGroups.defaults.copyWith(bottom: const [TvHudActionId.like]),
+    );
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    final Key like = TvHudAction.keyOf('like');
+
+    Future<void> holdLike() async {
+      await _press(tester, dpadUp);
+      await _focusKey(tester, like);
+      await tester.sendKeyDownEvent(dpadSelect);
+      await tester.pump();
+      expect(scene.pl.tripling, isTrue);
+    }
+
+    // Back hides the HUD under the held pill.
+    await holdLike();
+    await tester.sendKeyEvent(
+      LogicalKeyboardKey.goBack,
+      physicalKey: _backPhysical,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(like), findsNothing);
+    expect(scene.pl.tripling, isFalse);
+    expect(scene.intro.cancelTriples, [false]);
+    // Select's release, wherever it lands, likes nothing more.
+    await tester.sendKeyUpEvent(dpadSelect);
+    await tester.pumpAndSettle();
+    expect(scene.intro.cancelTriples, [false]);
+
+    // Menu hides it too.
+    await holdLike();
+    await tester.sendKeyEvent(menuKey);
+    await tester.pumpAndSettle();
+    expect(scene.pl.tripling, isFalse);
+    await tester.sendKeyUpEvent(dpadSelect);
+    expect(scene.intro.cancelTriples, [false, false]);
+
+    // Another key while held.
+    await holdLike();
+    await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+    await tester.pump();
+    expect(scene.pl.tripling, isFalse);
+    await tester.sendKeyUpEvent(dpadSelect);
+    await tester.pumpAndSettle();
+    expect(scene.intro.cancelTriples, [false, false, false]);
+    expect(scene.intro.likeCount, 0);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('N17: the 点赞 pill takes an air mouse\'s press and hold as '
+      'upstream\'s button does', (tester) async {
+    _saveGroups(
+      TvHudGroups.defaults.copyWith(bottom: const [TvHudActionId.like]),
+    );
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    final Key like = TvHudAction.keyOf('like');
+
+    final TestGesture press = await tester.startGesture(
+      tester.getCenter(find.byKey(like)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(scene.intro.startTripleCount, 1);
+    expect(scene.pl.tripling, isTrue);
+    await press.up();
+    await tester.pump();
+    expect(scene.intro.cancelTriples, [true]);
+    expect(scene.pl.tripling, isFalse);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('F7: Right while a video opens seeks from its position, past '
+      'a length the player doesn\'t know yet', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    // A new media: the player's length is back to 0 until it loads.
+    scene.pl.fakePlayer.playerState.duration = Duration.zero;
+    await scene.pump(tester);
+
+    await tester.sendKeyEvent(dpadRight);
+    await tester.pump();
+    expect(scene.pl.seekTargets, [const Duration(seconds: 40)]);
+    expect(scene.pl.playCount, 1);
+
+    // Nor does the page know it.
+    scene.pl.duration.value = 0;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.sendKeyEvent(dpadRight);
+    await tester.pump();
+    expect(scene.pl.seekTargets.last, const Duration(seconds: 40));
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('N14: held FF and REW repeat, as the arrows do', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    for (final LogicalKeyboardKey key in [
+      LogicalKeyboardKey.mediaFastForward,
+      LogicalKeyboardKey.mediaRewind,
+    ]) {
+      scene.pl.seekTargets.clear();
+      await tester.sendKeyDownEvent(key);
+      await tester.sendKeyRepeatEvent(key);
+      await tester.sendKeyRepeatEvent(key);
+      await tester.sendKeyUpEvent(key);
+      await tester.pump();
+      expect(scene.pl.seekTargets, hasLength(3), reason: '$key');
+      await tester.pump(const Duration(seconds: 2));
+    }
+  });
+
+  testWidgets('N14: a Back whose release lands outside the HUD doesn\'t '
+      'swallow the next Back\'s release', (tester) async {
+    final _ActionScene scene = _liveScene()..onRefresh = () {};
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    expect(
+      await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.goBack,
+        physicalKey: _backPhysical,
+      ),
+      isTrue,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(TvPlayerHud.bottomGroupKey), findsNothing);
+
+    // Something else takes focus before the release.
+    showDialog<void>(
+      context: Get.context!,
+      builder: (_) => AlertDialog(
+        content: TextButton(
+          autofocus: true,
+          onPressed: () {},
+          child: const Text('其他'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyUpEvent(
+      LogicalKeyboardKey.goBack,
+      physicalKey: _backPhysical,
+    );
+    Navigator.of(tester.element(find.text('其他'))).pop();
+    await tester.pumpAndSettle();
+
+    // With the HUD hidden in fullscreen and no card, Back goes to Android,
+    // key-up included.
+    expect(
+      await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.goBack,
+        physicalKey: _backPhysical,
+      ),
+      isFalse,
+    );
+    expect(
+      await tester.sendKeyUpEvent(
+        LogicalKeyboardKey.goBack,
+        physicalKey: _backPhysical,
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('F11: at a 互动视频 branch point, Select in fullscreen offers '
+      'the choices, and a pick plays it as upstream\'s button does', (
+    tester,
+  ) async {
+    final _ActionScene scene = _ActionScene();
+    scene.vdc
+      ..steinEdgeInfo = EdgeInfoData(
+        edges: Edges(
+          questions: [
+            Question(
+              choices: [
+                Choice(id: 11, cid: 2001, option: '向左走'),
+                Choice(id: 12, cid: 2002, option: '向右走'),
+              ],
+            ),
+          ],
+        ),
+      )
+      ..showSteinEdgeInfo.value = true;
+    await scene.pump(tester);
+
+    await _press(tester, dpadSelect);
+    expect(find.byKey(TvPlayerHud.optionListKey), findsOneWidget);
+    expect(_textIn(TvPlayerHud.optionListKey, '选择分支'), findsOneWidget);
+    expect(scene.pl.doubleTapCenterCount, 0);
+
+    await _press(tester, dpadDown);
+    await _press(tester, dpadSelect);
+    expect(find.byKey(TvPlayerHud.optionListKey), findsNothing);
+    expect((scene.intro.changedEpisode! as Choice).option, '向右走');
+    expect(scene.vdc.steinEdges, [12]);
+  });
+
+  testWidgets('F13, V32: Menu before the play URL arrives draws the HUD; '
+      '画质, 音质 and 解码格式 wait for it', (tester) async {
+    _mockExoBridge();
+    _saveGroups(
+      TvHudGroups.defaults.copyWith(
+        bottom: const [
+          TvHudActionId.episodes,
+          TvHudActionId.quality,
+          TvHudActionId.audioQuality,
+          TvHudActionId.decodeFormat,
+        ],
+      ),
+    );
+    final _ActionScene scene = _ActionScene();
+    scene.vdc
+      ..playUrl = null
+      ..currentVideoQa.value = null;
+    final TvExoPlayer exo = await _exoOn(scene);
+    final TvHudActionSource source = await scene.pump(tester);
+
+    await _press(tester, menuKey);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(_drawn(tester, TvPlayerHud.bottomGroupKey), [
+      'episodes.prev',
+      'episodes.next',
+      'episodes.list',
+    ]);
+    for (final TvHudActionId id in [
+      TvHudActionId.quality,
+      TvHudActionId.audioQuality,
+      TvHudActionId.decodeFormat,
+    ]) {
+      expect(_ids(source, id), isEmpty, reason: '$id');
+    }
+    await _press(tester, menuKey);
+
+    // ExoPlayer failed before any play URL: Down shows the HUD.
+    exo.failed.value = '无法播放';
+    expect(TvExoView.lowerQuality?.call(), isNull);
+    await _press(tester, dpadDown);
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(TvPlayerHud.bottomGroupKey), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    exo.failed.value = null;
+    await exo.dispose();
+  });
+
+  testWidgets('F14: in 播放全部, a single-part entry\'s buttons follow the '
+      'list, never 下个视频', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    scene.intro.videoDetail.value = VideoDetailData(
+      title: '列表里的视频',
+      pages: [Part(cid: 1001, page: 1, part: '列表里的视频')],
+    );
+    scene.vdc
+      ..isPlayAll = true
+      ..mediaList.addAll([
+        for (int i = 0; i < 3; i++)
+          MediaListItemModel.fromJson({
+            'id': 500 + i,
+            'title': '稍后再看 ${i + 1}',
+            'bv_id': 'BV1x${i}x',
+            'pages': [
+              {'id': 1000 + i},
+            ],
+          }),
+      ]);
+    final TvHudActionSource source = await scene.pump(tester);
+
+    final List<TvHudAction> buttons = source.resolveAction(
+      TvHudActionId.episodes,
+    );
+    expect(
+      [for (final TvHudAction a in buttons) a.label],
+      [
+        '上一个',
+        '下一个',
+        '播放列表 (3)',
+      ],
+    );
+    buttons[1].onPressed();
+    buttons[0].onPressed();
+    expect(scene.intro.nextPlayCount, 1);
+    expect(scene.intro.prevPlayCount, 1);
+    expect(scene.intro.playRelatedCount, 0);
+
+    // From the HUD, as a press of the button.
+    await _press(tester, dpadUp);
+    buttons[2].onPressed();
+    await tester.pumpAndSettle();
+    expect(_textIn(TvPlayerHud.optionListKey, '播放列表 (3)'), findsOneWidget);
+    expect(_rowTexts(tester, 1), ['稍后再看 2']);
+    // The current entry has focus.
+    expect(_focusOn(TvPlayerHud.optionItemKey(1)), isTrue);
+    await _press(tester, dpadDown);
+    await _press(tester, dpadSelect);
+    expect((scene.intro.changedEpisode! as MediaListItemModel).title, '稍后再看 3');
+  });
+
+  testWidgets('N7: focus comes back to the player after 投币, and after a '
+      'panel that opens another in its place', (tester) async {
+    final FakePlPlayerController pl = FakePlPlayerController();
+    final FakeVideoDetailController vdc = FakeVideoDetailController(
+      plPlayerController: pl,
+    );
+    final FakeUgcIntroController intro = FakeUgcIntroController(
+      videoDetailCtr: vdc,
+    );
+    final _FakeUpstream upstream = _FakeUpstream(header: _FakeHeaderPanels());
+    await _pumpVideoPage(tester, player: pl, intro: intro, upstream: upstream);
+    final TvHudActionSource source =
+        tester.state(find.byType(TvPlayerHud)) as TvHudActionSource;
+    expect(focusedLabel(), '全屏');
+
+    void openPanel(String name) => PageUtils.showVideoBottomSheet(
+      Get.key.currentContext!,
+      child: Material(
+        child: ListTile(autofocus: true, title: Text(name), onTap: () {}),
+      ),
+    );
+
+    intro.onCoin = () => openPanel('投币面板');
+    await _press(tester, menuKey);
+    _one(source, TvHudActionId.coin).onPressed();
+    await tester.pumpAndSettle();
+    expect(_focusInsideRouteOf('投币面板'), isTrue);
+    Navigator.of(tester.element(find.text('投币面板'))).pop();
+    await tester.pumpAndSettle();
+    expect(focusedLabel(), '全屏');
+
+    // A 完整设置 item: `Get.back()`, then its own panel.
+    await _press(tester, menuKey);
+    _one(source, TvHudActionId.fullSettings).onPressed();
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('showSettingSheet 0'))).pop();
+    openPanel('倍速面板');
+    await tester.pumpAndSettle();
+    expect(_focusInsideRouteOf('倍速面板'), isTrue);
+    Navigator.of(tester.element(find.text('倍速面板'))).pop();
+    await tester.pumpAndSettle();
+    expect(focusedLabel(), '全屏');
+  });
+
+  testWidgets('N13: the title follows the episode while the HUD stays '
+      'open', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    String title() =>
+        tester.widget<Text>(find.byKey(TvPlayerHud.titleKey)).data!;
+    expect(title(), '测试视频标题 · P1 第一集：初始篇');
+    scene.vdc.cid.value = 1002;
+    await tester.pump();
+    expect(title(), '测试视频标题 · P2 第二集：进阶篇');
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('N13: a live room\'s title that arrives late shows in the open '
+      'HUD', (tester) async {
+    final _ActionScene scene = _liveScene()..onRefresh = () {};
+    final FakeLiveRoomController live = _liveOf(scene)..title.value = '';
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    String title() =>
+        tester.widget<Text>(find.byKey(TvPlayerHud.titleKey)).data!;
+    expect(title(), '直播间');
+    live.title.value = '晚到的标题';
+    await tester.pump();
+    expect(title(), '晚到的标题');
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('N17: an icon-only pill shows dimmed as a labelled one does, '
+      'until it has focus', (tester) async {
+    final List<MethodCall> calls = _mockExoBridge();
+    _saveGroups(
+      TvHudGroups.defaults.copyWith(
+        topRight: const [TvHudActionId.audioNormalization],
+      ),
+    );
+    final _ActionScene scene = _ActionScene();
+    final TvExoPlayer exo = await _exoOn(scene);
+    exo.facts.setAudio({'mime': 'audio/eac3', 'codecs': 'ec-3'});
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    final Key key = TvHudAction.keyOf('audioNormalization');
+    expect(tester.widget<Icon>(_iconIn(key)).color, Colors.white38);
+    await _focusKey(tester, key);
+    expect(tester.widget<Icon>(_iconIn(key)).color, Colors.white);
+    expect(calls, isNotEmpty);
+    await tester.pump(const Duration(seconds: 6));
+    await exo.dispose();
+  });
+
+  testWidgets('N17: a focus label stays inside the screen at its edges', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    _saveGroups(
+      TvHudGroups.defaults.copyWith(
+        // Five buttons and ⋮, then 高能进度条 alone on the second row, at
+        // the right edge.
+        topRight: const [
+          TvHudActionId.episodes,
+          TvHudActionId.danmakuToggle,
+          TvHudActionId.danmakuSettings,
+          TvHudActionId.dmChart,
+        ],
+        // 画质 first, at the left edge, with no label beside it.
+        bottom: const [TvHudActionId.quality, TvHudActionId.subtitle],
+        showLabels: false,
+      ),
+    );
+    final _ActionScene scene = _ActionScene();
+    scene.vdc.dmTrend.value = const Success<List<double>>([0.1, 0.8, 0.3]);
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    final double width = tester.view.physicalSize.width;
+
+    for (final String id in ['quality', 'dmChart']) {
+      final Key key = TvHudAction.keyOf(id);
+      await _focusKey(tester, key);
+      final Rect label = tester.getRect(find.byKey(TvPlayerHud.focusLabelKey));
+      final Rect button = tester.getRect(find.byKey(key));
+      expect(label.left, greaterThanOrEqualTo(8 - 0.5), reason: id);
+      expect(label.right, lessThanOrEqualTo(width - 8 + 0.5), reason: id);
+      expect(label.top, greaterThanOrEqualTo(button.bottom), reason: id);
+      // Still beside its button.
+      expect(
+        label.left < button.right && label.right > button.left,
+        isTrue,
+        reason: id,
+      );
+    }
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('N28: a long option list opened on its last row starts with '
+      'that row in view when the dialog has less than 420 dp', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    scene.intro.videoDetail.value = VideoDetailData(
+      title: '很多分P',
+      pages: [
+        for (int i = 0; i < 30; i++)
+          Part(cid: 3000 + i, page: i + 1, part: '第${i + 1}P'),
+      ],
+    );
+    scene.vdc.cid.value = 3029;
+    final TvHudActionSource source = await scene.pump(tester);
+    // The TV at 界面缩放 1.0: 960 × 540 dp.
+    tester.view.devicePixelRatio = 2.0;
+    await tester.pumpAndSettle();
+    await _press(tester, dpadUp);
+
+    source
+        .resolveAction(TvHudActionId.episodes)
+        .firstWhere((TvHudAction a) => a.buttonId == 'episodes.list')
+        .onPressed();
+    await tester.pumpAndSettle();
+    final double list = tester
+        .getSize(
+          find.descendant(of: _optionList, matching: find.byType(ListView)),
+        )
+        .height;
+    expect(list, lessThan(420));
+    expect(_rowInView(tester, 29), isTrue);
+    expect(_focusOn(TvPlayerHud.optionItemKey(29)), isTrue);
+    Navigator.of(tester.element(_optionList)).pop();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('N5: carrying a button up in the editor scrolls up to it', (
+    tester,
+  ) async {
+    final _ActionScene scene = _ActionScene();
+    final TvHudActionSource source = await scene.pump(tester);
+    // The TV at 界面缩放 1.0: the editor scrolls.
+    tester.view.devicePixelRatio = 2.0;
+    await tester.pumpAndSettle();
+    await _press(tester, dpadUp);
+    _one(source, TvHudActionId.editButtons).onPressed();
+    await tester.pumpAndSettle();
+
+    final Finder scroll = find
+        .descendant(
+          of: find.byKey(TvPlayerHud.editorKey),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    Rect rectOf(TvHudActionId id) =>
+        tester.getRect(find.byKey(TvPlayerHud.editorItemKey(id)));
+    bool inView(TvHudActionId id) {
+      final Rect view = tester.getRect(scroll);
+      final Rect item = rectOf(id);
+      return item.top >= view.top - 0.5 && item.bottom <= view.bottom + 0.5;
+    }
+
+    // Scrolled down so the bottom row is at the top and the top-right row
+    // above the view.
+    const TvHudActionId carried = TvHudActionId.videoFit;
+    final ScrollPosition position = tester
+        .state<ScrollableState>(scroll)
+        .position;
+    position.jumpTo(
+      position.pixels + rectOf(carried).top - tester.getRect(scroll).top - 2,
+    );
+    await tester.pumpAndSettle();
+    await _focusKey(tester, TvPlayerHud.editorItemKey(carried));
+    expect(inView(carried), isTrue);
+    expect(inView(TvHudActionId.danmakuToggle), isFalse);
+
+    await _press(tester, dpadSelect);
+    await _press(tester, dpadUp);
+    expect(_savedIds(TvHudGroups.topRightKey), contains('videoFit'));
+    expect(inView(carried), isTrue);
+    await _press(tester, dpadBack);
   });
 }

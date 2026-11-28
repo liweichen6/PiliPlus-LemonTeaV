@@ -187,11 +187,14 @@ class _TvHudEditorState extends State<_TvHudEditor> {
       if (!node.hasPrimaryFocus) node.requestFocus();
       final BuildContext? itemContext = _keyOf(follow).currentContext;
       if (itemContext != null && itemContext.mounted) {
-        Scrollable.ensureVisible(
-          itemContext,
-          alignment: 0.5,
-          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-        );
+        // Down past the bottom edge, or up past the top one (`N5`): each
+        // policy scrolls only when the button is past its own edge.
+        for (final ScrollPositionAlignmentPolicy policy in const [
+          ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ]) {
+          Scrollable.ensureVisible(itemContext, alignmentPolicy: policy);
+        }
       }
     });
   }

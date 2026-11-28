@@ -472,9 +472,13 @@ extension _TvHudExo on _TvHudActionTable {
     if (_isVideo) {
       final VideoDetailController? ctr = _videoDetailCtr;
       final int? current = ctr?.currentVideoQa.value?.code;
-      final List<VideoItem>? videos = ctr?.data.dash?.video;
+      // The page's `late data` may not be set yet (`V32`).
+      final PlayUrlModel? data = ctr == null
+          ? null
+          : _TvHudActionTable._playUrlOf(ctr);
+      final List<VideoItem>? videos = data?.dash?.video;
       if (ctr == null || current == null || videos == null) return null;
-      final TvExoQualityReport? report = TvExoQualities.reportOf(ctr.data);
+      final TvExoQualityReport? report = TvExoQualities.reportOf(data!);
       final List<int> lower =
           videos.availableVideoQualities
               .where((q) => q < current && !(report?.refused(q) ?? false))

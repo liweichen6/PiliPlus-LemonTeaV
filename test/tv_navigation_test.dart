@@ -6732,6 +6732,118 @@ void main() {
     );
   });
 
+  // M19.11 (`N1`): upstream's early key handler took every Escape before any
+  // `Focus` saw it and popped the route itself, skipping its `PopScope`. On
+  // TV its hook steps aside: the focus tree sees Escape first, and one that
+  // nothing takes does what Android's Back does.
+  group('Escape as Back (M19.11, N1)', () {
+    tearDown(() {
+      TvPlatform.setTvModeForTesting(false);
+    });
+
+    test('upstream\'s early handler steps aside on TV, before anything '
+        'else', () {
+      final String main = File('lib/main.dart').readAsStringSync();
+      expect(
+        main,
+        contains('FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);'),
+      );
+      final String handler = main.substring(
+        main.indexOf('KeyEventResult _onKeyEvent(KeyEvent event) {'),
+      );
+      expect(
+        handler,
+        startsWith(
+          'KeyEventResult _onKeyEvent(KeyEvent event) {\n'
+          '  // TV: Escape goes down the focus tree first, then does what Back '
+          'does\n'
+          '  // (docs/tv/PLAN.md, M19.11). Nothing off TV.\n'
+          '  if (TvNavigation.escapeAsBack) return .ignored;\n'
+          '  if (event is KeyDownEvent && event.logicalKey == .escape) {\n'
+          '    _onBack();\n',
+        ),
+      );
+      expect('TvNavigation.escapeAsBack'.allMatches(main), hasLength(1));
+    });
+
+    test('only on TV', () {
+      expect(TvNavigation.escapeAsBack, isFalse);
+      TvPlatform.setTvModeForTesting(true);
+      expect(TvNavigation.escapeAsBack, isTrue);
+    });
+
+    Future<bool> sendEscape(WidgetTester tester) async {
+      final bool handled = await tester.sendKeyEvent(
+        LogicalKeyboardKey.escape,
+      );
+      // Back's `popRoute` comes through the platform channel, whose handler
+      // runs in the zone it was set in, outside the test's fake clock.
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      return handled;
+    }
+
+    Widget page(String name) => Scaffold(
+      body: Center(
+        child: TextButton(autofocus: true, onPressed: () {}, child: Text(name)),
+      ),
+    );
+
+    testWidgets('on TV, an Escape that nothing takes pops the route as Back '
+        'does, and a PopScope that refuses sees it', (tester) async {
+      TvPlatform.setTvModeForTesting(true);
+      final GlobalKey<NavigatorState> navigator = GlobalKey<NavigatorState>();
+      final List<String> refused = [];
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          builder: (context, child) => TvNavigation(child: child!),
+          home: page('首页'),
+        ),
+      );
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (bool didPop, _) {
+              if (!didPop) refused.add('A');
+            },
+            child: page('A'),
+          ),
+        ),
+      );
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => page('B')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(await sendEscape(tester), isTrue);
+      expect(find.text('B'), findsNothing);
+      expect(find.text('A'), findsOneWidget);
+
+      expect(await sendEscape(tester), isTrue);
+      expect(find.text('A'), findsOneWidget);
+      expect(refused, ['A']);
+    });
+
+    testWidgets('off TV, TvNavigation leaves Escape alone', (tester) async {
+      final GlobalKey<NavigatorState> navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          builder: (context, child) => TvNavigation(child: child!),
+          home: page('首页'),
+        ),
+      );
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => page('B')),
+      );
+      await tester.pumpAndSettle();
+      expect(await sendEscape(tester), isFalse);
+      expect(find.text('B'), findsOneWidget);
+    });
+  });
+
   group('TvNavigation lifecycle (M10, R14)', () {
     setUp(() {
       TvPlatform.setTvModeForTesting(true);

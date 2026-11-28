@@ -298,6 +298,9 @@ class _AndroidActivityObserver extends WidgetsBindingObserver {
 }
 
 KeyEventResult _onKeyEvent(KeyEvent event) {
+  // TV: Escape goes down the focus tree first, then does what Back does
+  // (docs/tv/PLAN.md, M19.11). Nothing off TV.
+  if (TvNavigation.escapeAsBack) return .ignored;
   if (event is KeyDownEvent && event.logicalKey == .escape) {
     _onBack();
     return .handled;
