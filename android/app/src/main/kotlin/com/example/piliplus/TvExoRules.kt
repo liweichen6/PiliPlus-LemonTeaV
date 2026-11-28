@@ -146,8 +146,26 @@ object TvExoRules {
     /** The byte cap: none for zero or less. No other clamp (M17.6, decision 10). */
     fun capBytes(bytes: Long): Int = if (bytes <= 0) Int.MAX_VALUE else bytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
-    /** The time cap in microseconds: none for zero or less. */
-    fun capUs(ms: Long): Long = if (ms <= 0) Long.MAX_VALUE else ms * 1000
+    /**
+     * The time cap in microseconds: none for zero or less, or for a cap too
+     * long to count in microseconds (`M19.7`, `F10`).
+     */
+    fun capUs(ms: Long): Long = if (ms <= 0 || ms >= Long.MAX_VALUE / 1000) Long.MAX_VALUE else ms * 1000
+
+    /**
+     * The buffer playback waits for, as `DefaultLoadControl` sets it: 1 s, 2 s
+     * after a rebuffer, at most half the live offset. Never more than the
+     * time cap [capUs], where loading stops: with 缓冲时长 or 直播缓冲时长 below
+     * 2 s, a rebuffer otherwise never ended (`M19.7`, `F10`).
+     */
+    fun startUs(rebuffering: Boolean, targetLiveOffsetUs: Long, capUs: Long): Long {
+        var minUs = if (rebuffering) AFTER_REBUFFER_US else FOR_PLAYBACK_US
+        if (targetLiveOffsetUs != C.TIME_UNSET) minUs = minOf(targetLiveOffsetUs / 2, minUs)
+        return minOf(minUs, capUs)
+    }
+
+    const val FOR_PLAYBACK_US = 1_000_000L
+    const val AFTER_REBUFFER_US = 2_000_000L
 
     const val LOOPBACK = "127.0.0.1"
 

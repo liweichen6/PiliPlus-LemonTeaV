@@ -668,6 +668,14 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     live: _live,
   );
 
+  /// The open media's measured loudness ([TvExoNormalization.loudnessExtras]),
+  /// or `null`.
+  double? get measuredLoudness => current.isEmpty
+      ? null
+      : double.tryParse(
+          current.last.extras?[TvExoNormalization.loudnessKey] ?? '',
+        );
+
   /// 音量均衡 changed during playback (the HUD's entry, M17.10): the bridge's
   /// audio processors take the new setting on their next buffer, without
   /// reopening. Returns what was sent, or `null` with nothing open.
@@ -1239,9 +1247,11 @@ abstract final class TvExoBuffer {
         ? (liveBufferSizeMb > 0 ? liveBufferSizeMb : bufferSizeMb * 2)
         : bufferSizeMb;
     final sec = live ? liveBufferSec : bufferSec;
+    // A value typed as `Infinity` would throw in `round`, and `NaN` isn't
+    // above 0: both are no cap (`M19.7`).
     return (
-      bytes: mb > 0 ? (mb * 0x100000).round() : 0,
-      ms: sec > 0 ? (sec * 1000).round() : 0,
+      bytes: mb > 0 && mb.isFinite ? (mb * 0x100000).round() : 0,
+      ms: sec > 0 && sec.isFinite ? (sec * 1000).round() : 0,
     );
   }
 }
@@ -1399,36 +1409,138 @@ class TvExoNormalization {
       final target = _args(config, 'loudnorm');
       final measured = _measured(filter, measuredI);
       if (measured == null || measured < undersizedLufs) return const .off();
-      return .loudness((target['i'] ?? -24) - measured, target['tp'] ?? -2);
+      return .loudness(
+        _clamp(target, 'i', -24, loudnormRanges) - measured,
+        _clamp(target, 'tp', -2, loudnormRanges),
+      );
     }
     if (_has(config, 'dynaudnorm')) return _dynamic(config);
     return const .off();
   }
 
+  /// The options of loudnorm this player reads, with ffmpeg's ranges.
+  static const Map<String, ({num min, num max})> loudnormRanges = {
+    'i': (min: -70, max: -5),
+    'tp': (min: -9, max: 0),
+  };
+
+  /// The options of dynaudnorm this player reads, with ffmpeg's ranges, but
+  /// `p` from 0.1: at 0 the limiter's ceiling is silence.
+  static const Map<String, ({num min, num max})> dynaudnormRanges = {
+    'f': (min: 10, max: 8000),
+    'g': (min: 3, max: 301),
+    'r': (min: 0, max: 1),
+    'p': (min: 0.1, max: 1),
+    'm': (min: 1, max: 100),
+  };
+
+  /// Option [key] of [args] within its range, or [fallback] without one.
+  static double _clamp(
+    Map<String, double> args,
+    String key,
+    double fallback,
+    Map<String, ({num min, num max})> ranges,
+  ) {
+    final value = args[key];
+    if (value == null) return fallback;
+    final range = ranges[key]!;
+    return value.clamp(range.min, range.max).toDouble();
+  }
+
+  /// Why 自定义's [text] can't be played as typed, or `null` when it can
+  /// (`M19.7`, `N18`): it needs loudnorm or dynaudnorm, and each option this
+  /// player reads has to be a number in its range ([loudnormRanges],
+  /// [dynaudnormRanges]). In loudnorm every option has to be `name=number`,
+  /// since upstream's `AudioNormalization.parse` reads them all as numbers
+  /// for mpv (the 听音频 page) and throws on anything else (`N26`).
+  static String? customError(String text) {
+    final filters = [
+      if (_has(text, 'loudnorm')) ('loudnorm', loudnormRanges),
+      if (_has(text, 'dynaudnorm')) ('dynaudnorm', dynaudnormRanges),
+    ];
+    if (filters.isEmpty) return '只支持 loudnorm 和 dynaudnorm';
+    for (final (name, ranges) in filters) {
+      final options = _options(text, name);
+      if (options == null) continue;
+      for (final part in options.split(':')) {
+        final kv = part.split('=');
+        final value = kv.length == 2 ? double.tryParse(kv[1]) : null;
+        final range = kv.length == 2 ? ranges[kv[0].toLowerCase()] : null;
+        if (range == null) {
+          if (name == 'loudnorm' && (value == null || !value.isFinite)) {
+            return '$name 的「$part」应写成 名称=数值';
+          }
+          continue;
+        }
+        if (value == null || !value.isFinite) {
+          return '$name 的「$part」不是数字';
+        }
+        if (value < range.min || value > range.max) {
+          return '$name 的 ${kv[0]} 应在 ${range.min} 到 ${range.max} 之间';
+        }
+      }
+    }
+    return null;
+  }
+
+  /// What the HUD says when 音量均衡 [config] came out as [now], `off`, for
+  /// the media open (`M19.7`, `N16`); `null` when it does something, or is
+  /// 关闭. [measured] is the media's loudness ([loudnessExtras]).
+  static String? whyOff(
+    String config,
+    TvExoNormalization now, {
+    double? measured,
+    bool live = false,
+  }) {
+    if (now.mode != 'off' || config == '0') return null;
+    if (live) return '直播不做均衡';
+    if (config != '1' &&
+        config != '2' &&
+        !_has(config, 'loudnorm') &&
+        !_has(config, 'dynaudnorm')) {
+      return '此播放器只支持 loudnorm 和 dynaudnorm，不调整';
+    }
+    final m = _measured(null, measured);
+    if (m != null && m < undersizedLufs) {
+      return '本视频响度低于 ${undersizedLufs.round()} LUFS，不调整';
+    }
+    return '本视频无响度数据，不调整';
+  }
+
   static bool _has(String filter, String name) =>
       RegExp('(?:^|[^a-z])$name(?:[^a-z]|\$)').hasMatch(filter);
 
+  /// ffmpeg's defaults, and each option within [dynaudnormRanges]. Without
+  /// `r` (or at 0) the gain brings each frame's peak to `p`, as ffmpeg's
+  /// does (`M19.7`, `F9`).
   static TvExoNormalization _dynamic(String param) {
     final a = _args(param, 'dynaudnorm');
+    double option(String key, double fallback) =>
+        _clamp(a, key, fallback, dynaudnormRanges);
     return .dynamicNormalizer((
-      frameMs: (a['f'] ?? 500).round(),
-      window: (a['g'] ?? 31).round(),
-      targetRms: a['r'] ?? 0,
-      peak: a['p'] ?? 0.95,
-      maxGain: a['m'] ?? 10,
+      frameMs: option('f', 500).round(),
+      window: option('g', 31).round(),
+      targetRms: option('r', 0),
+      peak: option('p', 0.95),
+      maxGain: option('m', 10),
     ));
   }
 
-  /// `name=k=v:k=v` in [filter], as numbers by lower-case key.
+  /// The options of the first [name] filter in [filter], `k=v:k=v`.
+  static String? _options(String filter, String name) => RegExp(
+    '(?:^|[^a-z])$name=([^\\s,"\\]\\[]+)',
+  ).firstMatch(filter)?.group(1);
+
+  /// `name=k=v:k=v` in [filter], as numbers by lower-case key. `NaN` and
+  /// `Infinity`, which `double.tryParse` takes, are left out (`M19.7`,
+  /// `N18`): `f=NaN` threw in `round`, and a NaN gain is silent.
   static Map<String, double> _args(String filter, String name) {
-    final match = RegExp(
-      '(?:^|[^a-z])$name=([^\\s,"\\]\\[]+)',
-    ).firstMatch(filter);
-    if (match == null) return const <String, double>{};
+    final options = _options(filter, name);
+    if (options == null) return const <String, double>{};
     return <String, double>{
-      for (final part in match.group(1)!.split(':'))
+      for (final part in options.split(':'))
         if (part.split('=') case [final k, final v]
-            when double.tryParse(v) != null)
+            when double.tryParse(v)?.isFinite ?? false)
           k.toLowerCase(): double.parse(v),
     };
   }

@@ -355,9 +355,9 @@ class TvExoPlayer private constructor(
             }
             "dynamic" -> {
                 loudness.current = null
-                dynamic.current = TvExoDynamicNormalizer.Settings(
-                    frameMs = num("frameMs").toInt(),
-                    window = num("window").toInt(),
+                dynamic.current = TvExoDynamicNormalizer.Settings.of(
+                    frameMs = num("frameMs"),
+                    window = num("window"),
                     targetRms = num("targetRms"),
                     peak = num("peak"),
                     maxGain = num("maxGain"),

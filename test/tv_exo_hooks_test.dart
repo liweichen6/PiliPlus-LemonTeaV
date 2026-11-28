@@ -293,6 +293,14 @@ void main() {
           lessThan(source.indexOf('audioFilterExtras(volume, map: extras);')),
         ),
       );
+      // ExoPlayer doesn't read mpv's filter, and upstream's parse of it
+      // throws on a loudnorm option that isn't a number (M19.7, N26).
+      expect(
+        source,
+        contains(
+          '      if (!TvPlatform.isTv) audioFilterExtras(volume, map: extras);\n',
+        ),
+      );
 
       // Danmaku between position ticks (M19.10): one inserted call after the
       // feeder's guards and before its rounding, which is upstream's.
@@ -605,6 +613,25 @@ void main() {
           contains('按关闭处理'),
         );
         expect(TvExoSettings.normalizationSubtitleFor('2'), contains('旧设置'));
+      });
+
+      test('a 自定义 stored before it was checked says what plays instead, '
+          'and doesn\'t throw (M19.7, N18)', () {
+        expect(
+          TvExoSettings.normalizationSubtitleFor('dynaudnorm=f=NaN:m=0.001'),
+          allOf(
+            contains('dynaudnorm 的「f=NaN」不是数字'),
+            contains('播放时取范围内的值或缺省值'),
+          ),
+        );
+        expect(
+          TvExoSettings.normalizationSubtitleFor('loudnorm=I=0'),
+          contains('loudnorm 的 I 应在 -70 到 -5 之间'),
+        );
+        expect(
+          TvExoSettings.normalizationSubtitleFor('dynaudnorm=f=100'),
+          isNot(contains('播放时取范围内的值')),
+        );
       });
     });
 

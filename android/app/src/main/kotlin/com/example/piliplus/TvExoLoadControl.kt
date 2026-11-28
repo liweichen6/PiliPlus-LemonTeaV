@@ -20,9 +20,10 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
  * `DefaultLoadControl` fixes its sizes when it's built, so this one takes new
  * caps at each open. It follows `DefaultLoadControl` otherwise: loading stops
  * at either cap, playback starts after 1 s (2 s after a rebuffer, or half the
- * live offset), or once the byte cap is full. The minimum and maximum are the
- * same, as loneshu7/PiliPlusPlus (GPL-3.0, commit 5bdf4bfd6) maps them, which
- * M17.2 checked against Media3 1.11.1.
+ * live offset; never more than the time cap, `M19.7`), or once the byte cap
+ * is full. The minimum and maximum are the same, as loneshu7/PiliPlusPlus
+ * (GPL-3.0, commit 5bdf4bfd6) maps them, which M17.2 checked against Media3
+ * 1.11.1.
  */
 @OptIn(UnstableApi::class)
 class TvExoLoadControl : LoadControl {
@@ -71,10 +72,7 @@ class TvExoLoadControl : LoadControl {
     }
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
-        var minUs = if (parameters.rebuffering) AFTER_REBUFFER_US else FOR_PLAYBACK_US
-        if (parameters.targetLiveOffsetUs != C.TIME_UNSET) {
-            minUs = minOf(parameters.targetLiveOffsetUs / 2, minUs)
-        }
+        val minUs = TvExoRules.startUs(parameters.rebuffering, parameters.targetLiveOffsetUs, capUs)
         return minUs <= 0 ||
             playout(parameters) >= minUs ||
             allocator.totalBytesAllocated >= capBytes
@@ -87,7 +85,5 @@ class TvExoLoadControl : LoadControl {
     private companion object {
         const val DEFAULT_BYTES = 4L * 1024 * 1024
         const val DEFAULT_MS = 16_000L
-        const val FOR_PLAYBACK_US = 1_000_000L
-        const val AFTER_REBUFFER_US = 2_000_000L
     }
 }

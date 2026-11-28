@@ -233,6 +233,55 @@ class TvExoAudioTest {
     }
 
     @Test
+    fun withoutATargetRmsTheFramePeakGoesToP() {
+        // 自定义's example, dynaudnorm=f=250:g=5:p=0.5, has no r: ffmpeg
+        // brings each frame's peak to p. It sank to -40 dB before `M19.7`.
+        val processor = TvExoDynamicNormalizer().apply {
+            current = TvExoDynamicNormalizer.Settings.of(
+                frameMs = 250.0,
+                window = 5.0,
+                targetRms = 0.0,
+                peak = 0.5,
+                maxGain = 10.0,
+            )
+        }
+        configure(processor)
+        assertEquals(0.5, run(processor, square(0.1, 4.0)).tail(0.5).peak(), 0.01)
+        assertEquals(0.5, run(processor, square(0.8, 4.0)).tail(0.5).peak(), 0.01)
+        // Very quiet: no more than the most gain.
+        assertEquals(0.01, run(processor, square(0.001, 6.0)).tail(0.5).peak(), 1e-3)
+    }
+
+    @Test
+    fun badDynamicSettingsAreBroughtIntoFfmpegsRanges() {
+        val nan = TvExoDynamicNormalizer.Settings.of(Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN)
+        assertEquals(TvExoDynamicNormalizer.Settings(500, 31, 0.0, 0.95, 10.0), nan)
+        // m below 0.01 threw on the playback thread, which failed the audio
+        // sink; f above 44,739 ms overflowed a frame's length (`F9`, `N18`).
+        val wild = TvExoDynamicNormalizer.Settings.of(1e9, 1e9, 5.0, 0.0, 0.001)
+        assertEquals(TvExoDynamicNormalizer.Settings(8000, 301, 1.0, 0.1, 1.0), wild)
+        val low = TvExoDynamicNormalizer.Settings.of(1.0, 1.0, -1.0, -1.0, -1.0)
+        assertEquals(TvExoDynamicNormalizer.Settings(10, 3, 0.0, 0.1, 1.0), low)
+        // A tiny m given as is still doesn't throw.
+        val raw = TvExoDynamicNormalizer.Settings(100, 1, 0.2, 1.0, 0.001)
+        assertEquals(TvExoDynamicNormalizer.MIN_GAIN, TvExoDynamicNormalizer.localGain(raw, 0.5, 0.5), 0.0)
+        val processor = TvExoDynamicNormalizer().apply { current = wild }
+        configure(processor)
+        assertTrue(run(processor, square(0.1, 9.0)).all { it.isFinite() })
+    }
+
+    @Test
+    fun aLoudnessGainOrCeilingThatIsNoNumberDoesNothing() {
+        val nan = TvExoLoudnessProcessor.Settings(gainDb = Double.NaN, ceilingDb = Double.NaN)
+        assertEquals(1.0, nan.gain, 0.0)
+        assertEquals(1.0, nan.ceiling, 0.0)
+        val inf = TvExoLoudnessProcessor.Settings(gainDb = Double.POSITIVE_INFINITY, ceilingDb = Double.NEGATIVE_INFINITY)
+        assertEquals(1.0, inf.gain, 0.0)
+        // loudnorm's lowest TP, -9 dB, not silence.
+        assertEquals(Math.pow(10.0, -9.0 / 20), inf.ceiling, 1e-12)
+    }
+
+    @Test
     fun aFlushStartsTheDynamicGainAgain() {
         val processor = TvExoDynamicNormalizer().apply {
             current = TvExoDynamicNormalizer.Settings(

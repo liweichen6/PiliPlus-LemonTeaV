@@ -461,7 +461,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   LiveRoomController? get _liveRoomCtr;
   List<({String label, BaseEpisodeItem item, bool isCurrent})>
   _collectEpisodes();
-  Future<void> _showTvDialog(Widget Function(BuildContext) builder);
+  Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder);
   Future<void> _openEditor();
   void _hideHud({bool restoreFocus = true});
   void _resetAutoHideTimer();

@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:PiliPlus/models/common/audio_normalization.dart';
+import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
@@ -1487,6 +1488,33 @@ void main() {
         (bytes: 8 * 1024 * 1024, ms: 0),
       );
     });
+
+    test('a value typed as Infinity or NaN is no cap, not a throw '
+        '(M19.7)', () {
+      for (final v in [double.infinity, double.nan]) {
+        expect(
+          TvExoBuffer.resolve(
+            live: false,
+            bufferSizeMb: v,
+            bufferSec: v,
+            liveBufferSizeMb: 0,
+            liveBufferSec: 0,
+          ),
+          (bytes: 0, ms: 0),
+        );
+      }
+      // Small is kept: Media3 starts playback at the time cap (F10).
+      expect(
+        TvExoBuffer.resolve(
+          live: true,
+          bufferSizeMb: 4,
+          bufferSec: 16,
+          liveBufferSizeMb: 0,
+          liveBufferSec: 0.1,
+        ),
+        (bytes: 8 * 1024 * 1024, ms: 100),
+      );
+    });
   });
 
   group('the normalization mapping', () {
@@ -1601,6 +1629,127 @@ void main() {
       expect(bridge.methods, ['setNormalization']);
       await player.dispose();
       expect(await player.applyNormalization(), isNull);
+    });
+
+    test('自定义: NaN and Infinity are left out, and each option is kept '
+        'in ffmpeg\'s range (M19.7, F9, N18)', () {
+      TvExoNormalization custom(String config, [double? measured]) =>
+          TvExoNormalization.custom(config, '', measured);
+      // The dialog's own example has no r: the bridge takes the gain from
+      // the frame's peak (targetRms 0).
+      expect(custom('dynaudnorm=f=250:g=5:p=0.5').normalizer, (
+        frameMs: 250,
+        window: 5,
+        targetRms: 0.0,
+        peak: 0.5,
+        maxGain: 10.0,
+      ));
+      // `f=NaN` threw in `round`; NaN and Infinity are ffmpeg's defaults.
+      expect(
+        custom('dynaudnorm=f=NaN:g=Infinity:p=nan:r=-Infinity').normalizer,
+        (
+          frameMs: 500,
+          window: 31,
+          targetRms: 0.0,
+          peak: 0.95,
+          maxGain: 10.0,
+        ),
+      );
+      // m below 0.01 threw on the playback thread; f past 44,739 ms
+      // overflowed a frame's length.
+      expect(custom('dynaudnorm=f=100000:g=1:r=5:p=0:m=0.001').normalizer, (
+        frameMs: 8000,
+        window: 3,
+        targetRms: 1.0,
+        peak: 0.1,
+        maxGain: 1.0,
+      ));
+      expect(
+        custom('loudnorm=I=NaN:TP=5', -20),
+        const TvExoNormalization.loudness(-24 - -20, 0),
+      );
+      expect(
+        custom('loudnorm=I=-100:TP=-20', -20),
+        const TvExoNormalization.loudness(-70 - -20, -9),
+      );
+    });
+
+    test('自定义 is checked when typed (M19.7, N18)', () {
+      for (final ok in [
+        TvExoNormalization.standard,
+        TvExoNormalization.highDynamic,
+        AudioNormalization.dynaudnorm.param,
+        AudioNormalization.loudnorm.param,
+        'dynaudnorm=f=250:g=5:p=0.5',
+        'loudnorm=I=-18:LRA=7:TP=-0.5',
+        'loudnorm',
+        'dynaudnorm',
+        'dynaudnorm=f=250:b=true',
+      ]) {
+        expect(TvExoNormalization.customError(ok), isNull, reason: ok);
+      }
+      final errors = {
+        '3': '只支持 loudnorm 和 dynaudnorm',
+        'acompressor=threshold=0.1': '只支持 loudnorm 和 dynaudnorm',
+        'dynaudnorm=f=NaN': 'dynaudnorm 的「f=NaN」不是数字',
+        'dynaudnorm=p=abc': 'dynaudnorm 的「p=abc」不是数字',
+        'dynaudnorm=f=50000': 'dynaudnorm 的 f 应在 10 到 8000 之间',
+        'dynaudnorm=m=0.001': 'dynaudnorm 的 m 应在 1 到 100 之间',
+        'dynaudnorm=p=0': 'dynaudnorm 的 p 应在 0.1 到 1 之间',
+        'loudnorm=I=0': 'loudnorm 的 I 应在 -70 到 -5 之间',
+        'loudnorm=TP=Infinity': 'loudnorm 的「TP=Infinity」不是数字',
+        // Upstream's parse reads every loudnorm option as a number (N26).
+        'loudnorm=I=-18:linear=true': 'loudnorm 的「linear=true」应写成 名称=数值',
+      };
+      for (final MapEntry(key: typed, value: error) in errors.entries) {
+        expect(TvExoNormalization.customError(typed), error, reason: typed);
+      }
+      // What passes, upstream's parse for mpv (the 听音频 page) takes too.
+      final volume = Volume.fromJson({
+        'measured_i': -20,
+        'measured_lra': 4.5,
+        'measured_tp': -2.1,
+        'measured_threshold': -29.7,
+        'target_offset': 0.9,
+        'target_i': -14,
+        'target_tp': -1,
+      });
+      expect(
+        () => AudioNormalization.parse(volume, 'loudnorm=I=-18:linear=true'),
+        throwsFormatException,
+      );
+      expect(
+        AudioNormalization.parse(volume, 'loudnorm=I=-18:LRA=7:TP=-0.5'),
+        startsWith('loudnorm='),
+      );
+    });
+
+    test('why 音量均衡 does nothing, for the HUD\'s toast (M19.7, N16)', () {
+      const off = TvExoNormalization.off();
+      String? why(String config, {double? measured, bool live = false}) =>
+          TvExoNormalization.whyOff(
+            config,
+            off,
+            measured: measured,
+            live: live,
+          );
+      expect(why('0'), isNull);
+      expect(
+        TvExoNormalization.whyOff(
+          TvExoNormalization.standard,
+          const TvExoNormalization.loudness(2, -1),
+        ),
+        isNull,
+      );
+      expect(why(TvExoNormalization.standard), '本视频无响度数据，不调整');
+      // Bilibili's 0.001 for a video it never measured.
+      expect(why(TvExoNormalization.standard, measured: 0.001), '本视频无响度数据，不调整');
+      expect(
+        why(TvExoNormalization.highDynamic, measured: -31.2),
+        '本视频响度低于 -28 LUFS，不调整',
+      );
+      expect(why('acompressor'), '此播放器只支持 loudnorm 和 dynaudnorm，不调整');
+      expect(why('1', live: true), '直播不做均衡');
     });
 
     test('the loudness extra is only added on TV', () {
