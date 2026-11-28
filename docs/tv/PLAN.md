@@ -69,7 +69,7 @@
 | **M14: Player HUD, Video** | The TV pill HUD changed in place: the agreed layout, editable top-right and bottom groups, a `⋮` menu with every option; menus open upstream's own panels | `lib/tv/tv_player_hud.dart`, new action table in `lib/tv/`, `lib/tv/tv_platform.dart`, `test/tv_player_hud_test.dart` (`M14.1`–`M14.4`) | M12, M16; button-list discussion (`M14.1`) | ✅ Done (2026-11-07; `M14.1`–`M14.4`) |
 | **M15: Player HUD, Live** | The live room's own entries, saved groups and route picker (agreed in `M15.1`, 2026-11-08); closing a SuperChat with the remote | `lib/tv/tv_player_hud.dart`, `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_hud_groups.dart`, `lib/tv/tv_hud_menu.dart` (`M15.1`–`M15.4`) | M14 | ✅ Done (2026-11-08; `M15.1`–`M15.4`) |
 | **M17: ExoPlayer for HDR and Dolby Vision** | Option F of M12: a second player on a `SurfaceView`, for real HDR and Dolby Vision, and 4K in the normal app. Study, then a spike on the TV, then a decision gate, then the build | Upstream player files as well as `lib/tv/*` and new Kotlin; not a TV-layer-only milestone (`M17.1`–`M17.12`) | M15; M16's spike (`M16.1`) | ✅ Done 2026-11-19 (the study done 2026-11-13; spike A, `M17.4`, passed 2026-11-14; spike B, `M17.5`, done 2026-11-14; the ripper's profiling, `M17.5a`, done 2026-11-15; the gate `M17.6` decided go on 2026-11-15, with live rooms on ExoPlayer too and no setting; the Kotlin bridge, `M17.7`, done 2026-11-15; the Dart player and view, `M17.8`, done 2026-11-16; the hooks, player rule and TV defaults, `M17.9`, done 2026-11-16 on both devices; the HUD on ExoPlayer and why a quality can't play, `M17.10`, done 2026-11-16 on both devices, with 仍要尝试 on after its guarded run; the tests and CI, `M17.11`, done 2026-11-17; `M17.12`'s device pass done 2026-11-18 on both devices, with a fix for live rooms' start; the soak done 2026-11-19 with no hang; the variant retired 2026-11-19; landed on `main` by PR 42 on 2026-11-19, with no release yet) |
-| **M19: After M17: Fixes Before M18** | Six issues, four found in `M17.12`'s device pass (2026-11-18) and two after M17 landed (2026-11-19), each its own task. Runs before M18: non-wide video squeezed by the TV's 图像比例 自动, live rooms that the network can't keep up with (BTR's live module, and which upstream to follow), Chinese text input in search, the 2-minute stall when a play link has expired during a long pause, the mpv-only settings still shown on TV, and M16's media service hang, back on ExoPlayer (proposed first) | `lib/tv/*`, `TvExoPlayer.kt`, `TvBridge.kt`, the ripper's proxy; the sync workflow by the user's decision (`M19.1`–`M19.6`) | M17 | ⏳ Planned (recorded 2026-11-18; after M17 lands, before M18) |
+| **M19: After M17: Fixes Before M18** | Six issues, four found in `M17.12`'s device pass (2026-11-18) and two after M17 landed (2026-11-19), each its own task. Runs before M18: non-wide video squeezed by the TV's 图像比例 自动, live rooms that the network can't keep up with (BTR's live module, and which upstream to follow), Chinese text input in search, the 2-minute stall when a play link has expired during a long pause, the mpv-only settings still shown on TV, and M16's media service hang, back on ExoPlayer (proposed first). Since 2026-11-23 also the fixes from the code review of the fork's changes, by area (`M19.7`–`M19.16`) | `lib/tv/*`, `TvExoPlayer.kt`, `TvBridge.kt`, the ripper's proxy; the sync workflow by the user's decision; for the review's fixes also the SDK patches, `.github/workflows/`, `tool/tv_patch.sh` and a few upstream hooks (`M19.1`–`M19.16`) | M17 | ⏳ Planned (recorded 2026-11-18; the review's fixes added 2026-11-23; before M18) |
 | **M18: Playback Performance on ExoPlayer** | Retargeted to `main` on 2026-11-15 (it was planned for mpv on PiliPlus TVP): after M17 lands, the UI at 4K as good as at 1080p, and quicker starts and seeks. Measure and trace, then the thread ripper's proxy in its own isolate, start-up and seeking, and needless UI frames | `main`: `TvExoPlayer.kt`, `lib/tv/*`; `lib/services/thread_ripper/` only by the user's decision (`M18.1`–`M18.6`) | M17 | ⏳ Planned (retargeted 2026-11-15; not started; after M17 lands and M19) |
 
 ---
@@ -1188,18 +1188,32 @@
 ### Milestone M19: After M17: Fixes Before M18
 * **Goal**: fix four issues that `M17.12`'s device pass found and two found after M17 landed (`M19.5`, `M19.6`), each as its own task, branch and device check, after M17 lands on `main` and before M18, as M16 ran between M12 and M13.
 * **Status** (2026-11-18): recorded at the user's request, not started. Runs before M18 (the user, 2026-11-18); the order of its tasks is the user's.
+* **The code review** (added 2026-11-23; how it ran is in `PROGRESS.md`, 2026-11-23): two reviews of everything the fork changed on top of upstream (`34980a145..f3c848ed2`) and two rounds of cross-checks found 63 issues: 25 important (20 confirmed, 5 plausible), 36 smaller and 2 of upstream's own, plus 20 leads nobody verified.
+  * Tasks `M19.7`–`M19.16` hold them by area, and `M19.1`, `M19.3`, `M19.5` and `M19.6` take the ones in theirs.
+  * Each issue keeps its review ID in brackets (`F`, `V` or `N`), which `PROGRESS.md` explains; untagged items are the second review's smaller notes.
+  * Each task is its own branch with tests, plus a device check where the issue shows on the TV.
+  * A suggested order for the new tasks, most harm first: `M19.10` (every video with danmaku), `M19.11`, `M19.7`, `M19.9`, `M19.8`, `M19.12`, `M19.13`, `M19.14`, then `M19.15` and `M19.16`. The review's items in the older tasks go with those tasks. The order stays the user's.
 * **Tasks**:
   * **Task M19.1 (`⏳ Planned`) — Non-Wide Video on the TV's 图像比例 自动**: on `<physical-tv>` with 设置 → 显示和声音 → 屏幕 → 图像比例 on 自动 (its default), every video narrower than 16:9 (vertical, 4:3) shows squeezed with bars on both sides, in every 画面比例 of the HUD. SurfaceFlinger places it right; the TV's picture-size logic then reads the decoded size, takes a source that isn't wide as 4:3 and draws it in the middle 75 % of the app's window (`CalcDisplayRatio … bIsWideRatio = 0`, `output region x:1250 w:7500`, `Aspect ratio: 4:3`). 16:9 and 放大 show it right; the setting isn't readable by apps. Options found so far (`PROGRESS.md`, `M17.12`):
     * **A**: for a source the TV will call 4:3, give the `SurfaceView` a window 4/3 wider than the fitted video, centred on it, so 自动's 4:3 region lands on the video. Right on 自动, stretched on 16:9 or 放大. Needs the TV's threshold (16:9 is wide, 9:16 isn't): measure it with 4:3 and 3:2 videos.
     * **B**: pad the picture to 16:9 with Media3's video effects, so the TV always sees a wide source. Right in every mode, but those videos go through the GPU (the path behind the TV's shutdowns at 4K), so only up to 1080p, with no HDR for them and a new dependency (`media3-effect`).
     * **C**: no app change; the TV on 16:9, written in the READMEs' known issues.
-    Also here: the bridge ignores `VideoSize.pixelWidthHeightRatio`, which no Bilibili stream seen so far needed. **Done when**: the user has picked an option, and vertical, 4:3 and 16:9 sources show right on `<physical-tv>` in the TV mode it targets.
+    Also here: the bridge ignores `VideoSize.pixelWidthHeightRatio`, which no Bilibili stream seen so far needed. And from the review (`N4`, `tv_exo_view.dart:94-121`): the view sends the layer's rect only when it rebuilds or every 500 ms, and a `videoSize` change doesn't rebuild it, because it's the `ListenableBuilder`'s child. That is one cause of `R32`'s split-second stretch after Back to a live room; send the rect after each layout. **Done when**: the user has picked an option, and vertical, 4:3 and 16:9 sources show right on `<physical-tv>` in the TV mode it targets, with the layer following a size change at once.
   * **Task M19.2 (`⏳ Planned`) — Live Acceleration (BTR's Live Module) and the Upstream Question**: a live room whose stream is faster than one connection from this network (room 1703958289: 原画 1440 × 2560 at about 17 Mbit/s against about 11) falls out of Bilibili's seven-second HLS window every 15 s or so, even after `M17.12`'s fix for the start. Live rooms don't go through the thread ripper (`docs/thread-ripper.md`). MrTangLuyao/Bilibili-thread-ripper's live module (fMP4 HLS only) races each segment over Bilibili's own nodes, starts a copy on another after 0.4 s, drops bad nodes, prefetches the segments the playlist has announced, and blocks P2P and PCDN. Steps, by the user (2026-11-18):
     1. Check whether upstream (`lemonteaau/PiliPlus`) has live acceleration.
     2. If not, discuss with the user whether to follow `bggRGjQaUbCoE/PiliPlus` instead of `lemonteaau/PiliPlus` as this fork's upstream.
     3. Then implement MrTangLuyao/Bilibili-thread-ripper's live module in this app ourselves, for ExoPlayer's live rooms (in the ripper's local proxy, or as a Media3 data source).
     **Done when**: the user has decided the upstream question, and room 1703958289 (or one like it) plays its 原画 for 10 minutes on `<physical-tv>` without falling out of its window, or what's left is measured and written down.
   * **Task M19.3 (`⏳ Planned`) — Chinese Text Input in Search**: reported by the user (2026-11-18): in the search bar, only English reaches the field, whether the TV's keyboard is English or 简体中文. Start from `TvBridge`'s text-editor proxy for the physical keyboard and how Gboard's pinyin composing and committed text reach Flutter's text input. **Done when**: Chinese typed with the TV's keyboard reaches the search bar and searches, and English still works.
+    Also in text input, from the review (2026-11-23):
+    * **The keyboard never opens for upstream's `RichTextField`** (`F1`, `lib/tv/tv_platform.dart:245-273`; the Select handler at `tv_navigation.dart:2292`). This affects 回复 and 发评论, a live room's 发弹幕, 私信, 发动态 and 转发.
+      * Those fields use upstream's own copy of `EditableText` (`lib/common/widgets/flutter/text_field/editable_text.dart`). `findEditableTextState` and the Select handler only know Flutter's, so Select neither unlocks the gate nor asks for the keyboard.
+      * Fix: recognise both. Add a `RichTextField` case to the gate test, which only has a plain `TextField`.
+    * **The proxy view** (`N19`, `TvBridge.kt:31-59`, `:112-164`):
+      * `imeProxy` holds the activity strongly until the next activity registers. It's a bounded leak with `M19.6`'s re-creation trigger.
+      * A hide that arrives before `showSoftKeyboard`'s posted work runs is undone by it, and that work doesn't check `isFinishing` or `isDestroyed`.
+      * Fix: hold the proxy weakly, and drop a show that a hide overtook.
+    **Done when** (these): on `<physical-tv>`, Select on a comment box opens the keyboard and typed text reaches it, and the gate test covers `RichTextField`.
   * **Task M19.4 (`⏳ Planned`) — A Fresh Link Without the 2-Minute Stall**: found in `M17.12`'s long pause (2026-11-18; `REVIEW.md` `R40`). A video paused about 10 hours with the TV asleep recovered through a fresh play link with no failure screen, but the picture stood still for about 2 minutes. Through the thread ripper, the buffer played on while every load timed out; the proxy tries the CDNs for up to about 25 s (three rounds with backoff), longer than Media3's 8 s read timeout, so the player only sees `ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT`, never the CDN's 403. The 403 path that fetches a fresh link at once (`R30`) never fires, and the fresh link comes after three retries on the dead link, about 35 s each. Options:
     * fetch a fresh link at once when the play link's `deadline` has passed: on the error, or already on play after a pause, before the buffer runs out;
     * have the proxy answer a CDN 403 with a 403 before the player's timeout, so the existing 403 path applies.
@@ -1209,6 +1223,10 @@
     * 音视频设置 (`lib/pages/setting/models/video_settings.dart`): 自动同步 (`--autosync`), 视频同步 (`--video-sync`), 硬解模式 (`--hwdec`), 开启硬解, 音频输出设备;
     * 播放器设置 (`play_settings.dart`): 超分辨率 (mpv's shaders), 播放器音量 and 最高音量 (mpv's volume, above 100 %), 提前初始化播放器, 全屏显示截图按钮, and the 自定义参数 behind 音量均衡's mpv filters;
     * the player's own settings sheet and the other copies of these entries (for example 播放器设置仅对当前生效).
+    * From the review (2026-11-23):
+      * The sheet's existing hiding treats a missing player as mpv: `TvExoPlayer.notExo(null)` is true, so 完整设置 shows 超分辨率 and the flips until a player exists. Test `TvPlatform.isTv` instead (`N12`, `header_control.dart:470`, `:493`, `:557`, `:566`).
+      * The HUD's button editor still offers 超分辨率 and 播放器音量, which never show on ExoPlayer, so a pinned one shows nowhere (`N15`, `tv_hud_actions.dart:186-195`, `tv_hud_groups.dart:153-162`).
+      * With 超分辨率 set by an imported setting, 番剧 still copy mpv's shaders on TV (`N21`, `pl_player/controller.dart:941-943`).
     Steps:
     1. List every entry on those pages and in the sheet, and for each, whether the TV's ExoPlayer path reads its key. Keep what it reads (首选解码格式, 缓冲大小 and the other buffer entries, 音量均衡, 默认画质 and 默认音质, 自动播放 and the like).
     2. Hide the rest on TV through `TvExoSettings`, as the HUD already hides mpv's entries (`M17.10`), so off TV nothing changes. A test lists what TV shows.
@@ -1222,7 +1240,238 @@
     1. Reproduce: play on ExoPlayer, pause, Home, then sleep (and force-stop, and a kill while paused), with `health.sh` before and after each, until it hangs or a set number of cycles pass. The user restarts the TV after a hang.
     2. If a kill with live decoders is the trigger: release the player and its decoders when the app goes to the background or the screen turns off, and reopen at the position on return, so a kill finds no decoder. Check the cost against `M17.2`'s decision that Home pauses.
     3. Make a hung service visible, not a frozen app: decoder queries (`capabilities`, `decoders`, `supports`) off the main thread with a timeout, and a message that the TV's media service isn't answering and needs a restart. This alone doesn't fix the hang.
+    Also in this area, from the review (2026-11-23):
+    * **An activity re-created in a live process orphans the native player** (`F6`, plausible; `TvExoPlayer.kt:1274`, `TvBridge.register`):
+      * `MainActivity` runs on audio_service's cached engine, so the Dart side survives a re-creation. `configureFlutterEngine` then installs a new bridge with no player, and nothing releases the old one.
+      * The old ExoPlayer keeps its decoders and can keep playing. Every open fails with `no player`, because Dart's `_bridgeReady` stays true. The video is black, because the video hole never re-sends its transparency and rect. Leaving the page leaks the decoders until the process dies.
+      * The trigger is a configuration change missing from `android:configChanges`, or 不保留活动. How often a TV does that is unknown.
+      * Fix: keep one bridge per engine that rebinds the activity and the layer, or release the old player when re-registering. Have Dart re-create the player and re-send the layer after a re-attach.
+    * **退出应用 and 重启应用 end the process without releasing the player** (a lead, not verified): `TvBridge.exitApp` and `restartApp` call `Process.killProcess` with no `release` first.
     **Done when**: the trigger is known and avoided, or what's left is measured and written down; the reproduction's cycles pass with `media.player` answering; and a hung service never freezes the app.
+
+  * **Task M19.7 (`⏳ Planned`) — Settings Values That Break Playback**: values a user can pick or type that stop playback, from the review (2026-11-23).
+    * **缓冲时长 below 2 s: a rebuffer never ends** (`F10`, `TvExoLoadControl.kt:68-81`):
+      * Loading stops at the time cap. But playback restarts only with 2 s buffered after a rebuffer (1 s at the start; half the live offset, which Bilibili's HLS doesn't give) or with the byte cap full. So the spinner stays, and only a seek recovers.
+      * `DefaultLoadControl` forbids this combination, and Media3's stuck-player check fires only below 0.5 s. The settings take any decimal, and 直播缓冲时长's TV description invites a small value "以降低延迟".
+      * Fix: start playback once the buffer reaches the time cap, or never cap below the thresholds. Clamp the cap's `ms * 1000`, which overflows for absurd values.
+    * **自定义 `dynaudnorm` without `r` mutes the audio** (`F9`, `TvExoAudio.kt:175`, `tv_exo_player.dart:1387`):
+      * A missing `r` becomes a target RMS of 0, so the gain sinks to `MIN_GAIN` (0.01, −40 dB) within seconds. The dialog's own example, `dynaudnorm=f=250:g=5:p=0.5`, does it.
+      * An `m` below 0.01 makes `coerceIn` throw on the playback thread, which fails the audio sink.
+      * Fix: when `r` is missing or 0, take the gain from the frame peak toward `p`, as ffmpeg does, and clamp `m`.
+    * **自定义 input isn't checked** (`N18`, `tv_exo_player.dart:1382-1403`, `TvExoAudio.kt:83-84`, `:173`, `tv_exo_settings.dart:118-121`):
+      * `double.tryParse` accepts `NaN`. `f=NaN` throws in `.round()`, in the settings subtitle too. A NaN `I`, `TP` or `p` makes the limiter's gain NaN, which is silent until a flush.
+      * An `f` above 44,739 ms overflows `Int` (ffmpeg allows 10–8000). Typing `3` shows 「自定义」 but plays off.
+      * Fix: check values when typed, and clamp them in Dart and Kotlin.
+    * **The HUD's 自定义** (`N16`, `tv_hud_exo.dart:384-404`): its text box opens outside `_showTvDialog`. Its toast says `本视频无响度数据` whenever the result is off, also for an unsupported filter or a video measured below −28 LUFS.
+    * **Upstream's `num.parse`** (`N26`, upstream's own; `lib/models/common/audio_normalization.dart:36-56`): a non-numeric `loudnorm` option such as `linear=true` throws and fails the open, on mpv too. The TV doesn't need `audioFilterExtras`, since `lavfi-complex` is mpv's, so skip it on TV.
+    **Done when**: 缓冲时长 and 直播缓冲时长 from 0.1 s up recover from a rebuffer. The dialog's example, `NaN`, out-of-range and non-numeric values play at a sane level, or are refused when typed. There are tests for each, and on `<physical-tv>` 动态压缩 and a 自定义 `dynaudnorm` sound right to the user.
+  * **Task M19.8 (`⏳ Planned`) — Playback State on ExoPlayer**: how `TvExoPlayer` (`lib/tv/tv_exo_player.dart`) reports state and recovers, from the review.
+    * **Play after a video ends does nothing** (`F12`, `:744-746`):
+      * media_kit's `play()` seeks to 0 when the video has completed. The adapter only sets `playWhenReady`, which Media3 ignores in `STATE_ENDED`, while upstream marks the status playing (`pl_player/controller.dart:1305-1319`).
+      * So Play and Play/Pause do nothing until a seek. A seek after the end also resumes playback, where mpv stayed paused.
+      * Fix: seek to 0 first when ended and not live.
+    * **No spinner for an open that starts while buffering** (`V17`, `:332-347`):
+      * Upstream resets `isBuffering` on every `setDataSource` (`controller.dart:925`), but the adapter emits buffering only when it changes.
+      * So a quality change during a stall, a retry, or a refetch's reopen shows no spinner, and upstream's retry check (`isBuffering && buffered == 0`) is switched off.
+      * Fix: emit `buffering=false` at the start of `_openMedia`, or emit on every open.
+    * **听视频 off always reloads and autoplays** (`V26`, `header_control.dart:591-593`): the adapter never fills `state.tracks`, and the default `Tracks()` has two video entries. So upstream reloads with `playerInit` instead of re-enabling the track. Fix: emit a real video track.
+    * **`_openMedia` races** (`V6`, plausible, `:607-619`):
+      * It captures `play` before its awaits, reads `_gen` after them, and sends `open` through `channel.invokeMethod` rather than the owner-gated `_invoke`.
+      * A pause during that round trip is overridden. A dispose during it sends `open` to the released bridge, and `_fail` then adds to closed streams.
+    * **A stale `_lastError`** (`N10`, `:187`, `:729-741`): it's never cleared.
+      * After the bridge's `open` throws, upstream's autoplay `play()` retries at once.
+      * If an earlier media left a recoverable error, it refetches instead (a no-op during `isQuerying`) and shows that media's failure text.
+    * **Permanent IO errors are retried** (`N6`, `TvExoRules.kt:108-119`, `:520`):
+      * Media3's 2005–2008 (file not found, no permission, cleartext not permitted, read position out of range) count as recoverable `network`. So a permanent failure retries for about 20 s and refetches before it fails.
+      * The failure text says `已重试 3 次` even when no retry ran.
+    * **Audio processors shared across players** (`V25`, plausible, `TvExoPlayer.kt:93-94`, `:248`): a release that times out (500 ms) could reset them under the next player.
+    * **`isLive` read at retry time** (`V31`, plausible, `:568`): `_live = _isLive()` reads the global `PlPlayerController.instance.isLive` at each open. A video's retry after a live room flipped it reopens the video as live.
+    * **`shouldUseDetachedSurface` not overridden** (`V27`, plausible; latent until API 35, `TvExoPlayer.kt:1093`): on API 35 and up, a lost surface may keep the decoder, against `M17.6` decision 3.
+    * **The subtitle download** (`N20`, `:929-941`): its 15 s timeout covers the headers only, not the body, and the client closes without `force` on an error.
+    **Done when**: there are tests for each item. On `<physical-tv>`:
+      * Play after the end restarts the video.
+      * A quality change during a stall shows the spinner.
+      * 听视频 off brings the picture back without a reload.
+      * A failed open shows its own reason.
+  * **Task M19.9 (`⏳ Planned`) — The Fresh-Link Path**: the refetch that `R30` added (`_refetch`, `tv_exo_player.dart:391-421`, and the page's hook at `tv_hud_exo.dart:462`), from the review. It shares code with `M19.4`, so run the two together or back to back.
+    * **A fresh link resumes a paused or backgrounded video** (`F4`):
+      * The hook reopens through `queryVideoUrl(fromReset: true)`, which calls `playerInit()` with no `autoplay`. That is `true` once the video has played.
+      * Two triggers. Pause, open another page for over 2 hours, then come back. Or press Home during a stall's retries. Either way the video plays by itself, in the second case over the launcher.
+      * Fix: pass the play intent through the hook (`playerInit(autoplay: wasPlaying)`), or pause again after the reopen.
+    * **下集 during a refetch plays the old episode** (`F8`, `:411`):
+      * The refetch holds `isQuerying` for its request, so the new episode's `queryVideoUrl()` returns at once (`video/controller.dart:890`).
+      * The old `cid`'s link then opens under the new episode's title and danmaku, and heartbeats record the wrong episode.
+      * Fix: drop a refetch's result when the `cid` changed, or queue the user's query.
+    * **A refetch whose play-URL request fails leaves fullscreen** (`V21`): upstream's error path (`video/controller.dart:1047-1053`) clears `videoState` and `_autoPlay` and leaves fullscreen. So the failure screen never shows, against `M17.6` decision 4.
+    * **Errors dropped while a refetch runs** (`V23`, plausible, `:362`): `if (failed.value != null || _refetching) return;` also drops a newer open's errors. If the refetch then fails, that open sits idle with no spinner and no failure screen.
+    * **`_refetches` isn't reset for a new media** (`V30`, plausible): it resets only on READY or Select. So a refetch spent on one media blocks the next media's 403 path until it plays.
+    **Done when**: there are tests for each. On `<physical-tv>`, a video paused past its link's deadline stays paused after the fresh link, and 下集 during a refetch plays the new episode with its own history.
+  * **Task M19.10 (`⏳ Planned`) — Danmaku and Subtitles Between Position Ticks**: from the review.
+    * **About 60 % of danmaku never appear** (`F2`, `TvExoPlayer.kt:1229`, the ticker near `:136-142`):
+      * The bridge's 250 ms ticker is the only steady source of positions. Upstream's feeder (`lib/pages/danmaku/view.dart:107-115`) rounds each position down to 100 ms and adds only that bucket, with no catch-up.
+      * At 1× it adds buckets 0, 200, 500 and 700 of each second and skips the other six, more at 2× and in the 3× hold. mpv's position came every frame, and danmaku is on by default on TV.
+      * Subtitles also change only on these ticks, up to 250 ms × speed late.
+      * Fix: send positions every 100 ms or less while playing, interpolate them in Dart, or feed every bucket since the last position.
+    **Done when**: a test with the bridge's ticks shows no 100 ms bucket skipped at 1×, 2× and 3×, and on `<physical-tv>` the danmaku shown over a minute of a busy video match its list.
+  * **Task M19.11 (`⏳ Planned`) — Player HUD**: from the review, in `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart` and `tv_hud_exo.dart`.
+    * **Escape never reaches the HUD** (`N1`):
+      * Upstream's `_onKeyEvent` (`lib/main.dart:156`, `:300-326`) is an early key handler on every platform, and it takes every Escape key-down before any `Focus` sees it. This matters for a keyboard or a remote that sends Escape; the stock remote's Back is `goBack` and isn't affected.
+      * With the HUD open, Escape leaves fullscreen (or the page, in split view) instead of hiding the HUD.
+      * In a fullscreen live room, it leaves fullscreen instead of closing the SuperChat card (`M15.2`).
+      * In the button editor, it closes the editor while a button is carried, since `navigator.pop()` skips the editor's `PopScope`.
+      * Fix: let the HUD see Escape first. Skip upstream's handler on TV while a player page is up, or send Escape through `_handleBackKey`.
+    * **Back while holding 点赞 still completes 三连** (`F5`, `:2012`):
+      * `_hideHud` only calls `setState`, and focus moves a frame later. So the pill is disposed while focused, its `onFocusChange(false)` never runs, and `onCancelTriple` is never called.
+      * Upstream's timer then sends like, coin and favourite, which spends coins, and `_pl.tripling` stays true.
+      * Fix: cancel in `_hideHud`, on any other key-down in the root handler, and in the pill's `dispose` while `_selectKeyDown` is set.
+    * **A seek while a video opens jumps to 0:00** (`F7`, `:604`):
+      * `_seekRelative` works from a fallback length. Upstream's `onForwardBackward` then clamps to `state.duration`, which the adapter resets to zero for every new media.
+      * The resume point is lost and the heartbeat overwrites the history. On the failure screen, the retry reopens at 0.
+      * Fix: clamp with the HUD's fallback and call `seekTo` directly, or have the adapter keep the expected length from `setDataSource`.
+    * **Interactive-video choices can't be reached in fullscreen** (`F11`, `:926`):
+      * `ExcludeFocus(excluding: isFullScreen || _hudVisible)` covers the choice buttons (`video/view.dart:1544-1580`), and Select at a branch point replays the segment. Nothing in `lib/tv` handles `steinEdgeInfo`.
+      * Fix: keep the choices focusable while they show, or offer them in a TV list.
+    * **The HUD throws before playback** (`F13`, `tv_hud_actions.dart:985`, `:1208`):
+      * `_pl.isFileSource` reads `PlPlayerController`'s `late dataSource`, which only `setDataSource` sets. So Menu while a video loads, or after its play URL failed, draws the rows and the ⋮ menu as error boxes.
+      * Fix: read `VideoDetailController.isFileSource`, which is set at init.
+    * **播放全部: the next button leaves the queue** (`F14`, `tv_hud_actions.dart:1029`; `_collectEpisodes` at `tv_player_hud.dart:838-888`):
+      * Single-part entries in a 稍后再看 or 收藏夹 list get 下个视频, which is bound to `playRelated` instead of the list.
+      * Fix: use `intro.nextPlay` and `prevPlay`, and the list itself, when `isPlayAll`.
+    * Smaller:
+      * The button editor doesn't scroll up while you carry a button upward: `keepVisibleAtEnd` never scrolls back (`N5`, `tv_hud_menu.dart:190-194`).
+      * Focus isn't put back on the quick strip after 投币 or 收藏, or after a 完整设置 item that calls `Get.back()` and opens another panel (`N7`, plausible; `tv_hud_actions.dart:1271-1301`, `:506-521`).
+      * The title is read outside `Obx`, from the plain `_pl.cid`. It goes stale if the episode changes or a live title arrives late while the HUD stays open (`N13`, `:804-833`, `:1153-1154`).
+      * Media FF and REW act on key-down only, so holding them doesn't repeat. A Back whose key-up lands outside the HUD leaves `_swallowedBack` set, which swallows the next Back's key-up (`N14`, `:692-699`, `:624-667`).
+      * Icon-only pills ignore `dimmed`, and the 点赞 pill has no pointer handler for an air mouse (`N17`, `:1872-1877`, `:2008`). The focus label isn't clamped to the screen's edges (plausible).
+      * Option lists assume a 420 dp viewport. On the TV at 界面缩放 1.0 with the 1.2 text scale, `AlertDialog`'s `Flexible` leaves about 300–350 dp, so a long list opened on one of its last rows starts with that row out of view. Fix: measure the real viewport (`N28`, `:2152`, `:2244-2251`, `:2268-2288`).
+      * `_lowerQuality` reads the page's `late data` before its null checks (`V32`, plausible, `tv_hud_exo.dart:475`).
+    **Done when**: there are tests for each. On `<physical-tv>`, with the remote and with a USB keyboard:
+      * Escape and Back hide the HUD and close a SuperChat card.
+      * An interrupted 点赞 hold spends no coins.
+      * Right while a video opens keeps its resume point.
+      * A 互动视频 choice can be picked in fullscreen.
+      * Menu before playback draws the HUD.
+      * In 播放全部, next follows the list.
+  * **Task M19.12 (`⏳ Planned`) — Focus Engine and SDK Patches**: from the review.
+    * **Close a popup, then push a page: focus stays on the covered page** (`F3`: `tv_focus_layers.dart:217-223` `_restoreTarget` and `tv_navigation.dart:2462-2471` `didPop`. `N8`, plausible, for inline sheets: `tv_focus_layers.dart:715-726`):
+      * Each restorer puts focus back on the saved trigger without checking that its route is still current.
+      * Three paths do this: a card's ⋮ → `访问：<UP主>`, the account dialog's 登录 (`Get.back(); Get.toNamed('/loginPage')`), and the appeal button. Each leaves the new page with no focus while the arrows move among hidden controls. Only Back escapes.
+      * Fix: in all three restorers, skip a saved node whose route isn't current or whose scope is inactive (`tvIsScopeInactive`).
+    * **The focus ring stays behind when the focused item moves** (`F15`, `tv_navigation.dart:2027-2032`):
+      * `_accumulatedParentOffset` misses a sliver's `paintOffset` and a grid's `crossAxisOffset`.
+      * So a header that grows, or a grid that reflows, leaves the ring in the old place until the next focus change.
+      * Fix: include both.
+    * **The GestureDetector patch fires a tap, then a long press on every key repeat** (`V11`, `lib/scripts/tv_gesture_detector.patch`):
+      * Holding Select fires `onTap` at key-down and `onLongPress` about 20 times a second. With only `onLongPress` set, a short Select does nothing and its key-down bubbles to the ancestors.
+      * The music page searches, then copies over and over. The UGC title copies and toasts repeatedly.
+      * `ARCHITECTURE.md` and `REVIEW.md` describe a 650 ms hold timer that doesn't exist.
+      * Fix: fire `onLongPress` once after `kLongPressTimeout` and drop the tap, and otherwise fire `onTap` on key-up. Fix the docs too.
+    * **The InkWell patch off TV** (`V12`, `N24`; `lib/scripts/tv_ink_well.patch` and `material/tv_ink_well.patch`):
+      * The new branches in `activateOnIntent` aren't gated on `NavigationMode.directional`. So off TV, a keyboard's Enter or Space fires `onTapDown`/`onTapUp` and `onLongPress`.
+      * The patch's `onKeyEvent` replaces a caller's `FocusNode.onKeyEvent` on every platform: `FocusNode.attach` keeps the node's own handler only when the widget passes none. No caller sets one today.
+      * Space is missing from its select keys. A held directional tap isn't cancelled in `deactivate` or `didUpdateWidget`, and `activateOnIntent` calls `onTapUp` after `onTapDown` without checking `mounted`.
+    * **A focus change while a narrower pass is pending isn't scrolled into view** (`N9`, plausible, `tv_navigation.dart:2247-2251`, `:1616-1633`): `_onFocus` queues no focus pass while a `layers`, `sheets`, `scope`, `invalid` or `select` pass is pending, and those passes skip the reveal step.
+    **Done when**: probe tests like the review's pass: a popup item that pushes a page, a header that grows, a grid that reflows, and a held Select on each patched widget. Off TV, the patched widgets behave as stock Flutter.
+  * **Task M19.13 (`⏳ Planned`) — Live Rooms and Plain-HTTP Streams**: from the review.
+    * **切换路线 on an FLV HEVC row plays a different host** (`N2`, `tv_hud_actions.dart:726-734`):
+      * The row is labelled `HEVC (fMP4) · <quality> · <FLV host>`. Choosing it passes the FLV list's `urlIndex`.
+      * `initLiveUrl`'s TV hook redirects to HLS fMP4 HEVC but keeps that index, and `getLiveCdnUrl` takes it from the HLS host list, or uses its first host.
+      * So the room plays a different host, and the dialog marks another row as current, or none.
+      * Fix: leave FLV HEVC rows out on TV, or map the chosen host into the HLS list.
+    * **A WebView over a live room can be hidden** (`V24`, plausible, `live_room/view.dart:186-194`, `:671-690`):
+      * A live room keeps its player mounted when a page opens over it, so Flutter's surface stays transparent and on top.
+      * 粉丝团 opens `WebviewPage` with hybrid composition, which only pauses that surface. Its last frame stays over the window and the WebView.
+      * Video pages are safe: they unmount their player.
+      * Fix: use texture-layer composition on TV (`useHybridComposition: false`), or drop the transparency while a WebView route covers the player. Check on the device first.
+    * **Plain-HTTP streams** (`V29`, plausible, `network_security_config.xml`):
+      * Media3's HTTP stack obeys the cleartext policy, which allows only `127.0.0.1`; mpv's sockets didn't. So an `http://` stream URL, or an https→http redirect, would fail, after `M19.8`'s error kinds retry it for about 20 s.
+      * Find out whether Bilibili serves any such URL (PCDN, mcdn). If it does, allow those hosts or rewrite them to https.
+    * **A live end costs two reconnect attempts** (`V5`, `tv_exo_player.dart:295`): `_onState` retries on every `state` event while ENDED, and Kotlin sends one from both `onPlaybackStateChanged` and `onIsPlayingChanged`. So a room gets one fewer reconnect, while the message still says `已重试 5 次`.
+    **Done when**: on `<physical-tv>`:
+      * Each 切换路线 row plays the host it names, and the right row is marked.
+      * 粉丝团 over a live room shows its page.
+      * A live end gets its five reconnects.
+      * The stream hosts seen are known to be https, or plain-HTTP ones play.
+  * **Task M19.14 (`⏳ Planned`) — Quality Checks and Labels**: from the review.
+    * **A frame rate sent as a ratio skips the pre-flight check** (`N3`, plausible; `tv_exo_qualities.dart:90`, `:235`, `tv_exo_test_page.dart:210`, read at `TvExoPlayer.kt:811`):
+      * `double.tryParse("16000/672")` is `null`, which becomes `Format.NO_VALUE`. `supportsFormat` then tests the size only, so a stream over the decoder's declared frame rate can be offered, then fail or play past its limits.
+      * Whether Bilibili still sends ratios is unknown: no sample here has one.
+      * Fix: parse both `a.b` and `num/den`.
+    * **A 仍要尝试 stream is refused on its next reopen** (`V16`, `tv_exo_player.dart:571`):
+      * `restore` keeps the stream in the page's data, but the next open uses up `tryAnywayNext`.
+      * So Back to the page, an 音质 change, 听视频 off or a retry reopens it without the flag, and it fails with "无法播放". An unrelated pending `_retry` can also use the flag up.
+      * Fix: mark the stream as tried and pass `tryAnyway` whenever it reopens, or take it out of the data at the next open.
+    * **No AAC fallback when E-AC-3 can't play** (`V10`, plausible; `M17.2` decision 4 accepted the risk):
+      * The default 默认音质 is Hi-Res. Without Hi-Res, upstream picks 杜比全景声, and a TV with neither an E-AC-3 decoder nor passthrough plays it silent, with only a toast.
+      * Fix: drop audio streams that `audioSupport` answers `no` before upstream picks. Whether to change the accepted risk is the user's call.
+    * **Labels**:
+      * The measured fps counts frames per wall-clock second, so at 2× the label reads "1080P120" (`V20`, `TvExoPlayer.kt:655`).
+      * A reused codec leaves `audioDecoder` empty. Decoded E-AC-3 then reads as passthrough, which greys out 音量均衡, and Dolby Vision reads as HDR10 or HLG (`V22`, the audio half of `R39`; `TvExoPlayer.kt:317-318`, `tv_exo_player.dart:1165`).
+      * The Dolby Vision level table has no `8K30`, so 解码能力 calls 1024 `8K60` and shows 2048 raw (`N11`, `tv_exo_support.dart:144-147`).
+      * `f.newDesc ?? q` shows a bare code when a format has no `new_description` (`N22`, `tv_exo_qualities.dart:267`).
+    **Done when**: there are tests for each. A ratio frame rate is checked like a decimal, and a 仍要尝试 stream survives Back and an 音质 change. The user has decided the AAC fallback, and 播放信息 and 解码能力 read right at 2× and after a reused decoder.
+  * **Task M19.15 (`⏳ Planned`) — CI and Tooling**: from the review.
+    * **CI** (`N23`; `R34`):
+      * `tv-checks.yml` (`:59-78`) doesn't analyze four upstream files the fork changes: `lib/common/constants.dart`, `lib/http/api.dart`, `lib/pages/about/view.dart` and `lib/pages/main/view.dart`.
+      * No workflow runs the Kotlin JVM tests. Locally they need `-x compileFlutterBuildDebug`, which skips the Dart build that fails without the `material_ui` patches, and a JDK no newer than 25 for Gradle's scripts.
+      * `tv-release.yml` (`:65-66`) force-pushes its tag before the checks, and never removes it after a failure; the next run moves it.
+      * `tv-sync-build.yml` pushes upstream's merge to `main` before its checks run. It's disabled in Actions. It also takes its base version from upstream's release tag, where `tv-release.yml` reads `pubspec.yaml`. The second review says its `SYNC_TOKEN` pushes run twice on a failure (not verified).
+    * **`tool/tv_patch.sh` patches the newest cached `material_ui`** (`V28`), not the locked one:
+      * With a newer copy in the cache, local builds and tests run unpatched while the script reports success. `patch.ps1`'s `Select-Object -Last 1` sorts by name.
+      * Fix: read the version from `pubspec.lock`. The two scripts also keep separate patch lists.
+    * **Docs**: `REVIEW.md`'s patch count (38) is stale. So is its claim that every patch branch is gated on `NavigationMode.directional` (`V12`). The 650 ms hold timer goes with `M19.12`.
+    **Done when**: CI analyzes every upstream file the fork changes and runs the JVM tests, `tv_patch.sh` and `patch.ps1` patch the locked `material_ui`, and the docs' counts match.
+  * **Task M19.16 (`⏳ Planned`) — Smaller Cleanups and the Review's Leads**: from the review.
+    * **Cleanups** (`N25` and untagged notes), none shown to misbehave:
+      * Per-build or per-element waste:
+        * `Listenable.merge` on every build (`tv_exo_view.dart:96`).
+        * `asNameMap()` for every element (`tv_hud_groups.dart:39`).
+        * A focus ring that both rebuilds and repaints (`tv_navigation.dart:2362-2371`).
+        * `Scrollable.maybeOf`, `ModalRoute.of` and `DefaultTabController.maybeOf` outside `build()` (`:2156`, `:2446`, `tv_focus_scorer.dart:761`, `:770`).
+        * `TvExoNormalizer.queueInput` comparing settings with `!==`, so an equal new object resets the limiter.
+      * Unchecked edges:
+        * `Get.to(widget)` in `TvExoSettings.capabilitiesEntry`.
+        * `_switchToQrTab` without an `isClosed` check.
+        * `TvAppExit.handleHomeBack` not resetting `_dialogOpen` if `showDialog` throws synchronously.
+        * `exitApp` ending the process after answering `false`.
+        * `goHome` without catching `ActivityNotFoundException` (the channel replies with an error).
+        * `requestSoftKeyboard` calling the keyboard before `requestFocus` settles.
+        * The `toggleSoftInput` fallback, which can close an open keyboard.
+        * `splitEdl` without bounds checks (its input is built by upstream).
+        * `stop()` bumping the generation before it stops (nothing calls `stop()`).
+        * `restore` inserting after same-`id` entries and force-unwrapping `codecs`.
+        * The subtitle parser's bare `NOTE`/`STYLE` prefix test.
+        * A new player box that stays empty over 500 ms: the layer hides, which destroys its surface and rebuilds the decoder.
+      * Engine internals:
+        * Stacked SmartDialogs as one layer.
+        * `discover` and `firstFocus` walking different lists.
+        * Column memory keyed to the outermost group.
+        * `reconcile` dropping from `_tracked` while iterating over it.
+        * The resume handler clearing the pass flags with callbacks still queued.
+        * The `_cancelResetNode` shared by the editor's dialogs.
+        * `TvNavigation.onBack`, unused and kept on purpose until an upstream-sync window.
+    * **Cellular defaults without Wi-Fi or Ethernet** (`N27`, upstream's own; `tv_platform.dart:235-240`): with neither in the connectivity result (a VPN-only answer, say), the cellular defaults apply (1080P, 192K). Upstream checks Wi-Fi only, and the TV hook already adds Ethernet. Decide whether TV counts `vpn` and `other` as unmetered.
+    * **Leads**, one-line suspicions from the review that nobody verified:
+      1. The HUD's `_virtualSeekTarget` isn't reset when the media changes. Holding Right through an episode end, with 播放顺序 set to continue, could skip episodes.
+      2. The FLAC tail guard (`guardSeek`) against a SponsorBlock segment that ends at the video's end: the skip may land 3 s early and repeat.
+      3. PGC sections (PV, 花絮): the HUD may change episode without `episodeType: .episode`.
+      4. A refetch re-picks the saved quality, undoing a failure-screen 降低画质.
+      5. `VideoDecodeFormatType.DVH1` matches `dvh1` only, not `dvhe…`, and two Dolby Vision profiles in one quality can't be switched.
+      6. The failure screen always says "按下键降低画质", though Down only works in fullscreen with the HUD hidden.
+      7. 仍要尝试 follows `refusedOf(q).first`, so a quality whose preferred codec has no decoder never offers a tryable second codec.
+      8. 动态压缩 pumps and raises the noise floor compared with ffmpeg, which caps the gain by p / frame peak. Its gain also rises toward `m` in digital silence.
+      9. `TvExoPlayer.dispose` disposes notifiers that `TvExoView`'s `ListenableBuilder` may still merge (a debug assertion).
+      10. Reopening from ENDED sends a `state` event with the old `playWhenReady=true`, a transient `playing=true`.
+      11. `surfaceDestroyed` → `clearVideoSurface` can block the main thread for up to 2 s.
+      12. The GestureDetector patch adds or removes its `Focus` wrapper when its callbacks toggle between null and non-null, which remounts the child.
+      13. `apply()` empties `FormatItem.codecs` for dropped streams, so `findTargetVideo` → `codecs.first` might throw.
+      14. A live room's failure screen retries the same, possibly expired, URL. Upstream retried every 3 s without limit; TV stops after 5.
+      15. `TvExoBuffer` drops upstream's buffer-time × playback-speed scaling.
+      16. HDR, HDR Vivid and Dolby Vision are removed on displays that report no HDR, where mpv tone-mapped them (`M17.6`, decision 9).
+      17. On TV, 音量均衡's fallback dialog can't be reached.
+      18. Old multi-part `durl` videos play only their first part (known since `M17.11`).
+      19. `withinDeclared` requires a hardware decoder while `refusal` falls back to software ones, so a software-only codec's refusal may read `unknown`.
+    **Done when**: each cleanup is done, or dropped with its reason. Each lead is verified, then fixed here or in its area's task, or dropped.
 
 ### Milestone M18: Playback Performance on ExoPlayer
 * **Goal**: on `main`, after M17 lands, the UI, danmaku and the D-pad over ExoPlayer's video plane run as well at 4K as they do at 1080p, and videos start and seek quickly, with the plane's safety unchanged.
