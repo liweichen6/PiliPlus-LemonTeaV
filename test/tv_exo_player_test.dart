@@ -1286,6 +1286,143 @@ void main() {
     });
   });
 
+  group('danmaku between position ticks (M19.10)', () {
+    /// Upstream's danmaku feeder (`videoPositionListen` in
+    /// `lib/pages/danmaku/view.dart`) as far as buckets go, with M19.10's
+    /// hook where the hooks test finds it: the buckets it adds, in order.
+    List<int> feed(
+      TvExoPlayer? player,
+      Iterable<Duration> positions, {
+      bool hook = true,
+    }) {
+      var latestAddedPosition = -1;
+      final added = <int>[];
+      void videoPositionListen(Duration position) {
+        if (hook) {
+          TvExoPlayer.danmakuSkipped(
+            player,
+            latestAddedPosition,
+            position,
+          ).forEach(videoPositionListen);
+        }
+        int currentPosition = position.inMilliseconds;
+        currentPosition -= currentPosition % 100;
+        if (currentPosition == latestAddedPosition) return;
+        latestAddedPosition = currentPosition;
+        added.add(currentPosition);
+      }
+
+      positions.forEach(videoPositionListen);
+      return added;
+    }
+
+    /// The positions the player's stream gives for the bridge's ticks over
+    /// [seconds] of playback at [speed]: a tick every [tickMs], each run late
+    /// by a little, as a busy main thread does, from an unround start.
+    Future<(TvExoPlayer, List<Duration>)> ticks({
+      required double speed,
+      required int tickMs,
+      int seconds = 30,
+    }) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      const start = 61234;
+      await player.open(
+        const Media(_videoUrl, start: Duration(milliseconds: start)),
+      );
+      await bridge.state(_ready);
+      final positions = <Duration>[];
+      final sub = player.stream.position.listen(positions.add);
+      const late = [0, 7, 31, 3, 12, 60, 0, 18, 45, 2];
+      var wall = 0;
+      for (var i = 0; wall <= seconds * 1000; i++) {
+        final pos = start + (wall * speed).round();
+        await bridge.send('position', {'pos': pos, 'buf': pos, 'dur': 600000});
+        wall += tickMs + late[i % late.length];
+      }
+      await pumpEventQueue();
+      await sub.cancel();
+      return (player, positions);
+    }
+
+    /// Every 100 ms bucket from the first added to the last, once each.
+    void expectEveryBucket(List<int> added, {required String reason}) {
+      expect(added, isNotEmpty, reason: reason);
+      expect(added, [
+        for (var b = added.first; b <= added.last; b += 100) b,
+      ], reason: reason);
+    }
+
+    test('the bridge\'s ticks feed every 100 ms bucket at 1×, 2× and 3×, '
+        'at 100 ms and at the old 250 ms', () async {
+      for (final speed in const [1.0, 2.0, 3.0]) {
+        for (final tickMs in const [100, 250]) {
+          final (player, positions) = await ticks(
+            speed: speed,
+            tickMs: tickMs,
+          );
+          final reason = '$speed× on $tickMs ms ticks';
+          final added = feed(player, positions);
+          expectEveryBucket(added, reason: reason);
+          // Upstream's feeder alone misses some of them.
+          expect(
+            feed(player, positions, hook: false).length,
+            lessThan(added.length),
+            reason: reason,
+          );
+        }
+      }
+    });
+
+    test(
+      'upstream\'s feeder alone skips most buckets on 250 ms ticks',
+      () async {
+        final (player, positions) = await ticks(speed: 1, tickMs: 250);
+        final added = feed(player, positions, hook: false);
+        final span = (added.last - added.first) ~/ 100 + 1;
+        // About 60 % skipped, as the review found (`F2`).
+        expect(added.length / span, lessThan(.5));
+      },
+    );
+
+    test('nothing to fill off this player, before a first bucket, for a jump '
+        'back, or for a jump of more than a second', () async {
+      _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      Duration ms(int v) => Duration(milliseconds: v);
+      List<int> skipped(Player? p, int last, int to) => [
+        for (final d in TvExoPlayer.danmakuSkipped(p, last, ms(to)))
+          d.inMilliseconds,
+      ];
+      expect(skipped(player, 1200, 1850), [1300, 1400, 1500, 1600, 1700]);
+      expect(skipped(player, 1200, 1450), [1300]);
+      expect(skipped(player, 1200, 1399), isEmpty);
+      expect(skipped(player, 1200, 1300), isEmpty);
+      expect(skipped(player, 1200, 1250), isEmpty);
+      expect(skipped(null, 1200, 1850), isEmpty);
+      expect(skipped(player, -1, 1850), isEmpty);
+      expect(skipped(player, 5000, 1850), isEmpty);
+      expect(
+        skipped(
+          player,
+          1200,
+          1200 + TvExoPlayer.danmakuFillLimit.inMilliseconds,
+        ),
+        hasLength(9),
+      );
+      expect(
+        skipped(
+          player,
+          1200,
+          1300 + TvExoPlayer.danmakuFillLimit.inMilliseconds,
+        ),
+        isEmpty,
+      );
+    });
+  });
+
   group('the buffer mapping', () {
     test('MB to bytes and seconds to ms, with 0 or less for no cap and no '
         'clamp', () {

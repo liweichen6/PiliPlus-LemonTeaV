@@ -67,6 +67,7 @@ jobs:
             lib/pages/video/controller.dart \
             lib/pages/video/widgets/header_control.dart \
             lib/pages/live_room/controller.dart \
+            lib/pages/danmaku/view.dart \
             lib/pages/setting/models/video_settings.dart \
             lib/pages/setting/models/play_settings.dart \
             lib/http/video.dart \

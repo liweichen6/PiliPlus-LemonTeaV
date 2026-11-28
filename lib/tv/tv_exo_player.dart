@@ -66,6 +66,35 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// player; the hooks in upstream's 完整设置 ask this.
   static bool notExo(Player? player) => player is! TvExoPlayer;
 
+  /// Upstream's danmaku feeder (`lib/pages/danmaku/view.dart`) adds the
+  /// danmaku of the 100 ms bucket a position falls in, and only that bucket,
+  /// since mpv's position came every frame. This player's positions come on
+  /// the bridge's ticks, which step over buckets, more at 2× and 3× (`F2`,
+  /// M19.10). Its hook asks this first: the starts of the buckets after
+  /// [lastBucket] and before [position]'s, oldest first, to feed before
+  /// [position]. None off this player, before a first bucket, or for a jump
+  /// back or of more than [danmakuFillLimit] (a seek, which skips them on mpv
+  /// too).
+  static List<Duration> danmakuSkipped(
+    Player? player,
+    int lastBucket,
+    Duration position,
+  ) {
+    if (player is! TvExoPlayer || lastBucket < 0) return const [];
+    final ms = position.inMilliseconds;
+    final bucket = ms - ms % 100;
+    if (bucket - lastBucket > danmakuFillLimit.inMilliseconds) return const [];
+    return [
+      for (var b = lastBucket + 100; b < bucket; b += 100)
+        Duration(milliseconds: b),
+    ];
+  }
+
+  /// The longest step [danmakuSkipped] fills: a 3× tick on a busy main
+  /// thread, with room to spare.
+  @visibleForTesting
+  static const Duration danmakuFillLimit = Duration(seconds: 1);
+
   /// Logs this player's decisions with `[TvExoPlayer]`: opens, retries,
   /// failures, normalization and subtitles. On in debug builds; device runs
   /// turn it on. Stream URLs are cut at their query string.

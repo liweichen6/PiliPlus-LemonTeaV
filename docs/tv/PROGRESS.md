@@ -161,7 +161,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.7` | Settings Values That Break Playback | ⏳ Planned (from the 2026-11-23 review) | `TvExoLoadControl.kt`, `TvExoAudio.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_exo.dart`; `lib/plugin/pl_player/controller.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
 | **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | ⏳ Planned (from the 2026-11-23 review; with `M19.4`) | `lib/tv/tv_exo_player.dart`, `lib/tv/tv_hud_exo.dart`; `lib/pages/video/controller.dart` (a hook) |
-| **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | ⏳ Planned (from the 2026-11-23 review; suggested first of the review's tasks) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
+| **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | 🔄 In Progress (from the 2026-11-23 review; first, the user's pick on 2026-11-28; code and tests done 2026-11-28, the `<physical-tv>` check next) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart`; `lib/pages/danmaku/view.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.12` | Focus Engine and SDK Patches | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_layers.dart`, `lib/scripts/tv_gesture_detector.patch`, both `tv_ink_well.patch` files, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.13` | Live Rooms and Plain-HTTP Streams | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_exo_player.dart`, the WebView's composition on TV, `network_security_config.xml` |
@@ -3020,3 +3020,26 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Offline file paths are safe, unless the user's base folder holds `#` or `%`.
   * The Android manifest and the build config.
 * **Next**: the user orders M19's tasks. `M19.6` was proposed first, and `PLAN.md` suggests an order for the review's tasks.
+
+### [2026-11-28] Milestone M19 (Task `M19.10`): Danmaku and Subtitles Between Position Ticks — Code Done; the TV Check Next
+* **Status**: 🔄 In Progress, on `claude/project-thread-8wjy7q`. The code and tests are done. The `<physical-tv>` check is the user's next step. No device was used.
+* **Asked** (the user, 2026-11-28): start M19. The user picked `M19.10` first, the review's suggestion; the order of the other tasks is still theirs.
+* **Files Changed**: `lib/tv/tv_exo_player.dart`, `lib/pages/danmaku/view.dart` (a hook), `TvExoPlayer.kt`, `test/tv_exo_player_test.dart`, `test/tv_exo_hooks_test.dart`, `.github/workflows/tv-checks.yml`, `docs/tv/ARCHITECTURE.md`, `PLAN.md`.
+* **The problem** (`F2`): upstream's feeder (`videoPositionListen` in `lib/pages/danmaku/view.dart`) rounds each position down to 100 ms and adds only that bucket's danmaku. mpv's position came every frame, so no bucket was missed. The bridge sent one every 250 ms, so at 1× six buckets of ten were never added, and more at 2× and in the 3× hold. Subtitles changed only on those ticks too.
+* **Danmaku**: `TvExoPlayer.danmakuSkipped(player, lastBucket, position)` gives the buckets after the last one fed and before the position's own, oldest first. A hook of a few lines in the feeder, after its guards and before its rounding, feeds those first by calling the feeder itself.
+  * Each of those calls feeds one bucket and asks for none, so the calls go one level deep.
+  * None off ExoPlayer, before the first bucket, for a jump back, or for a jump of more than 1 s (`danmakuFillLimit`). Those are seeks, which mpv skips too. 1 s covers a 3× tick on a busy main thread.
+  * This doesn't depend on the tick's rate. The ticker runs on Android's main thread, so a tick runs late when that thread is busy; the hook still feeds every bucket.
+  * Why in the feeder and not in the position stream: extra positions on the stream would reach every listener. The thread ripper's `buffer()` reads `player.state.buffer` against each position, and a position behind the buffer's would look like more buffer than there is.
+* **Subtitles**: the bridge's `POSITION_MS` is 100 ms (it was 250 ms), so a cue changes at most about 100 ms late at any speed. A position is sent only when it changed, so a paused player still sends none. That's 10 small messages a second while playing; the position listeners are cheap (the feeder's lookup, the seconds for the progress bar, SponsorBlock's check once a second, the ripper's sample).
+* **Verification**:
+  * New tests in `tv_exo_player_test.dart` (`danmaku between position ticks (M19.10)`): over 30 s of the bridge's ticks, each late by 0–60 ms, from an unround start, at 1×, 2× and 3× on 100 ms and on 250 ms ticks, upstream's feeder with the hook adds every 100 ms bucket once. Without the hook it misses some in each case, and more than half on 250 ms ticks at 1×. The helper's edges (off ExoPlayer, no first bucket, back, over 1 s) have their own test.
+  * `tv_exo_hooks_test.dart` checks the hook's place in the feeder.
+  * The TV checks as CI runs them, with all patches applied: analyze has no errors or warnings, and 342 tests pass (339 before, plus 3).
+  * The Kotlin JVM tests didn't run: the cloud session can't reach Google's Android SDK downloads. The Kotlin change is one constant, which those tests don't cover.
+* **On `<physical-tv>`** (the user's check; 1080p is enough, with 无痕模式 on):
+  1. A busy video with danmaku on: over a minute, the danmaku come at the pace of the video's moments and match its list. Next to the release app, the dev app shows about two and a half times as many.
+  2. The same at 2× and in the 3× hold.
+  3. A video with subtitles: each line changes with the speech.
+  4. A seek forward and back: no burst of old danmaku after it.
+* **Next**: the user's `<physical-tv>` check. Then the next M19 task, in the user's order.
