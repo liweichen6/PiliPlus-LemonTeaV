@@ -1,12 +1,13 @@
-# PiliPlus TV fork: syncs lemonteaau/PiliPlus into main and builds the Android
-# TV release, which waits for the TV checks (tv-checks.yml). Fork-only file.
-# The merge waits on a holding branch, tv-sync/pending, and reaches main only
-# with the release, after the checks and the build pass (docs/tv/PLAN.md,
+# PiliPlus TV fork: syncs bggRGjQaUbCoE/PiliPlus into main and builds the
+# Android TV release, which waits for the TV checks (tv-checks.yml). Fork-only
+# file. The merge waits on a holding branch, tv-sync/pending, and reaches main
+# only with the release, after the checks and the build pass (docs/tv/PLAN.md,
 # M19.15, R34).
-# sync-upstream-build.yml is upstream's own sync workflow (it syncs
-# bggRGjQaUbCoE/PiliPlus and builds every platform); it is kept byte-identical
-# to upstream so merges never conflict, and it is disabled in this
-# repository's Actions settings.
+# Upstream was lemonteaau/PiliPlus until 2026-11-29; the user chose
+# bggRGjQaUbCoE/PiliPlus then (M19.2), and the thread ripper lemonteaau added
+# is the fork's own code since. build.yml and the other upstream workflows are
+# kept as upstream has them and disabled in this repository's Actions
+# settings.
 name: Sync upstream and build PiliPlus TV
 
 on:
@@ -56,11 +57,11 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote add upstream https://github.com/lemonteaau/PiliPlus.git
+          git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git
           git fetch upstream main
 
           # For the release notes only; the version is pubspec.yaml's.
-          upstream_release_tag="$(gh api repos/lemonteaau/PiliPlus/releases/latest --jq .tag_name 2>/dev/null || gh api repos/bggRGjQaUbCoE/PiliPlus/releases/latest --jq .tag_name)"
+          upstream_release_tag="$(gh api repos/bggRGjQaUbCoE/PiliPlus/releases/latest --jq .tag_name)"
           before="$(git rev-parse HEAD)"
           # The fork keeps its own README (.gitattributes: merge=ours).
           git config merge.ours.driver true
@@ -243,14 +244,13 @@ jobs:
         run: |
           passed="Android APK (arm64-v8a, armeabi-v7a, x86_64)"
 
-          gh api "repos/lemonteaau/PiliPlus/releases/tags/$UPSTREAM_RELEASE_TAG" --jq '.body // ""' > "$RUNNER_TEMP/upstream-release-notes.md" 2>/dev/null || \
-            gh api "repos/bggRGjQaUbCoE/PiliPlus/releases/tags/$UPSTREAM_RELEASE_TAG" --jq '.body // ""' > "$RUNNER_TEMP/upstream-release-notes.md" 2>/dev/null || \
+          gh api "repos/bggRGjQaUbCoE/PiliPlus/releases/tags/$UPSTREAM_RELEASE_TAG" --jq '.body // ""' > "$RUNNER_TEMP/upstream-release-notes.md" 2>/dev/null || \
             true
           {
             echo "PiliPlus-LemonTeaV Android & Android TV build $RELEASE_VERSION, synced from upstream release $UPSTREAM_RELEASE_TAG."
             echo
-            echo "Upstream: https://github.com/lemonteaau/PiliPlus/commit/$UPSTREAM_COMMIT"
-            echo "Upstream release: https://github.com/lemonteaau/PiliPlus/releases/tag/$UPSTREAM_RELEASE_TAG"
+            echo "Upstream: https://github.com/bggRGjQaUbCoE/PiliPlus/commit/$UPSTREAM_COMMIT"
+            echo "Upstream release: https://github.com/bggRGjQaUbCoE/PiliPlus/releases/tag/$UPSTREAM_RELEASE_TAG"
             echo "Source: https://github.com/$GITHUB_REPOSITORY/commit/$COMMIT_SHA"
             echo
             echo "Upstream release notes ($UPSTREAM_RELEASE_TAG):"

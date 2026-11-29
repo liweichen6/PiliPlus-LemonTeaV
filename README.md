@@ -88,7 +88,7 @@
 
 ## 自动跟进上游更新
 
-本仓库跟进 [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus)（上游同时同步自 [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)）。GitHub Actions 的每周自动同步（周六 `16:16 UTC`）自 2026-11-19 起暂停，直到确定跟进哪个上游；在此期间上游更新改为手动合并，新版 APK 也从 `main` 手动发布，每次都需先通过 TV 检查。
+本仓库自 2026-11-29 起跟进 [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)；此前跟进的 [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus) 加入的线程撕裂者（BTR）保留为本仓库自己的代码。GitHub Actions 的每周自动同步（周六 `16:16 UTC`）自 2026-11-19 起暂停，等仓库所有者重新启用；在此期间上游更新改为手动合并，新版 APK 也从 `main` 手动发布，每次都需先通过 TV 检查。
 
 - 版本号格式为 `2.1.6.2-fork.5720`（前半部分为上游版本号，末尾数字为提交计数 `versionCode`）。
 - 应用内「设置 → 关于 → 检查更新」直接指向本仓库（`liweichen6/PiliPlus-LemonTeaV`），更新不会丢失 TV 控制层。
