@@ -8,6 +8,7 @@
 // in upstream's files), the TV defaults and descriptions, the quality list,
 // the refusal reasons and fail-closed creation; this file doesn't repeat
 // them.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -917,6 +918,236 @@ void main() {
       expect(fetched, 0);
       expect(bridge.opens.last['video'], 'https://cdn/next.m4s');
       await player.dispose();
+    });
+
+    group('M19.9', () {
+      /// Upstream's re-query as the hooks see it: `playerInit` reads the
+      /// play intent ([TvExoPlayer.refetchAutoplay], else upstream's
+      /// `_autoPlay`, true once a video has played) and opens [media] with it.
+      Future<void> reopen(TvExoPlayer player, Media media) => player.open(
+        media,
+        play: TvExoPlayer.refetchAutoplay(player) ?? true,
+      );
+
+      testWidgets('a paused video\'s fresh link opens paused, and a playing '
+          'one\'s plays (F4)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        final seen = <bool?>[];
+        hooks(() async {
+          seen.add(TvExoPlayer.refetchAutoplay(player));
+          await reopen(player, fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready, play: false);
+        expect(TvExoPlayer.refetchAutoplay(player), isNull);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(seen, [false]);
+        expect(bridge.lastOpen['video'], fresh.uri);
+        expect(bridge.lastOpen['play'], isFalse);
+        expect(player.state.playing, isFalse);
+        expect(TvExoPlayer.refetchAutoplay(player), isNull);
+
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(seen, [false, true]);
+        expect(bridge.lastOpen['play'], isTrue);
+        await player.dispose();
+      });
+
+      testWidgets('Home or a pause during the fetch keeps the reopen paused, '
+          'and Play makes it play (F4)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        var gate = Completer<void>();
+        hooks(() async {
+          await gate.future;
+          await reopen(player, fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(TvExoPlayer.refetchAutoplay(player), isTrue);
+        // Home pauses (M17.2).
+        await player.pause();
+        expect(TvExoPlayer.refetchAutoplay(player), isFalse);
+        gate.complete();
+        await tester.pump();
+        expect(bridge.lastOpen['play'], isFalse);
+
+        gate = Completer<void>();
+        await bridge.state(_ready, play: false);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        await player.play();
+        expect(TvExoPlayer.refetchAutoplay(player), isTrue);
+        gate.complete();
+        await tester.pump();
+        expect(bridge.lastOpen['play'], isTrue);
+        await player.dispose();
+      });
+
+      testWidgets('Select on the failure screen fetches a link that plays, '
+          'even after a pause (F4)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        var fetch = false;
+        hooks(() async {
+          if (!fetch) throw Exception('no network');
+          await reopen(player, fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready, play: false);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(player.failed.value, isNotNull);
+        fetch = true;
+        await player.play();
+        await tester.pump();
+        expect(bridge.lastOpen['video'], fresh.uri);
+        expect(bridge.lastOpen['play'], isTrue);
+        expect(player.state.playing, isTrue);
+        await player.dispose();
+      });
+
+      testWidgets('下集 during the fetch: the stale query gives way, and the '
+          'new episode plays with a fetch of its own (F8)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        const next = Media('https://upos-sz-mirrorcos.bilivideo.com/ep2.m4s');
+        var cid = 1;
+        var fetched = 0;
+        final stale = <bool>[];
+        hooks(() async {
+          fetched++;
+          // The page's query for cid 1; 下集 (pausing first) moves the page
+          // to cid 2 before the answer comes back.
+          final queried = cid;
+          if (fetched == 1) {
+            await player.pause();
+            cid = 2;
+          }
+          final isStale = TvExoPlayer.isStaleQuery(player, queried, cid);
+          stale.add(isStale);
+          await reopen(player, isStale ? next : fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(stale, [true]);
+        expect(bridge.lastOpen['video'], next.uri);
+        // As upstream's episode change: it plays, the pause before it
+        // notwithstanding.
+        expect(bridge.lastOpen['play'], isTrue);
+        expect(player.failed.value, isNull);
+
+        // The new episode's link may be fetched afresh before it plays.
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(fetched, 2);
+        expect(stale, [true, false]);
+        await player.dispose();
+      });
+
+      test(
+        'a query is stale only on this player and for another cid (F8)',
+        () async {
+          _Bridge();
+          final player = await TvExoPlayer.create(isLive: () => false);
+          expect(TvExoPlayer.isStaleQuery(null, 1, 2), isFalse);
+          expect(TvExoPlayer.isStaleQuery(player, 2, 2), isFalse);
+          expect(TvExoPlayer.isStaleQuery(player, 1, 2), isTrue);
+          await player.dispose();
+        },
+      );
+
+      testWidgets('a fetch whose request fails keeps the page\'s player and '
+          'ends on the failure screen (V21)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        final during = <bool>[];
+        // Upstream's error path, with the hook: the toast, then nothing.
+        hooks(() async => during.add(TvExoPlayer.isRefetching(player)));
+        expect(TvExoPlayer.isRefetching(null), isFalse);
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        expect(TvExoPlayer.isRefetching(player), isFalse);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(during, [true]);
+        expect(TvExoPlayer.isRefetching(player), isFalse);
+        expect(player.failed.value, '视频链接打开失败（HTTP 403），已重试 3 次');
+        await player.dispose();
+      });
+
+      testWidgets('an error from the fresh link\'s open during the fetch is '
+          'handled, not dropped (V23)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        var fatal = true;
+        hooks(() async {
+          await reopen(player, fresh);
+          // Upstream's playerInit goes on after the open; the new link
+          // fails before the page's query returns.
+          if (fatal) {
+            await bridge.error('decoder', code: 'DECODING_FAILED');
+          } else {
+            await bridge.error('network', recoverable: true);
+          }
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(player.failed.value, '解码器出错（DECODING_FAILED），已停止播放');
+
+        fatal = false;
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(player.failed.value, isNull);
+        expect(player.state.buffering, isTrue);
+        final opens = bridge.opens.length;
+        await tester.pump(const Duration(seconds: 10));
+        // The fresh link retried.
+        expect(bridge.opens, hasLength(opens + 1));
+        expect(bridge.lastOpen['video'], fresh.uri);
+        await player.dispose();
+      });
+
+      testWidgets('a fetch spent on one media leaves the next media its own, '
+          'and the fresh link\'s own 403 doesn\'t fetch again (V30)', (
+        tester,
+      ) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        var fetched = 0;
+        hooks(() async {
+          fetched++;
+          await reopen(player, fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(fetched, 1);
+        // The fresh link is refused too: retries, no loop of fetches.
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(fetched, 1);
+        expect(player.state.buffering, isTrue);
+
+        // Another quality or video, before anything played.
+        await player.open(const Media('https://cdn/1080p.m4s'));
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(fetched, 2);
+        await player.dispose();
+      });
     });
 
     test('the newest page\'s hooks apply, and the one below takes over', () {

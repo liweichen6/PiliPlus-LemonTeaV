@@ -160,7 +160,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.6` | The Media Service Hang on ExoPlayer | ⏳ Planned (found 2026-11-19; proposed first in M19; the review's `F6` added 2026-11-23) | `<physical-tv>`, `TvExoPlayer.kt`, `TvBridge.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_capabilities.dart`, `tool/tv_m17/` |
 | **M19: After M17: Fixes Before M18** | — | `M19.7` | Settings Values That Break Playback | 🔄 In Progress 2026-11-28 (from the 2026-11-23 review; in code with tests, the check on `<physical-tv>` next) | `TvExoLoadControl.kt`, `TvExoAudio.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_exo.dart`; `lib/plugin/pl_player/controller.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
-| **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | ⏳ Planned (from the 2026-11-23 review; with `M19.4`) | `lib/tv/tv_exo_player.dart`, `lib/tv/tv_hud_exo.dart`; `lib/pages/video/controller.dart` (a hook) |
+| **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; with `M19.4`; in code with tests, the check on `<physical-tv>` held for the user) | `lib/tv/tv_exo_player.dart`; `lib/pages/video/controller.dart` (three hooks) |
 | **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | ✅ Done 2026-11-28 (from the 2026-11-23 review; first, the user's pick; checked on `<physical-tv>`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart`; `lib/pages/danmaku/view.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | ✅ Done 2026-11-28 (from the 2026-11-23 review; checked on `<physical-tv>`; landed by PR 51) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.12` | Focus Engine and SDK Patches | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_layers.dart`, `lib/scripts/tv_gesture_detector.patch`, both `tv_ink_well.patch` files, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md` |
@@ -3176,3 +3176,34 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Decoder**: `c2.mtk.avc.decoder`, `hwRender:1, gdec:0` on every open, all 1080p. **Health**: `media.player` answered in 0.19 s before and 0.21 s after; up 9 days; no crash, ANR or Flutter error.
   * **Afterwards**: the clean `9c0b052` build installed, force-stopped; 缓冲时长 back to 180 s, checked on screen; Gboard back to 拼音 (the first run had left it on English); adb disconnected. On the Mac, the patches are reverted and the worktree is removed.
 * **Next**: the user listening to 动态压缩 and `dynaudnorm=f=250:g=5:p=0.5` on `<physical-tv>`, which has the build. Then `M19.7` is done.
+
+### [2026-11-29] Milestone M19 (Task `M19.9`): The Fresh-Link Path — In Progress
+* **Status**: 🔄 In Progress. Every item is in code with tests, and the TV checks pass. The check on `<physical-tv>` waits for the user.
+* **Asked** (2026-11-28): after `M19.7` merged, the user wrote: "I'm not at the TV right now, so if possible get a few tasks fixed together and hold the tests forlater in case they need me." `M19.9` is the review's next after `M19.7`, and `M19.8` follows it.
+* **Files Changed**: `lib/tv/tv_exo_player.dart`; `lib/pages/video/controller.dart` (three hooks); `test/tv_exo_player_test.dart`, `tv_exo_hooks_test.dart`; `docs/tv/PLAN.md`.
+* **A fresh link resumes a paused video** (`F4`):
+  * While a refetch's query runs, the player keeps its play intent (`_refetchPlay`). It starts as the state when the link failed. Select on the failure screen counts as play. Each play or pause after that updates it, Home's pause among them (`M17.2`).
+  * The hook in upstream's `playerInit` puts `TvExoPlayer.refetchAutoplay` ahead of upstream's `autoplay ?? _autoPlay.value`, which is true once a video has played. It is `null` off this player and outside a refetch, so upstream's choice stands there.
+  * `setDataSource` pauses before the reopen and `playIfExists` plays after it, through the same play and pause, so the intent stays as the user left it.
+* **下集 during a refetch plays the old episode** (`F8`):
+  * `_queryVideoUrl` notes the `cid` it asks for. After the answer, the quality supplement (which asks again with the page's `cid`) and the TV's stream filter, the hook asks `TvExoPlayer.isStaleQuery`. If the page moved on, it queries the page's `cid` as the episode change would have (`fromReset: false`, so the new episode's progress and SponsorBlock), still holding `isQuerying`. So a further 下集 is caught the same way.
+  * The refetch under way gives up its play intent, so the new episode plays as upstream's episode change does, its pause before the change notwithstanding. It also gives up its spent fetch, so the new episode may fetch a fresh link of its own.
+  * A failed answer for the old `cid` isn't asked again. During a refetch that ends on the failure screen (`V21`), and Select there fetches the page's `cid`.
+* **A failed fetch leaves fullscreen** (`V21`): the hook in upstream's error path shows only the toast while this player fetches a fresh link (`TvExoPlayer.isRefetching`). `_autoPlay`, `videoState` and fullscreen stay, and `_refetch` ends on the failure screen, as for a fetch that opens nothing (`M17.6` decision 4).
+* **Errors dropped during a refetch** (`V23`): `_onError` no longer returns while `_refetching`. `_refetch` bumps the `gen`, so the failing open's events are already dropped in `_onEvent`, and an error here can only be from the open the refetch made. That open now retries or fails as any open does. `_canRefetch` is false while a refetch runs, so its 403 retries instead of fetching inside the fetch.
+* **`_refetches` for a new media** (`V30`): `open()` resets it for a new media, except the refetch's own open (its link differs too). A fresh link that is refused again ends on the failure screen, not in a loop of fetches.
+* **Not changed**:
+  * `tv_hud_exo.dart`'s `_refetchLink` is as it was. Upstream's `queryVideoUrl` takes no `autoplay`, so the intent goes through the player.
+  * `M19.4` (the 2-minute stall) is still its own task. This shares `_refetch` with it but doesn't change when a refetch starts.
+  * Upstream's other error path, 视频资源不存在 (an answer with no streams), still leaves fullscreen. The review named only the failed request.
+  * A refetch after a direct 403 that ends on the failure screen says 已重试 3 次, though no retry ran. That is `M19.8`'s `N6`, which comes next.
+* **Verification**:
+  * Dart: 8 new tests in `tv_exo_player_test.dart` (`a fresh play link (M17.11 review)` › `M19.9`), and the three hooks' places in `tv_exo_hooks_test.dart`.
+  * The tests drive the page's re-query as the hooks see it: `playerInit` reads `refetchAutoplay` and opens the fresh link with it.
+  * With each fix undone in turn, its tests fail: `V23`'s guard, `V30`'s reset, `F4`'s intent (two tests) and `F8`'s hand-over.
+  * The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 380 tests pass (372 before, plus 8).
+* **Held for the user** (`<physical-tv>`, `无痕模式` on):
+  1. A video paused past its link's deadline (over 2 hours on another page) stays paused after the fresh link.
+  2. Home during a stall's retries: nothing plays over the launcher.
+  3. 下集 during a refetch plays the new episode, and its history is its own.
+  4. A refetch whose request fails stays in fullscreen on the failure screen.

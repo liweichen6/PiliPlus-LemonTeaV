@@ -115,6 +115,38 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   static void removeHooks(TvExoHudHooks h) => _hooks.remove(h);
 
+  /// The hook in upstream's `playerInit` (`F4`, M19.9): while [player]
+  /// fetches a fresh link, whether the reopen plays, which upstream's
+  /// `autoplay` would decide as "it has played". `null` otherwise, and off
+  /// this player, so upstream's choice stands.
+  static bool? refetchAutoplay(Player? player) =>
+      player is TvExoPlayer ? player._refetchPlay : null;
+
+  /// The hook in upstream's `_queryVideoUrl` (`F8`, M19.9): whether a
+  /// play-link query for [queriedCid] came back after the page moved on to
+  /// [cid] (下集 while a fresh link was fetched holds the page's query, so
+  /// the next episode's own query never ran). The page then queries [cid]'s
+  /// link instead, which plays as upstream's episode change does, so a
+  /// refetch under way gives up its play intent and its spent fetch. Always
+  /// false off this player.
+  static bool isStaleQuery(Player? player, int queriedCid, int cid) {
+    if (player is! TvExoPlayer || queriedCid == cid) return false;
+    _log('query for cid $queriedCid is stale: query cid $cid');
+    if (player._refetching) {
+      player
+        .._refetchPlay = null
+        .._refetches = 0;
+    }
+    return true;
+  }
+
+  /// The hook in upstream's error path for a failed play-link request
+  /// (`V21`, M19.9): whether [player] is fetching a fresh link, so the page
+  /// keeps its player and fullscreen and this player's failure screen shows
+  /// (M17.6, decision 4). Always false off this player.
+  static bool isRefetching(Player? player) =>
+      player is TvExoPlayer && player._refetching;
+
   static String _short(String? url) {
     if (url == null) return 'null';
     final q = url.indexOf('?');
@@ -211,6 +243,13 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// loopback proxy, so retrying the same link can't help (M17.11 review).
   int _refetches = 0;
   bool _refetching = false;
+
+  /// While a refetch's query runs, whether its reopen plays: the play intent
+  /// when the link failed, then each play or pause since. Upstream's
+  /// re-query would play it regardless, over a pause or the launcher (`F4`,
+  /// M19.9). `null` once the query is no longer the refetch's
+  /// ([isStaleQuery]).
+  bool? _refetchPlay;
 
   /// The error that last stopped playback, for Select on the failure screen.
   Map? _lastError;
@@ -388,7 +427,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _log(
       'error ${args['kind']} ${args['code'] ?? ''} status=${args['status']}',
     );
-    if (failed.value != null || _refetching) return;
+    // A refetch under way drops the failing open's events by their gen, so
+    // an error here is from the open the refetch made, which retries and
+    // fails as any open does (`V23`, M19.9).
+    if (failed.value != null) return;
     _lastError = args;
     if (args['recoverable'] == true) {
       // A direct 403 is a link the CDN refuses: the same link won't do.
@@ -410,10 +452,14 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   }
 
   /// Whether a fresh play link may be fetched now: a video (a live room
-  /// reconnects), not a 仍要尝试, once until the stream plays again, and only
-  /// where the page on top can fetch one.
+  /// reconnects), not a 仍要尝试, none under way, once until the stream plays
+  /// again, and only where the page on top can fetch one.
   bool get _canRefetch =>
-      !_live && !_tryingAnyway && _refetches == 0 && hooks?.refetch() != null;
+      !_live &&
+      !_tryingAnyway &&
+      !_refetching &&
+      _refetches == 0 &&
+      hooks?.refetch() != null;
 
   /// Fetches a fresh play link through the page (重载视频's path, which
   /// reopens at the position). If nothing opens from it, the failure screen.
@@ -426,6 +472,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _refetches++;
     _cancelRetry();
     _refetching = true;
+    _refetchPlay = _playWhenReady;
     failed.value = null;
     // The failing open's events are dropped from here on.
     _gen = ++_gens;
@@ -442,6 +489,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       _log('refetch failed: $e');
     }
     _refetching = false;
+    _refetchPlay = null;
     if (disposed) return;
     if (_gen == gen && failed.value == null) {
       _fail(failureText(args, live: _live, exhausted: true));
@@ -570,6 +618,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     // reopened from the failure screen (重载视频; upstream's own retry never
     // runs then, since a failed player isn't buffering), starts afresh.
     if (!same || failed.value != null) _attempts = 0;
+    // A new media may fetch a fresh link of its own (`V30`, M19.9). A
+    // refetch's own open isn't one: its link failing again ends on the
+    // failure screen, not in a loop of fetches.
+    if (!same && !_refetching) _refetches = 0;
     _cancelRetry();
     current
       ..clear()
@@ -769,6 +821,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       _attempts = 0;
       _cancelRetry();
       if (current.isEmpty) return;
+      // Select asks to play, so the reopen plays, a fresh link's too.
+      _playWhenReady = true;
       // A network failure: try a fresh link, which an expired one needs.
       if (error != null && error['recoverable'] == true) {
         _refetches = 0;
@@ -779,6 +833,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     // Reported at once, as mpv's `pause` property changes at once; the
     // bridge's state event confirms it.
     _playWhenReady = true;
+    if (_refetchPlay != null) _refetchPlay = true;
     _emitState();
     await _invoke('play');
   }
@@ -786,6 +841,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   @override
   Future<void> pause({bool synchronized = true}) async {
     _playWhenReady = false;
+    if (_refetchPlay != null) _refetchPlay = false;
     _emitState();
     if (_retryTimer != null) return;
     await _invoke('pause');

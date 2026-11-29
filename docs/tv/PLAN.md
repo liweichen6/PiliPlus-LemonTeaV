@@ -1187,7 +1187,7 @@
 
 ### Milestone M19: After M17: Fixes Before M18
 * **Goal**: fix four issues that `M17.12`'s device pass found and two found after M17 landed (`M19.5`, `M19.6`), each as its own task, branch and device check, after M17 lands on `main` and before M18, as M16 ran between M12 and M13.
-* **Status** (2026-11-28): started with `M19.10`, the user's pick on 2026-11-28, which is done and checked on `<physical-tv>`. `M19.11` followed, the review's next, and is done and checked on `<physical-tv>` too. `M19.7`, the review's next, is in code with its tests; its check on `<physical-tv>` is next. The rest of the order is still the user's. Recorded at the user's request on 2026-11-18; runs before M18 (the user, 2026-11-18).
+* **Status** (2026-11-29): started with `M19.10`, the user's pick on 2026-11-28, which is done and checked on `<physical-tv>`. `M19.11` followed, the review's next, and is done and checked on `<physical-tv>` too. `M19.7`, the review's next, is checked on `<physical-tv>` and landed by PR 52; the user's listening is left. `M19.9` followed in code, with its device check held until the user is back at the TV (the user, 2026-11-28). The rest of the order is still the user's. Recorded at the user's request on 2026-11-18; runs before M18 (the user, 2026-11-18).
 * **The code review** (added 2026-11-23; how it ran is in `PROGRESS.md`, 2026-11-23): two reviews of everything the fork changed on top of upstream (`34980a145..f3c848ed2`) and two rounds of cross-checks found 63 issues: 25 important (20 confirmed, 5 plausible), 36 smaller and 2 of upstream's own, plus 20 leads nobody verified.
   * Tasks `M19.7`–`M19.16` hold them by area, and `M19.1`, `M19.3`, `M19.5` and `M19.6` take the ones in theirs.
   * Each issue keeps its review ID in brackets (`F`, `V` or `N`), which `PROGRESS.md` explains; untagged items are the second review's smaller notes.
@@ -1302,7 +1302,7 @@
       * A quality change during a stall shows the spinner.
       * 听视频 off brings the picture back without a reload.
       * A failed open shows its own reason.
-  * **Task M19.9 (`⏳ Planned`) — The Fresh-Link Path**: the refetch that `R30` added (`_refetch`, `tv_exo_player.dart:391-421`, and the page's hook at `tv_hud_exo.dart:462`), from the review. It shares code with `M19.4`, so run the two together or back to back.
+  * **Task M19.9 (`🔄 In Progress` 2026-11-29; in code, the device check held for the user) — The Fresh-Link Path**: the refetch that `R30` added (`_refetch`, `tv_exo_player.dart:391-421`, and the page's hook at `tv_hud_exo.dart:462`), from the review. It shares code with `M19.4`, so run the two together or back to back.
     * **A fresh link resumes a paused or backgrounded video** (`F4`):
       * The hook reopens through `queryVideoUrl(fromReset: true)`, which calls `playerInit()` with no `autoplay`. That is `true` once the video has played.
       * Two triggers. Pause, open another page for over 2 hours, then come back. Or press Home during a stall's retries. Either way the video plays by itself, in the second case over the launcher.
@@ -1315,6 +1315,12 @@
     * **Errors dropped while a refetch runs** (`V23`, plausible, `:362`): `if (failed.value != null || _refetching) return;` also drops a newer open's errors. If the refetch then fails, that open sits idle with no spinner and no failure screen.
     * **`_refetches` isn't reset for a new media** (`V30`, plausible): it resets only on READY or Select. So a refetch spent on one media blocks the next media's 403 path until it plays.
     **Done when**: there are tests for each. On `<physical-tv>`, a video paused past its link's deadline stays paused after the fresh link, and 下集 during a refetch plays the new episode with its own history.
+    * **Result so far** (2026-11-29; `PROGRESS.md`): every item is in code with tests, and the TV checks pass. The check on `<physical-tv>` waits for the user, who asked on 2026-11-28 for a few tasks fixed together and the device checks held until they're back at the TV.
+      * `F4`: while a fresh link is fetched, the player keeps the play intent (the state when the link failed, then each play or pause since). A hook in `playerInit` puts it ahead of upstream's `autoplay`.
+      * `F8`: `_queryVideoUrl` notes the `cid` it asked for. If the page moved on by the time the answer is in, a hook asks again for the page's `cid`, as the episode change would have, and the refetch gives up its play intent.
+      * `V21`: while a fresh link is fetched, upstream's error path only shows its toast, so fullscreen stays and the failure screen shows.
+      * `V23`: errors are dropped by their open's `gen` only, so the fresh link's own open retries and fails as any open does.
+      * `V30`: a new media resets the spent fetch, except the fresh link's own open, so a refused fresh link can't loop.
   * **Task M19.10 (`✅ Done` 2026-11-28; first, the user's pick) — Danmaku and Subtitles Between Position Ticks**: from the review.
     * **About 60 % of danmaku never appear** (`F2`, `TvExoPlayer.kt:1229`, the ticker near `:136-142`):
       * The bridge's 250 ms ticker is the only steady source of positions. Upstream's feeder (`lib/pages/danmaku/view.dart:107-115`) rounds each position down to 100 ms and adds only that bucket, with no catch-up.
