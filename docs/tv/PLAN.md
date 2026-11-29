@@ -1443,7 +1443,7 @@
       * The Dolby Vision level table has no `8K30`, so 解码能力 calls 1024 `8K60` and shows 2048 raw (`N11`, `tv_exo_support.dart:144-147`).
       * `f.newDesc ?? q` shows a bare code when a format has no `new_description` (`N22`, `tv_exo_qualities.dart:267`).
     **Done when**: there are tests for each. A ratio frame rate is checked like a decimal, and a 仍要尝试 stream survives Back and an 音质 change. The user has decided the AAC fallback, and 播放信息 and 解码能力 read right at 2× and after a reused decoder.
-  * **Task M19.15 (`🔄 In Progress` 2026-11-29; in code, waiting for the first CI run with the Kotlin tests) — CI and Tooling**: from the review.
+  * **Task M19.15 (`✅ Done` 2026-11-29; CI's first Kotlin run passed on PR 54) — CI and Tooling**: from the review.
     * **CI** (`N23`; `R34`):
       * `tv-checks.yml` (`:59-78`) doesn't analyze four upstream files the fork changes: `lib/common/constants.dart`, `lib/http/api.dart`, `lib/pages/about/view.dart` and `lib/pages/main/view.dart`.
       * No workflow runs the Kotlin JVM tests. Locally they need `-x compileFlutterBuildDebug`, which skips the Dart build that fails without the `material_ui` patches, and a JDK no newer than 25 for Gradle's scripts.
