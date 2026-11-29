@@ -61,7 +61,9 @@ abstract class TvExoNormalizer : BaseAudioProcessor() {
         if (!inputBuffer.hasRemaining()) return
         val output = replaceOutputBuffer(inputBuffer.remaining()).order(inputBuffer.order())
         val current = settings
-        if (current !== applied) reset(current)
+        // Equal settings sent again (each open sends them) keep the gain
+        // and the limiter where they are (`M19.16`).
+        if (current != applied) reset(current)
         if (current == null) {
             output.put(inputBuffer)
             output.flip()
@@ -217,16 +219,18 @@ class TvExoDynamicNormalizer : TvExoNormalizer() {
         const val MIN_GAIN = 0.01
 
         /**
-         * A frame's gain before smoothing: toward the target RMS when there
-         * is one, else toward the peak (ffmpeg's `r=0`), from [MIN_GAIN] to
-         * the most gain. A silent frame gets the most gain, as in ffmpeg.
+         * A frame's gain before smoothing: the one that brings its peak to
+         * [Settings.peak], and with a target RMS no more than the one that
+         * brings its RMS there, from [MIN_GAIN] to the most gain, as ffmpeg's
+         * `get_max_local_gain`. Before `M19.16` (lead 8) the RMS gain wasn't
+         * capped by the peak's, so 预设's `r=0.9` raised frames up to 10×
+         * into the limiter, which pumped and lifted the noise. A silent
+         * frame gets the most gain, as in ffmpeg.
          */
         fun localGain(s: Settings, rms: Double, peak: Double): Double {
             val most = maxOf(MIN_GAIN, s.maxGain)
-            val wanted = when {
-                s.targetRms > 0 -> if (rms > 0) s.targetRms / rms else most
-                else -> if (peak > 0) s.peak / peak else most
-            }
+            val toPeak = if (peak > 0) s.peak / peak else most
+            val wanted = if (s.targetRms > 0 && rms > 0) min(s.targetRms / rms, toPeak) else toPeak
             return wanted.coerceIn(MIN_GAIN, most)
         }
     }

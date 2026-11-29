@@ -228,14 +228,17 @@ abstract final class TvPlatform {
     }
   }
 
-  /// Whether the TV is on an unmetered connection for quality defaults: Wi-Fi
-  /// or wired Ethernet, which most TV boxes use. `ConnectivityUtils.isWiFi`
+  /// Whether the TV is on an unmetered connection for quality defaults.
+  /// Only a mobile connection with no Wi-Fi or Ethernet beside it is metered,
+  /// so a VPN, an "other" link or a brief "none" keep the Wi-Fi defaults (the
+  /// user's decision on `N27`, 2026-11-29, M19.16). `ConnectivityUtils.isWiFi`
   /// calls this on TV through a one-line hook, so upstream can keep editing
   /// that function without touching TV logic.
-  static Future<bool> isOnWifiOrEthernet() async {
+  static Future<bool> isUnmetered() async {
     final List<ConnectivityResult> results = await Connectivity()
         .checkConnectivity();
-    return results.contains(ConnectivityResult.wifi) ||
+    return !results.contains(ConnectivityResult.mobile) ||
+        results.contains(ConnectivityResult.wifi) ||
         results.contains(ConnectivityResult.ethernet);
   }
 

@@ -52,7 +52,7 @@ void main() {
 
     test('wired Ethernet counts as Wi-Fi on TV', () async {
       reported = const <String>['ethernet'];
-      expect(await TvPlatform.isOnWifiOrEthernet(), isTrue);
+      expect(await TvPlatform.isUnmetered(), isTrue);
       expect(await ConnectivityUtils.isWiFi, isTrue);
     });
 
@@ -61,11 +61,20 @@ void main() {
       expect(await ConnectivityUtils.isWiFi, isTrue);
     });
 
-    test('a mobile or missing connection is not Wi-Fi on TV', () async {
+    test('only a mobile connection with no Wi-Fi or Ethernet is metered on '
+        'TV (N27, M19.16)', () async {
       reported = const <String>['mobile'];
       expect(await ConnectivityUtils.isWiFi, isFalse);
-      reported = const <String>['none'];
+      reported = const <String>['mobile', 'vpn'];
       expect(await ConnectivityUtils.isWiFi, isFalse);
+      reported = const <String>['mobile', 'wifi'];
+      expect(await ConnectivityUtils.isWiFi, isTrue);
+      reported = const <String>['ethernet', 'mobile'];
+      expect(await ConnectivityUtils.isWiFi, isTrue);
+      for (final other in ['vpn', 'other', 'none', 'bluetooth']) {
+        reported = <String>[other];
+        expect(await ConnectivityUtils.isWiFi, isTrue, reason: other);
+      }
     });
   });
 

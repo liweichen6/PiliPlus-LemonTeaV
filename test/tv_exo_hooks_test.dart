@@ -1002,6 +1002,29 @@ void main() {
         final restored = model.dash!.video!.firstWhere(
           (v) => v.codecs == p5.codecs,
         );
+        // Ahead of P8.4 in 杜比视界, so upstream's pick plays the one tried
+        // (M19.16, lead 5).
+        expect(model.dash!.video!.firstWhere((v) => v.id == 126), restored);
+        final (_, _, _, picked) = VideoUtils.findTargetVideo(
+          model.dash!.video!,
+          126,
+          model.acceptQuality,
+          model.supportFormats!,
+          VideoDecodeFormatType.values,
+        );
+        expect(picked, restored);
+        expect(model.supportFormats!.first.codecs, [
+          'dvh1.08.07',
+          'dvh1.05.06',
+        ]);
+        expect(
+          TvExoQualities.restore(
+            model,
+            VideoItem(id: 80, baseUrl: 'x', quality: VideoQuality.high1080),
+          ),
+          isTrue,
+          reason: 'a stream with no codecs',
+        );
         // Back to the page, an 音质 change, 听视频 off: each a new open.
         for (var i = 0; i < 3; i++) {
           TvExoQualities.beforeOpen(model, restored);
@@ -1156,6 +1179,14 @@ void main() {
           r({'kind': 'rate', 'decoder': 'x', 'maxFps': 30}).short,
           '解码器在此分辨率最高 30 帧',
         );
+        // Only a software decoder, which declares the stream (M19.16, lead
+        // 19): said so, not "不支持".
+        final software = r({
+          'kind': 'software',
+          'decoder': 'c2.android.av1.decoder',
+        }, const TvExoStream(codecs: 'av01.0.13M.10'));
+        expect(software.short, '仅有 AV1 软件解码器');
+        expect(software.detail, endsWith('c2.android.av1 是软件解码器'));
         expect(
           r({
             'kind': 'noDecoder',

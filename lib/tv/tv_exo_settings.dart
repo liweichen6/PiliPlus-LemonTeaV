@@ -51,7 +51,7 @@ abstract final class TvExoSettings {
 
   /// 缓冲时长 on TV.
   static String? get bufferSec => TvPlatform.isTv
-      ? '当前：${_mb(Pref.bufferSec)}s。点播视频的前向缓冲时长上限，'
+      ? '当前：${_mb(Pref.bufferSec)}s。点播视频的前向缓冲时长上限（按播放倍速放大），'
             '实际缓冲为大小与时长二者的最小值。${heapNote(heapLimit)}。'
             '直播流请设置下方的直播缓冲时长'
       : null;
@@ -83,7 +83,7 @@ abstract final class TvExoSettings {
             title: '解码能力',
             subtitle: '本机的视频、音频解码器，显示器 HDR 和音频直通，ExoPlayer 按这些判断能否播放',
             leading: const Icon(Icons.memory_rounded),
-            onTap: (_, _) => Get.to(const TvExoCapabilitiesPage()),
+            onTap: (_, _) => Get.to(() => const TvExoCapabilitiesPage()),
           ),
         ]
       : const [];

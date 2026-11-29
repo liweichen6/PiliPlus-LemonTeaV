@@ -2,6 +2,7 @@ package com.example.piliplus
 
 import android.app.Activity
 import android.app.UiModeManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -171,11 +172,18 @@ class TvBridge private constructor(
                     result.success(false)
                     return
                 }
-                act.startActivity(
-                    Intent(Intent.ACTION_MAIN)
-                        .addCategory(Intent.CATEGORY_HOME)
-                        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
+                // A TV with no home activity answers false, not a channel
+                // error (`M19.16`).
+                try {
+                    act.startActivity(
+                        Intent(Intent.ACTION_MAIN)
+                            .addCategory(Intent.CATEGORY_HOME)
+                            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    result.success(false)
+                    return
+                }
                 result.success(true)
             }
 
@@ -184,8 +192,14 @@ class TvBridge private constructor(
             // the task list on some launchers.
             "exitApp" -> {
                 val act = activity
-                result.success(act != null)
-                act?.finishAndRemoveTask()
+                // With no activity the app answers false and keeps running:
+                // the dialog closes and the app stays usable (`M19.16`).
+                if (act == null) {
+                    result.success(false)
+                    return
+                }
+                result.success(true)
+                act.finishAndRemoveTask()
                 endProcessSoon()
             }
 

@@ -20,6 +20,8 @@ final class TvLoginAdapter extends TvFocusAdapter {
     if (!TvPlatform.isTv) return;
     if (Get.isRegistered<LoginPageController>()) {
       final LoginPageController ctr = Get.find<LoginPageController>();
+      // Left within a frame of opening: its tab controller is disposed.
+      if (ctr.isClosed) return;
       if (ctr.tabController.index != qrTabIndex) {
         ctr.tabController.animateTo(qrTabIndex);
       }

@@ -715,6 +715,10 @@ class _TvSheetLayers {
               other.layout,
               closingSheetSlot,
             )) {
+              // A record below this one shifts the ones still to visit down
+              // by one; without this the loop visited a record twice
+              // (`M19.16`).
+              if (_tracked.indexOf(other) < i) i--;
               _drop(other);
             }
           }

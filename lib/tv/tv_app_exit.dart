@@ -37,10 +37,17 @@ abstract final class TvAppExit {
     if (context == null) return false;
     if (_dialogOpen) return true;
     _dialogOpen = true;
-    showDialog<void>(
-      context: context,
-      builder: (_) => const _TvExitDialog(),
-    ).whenComplete(() => _dialogOpen = false);
+    try {
+      showDialog<void>(
+        context: context,
+        builder: (_) => const _TvExitDialog(),
+      ).whenComplete(() => _dialogOpen = false);
+    } catch (_) {
+      // No navigator or localizations to show it with: upstream's own Back
+      // runs, and the next Back tries again (`M19.16`).
+      _dialogOpen = false;
+      return false;
+    }
     return true;
   }
 

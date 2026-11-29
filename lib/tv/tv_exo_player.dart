@@ -223,6 +223,11 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// The decoded video's size, for the view's fitted rect.
   final ValueNotifier<Size?> videoSize = ValueNotifier<Size?>(null);
 
+  /// [videoSize] and [failed], merged once for the view. A merge made in each
+  /// build subscribed again on every rebuild, which asserted once [dispose]
+  /// had run under a view still mounted (`M19.16`, lead 9).
+  late final Listenable viewState = Listenable.merge([videoSize, failed]);
+
   /// What Media3 reports about the playing streams, for 播放信息 and the
   /// quality label (`M17.10`).
   final TvExoFacts facts = TvExoFacts();
@@ -377,7 +382,9 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   }
 
   void _onState(Map args) {
-    _exoState = args['state'];
+    // Ended at the tail of a Hi-Res video (see [seek]): Media3 is paused
+    // short of the end, and the video stays ended until a seek or an open.
+    _exoState = _tailEnded ? _ended : args['state'];
     _playWhenReady = args['playWhenReady'];
     _loading = args['loading'] ?? false;
     if (_exoState == _ready) {
@@ -420,7 +427,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       state.buffer = buffer;
       bufferController.add(buffer);
     }
-    if (position != state.position) {
+    if (position != state.position && !_tailEnded) {
       state.position = position;
       positionController.add(position);
     }
@@ -716,6 +723,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     // This open's errors are its own: Select after a failure reads them, not
     // an earlier media's (`N10`, M19.8).
     _lastError = null;
+    // A new media starts where it opens, not ended at an old tail.
+    _tailEnded = false;
     // Media3 buffers once prepared. The earlier open's events are dropped
     // from here on, a pause among them, so the state is set here, as mpv's
     // properties change at once: a page that waits for "playing" (the live
@@ -738,6 +747,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       bufferSec: Pref.bufferSec,
       liveBufferSizeMb: Pref.liveBufferSize,
       liveBufferSec: Pref.liveBufferSec,
+      speed: state.rate,
     );
     final normalization = _normalization(media);
     _log(
@@ -869,8 +879,18 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     while (i < bytes.length) {
       if (bytes[i] == 0x25) {
         final end = bytes.indexOf(0x25, i + 1);
-        final length = int.parse(ascii.decode(bytes.sublist(i + 1, end)));
-        final part = utf8.decode(bytes.sublist(end + 1, end + 1 + length));
+        final length = end == -1
+            ? null
+            : int.tryParse(String.fromCharCodes(bytes, i + 1, end));
+        // Malformed, which upstream's builder never makes: played as one URL,
+        // which then fails as any bad link does (`M19.16`).
+        if (length == null || length < 0 || end + 1 + length > bytes.length) {
+          return (uri, null);
+        }
+        final part = utf8.decode(
+          bytes.sublist(end + 1, end + 1 + length),
+          allowMalformed: true,
+        );
         if (streams == 0) {
           video ??= part;
         } else if (streams == 1) {
@@ -939,6 +959,16 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   @override
   Future<void> seek(Duration duration, {bool synchronized = true}) async {
     if (_live) return;
+    _tailEnded = false;
+    if (failed.value == null &&
+        _retryTimer == null &&
+        endsAtTail(
+          duration,
+          length: state.duration,
+          audioMime: facts.audioMime,
+        )) {
+      return _endAtTail();
+    }
     final to = guardSeek(
       duration,
       length: state.duration,
@@ -981,6 +1011,35 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   @visibleForTesting
   static const Duration flacTailGuard = Duration(seconds: 3);
+
+  /// Whether a seek to [to] goes into a Hi-Res video's last [flacTailGuard],
+  /// which then ends the video, as a seek to the end does on mpv. Landing
+  /// short of it instead looped: a SponsorBlock segment set to 总是跳过 that
+  /// ends with the video (a 片尾) seeked there, landed back inside it, and
+  /// was skipped again each second (`M19.16`, lead 2).
+  @visibleForTesting
+  static bool endsAtTail(
+    Duration to, {
+    required Duration length,
+    required String? audioMime,
+  }) =>
+      audioMime == 'audio/flac' &&
+      length > flacTailGuard &&
+      to > length - flacTailGuard;
+
+  /// The video ended by a seek into its tail; Media3 is paused before it.
+  bool _tailEnded = false;
+
+  Future<void> _endAtTail() async {
+    _log('seek into the FLAC tail: ended');
+    _tailEnded = true;
+    _exoState = _ended;
+    _playWhenReady = false;
+    state.position = state.duration;
+    positionController.add(state.duration);
+    _emitState();
+    await _invoke('pause');
+  }
 
   @override
   Future<void> setRate(double rate, {bool synchronized = true}) async {
@@ -1393,17 +1452,22 @@ class TvExoFacts extends ChangeNotifier {
 abstract final class TvExoBuffer {
   /// 缓冲大小 and 缓冲时长 for a video; 直播缓冲大小 (0 means twice 缓冲大小,
   /// as upstream reads it) and 直播缓冲时长 (0 means no limit) for a live room.
+  /// A video's time is in media time, so it's scaled by the [speed] it opens
+  /// at, as upstream scales mpv's `cache-secs`, and lasts as long at 2× as
+  /// at 1× (`M19.16`, lead 15).
   static ({int bytes, int ms}) resolve({
     required bool live,
     required double bufferSizeMb,
     required double bufferSec,
     required double liveBufferSizeMb,
     required double liveBufferSec,
+    double speed = 1,
   }) {
     final mb = live
         ? (liveBufferSizeMb > 0 ? liveBufferSizeMb : bufferSizeMb * 2)
         : bufferSizeMb;
-    final sec = live ? liveBufferSec : bufferSec;
+    final scale = speed > 0 && speed.isFinite ? speed : 1;
+    final sec = live ? liveBufferSec : bufferSec * scale;
     // A value typed as `Infinity` would throw in `round`, and `NaN` isn't
     // above 0: both are no cap (`M19.7`).
     return (

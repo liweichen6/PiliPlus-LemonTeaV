@@ -278,7 +278,7 @@ class TvExoRefusal {
   static int? _int(Object? v) => v is num ? v.toInt() : null;
 
   /// `limit`, `noDecoder`, `dvProfile`, `profile`, `level`, `size`, `rate`,
-  /// `display` or `unknown`.
+  /// `software` (only software decoders, `M19.16`), `display` or `unknown`.
   final String kind;
   final TvExoStream stream;
   final String? decoder;
@@ -336,6 +336,7 @@ class TvExoRefusal {
     'rate' when maxFps != null => '解码器在此分辨率最高 $maxFps 帧',
     'rate' => '超出解码器帧率',
     'display' => '显示器未报告$_displayName',
+    'software' => '仅有 $_codec 软件解码器',
     _ => '$_codec 解码器不支持',
   };
 
@@ -356,6 +357,7 @@ class TvExoRefusal {
       'rate' when maxFps != null => '$decoder 此分辨率最高 $maxFps 帧',
       'display' => '显示器未报告$_displayName',
       'limit' => '超出播放上限',
+      'software' => '$decoder 是软件解码器',
       _ when decoder != null => '$decoder 不支持',
       _ => '不支持',
     };

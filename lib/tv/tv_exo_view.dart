@@ -93,7 +93,7 @@ class TvExoView extends StatelessWidget {
       color: fill,
       child: LayoutBuilder(
         builder: (context, constraints) => ListenableBuilder(
-          listenable: Listenable.merge([player.videoSize, player.failed]),
+          listenable: player.viewState,
           builder: (context, child) {
             final failed = player.failed.value;
             return Stack(

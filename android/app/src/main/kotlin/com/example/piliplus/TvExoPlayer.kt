@@ -105,6 +105,14 @@ class TvExoPlayer private constructor(
     private var lastPosition = longArrayOf(-1, -1, -1)
     private var rateAt = 0L
     private var rateFrames = -1
+
+    /**
+     * While an open sets up its media: Media3 reports each step at once, and
+     * the first state, from the new media, still carries the last one's
+     * playWhenReady, which Dart read as a moment of playing (`M19.16`, lead
+     * 10). The open sends one state when it's set up.
+     */
+    private var opening = false
     private var rateSpeed = 1f
 
     /** Pixels a video may have; 0 for no limit. Read on the playback thread. */
@@ -330,15 +338,21 @@ class TvExoPlayer private constructor(
         rateFrames = -1
         // 听视频's switch lasts until the next open.
         setVideoEnabled(true)
-        if (live) {
-            // A live room starts at its live edge.
-            p.setMediaSource(source)
-        } else {
-            p.setMediaSource(source, call.argument<Number>("startMs")?.toLong() ?: 0L)
+        opening = true
+        try {
+            if (live) {
+                // A live room starts at its live edge.
+                p.setMediaSource(source)
+            } else {
+                p.setMediaSource(source, call.argument<Number>("startMs")?.toLong() ?: 0L)
+            }
+            p.repeatMode = Player.REPEAT_MODE_OFF
+            p.playWhenReady = call.argument<Boolean>("play") ?: true
+            p.prepare()
+        } finally {
+            opening = false
         }
-        p.repeatMode = Player.REPEAT_MODE_OFF
-        p.playWhenReady = call.argument<Boolean>("play") ?: true
-        p.prepare()
+        sendState()
         Log.i(TAG, "open gen=$gen live=$live hls=$hls audio=${audio != null} maxPixels=$maxPixels tryAnyway=$tryAnyway")
     }
 
@@ -683,6 +697,7 @@ class TvExoPlayer private constructor(
 
     private fun sendState() {
         val p = player ?: return
+        if (opening) return
         send(
             "state",
             mapOf(
@@ -891,7 +906,9 @@ class TvExoPlayer private constructor(
      * profile, the level, the size (aligned, as Media3 aligns it), then the
      * frame rate at that size. Hardware decoders are asked when there are
      * any. `kind` is `limit` (the dev page's cap), `noDecoder`, `dvProfile`,
-     * `profile`, `level`, `size`, `rate` or `unknown`; with the decoder's
+     * `profile`, `level`, `size`, `rate`, `software` (only software decoders,
+     * which declare it, but [withinDeclared] takes only hardware ones past
+     * Media3's check) or `unknown`; with the decoder's
      * name and what it declares (`maxLevel`, `maxWidth`, `maxHeight`,
      * `maxFps`) and the stream's own `profile` and `level`, as Android's
      * `CodecProfileLevel` numbers. Dart words it.
@@ -966,7 +983,10 @@ class TvExoPlayer private constructor(
                 return base + mapOf("kind" to "rate", "decoder" to d.name, "maxFps" to maxFps)
             }
         }
-        return base + mapOf("kind" to "unknown", "decoder" to sized.first().name)
+        // Past every check: with no hardware decoder, that is why (`M19.16`,
+        // lead 19).
+        val kind = if (all.none { it.hardwareAccelerated }) "software" else "unknown"
+        return base + mapOf("kind" to kind, "decoder" to sized.first().name)
     }
 
     /**

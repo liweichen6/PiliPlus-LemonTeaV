@@ -24,7 +24,10 @@ import 'package:PiliPlus/models_new/live/live_room_play_info/stream.dart'
     as live_stream;
 import 'package:PiliPlus/models_new/live/live_room_play_info/url_info.dart';
 import 'package:PiliPlus/models_new/live/live_superchat/item.dart';
+import 'package:PiliPlus/models/common/pgc_episode_type.dart';
 import 'package:PiliPlus/models_new/media_list/media_list.dart';
+import 'package:PiliPlus/models_new/pgc/pgc_info_model/episode.dart' as pgc_ep;
+import 'package:PiliPlus/models_new/pgc/pgc_info_model/result.dart';
 import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
@@ -34,13 +37,16 @@ import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/choice.dart';
 import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/data.dart';
 import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/edges.dart';
 import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/question.dart';
+import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
+import 'package:PiliPlus/pages/video/introduction/pgc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart'
     show TimeBatteryMixin;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
@@ -265,6 +271,9 @@ class FakePlPlayerController extends Fake implements PlPlayerController {
       throw StateError('PlPlayerController.isFileSource before setDataSource');
 
   @override
+  DataSource dataSource = NetworkSource(videoSource: '', audioSource: null);
+
+  @override
   bool showDmChart = true;
 
   @override
@@ -398,12 +407,16 @@ class FakeVideoDetailController extends Fake implements VideoDetailController {
   final RxBool showVP = true.obs;
 
   int reloadCount = 0;
+
+  /// The quality upstream's pick would use, at the reload.
+  int? reloadQa;
   @override
   Future<void> queryVideoUrl({
     bool fromReset = false,
     bool autoFullScreenFlag = false,
   }) async {
     if (fromReset) reloadCount++;
+    reloadQa = plPlayerController.cacheVideoQa;
   }
 
   /// Upstream's `late data`: `null` stands for before the first play URL,
@@ -575,9 +588,57 @@ class FakeUgcIntroController extends Fake implements UgcIntroController {
   }
 }
 
+/// A 番剧 playing its PV (`episodeType: .section`), with two main episodes.
+class _FakePgcIntroController extends Fake implements PgcIntroController {
+  _FakePgcIntroController({required this.videoDetailCtr});
+
+  @override
+  final VideoDetailController videoDetailCtr;
+
+  @override
+  PgcEpisodeType episodeType = .section;
+
+  @override
+  bool isShowOnlineTotal = false;
+
+  @override
+  final RxString total = '1'.obs;
+
+  @override
+  final Rx<VideoDetailData> videoDetail = VideoDetailData(title: '番剧').obs;
+
+  @override
+  final PgcInfoModel pgcItem = PgcInfoModel(
+    episodes: [
+      pgc_ep.EpisodeItem(cid: 2001, showTitle: '第1话'),
+      pgc_ep.EpisodeItem(cid: 2002, showTitle: '第2话'),
+    ],
+  );
+
+  @override
+  final RxBool hasLike = false.obs;
+
+  @override
+  final RxNum coinNum = RxNum(0);
+  @override
+  bool get hasCoin => coinNum.value != 0;
+
+  BaseEpisodeItem? changedEpisode;
+  PgcEpisodeType? changedType;
+  @override
+  Future<bool> onChangeEpisode(
+    BaseEpisodeItem episode, {
+    PgcEpisodeType? episodeType,
+  }) async {
+    changedEpisode = episode;
+    changedType = episodeType;
+    return true;
+  }
+}
+
 Widget _buildTestApp({
   required FakePlPlayerController plPlayerController,
-  FakeUgcIntroController? introController,
+  CommonIntroController? introController,
   Widget? child,
   VoidCallback? onSendDanmaku,
   NavigatorObserver? observer,
@@ -620,7 +681,7 @@ Widget _buildTestApp({
 Future<void> _pumpHud(
   WidgetTester tester, {
   required FakePlPlayerController plPlayerController,
-  FakeUgcIntroController? introController,
+  CommonIntroController? introController,
   Widget? child,
   VoidCallback? onSendDanmaku,
   NavigatorObserver? observer,
@@ -912,6 +973,35 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pump();
         expect(pl.seekTargets.last, const Duration(seconds: 40));
+      },
+    );
+
+    testWidgets(
+      'a held Right that starts the next episode seeks it from its own place '
+      '(M19.16, lead 1)',
+      (tester) async {
+        final pl = FakePlPlayerController()
+          ..isFullScreen.value = true
+          ..dataSource = NetworkSource(videoSource: 'ep1', audioSource: null)
+          ..fakePlayer.playerState.position = const Duration(seconds: 280)
+          ..fakePlayer.playerState.duration = const Duration(seconds: 300)
+          ..duration.value = 300;
+
+        await tester.pumpWidget(_buildTestApp(plPlayerController: pl));
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        expect(pl.seekTargets.last, const Duration(seconds: 300));
+        // The end: 播放顺序 opens the next episode at its start.
+        pl
+          ..dataSource = NetworkSource(videoSource: 'ep2', audioSource: null)
+          ..fakePlayer.playerState.position = Duration.zero;
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        expect(pl.seekTargets.last, lessThan(const Duration(seconds: 60)));
       },
     );
 
@@ -1235,6 +1325,28 @@ void main() {
         expect((introCtr.changedEpisode as Part).cid, 1002);
       },
     );
+
+    testWidgets('选集 during a 番剧\'s PV goes back to the main episodes '
+        '(M19.16, lead 3)', (tester) async {
+      final pl = FakePlPlayerController()
+        ..isFullScreen.value = true
+        ..cid = 3001;
+      final intro = _FakePgcIntroController(
+        videoDetailCtr: FakeVideoDetailController(plPlayerController: pl),
+      );
+      await _pumpHud(tester, plPlayerController: pl, introController: intro);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvHudAction.keyOf('episodes.list')));
+      await tester.pumpAndSettle();
+      _expectOption(1, '第2话');
+      await tester.tap(_optionRow(1));
+      await tester.pumpAndSettle();
+      expect((intro.changedEpisode! as pgc_ep.EpisodeItem).cid, 2002);
+      // Upstream's next and previous then follow the episodes, not the PV's
+      // section, where the pick isn't found.
+      expect(intro.changedType, PgcEpisodeType.episode);
+    });
   });
 
   group('TvPlayerHud Long-Press D-pad Select for 3x Playback Speed (M7)', () {
@@ -5358,6 +5470,88 @@ void _exoTests() {
     await exo.dispose();
   });
 
+  testWidgets('仍要尝试 offers a quality\'s second codec when its first has '
+      'no decoder (M19.16, lead 7)', (tester) async {
+    _mockExoBridge();
+    final _ActionScene scene = _ActionScene();
+    final play_url.PlayUrlModel data = play_url.PlayUrlModel.fromJson({
+      'quality': 80,
+      'accept_quality': [120, 80],
+      'support_formats': [
+        for (final (q, d, c) in [
+          (120, '4K 超高清', ['av01.0.13M.08', 'hev1.1.6.L156.90']),
+          (80, '1080P 高清', ['avc1.640032']),
+        ])
+          {
+            'quality': q,
+            'format': 'q$q',
+            'new_description': d,
+            'display_desc': d,
+            'codecs': c,
+          },
+      ],
+      'dash': {
+        'duration': 300,
+        'video': [
+          _exoVideo(120, 'av01.0.13M.08', 3840, 2160),
+          _exoVideo(120, 'hev1.1.6.L156.90', 3840, 2160),
+          _exoVideo(80, 'avc1.640032', 1920, 1080),
+        ],
+        'audio': [
+          {'id': 30280, 'codecs': 'mp4a.40.2'},
+        ],
+      },
+    });
+    TvExoQualities.apply(
+      data,
+      const [
+        {
+          'support': 'no',
+          'reason': {'kind': 'noDecoder'},
+        },
+        {
+          'support': 'no',
+          'reason': {
+            'kind': 'level',
+            'decoder': 'c2.mtk.hevc.decoder',
+            'level': 0x40000,
+            'maxLevel': 0x10000,
+            'tryable': true,
+          },
+        },
+        {'support': 'yes', 'decoder': 'c2.mtk.avc.decoder'},
+      ],
+      const {1, 2, 3, 4},
+    );
+    scene.vdc
+      ..data = data
+      ..preferCodecs = const [
+        VideoDecodeFormatType.AV1,
+        VideoDecodeFormatType.HEVC,
+        VideoDecodeFormatType.AVC,
+      ]
+      ..currentVideoQa.value = VideoQuality.high1080;
+    final TvHudActionSource source = await scene.pump(tester);
+    final TvExoPlayer exo = await _exoOn(scene);
+    await _press(tester, dpadUp);
+    _one(source, TvHudActionId.quality).onPressed();
+    await tester.pumpAndSettle();
+    await _press(tester, dpadUp);
+    expect(_focusOn(TvPlayerHud.optionItemKey(0)), isTrue);
+    await _press(tester, dpadSelect);
+    // HEVC's level, not AV1's missing decoder, which no try would play.
+    expect(find.text('仍要尝试？HEVC 5.2 超出解码器 5.1'), findsOneWidget);
+    await _press(tester, dpadDown);
+    await _press(tester, dpadSelect);
+    expect(scene.vdc.currentDecodeFormats, VideoDecodeFormatType.HEVC);
+    expect(TvExoPlayer.tryAnywayNext, isTrue);
+    TvExoPlayer.tryAnywayNext = false;
+    for (int i = 0; i < 2; i++) {
+      await tester.pump(const Duration(seconds: 3));
+    }
+    await exo.dispose();
+  });
+
   testWidgets('解码格式 before the first play link is in names no codec, and '
       'says the video is loading', (tester) async {
     _mockExoBridge();
@@ -5516,6 +5710,11 @@ void _exoTests() {
     await _press(tester, dpadBack);
 
     exo.failed.value = '无法播放';
+    // On the page, Down moves the focus, so it isn't offered (lead 6).
+    scene.pl.isFullScreen.value = false;
+    expect(TvExoView.lowerQuality?.call(), isNull);
+    scene.pl.isFullScreen.value = true;
+    await tester.pumpAndSettle();
     expect(TvExoView.lowerQuality?.call()?.label, '1080P 高清');
     await _press(tester, dpadDown);
     expect(scene.vdc.updatePlayerCount, 1);
@@ -5523,6 +5722,23 @@ void _exoTests() {
     expect(scene.pl.cacheVideoQa, VideoQuality.high108060.code);
     await tester.pump(const Duration(seconds: 3));
     exo.failed.value = null;
+    await exo.dispose();
+  });
+
+  testWidgets('a fresh play link keeps the quality 降低画质 picked, and the '
+      'saved one stays saved (M19.16, lead 4)', (tester) async {
+    _mockExoBridge();
+    final _ActionScene scene = _ActionScene();
+    scene.vdc
+      ..data = _exoData()
+      ..currentVideoQa.value = VideoQuality.high1080;
+    scene.pl.cacheVideoQa = VideoQuality.high108060.code;
+    final TvExoPlayer exo = await _exoOn(scene);
+    await scene.pump(tester);
+    await TvExoPlayer.hooks!.refetch()!();
+    expect(scene.vdc.reloadCount, 1);
+    expect(scene.vdc.reloadQa, VideoQuality.high1080.code);
+    expect(scene.pl.cacheVideoQa, VideoQuality.high108060.code);
     await exo.dispose();
   });
 

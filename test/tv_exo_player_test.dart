@@ -230,6 +230,18 @@ void main() {
       ));
     });
 
+    test('a malformed edl:// is one URL, not a throw (M19.16)', () {
+      for (final uri in [
+        'edl://%12',
+        'edl://%x1%https://cdn/v',
+        'edl://%-1%https://cdn/v',
+        'edl://%99%https://cdn/v',
+        'edl://!no_chapters;%5',
+      ]) {
+        expect(TvExoPlayer.splitEdl(uri), (uri, null), reason: uri);
+      }
+    });
+
     test('an old multi-part video (durl) plays its first part, never a '
         'second part as audio', () {
       const parts = ['https://cdn/1.flv?e=1', 'https://cdn/2.flv?e=1'];
@@ -579,7 +591,7 @@ void main() {
       await player.dispose();
     });
 
-    test('seeking: none in a live room, and a Hi-Res FLAC seek stops short '
+    test('seeking: none in a live room, and a Hi-Res FLAC retry opens short '
         'of the end', () async {
       expect(
         TvExoPlayer.guardSeek(
@@ -629,6 +641,78 @@ void main() {
       await player.seek(const Duration(seconds: 10));
       expect(bridge.argsOf('seek'), {'ms': 10000});
       expect(player.state.completed, isFalse);
+      await player.dispose();
+    });
+
+    test('a seek into a Hi-Res video\'s last 3 s ends it, so a 片尾 set to '
+        '总是跳过 skips once (M19.16, lead 2)', () async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      await player.open(const Media(_videoUrl));
+      await bridge.send('audioFormat', {'mime': 'audio/flac', 'channels': 2});
+      await bridge.send('position', {
+        'pos': 100000,
+        'buf': 120000,
+        'dur': 300000,
+      });
+      await bridge.state(_ready);
+      final completed = <bool>[];
+      final sub = player.stream.completed.listen(completed.add);
+      // Kept, since the events take their gen from the last open.
+      var mark = bridge.calls.length;
+      List<String> since() => bridge.methods.sublist(mark);
+
+      await player.seek(const Duration(seconds: 298));
+      await pumpEventQueue();
+      // Media3 would fail a seek there, and landing 3 s short sat inside
+      // the segment, which skipped again each second.
+      expect(since(), ['pause']);
+      expect(player.state.completed, isTrue);
+      expect(player.state.playing, isFalse);
+      expect(player.state.position, const Duration(seconds: 300));
+      expect(completed, [true]);
+
+      // Media3, paused where it was, reports on; the video stays ended.
+      await bridge.state(_ready, play: false);
+      await bridge.send('position', {
+        'pos': 100500,
+        'buf': 120000,
+        'dur': 300000,
+      });
+      expect(player.state.completed, isTrue);
+      expect(player.state.position, const Duration(seconds: 300));
+
+      // A seek back plays on from there, as after any end.
+      await player.seek(const Duration(seconds: 10));
+      expect(bridge.argsOf('seek'), {'ms': 10000});
+      expect(player.state.completed, isFalse);
+      await bridge.send('position', {
+        'pos': 10000,
+        'buf': 20000,
+        'dur': 300000,
+      });
+      expect(player.state.position, const Duration(seconds: 10));
+
+      // Play after a tail end restarts the video.
+      await player.seek(const Duration(seconds: 299));
+      expect(player.state.completed, isTrue);
+      mark = bridge.calls.length;
+      await player.play();
+      expect(since(), ['seek', 'play']);
+      expect(bridge.argsOf('seek'), {'ms': 0});
+      expect(player.state.completed, isFalse);
+
+      // A new open isn't ended by the last one's tail.
+      await player.seek(const Duration(seconds: 299));
+      await player.open(const Media(_videoUrl));
+      await bridge.send('position', {'pos': 0, 'buf': 5000, 'dur': 300000});
+      expect(player.state.position, Duration.zero);
+
+      // Other audio seeks there as asked.
+      await bridge.send('audioFormat', {'mime': 'audio/mp4a-latm'});
+      await player.seek(const Duration(seconds: 298));
+      expect(bridge.argsOf('seek'), {'ms': 298000});
+      await sub.cancel();
       await player.dispose();
     });
   });
@@ -1322,6 +1406,42 @@ void main() {
     });
   });
 
+  group('the view after dispose (M19.16, lead 9)', () {
+    testWidgets('a view still mounted when its player is disposed rebuilds '
+        'without subscribing again', (tester) async {
+      _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      final width = ValueNotifier(400.0);
+      addTearDown(width.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ValueListenableBuilder<double>(
+            valueListenable: width,
+            builder: (_, w, _) => Center(
+              child: SizedBox(
+                width: w,
+                height: 225,
+                child: TvExoView(
+                  player: player,
+                  videoFit: VideoFitType.contain,
+                  alignment: Alignment.center,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(identical(player.viewState, player.viewState), isTrue);
+      // Upstream disposes the player a frame before the page goes.
+      await player.dispose();
+      width.value = 500;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   group('live rooms', () {
     testWidgets('a live room reconnects 5 times, every 4 s, from the live '
         'edge, without upstream\'s endless retry, then fails', (tester) async {
@@ -1840,6 +1960,23 @@ void main() {
   });
 
   group('subtitles', () {
+    test('a cue id that begins with a block\'s word is a cue\'s (M19.16)', () {
+      final cues = TvExoCues.parse(
+        'WEBVTT\n'
+        '\n'
+        'NOTE\tthe comment\n'
+        '\n'
+        'NOTE1\n'
+        '00:00:01.000 --> 00:00:02.000\n'
+        '第一条\n'
+        '\n'
+        'STYLE-2\n'
+        '00:00:03.000 --> 00:00:04.000\n'
+        '第二条\n',
+      );
+      expect([for (final c in cues.cues) c.text], ['第一条', '第二条']);
+    });
+
     test('WebVTT cues, with ids, settings, notes, tags and entities', () {
       final cues = TvExoCues.parse(
         '﻿WEBVTT - 中文\n'
@@ -2166,6 +2303,25 @@ void main() {
         ),
         (bytes: 8 * 1024 * 1024, ms: 0),
       );
+    });
+
+    test('a video\'s time scales with the speed it opens at, as upstream\'s '
+        'cache-secs; a live room\'s doesn\'t (M19.16, lead 15)', () {
+      ({int bytes, int ms}) at(double speed, {bool live = false}) =>
+          TvExoBuffer.resolve(
+            live: live,
+            bufferSizeMb: 100,
+            bufferSec: 16,
+            liveBufferSizeMb: 0,
+            liveBufferSec: 10,
+            speed: speed,
+          );
+      expect(at(2).ms, 32000);
+      expect(at(0.5).ms, 8000);
+      expect(at(2).bytes, 100 * 1024 * 1024);
+      expect(at(0).ms, 16000);
+      expect(at(double.nan).ms, 16000);
+      expect(at(2, live: true).ms, 10000);
     });
 
     test('a value typed as Infinity or NaN is no cap, not a throw '

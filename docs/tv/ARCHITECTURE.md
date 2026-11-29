@@ -29,7 +29,7 @@ flowchart TD
     subgraph Tier3["Tier 3: Thin Upstream Micro-Hooks & App Identity (a few lines each)"]
         T3A["android/app/.../AndroidManifest.xml, build.gradle.kts, MainActivity.kt, string.xml<br/>(applicationId: com.lemontea.piliplus.tv, label: PiliPlus TV, Leanback launcher + TvBridge)"]
         T3B["lib/main.dart (3 lines, and an Escape hook, M19.11)<br/>(TvPlatform.initialize, TvNavigationObserver, TvNavigation wrapper;<br/>upstream's early Escape handler steps aside on TV)"]
-        T3C["lib/utils/connectivity_utils.dart (1-line hook)<br/>(TvPlatform.isOnWifiOrEthernet: Ethernet counts as Wi-Fi on TV)"]
+        T3C["lib/utils/connectivity_utils.dart (1-line hook)<br/>(TvPlatform.isUnmetered: only mobile with no Wi-Fi or Ethernet is metered on TV)"]
         T3D["lib/pages/video/widgets/player_focus.dart (4 lines)<br/>(Wrap PlayerFocus with TvPlayerHud on TV)"]
         T3E["lib/common/constants.dart & lib/http/api.dart (2 lines)<br/>(Point sourceCodeUrl & latestApp update check to liweichen6/PiliPlus-LemonTeaV)"]
         T3F["ExoPlayer hooks (M17.9–M17.10, M19.10), inert off TV<br/>(pl_player controller & view, video & live room controllers, header_control,<br/>http/video.dart, play & video settings, the danmaku feeder; TvBridge.kt registers the bridge)"]

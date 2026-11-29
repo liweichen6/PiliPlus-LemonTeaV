@@ -1097,7 +1097,10 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
                 Navigator.of(dialogContext).pop();
                 if (widget.introController
                     case final PgcIntroController pgcCtr) {
-                  pgcCtr.onChangeEpisode(ep.item);
+                  // The list holds the main episodes, so a pick from a PV
+                  // or 花絮 goes back to them, as upstream's 选集 does
+                  // (`M19.16`, lead 3).
+                  pgcCtr.onChangeEpisode(ep.item, episodeType: .episode);
                 } else if (widget.introController
                     case final UgcIntroController ugcCtr) {
                   ugcCtr.onChangeEpisode(ep.item);

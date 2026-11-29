@@ -368,7 +368,10 @@ abstract final class TvExoQualities {
     if (videos == null) return false;
     (_tried[data] ??= <String>{}).add(_streamKey(stream));
     if (!videos.contains(stream)) {
-      final at = videos.indexWhere((v) => v.id < stream.id);
+      // Ahead of its quality's other streams: upstream falls back to a
+      // quality's first stream when no codec matches, as for two 杜比视界
+      // profiles in one quality, so the try plays this one (`M19.16`).
+      final at = videos.indexWhere((v) => v.id <= stream.id);
       videos.insert(at == -1 ? videos.length : at, stream);
     }
     final accept = data.acceptQuality;
@@ -376,9 +379,13 @@ abstract final class TvExoQualities {
       final at = accept.indexWhere((q) => q < stream.id);
       accept.insert(at == -1 ? accept.length : at, stream.id);
     }
-    for (final f in data.supportFormats ?? const <FormatItem>[]) {
-      if (f.quality == stream.id && f.codecs != null) {
-        if (!f.codecs!.contains(stream.codecs)) f.codecs!.add(stream.codecs!);
+    final codecs = stream.codecs;
+    if (codecs != null) {
+      for (final f in data.supportFormats ?? const <FormatItem>[]) {
+        final served = f.codecs;
+        if (f.quality == stream.id && served != null) {
+          if (!served.contains(codecs)) served.add(codecs);
+        }
       }
     }
     return true;

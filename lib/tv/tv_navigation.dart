@@ -2417,11 +2417,10 @@ class _TvNavigationState extends State<TvNavigation>
                         child: ValueListenableBuilder<Rect?>(
                           valueListenable: _rectNotifier,
                           builder: (BuildContext context, Rect? rect, _) {
+                            // The rebuild's new painter repaints it, so the
+                            // painter doesn't also listen (`M19.16`).
                             return CustomPaint(
-                              painter: _TvFocusRingPainter(
-                                rect,
-                                repaint: _rectNotifier,
-                              ),
+                              painter: _TvFocusRingPainter(rect),
                             );
                           },
                         ),
@@ -2439,7 +2438,7 @@ class _TvNavigationState extends State<TvNavigation>
 }
 
 class _TvFocusRingPainter extends CustomPainter {
-  const _TvFocusRingPainter(this.rect, {super.repaint});
+  const _TvFocusRingPainter(this.rect);
 
   final Rect? rect;
 
@@ -2498,7 +2497,9 @@ class TvNavigationObserver extends NavigatorObserver {
           current is! FocusScopeNode &&
           (current.context?.mounted ?? false) &&
           TvFocusTraversalPolicy.isEffectivelyFocusable(current)) {
-        final ModalRoute<dynamic>? owner = ModalRoute.of(current.context!);
+        // Through the node's scope, so the focused widget gets no
+        // dependency on its route and doesn't rebuild with it (`M19.16`).
+        final ModalRoute<dynamic>? owner = tvRouteOfFocusNode(current);
         if (owner == null || owner == previousRoute) {
           _savedFocusByRoute[previousRoute] = current;
         }

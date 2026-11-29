@@ -8,7 +8,7 @@ import 'package:nm/nm.dart';
 abstract final class ConnectivityUtils {
   static Future<bool> get isWiFi async {
     try {
-      if (TvPlatform.isTv) return await TvPlatform.isOnWifiOrEthernet();
+      if (TvPlatform.isTv) return await TvPlatform.isUnmetered();
       if (Platform.isLinux) {
         final client = NetworkManagerClient();
         try {
