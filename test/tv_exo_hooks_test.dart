@@ -1246,12 +1246,11 @@ void main() {
         );
         expect(
           TvExoHudText.routeLabel(
-            formatName: 'flv',
             codecName: 'hevc',
             quality: '原画',
             host: 'cn-a',
           ),
-          'HEVC (fMP4) · 原画 · cn-a',
+          'HEVC · 原画 · cn-a',
         );
         facts.setAudio({'mime': 'audio/eac3', 'codecs': 'ec-3'});
         expect(facts.audioPassthrough, isTrue);

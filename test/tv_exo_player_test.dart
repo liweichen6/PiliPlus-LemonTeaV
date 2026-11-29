@@ -1308,6 +1308,26 @@ void main() {
       await player.dispose();
     });
 
+    testWidgets('a live end reported twice still gets five reconnects '
+        '(V5, M19.13)', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => true);
+      await player.open(const Media('https://live/room.m3u8'));
+      await bridge.state(_ready);
+      // The bridge reports the end from both the state change and the
+      // isPlaying change.
+      for (var i = 0; i < TvExoPlayer.liveAttempts; i++) {
+        await bridge.state(_ended);
+        await bridge.state(_ended);
+        expect(player.failed.value, isNull, reason: 'end ${i + 1}');
+        await tester.pump(const Duration(seconds: 1));
+        expect(bridge.opens, hasLength(i + 2));
+      }
+      await bridge.state(_ended);
+      expect(player.failed.value, '直播已断开，重连失败');
+      await player.dispose();
+    });
+
     test('a live room\'s buffer is 直播缓冲大小, or twice 缓冲大小 when it\'s 0, '
         'and 直播缓冲时长 with 0 for no limit', () async {
       final bridge = _Bridge();

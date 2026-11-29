@@ -35,6 +35,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart' show buildDmChart;
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
+import 'package:PiliPlus/tv/tv_exo_live_source.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';

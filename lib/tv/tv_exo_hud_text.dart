@@ -1,7 +1,6 @@
 // Words the HUD shows on ExoPlayer (docs/tv/PLAN.md, M17.10), apart from
 // the HUD so tests can read them: the quality label, 音质's rows, 播放信息
 // and 切换路线's rows and headings.
-import 'package:PiliPlus/tv/tv_exo_live_source.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 
@@ -93,10 +92,9 @@ abstract final class TvExoHudText {
     ];
   }
 
-  /// A route's label on ExoPlayer: the codec first, FLV with HEVC as the
-  /// HLS fMP4 it plays as (M17.7), then the quality and host.
+  /// A route's label on ExoPlayer: the codec, the quality and the host.
+  /// FLV with HEVC has no row there (`N2`, M19.13).
   static String routeLabel({
-    required String? formatName,
     required String? codecName,
     required String quality,
     required String host,
@@ -108,10 +106,7 @@ abstract final class TvExoHudText {
       final c? => c,
       null => '?',
     };
-    final String plays = TvExoLiveSource.unreadable(formatName, codecName)
-        ? '$codec (fMP4)'
-        : codec;
-    return '$plays · $quality · $host';
+    return '$codec · $quality · $host';
   }
 
   /// A section's heading: protocol and container, readable.

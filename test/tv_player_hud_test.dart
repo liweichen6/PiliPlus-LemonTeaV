@@ -2511,7 +2511,8 @@ void _recordedPaths() {
       (dpadRight, '切换路线'),
       (dpadSelect, 'AVC · 原画 · cn-a.bilivideo.com'),
       (dpadDown, 'AVC · 原画 · cn-b.bilivideo.com'),
-      (dpadDown, 'HEVC (fMP4) · 原画 · cn-c.bilivideo.com'),
+      // No FLV HEVC row on ExoPlayer (N2, M19.13).
+      (dpadDown, 'AVC · 蓝光 · cn-d.bilivideo.com'),
       (dpadBack, '全屏'),
       (menuKey, '刷新'),
       (dpadRight, '画质: 原画'),
@@ -4445,6 +4446,79 @@ void _liveRoomTests() {
     expect(GStorage.setting.get(SettingBoxKey.liveStream), isNull);
   });
 
+  testWidgets('on ExoPlayer, 切换路线 has no FLV HEVC rows, marks the HLS '
+      'fMP4 HEVC host that plays, and each row plays its own host (N2, '
+      'M19.13)', (tester) async {
+    _mockExoBridge();
+    final _ActionScene scene = _liveScene();
+    final FakeLiveRoomController live = _liveOf(scene)
+      ..streams = [
+        ..._liveStreams(),
+        live_stream.Stream(
+          protocolName: 'http_hls',
+          format: [
+            live_format.Format(
+              formatName: 'fmp4',
+              codec: [
+                CodecItem(
+                  codecName: 'hevc',
+                  currentQn: LiveQuality.origin,
+                  acceptQn: const [LiveQuality.origin],
+                  baseUrl: '/live',
+                  urlInfo: [
+                    UrlInfo(host: 'https://cn-e.bilivideo.com', extra: ''),
+                    UrlInfo(host: 'https://cn-f.bilivideo.com', extra: ''),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ]
+      // What initLiveUrl's TV hook leaves after a saved FLV HEVC choice
+      // and the room's second HEVC host.
+      ..streamIndex = 2
+      ..formatIndex = 0
+      ..codecIndex = 0
+      ..liveUrlIndex = 1;
+    final TvHudActionSource source = await scene.pump(tester);
+    final TvExoPlayer exo = await TvExoPlayer.create(isLive: () => true);
+    scene.pl.exoPlayer = exo;
+    await tester.pumpAndSettle();
+    await _press(tester, dpadUp);
+
+    _one(source, TvHudActionId.liveRoute).onPressed();
+    await tester.pumpAndSettle();
+    final List<String> rows = [
+      for (int i = 0; i < 8; i++)
+        if (tester.any(_optionRow(i)))
+          tester
+              .widgetList<Text>(
+                find.descendant(of: _optionRow(i), matching: find.byType(Text)),
+              )
+              .first
+              .data!,
+    ];
+    expect(rows, [
+      'FLV（http_stream · flv）',
+      'AVC · 原画 · cn-a.bilivideo.com',
+      'AVC · 原画 · cn-b.bilivideo.com',
+      'HLS fMP4（http_hls · fmp4）',
+      'AVC · 蓝光 · cn-d.bilivideo.com',
+      'HLS fMP4（http_hls · fmp4）',
+      'HEVC · 原画 · cn-e.bilivideo.com',
+      'HEVC · 原画 · cn-f.bilivideo.com',
+    ]);
+    expect(find.textContaining('cn-c'), findsNothing);
+    // The host that plays is the one marked.
+    expect(_focusOn(TvPlayerHud.optionItemKey(7)), isTrue);
+    await _press(tester, dpadUp);
+    expect(_focusOn(TvPlayerHud.optionItemKey(6)), isTrue);
+    await _press(tester, dpadSelect);
+    expect(live.initLiveUrlCalls, [(2, 0, 0, 0)]);
+    await exo.dispose();
+  });
+
   testWidgets('发弹幕 hides the HUD and opens upstream\'s send sheet', (
     tester,
   ) async {
@@ -5452,8 +5526,8 @@ void _exoTests() {
     await exo.dispose();
   });
 
-  testWidgets('切换路线 on ExoPlayer leads with the codec, names FLV with HEVC '
-      'by the fMP4 it plays as, and heads each section readably', (
+  testWidgets('切换路线 on ExoPlayer leads with the codec, lists no FLV with '
+      'HEVC (N2, M19.13), and heads each section readably', (
     tester,
   ) async {
     _mockExoBridge();
@@ -5465,8 +5539,9 @@ void _exoTests() {
     await tester.pumpAndSettle();
     expect(_rowTexts(tester, 0), ['FLV（http_stream · flv）']);
     expect(_rowTexts(tester, 1), ['AVC · 原画 · cn-a.bilivideo.com']);
-    expect(_rowTexts(tester, 3), ['HEVC (fMP4) · 原画 · cn-c.bilivideo.com']);
-    expect(_rowTexts(tester, 4), ['HLS fMP4（http_hls · fmp4）']);
+    expect(_rowTexts(tester, 2), ['AVC · 原画 · cn-b.bilivideo.com']);
+    expect(_rowTexts(tester, 3), ['HLS fMP4（http_hls · fmp4）']);
+    expect(_rowTexts(tester, 4), ['AVC · 蓝光 · cn-d.bilivideo.com']);
     Navigator.of(tester.element(_optionList)).pop();
     await tester.pumpAndSettle();
     await exo.dispose();

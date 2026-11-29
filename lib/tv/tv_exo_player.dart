@@ -384,11 +384,15 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       _attempts = 0;
       _refetches = 0;
     } else if (_exoState == _ended && _live && failed.value == null) {
-      // A live stream that ends reconnects, as on mpv.
-      _retryOrFail(
-        const <String, Object?>{'kind': 'ended', 'recoverable': true},
-        delay: const Duration(seconds: 1),
-      );
+      // A live stream that ends reconnects, as on mpv. The bridge reports an
+      // end twice (the state, then isPlaying), and a reconnect that already
+      // waits covers both, so each end spends one try (`V5`, M19.13).
+      if (_retryTimer == null) {
+        _retryOrFail(
+          const <String, Object?>{'kind': 'ended', 'recoverable': true},
+          delay: const Duration(seconds: 1),
+        );
+      }
       return;
     } else if (_exoState == _ended && !_live && _playWhenReady) {
       // mpv pauses at the end of a video, so a seek after it stays paused.

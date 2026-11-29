@@ -668,6 +668,10 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
 
   /// The routes of the current live room, one row per CDN host, grouped
   /// under `协议 · 格式` headers; `null` before the room has loaded.
+  ///
+  /// On ExoPlayer, FLV with HEVC is left out: `initLiveUrl` plays it as HLS
+  /// fMP4 with HEVC, whose hosts are listed under their own header, and an
+  /// FLV host's index would pick another HLS host (`N2`, M19.13).
   List<({String header, List<_TvLiveRoute> routes})>? _liveRoutes(
     LiveRoomController liveCtr,
   ) {
@@ -682,30 +686,31 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       for (final (int fi, live_format.Format format) in stream.format.indexed) {
         final List<_TvLiveRoute> routes = [
           for (final (int ci, CodecItem codec) in format.codec.indexed)
-            for (final (int ui, UrlInfo url) in codec.urlInfo.indexed)
-              _TvLiveRoute(
-                streamIndex: si,
-                formatIndex: fi,
-                codecIndex: ci,
-                urlIndex: ui,
-                label: _onExo
-                    ? TvExoHudText.routeLabel(
-                        formatName: format.formatName,
-                        codecName: codec.codecName,
-                        quality: codec.currentQn.desc,
-                        host: _hostOf(url.host),
-                      )
-                    : '${codec.codecName ?? ci} (${codec.currentQn.desc}) · '
-                          '${_hostOf(url.host)}',
-                current:
-                    si == liveCtr.streamIndex &&
-                    fi == liveCtr.formatIndex &&
-                    ci == liveCtr.codecIndex &&
-                    ui == liveCtr.liveUrlIndex,
-                protocolName: stream.protocolName,
-                formatName: format.formatName,
-                codecName: codec.codecName,
-              ),
+            if (!_onExo ||
+                !TvExoLiveSource.unreadable(format.formatName, codec.codecName))
+              for (final (int ui, UrlInfo url) in codec.urlInfo.indexed)
+                _TvLiveRoute(
+                  streamIndex: si,
+                  formatIndex: fi,
+                  codecIndex: ci,
+                  urlIndex: ui,
+                  label: _onExo
+                      ? TvExoHudText.routeLabel(
+                          codecName: codec.codecName,
+                          quality: codec.currentQn.desc,
+                          host: _hostOf(url.host),
+                        )
+                      : '${codec.codecName ?? ci} (${codec.currentQn.desc}) · '
+                            '${_hostOf(url.host)}',
+                  current:
+                      si == liveCtr.streamIndex &&
+                      fi == liveCtr.formatIndex &&
+                      ci == liveCtr.codecIndex &&
+                      ui == liveCtr.liveUrlIndex,
+                  protocolName: stream.protocolName,
+                  formatName: format.formatName,
+                  codecName: codec.codecName,
+                ),
         ];
         if (routes.isEmpty) continue;
         groups.add((

@@ -164,7 +164,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | ✅ Done 2026-11-28 (from the 2026-11-23 review; first, the user's pick; checked on `<physical-tv>`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart`; `lib/pages/danmaku/view.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | ✅ Done 2026-11-28 (from the 2026-11-23 review; checked on `<physical-tv>`; landed by PR 51) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.12` | Focus Engine and SDK Patches | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; in code with tests, the check on `<physical-tv>` held for the user) | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_layers.dart`, `lib/scripts/tv_gesture_detector.patch`, both `tv_ink_well.patch` files, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md` |
-| **M19: After M17: Fixes Before M18** | — | `M19.13` | Live Rooms and Plain-HTTP Streams | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_exo_player.dart`, the WebView's composition on TV, `network_security_config.xml` |
+| **M19: After M17: Fixes Before M18** | — | `M19.13` | Live Rooms and Plain-HTTP Streams | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; `N2` and `V5` in code with tests, `V24` and `V29` and the check on `<physical-tv>` held for the user) | `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_exo_player.dart`, the WebView's composition on TV, `network_security_config.xml` |
 | **M19: After M17: Fixes Before M18** | — | `M19.14` | Quality Checks and Labels | ⏳ Planned (from the 2026-11-23 review; `R39`'s audio half) | `lib/tv/tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_support.dart`, `TvExoPlayer.kt` |
 | **M19: After M17: Fixes Before M18** | — | `M19.15` | CI and Tooling | ⏳ Planned (from the 2026-11-23 review; `R34`) | `.github/workflows/tv-checks.yml`, `tv-release.yml`, `tool/tv_patch.sh`, `lib/scripts/patch.ps1`, `docs/tv/REVIEW.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.16` | Smaller Cleanups and the Review's Leads | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/*`, `TvBridge.kt` |
@@ -3297,3 +3297,30 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * A held Select on a music page song title (copies once, no search) and on the video title (one toast).
   * A card grid that reflows, and a page whose header grows, with the ring following.
   * 三连 held on 点赞 (`ActionItem`, an InkWell with tap down and up), and Space on a keyboard if one is at hand.
+
+### [2026-11-29] Milestone M19 (Task `M19.13`): Live Rooms and Plain-HTTP Streams — In Progress
+* **Status**: 🔄 In Progress. `N2` and `V5` are in code with tests, and the TV checks pass. `V24` and `V29` need the device first, as the plan says, and wait with the check on `<physical-tv>` for the user.
+* **Asked** (2026-11-29): the same request as `M19.12`'s ("Merge and continue"), with the device checks held. `M19.13` is the review's next after `M19.12`.
+* **Files Changed**: `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_player_hud.dart` (an import), `lib/tv/tv_exo_hud_text.dart`, `lib/tv/tv_exo_player.dart`; `test/tv_player_hud_test.dart`, `tv_exo_hooks_test.dart`, `tv_exo_player_test.dart`; `docs/tv/PLAN.md`.
+* **切换路线's FLV HEVC rows** (`N2`): on ExoPlayer, 切换路线 no longer lists FLV with HEVC.
+  * `initLiveUrl`'s TV hook plays that choice as HLS fMP4 with HEVC, whose hosts have their own rows under their own header. The FLV row's host index picked another HLS host, or the first, and marked another row or none.
+  * So each row now plays the host it names, and after a saved FLV HEVC choice the HLS fMP4 HEVC host that plays is the row marked.
+  * A room with FLV HEVC and no HLS fMP4 HEVC keeps upstream's choice, which the failure screen explains, as before. Its row isn't listed either, since ExoPlayer can't play it.
+  * `TvExoHudText.routeLabel` loses its `HEVC (fMP4)` form, which no row uses now, and its format argument.
+* **A live end spends one try** (`V5`): the bridge reports an end twice (`onPlaybackStateChanged`, then `onIsPlayingChanged`, both through `sendState`). `_onState` now starts a reconnect only when none waits. So a room that keeps ending gets its five reconnects. Before, each end took two tries, and the room failed on its third end, after two reconnects.
+* **Plain-HTTP streams** (`V29`, plausible), traced in the code; the device decides:
+  * Media3's `DefaultHttpDataSource` goes through the platform's stack, which obeys `network_security_config.xml` (cleartext only to `127.0.0.1`). mpv's sockets didn't. Cross-protocol redirects are allowed, so an https→http redirect reaches the same policy.
+  * Upstream's `VideoUtils.getCdnUrl` already makes the known plain-HTTP families https: an mcdn address with a port (`/v1/resource`, through `proxy-tf-all-ws`), a PCDN `szbdyd.com` host, and an mcdn `upgcxcode` path. A `upos` mirror keeps the scheme the API sent. Only CDN 基础URL（不推荐）, 备用URL and URL kinds it doesn't know pass the API's URL through.
+  * A live room uses the API's hosts, or the user's 直播CDN.
+  * Since `M19.8` (`N6`), Media3's 2007 (cleartext not permitted) is the `io` kind: the failure screen shows at once, not after about 20 s of retries as the plan says.
+  * What's left is the device: the `[TvExoPlayer] open` log lines show each URL's scheme and host. If any `http://` host other than `127.0.0.1` shows up, allowing it or rewriting it to https is the next step.
+* **A WebView over a live room** (`V24`, plausible): not changed. The plan asks for a check on the device first: 粉丝团 over a live room, to see whether the room's transparent surface hides the WebView.
+* **Verification**:
+  * 2 new tests: `a live end reported twice still gets five reconnects (V5, M19.13)` in `tv_exo_player_test.dart`, and `on ExoPlayer, 切换路线 has no FLV HEVC rows…` in `tv_player_hud_test.dart`. The M17.10 route label test and the live HUD walk on ExoPlayer now expect no FLV HEVC row.
+  * Without the fixes, the `V5` test fails on the third end, and the `N2` test fails with the FLV HEVC rows back.
+  * The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 409 tests pass (407 before, plus 2).
+* **Left for `<physical-tv>`** (live rooms at 1080p and below, or with the user's go-ahead above it):
+  * 切换路线 in a room with FLV and HLS fMP4 HEVC: each row plays its host, and the playing one is marked.
+  * 粉丝团 over a live room (`V24`): whether its page shows.
+  * The `open` log lines over a session of videos and rooms (`V29`): the schemes and hosts.
+  * A live end's five reconnects, if a room can be made to end (a temporary trigger, never committed).
