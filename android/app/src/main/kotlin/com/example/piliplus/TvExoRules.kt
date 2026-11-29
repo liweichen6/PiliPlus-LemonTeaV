@@ -164,6 +164,17 @@ object TvExoRules {
         return minOf(minUs, capUs)
     }
 
+    /**
+     * How far ahead to load: up to the time cap [capUs] while playing, and
+     * at least [AFTER_REBUFFER_US] while the player waits (at the start,
+     * after a seek, in a rebuffer). The decoder can need more input than a
+     * small cap before it gives a frame, about 350 ms of AVC 1080p on
+     * `<physical-tv>`. With loading stopped below that, the player waited
+     * until Media3 failed it as stuck after 4 s (`M19.7`, `F10`).
+     */
+    fun loadUs(buffering: Boolean, capUs: Long): Long =
+        if (buffering) maxOf(capUs, AFTER_REBUFFER_US) else capUs
+
     const val FOR_PLAYBACK_US = 1_000_000L
     const val AFTER_REBUFFER_US = 2_000_000L
 

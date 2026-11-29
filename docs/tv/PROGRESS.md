@@ -3115,13 +3115,14 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Landed**: on `main` by [PR 51](https://github.com/liweichen6/PiliPlus-LemonTeaV/pull/51) on 2026-11-28 (merge `4c0ce3299`), which the user merged.
 
 ### [2026-11-28] Milestone M19 (Task `M19.7`): Settings Values That Break Playback — In Progress
-* **Status**: 🔄 In Progress. Every item is in code with tests, and the TV checks pass. The Kotlin tests on the user's Mac and the check on `<physical-tv>` are next.
+* **Status**: 🔄 In Progress. Every item is in code with tests, and the TV checks pass. Checked on `<physical-tv>` (below), which found that 缓冲时长 0.1 s could still leave the player stuck; fixed, and that check is to run again. The user's listening is left.
 * **Asked** (2026-11-28): after `M19.11` merged, `M19.7` is the review's next. It was offered to the user as the next task, with the order still theirs.
 * **Files Changed**: `TvExoLoadControl.kt`, `TvExoRules.kt`, `TvExoAudio.kt`, `TvExoPlayer.kt` and their tests (`TvExoRulesTest.kt`, `TvExoAudioTest.kt`); `lib/tv/tv_exo_player.dart`, `tv_exo_settings.dart`, `tv_hud_exo.dart`, `tv_hud_actions.dart`, `tv_player_hud.dart`; `lib/plugin/pl_player/controller.dart` (a hook); `test/tv_exo_player_test.dart`, `tv_exo_hooks_test.dart`, `tv_player_hud_test.dart`; `docs/tv/PLAN.md`.
 * **A rebuffer that never ends** (`F10`): loading stops at the time cap (缓冲时长, or 直播缓冲时长 in a live room), but playback waited for 2 s after a rebuffer (1 s at the start). With a cap below that, the buffer could never get there, and only a seek recovered.
   * `TvExoRules.startUs` is what playback waits for: `DefaultLoadControl`'s numbers, never more than the time cap. So a 0.1 s cap starts playback at 0.1 s.
   * `capUs` makes a cap too long to count in microseconds no cap; `ms * 1000` overflowed into a negative cap.
   * In Dart, `Infinity` (which threw in `round`) and `NaN` typed for 缓冲大小 or 缓冲时长 are no cap.
+  * While the player waits (at the start, after a seek, in a rebuffer), it loads at least 2 s whatever the cap (`TvExoRules.loadUs`), and loads to the cap again once it plays. The bridge sets `TvExoLoadControl.buffering` from the player's state. Media3 only asks whether to start playback once the renderers are ready, and the TV's decoder needs more input than a 0.1 s cap before its next frame; the check on `<physical-tv>` found this (below). The setting still caps the buffer while playing, as decision 10 of `M17.6` has it.
 * **dynaudnorm without `r`** (`F9`): a missing `r` was a target RMS of 0, so the gain sank to −40 dB within seconds. The dialog's own example did it. Now, as in ffmpeg, no target RMS means the gain that brings each frame's peak to `p`, from −40 dB up to `m`, smoothed as before. With `r`, nothing changes, so 动态压缩 (`r=0.9`) sounds as it did.
   * An `m` below 0.01 made `coerceIn` throw on the playback thread, which failed the audio sink. The gain's range now can't be empty.
 * **Values the user types** (`N18`):
@@ -3136,4 +3137,24 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * The toast test fails without the HUD change. The 自定义 flow test passes on the old code too: the text box got focus and focus came back either way in the test's scene, so that half of `N16` is about the order of the dialogs, not a failure seen.
   * Kotlin: 4 new tests in `TvExoRulesTest` and `TvExoAudioTest`. The cloud session can't reach Google's Maven, so they were compiled with kotlinc 2.4.0 against small stand-ins for the Media3 classes they use (`C`, `MimeTypes`, `AudioProcessor`, `BaseAudioProcessor`), kept outside the repository: all 28 pass. With the old start threshold or the old gain for a missing `r`, the new tests for each fail. They still need a run on the user's Mac against the real Media3.
   * The TV checks as CI runs them, with all patches applied: analyze has no errors, warnings or infos in the changed files, and 372 tests pass (365 before, plus 7).
-* **Next**: the Kotlin tests on the user's Mac, then on `<physical-tv>`: 缓冲时长 and 直播缓冲时长 at 0.1 s through a rebuffer, the 自定义 checks, and the user listening to 动态压缩 and a 自定义 `dynaudnorm` (`dynaudnorm=f=250:g=5:p=0.5`).
+* **On `<physical-tv>`** (2026-11-28, at the user's request; driven from the user's Mac):
+  * **Kotlin**: on the Mac against the real Media3, `TvExoRulesTest` 13/13 and `TvExoAudioTest` 15/15 (before the fix below). A worktree needs `flutter pub get` and `android/local.properties` before Gradle builds.
+  * **Build**: `cf7ad46` as a `-Pdev` `android-arm` build, with temporary log lines never committed: one per dynaudnorm frame (RMS, peak, gains) and one each time playback starts after a rebuffer. `无痕模式` (仅本次) was on throughout.
+  * **Results**:
+
+    | Check | Result | What happened |
+    | :--- | :--- | :--- |
+    | 缓冲时长 0.1 s | Fail, now fixed | Five rebuffers (20 ms to 1.2 s) ended by themselves. The sixth didn't: buffering at 1.76 s with 370 ms buffered, past the cap, so nothing loaded, and the renderers weren't ready, so playback was never asked to start. About 4 s later Media3 threw "Player stuck buffering and not loading", shown as `ERROR_CODE_FAILED_RUNTIME_CHECK`. A retry did the same. The AVC 1080p30 decoder holds about 350 ms of input. |
+    | 缓冲时长 0.5 s | Pass | 37 rebuffers in 3 minutes, all ended by themselves with no seek: median 1.44 s, longest 13.9 s, 89 s in all. Playback started after a rebuffer at the cap, 500 ms, 31 times. |
+    | 直播缓冲时长 0.1 s | Pass, no stall | 直播默认画质 set to 超清 first; Bilibili's play info gave quality 250, and the room played 1280 × 720 AVC over FLV. No rebuffer in 4 minutes 15 s: FLV loads continuously, so the cap never bit. HLS wasn't tried, since 切换路线 stores its choice for good. |
+    | 自定义 in 设置 | Pass | `3`, `dynaudnorm=f=NaN` and `loudnorm=I=-18:linear=true` were each refused with the message under the text box and the dialog left open. The example was taken, and the setting's description showed it. |
+    | 自定义 in the HUD | Pass | The list closed, then the text box opened with the caret in it. The D-pad reached 确定, and focus came back to the player. The example applied at once. |
+    | Levels | Pass | The same 65 s of a commentary video (narration over game audio and music, 1080P60). 动态压缩: gain median +19.9 dB, at its 10× ceiling in 154 of 260 frames, output peak 0.5 in 93 % of frames: heavily limited, as before. The example (`dynaudnorm=f=250:g=5:p=0.5`): gain median +7.0 dB (+2.0 to +18.6), output peak median 0.50, at 0.45 or above in 68 % of frames, never near the −40 dB floor. |
+    | 标准's toast | Not found | Three videos tried; all had loudness data. The test covers it. |
+
+  * **Decoder**: every open showed `c2.mtk.avc.decoder`, `hwRender:1, gdec:0`. Everything was 1080p or below.
+  * **Health**: `media.player` answered in 0.17 s before, 0.16 s midway and 0.23 s after. The TV had been up 9 days. No crash, ANR or Flutter error; the only player errors were the two stuck-buffering ones.
+  * **Slips**: on one video two key batches landed after the HUD had hidden, so Right seeked twice and Select paused once (seeks only, `无痕模式` on). The TV's Gboard was switched from pinyin to English for typing and back at the end.
+  * **Afterwards**: the clean `cf7ad46` build installed, not running; 缓冲时长 180 s, 直播缓冲时长 不限制, 直播默认画质 原画 and 音量均衡 关闭, as they were, checked on screen; `无痕模式` ended with the process; adb disconnected. On the Mac, the SDK patches are reverted and the worktree is removed.
+* **The fix after the run**: the 2 s while waiting, above. `TvExoRulesTest` has a test for it (29 Kotlin tests pass here against the stand-ins), and the load control, compiled against stand-ins for its Media3 classes, keeps loading at 370 ms buffered while waiting and stops at the cap while playing.
+* **Next**: 缓冲时长 0.1 s on `<physical-tv>` again, the Kotlin tests on the Mac, and the user listening to 动态压缩 and `dynaudnorm=f=250:g=5:p=0.5`.

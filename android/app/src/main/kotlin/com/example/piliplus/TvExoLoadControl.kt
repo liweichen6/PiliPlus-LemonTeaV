@@ -21,7 +21,8 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
  * caps at each open. It follows `DefaultLoadControl` otherwise: loading stops
  * at either cap, playback starts after 1 s (2 s after a rebuffer, or half the
  * live offset; never more than the time cap, `M19.7`), or once the byte cap
- * is full. The minimum and maximum are the same, as loneshu7/PiliPlusPlus
+ * is full. While the player waits, it loads at least 2 s, so the decoder has
+ * enough to start whatever the time cap (`M19.7`). The minimum and maximum are the same, as loneshu7/PiliPlusPlus
  * (GPL-3.0, commit 5bdf4bfd6) maps them, which M17.2 checked against Media3
  * 1.11.1.
  */
@@ -35,10 +36,18 @@ class TvExoLoadControl : LoadControl {
     @Volatile
     private var capUs = TvExoRules.capUs(DEFAULT_MS)
 
+    /**
+     * Whether the player is waiting for data, from its state: then the time
+     * cap is at least 2 s ([TvExoRules.loadUs]). A new media starts waiting.
+     */
+    @Volatile
+    var buffering = true
+
     /** New caps for the next media; zero or less means no cap. */
     fun configure(bytes: Long, ms: Long) {
         capBytes = TvExoRules.capBytes(bytes)
         capUs = TvExoRules.capUs(ms)
+        buffering = true
     }
 
     val totalBytesAllocated: Int get() = allocator.totalBytesAllocated
@@ -68,7 +77,7 @@ class TvExoLoadControl : LoadControl {
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         if (allocator.totalBytesAllocated >= capBytes) return false
-        return playout(parameters) < capUs
+        return playout(parameters) < TvExoRules.loadUs(buffering, capUs)
     }
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {

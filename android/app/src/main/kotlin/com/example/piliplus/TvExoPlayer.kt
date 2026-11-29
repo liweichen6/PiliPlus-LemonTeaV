@@ -439,6 +439,7 @@ class TvExoPlayer private constructor(
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
+            loadControl?.buffering = state == Player.STATE_BUFFERING
             // How far behind the end of its window a live room plays (M17.12).
             // Bilibili's playlists carry no program date-time, so Media3's
             // own live offset is unset. FLV has no window.

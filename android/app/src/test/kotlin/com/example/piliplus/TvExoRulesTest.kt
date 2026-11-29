@@ -226,6 +226,19 @@ class TvExoRulesTest {
     }
 
     @Test
+    fun whileThePlayerWaitsItLoadsAtLeastTwoSeconds() {
+        // At 缓冲时长 0.1 s, the TV's AVC decoder held about 350 ms before its
+        // first frame, so loading to the cap alone left the player stuck
+        // until Media3 failed it (`M19.7`, on `<physical-tv>`).
+        val cap = TvExoRules.capUs(100)
+        assertEquals(100_000L, TvExoRules.loadUs(false, cap))
+        assertEquals(2_000_000L, TvExoRules.loadUs(true, cap))
+        // A cap above 2 s, or none, is the cap either way.
+        assertEquals(180_000_000L, TvExoRules.loadUs(true, TvExoRules.capUs(180_000)))
+        assertEquals(Long.MAX_VALUE, TvExoRules.loadUs(true, TvExoRules.capUs(0)))
+    }
+
+    @Test
     fun liveStartTagIsDroppedSoPlaybackStartsAtTheEdge() {
         val playlist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-START:TIME-OFFSET=0\n" +
             "#EXT-X-MEDIA-SEQUENCE:5\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.00,a|b\n5.m4s\n"
