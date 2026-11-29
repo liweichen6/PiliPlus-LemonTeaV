@@ -3115,7 +3115,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Landed**: on `main` by [PR 51](https://github.com/liweichen6/PiliPlus-LemonTeaV/pull/51) on 2026-11-28 (merge `4c0ce3299`), which the user merged.
 
 ### [2026-11-28] Milestone M19 (Task `M19.7`): Settings Values That Break Playback — In Progress
-* **Status**: 🔄 In Progress. Every item is in code with tests, and the TV checks pass. Checked on `<physical-tv>` (below), which found that 缓冲时长 0.1 s could still leave the player stuck; fixed, and that check is to run again. The user's listening is left.
+* **Status**: 🔄 In Progress. Every item is in code with tests, and the TV checks pass. Checked on `<physical-tv>` (below), which found that 缓冲时长 0.1 s could still leave the player stuck; fixed and checked again. The user's listening is left.
 * **Asked** (2026-11-28): after `M19.11` merged, `M19.7` is the review's next. It was offered to the user as the next task, with the order still theirs.
 * **Files Changed**: `TvExoLoadControl.kt`, `TvExoRules.kt`, `TvExoAudio.kt`, `TvExoPlayer.kt` and their tests (`TvExoRulesTest.kt`, `TvExoAudioTest.kt`); `lib/tv/tv_exo_player.dart`, `tv_exo_settings.dart`, `tv_hud_exo.dart`, `tv_hud_actions.dart`, `tv_player_hud.dart`; `lib/plugin/pl_player/controller.dart` (a hook); `test/tv_exo_player_test.dart`, `tv_exo_hooks_test.dart`, `tv_player_hud_test.dart`; `docs/tv/PLAN.md`.
 * **A rebuffer that never ends** (`F10`): loading stops at the time cap (缓冲时长, or 直播缓冲时长 in a live room), but playback waited for 2 s after a rebuffer (1 s at the start). With a cap below that, the buffer could never get there, and only a seek recovered.
@@ -3157,4 +3157,22 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Slips**: on one video two key batches landed after the HUD had hidden, so Right seeked twice and Select paused once (seeks only, `无痕模式` on). The TV's Gboard was switched from pinyin to English for typing and back at the end.
   * **Afterwards**: the clean `cf7ad46` build installed, not running; 缓冲时长 180 s, 直播缓冲时长 不限制, 直播默认画质 原画 and 音量均衡 关闭, as they were, checked on screen; `无痕模式` ended with the process; adb disconnected. On the Mac, the SDK patches are reverted and the worktree is removed.
 * **The fix after the run**: the 2 s while waiting, above. `TvExoRulesTest` has a test for it (29 Kotlin tests pass here against the stand-ins), and the load control, compiled against stand-ins for its Media3 classes, keeps loading at 370 ms buffered while waiting and stops at the cap while playing.
-* **Next**: 缓冲时长 0.1 s on `<physical-tv>` again, the Kotlin tests on the Mac, and the user listening to 动态压缩 and `dynaudnorm=f=250:g=5:p=0.5`.
+* **Run again on the fix** (2026-11-28, the same evening, after the user's "continue"):
+  * **Kotlin**: on the Mac against the real Media3 at `9c0b052`: `TvExoRulesTest` 14/14, `TvExoAudioTest` 15/15.
+  * **Build**: `9c0b052` with temporary log lines, never committed: each playback state, each change of `buffering`, each start after a rebuffer, and each `configure`. The same 1080p AVC video as before; `无痕模式` on.
+  * **缓冲时长 0.1 s**, 317 s from the first frame: never stuck, with no stuck error, failure screen or load error. 176 rebuffers, every one ended by itself: median 0.10 s, p90 1.7 s, longest 5.0 s, 98 s stalled in all (31 %). The buffer when each ended: median 828 ms, from 80 ms to 4 s.
+  * Why so many short ones: while waiting it loads toward 2 s, but playback starts at the 0.1 s cap, and once it plays it loads only to the cap. 59 of the playing stretches were under 0.2 s. Waiting for 2 s after a rebuffer, as `DefaultLoadControl` does, would give fewer and longer stalls; it isn't done, since the task was a player that recovers, and a live room with a small 直播缓冲时长 wants to start as soon as it can.
+  * **Seeks** at 0.1 s, ±10 s from the HUD, four times: three resumed by themselves after 10 to 14 s, and one forward seek hadn't after 28 s, with two timeouts on the ripper's local proxy in that time and no stuck error. The network was slow that evening (adb pulls at 0.2–0.4 MB/s), so this doesn't separate the fix from the network.
+  * **The same video that evening**, from the start each time:
+
+    | 缓冲时长 | Played | Rebuffers | Median / longest | Stalled | Buffer when each ended (median) |
+    | :--- | :--- | :--- | :--- | :--- | :--- |
+    | 0.1 s, `9c0b052` | 317 s | 176 | 0.10 / 5.0 s | 31 % | 828 ms |
+    | 0.5 s, `9c0b052` | 148 s | 26 | 3.2 / 5.7 s | 54 % | 1093 ms |
+    | 180 s (the user's), `9c0b052` | 113 s | 15 | 3.1 / 13.6 s | 52 % | 2172 ms |
+    | 0.5 s, `cf7ad46` | 185 s | 37 | 1.4 / 13.9 s | 47 % | – |
+
+    The default 180 s stalled about as much as 0.5 s, so the network couldn't keep up with this stream that evening, whatever the cap. No run got stuck.
+  * **Decoder**: `c2.mtk.avc.decoder`, `hwRender:1, gdec:0` on every open, all 1080p. **Health**: `media.player` answered in 0.19 s before and 0.21 s after; up 9 days; no crash, ANR or Flutter error.
+  * **Afterwards**: the clean `9c0b052` build installed, force-stopped; 缓冲时长 back to 180 s, checked on screen; Gboard back to 拼音 (the first run had left it on English); adb disconnected. On the Mac, the patches are reverted and the worktree is removed.
+* **Next**: the user listening to 动态压缩 and `dynaudnorm=f=250:g=5:p=0.5` on `<physical-tv>`, which has the build. Then `M19.7` is done.
