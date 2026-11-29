@@ -275,8 +275,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// Why playback stopped for good, or `null`. The view shows it.
   final ValueNotifier<String?> failed = ValueNotifier<String?>(null);
 
-  /// The decoded video's size, for the view's fitted rect.
+  /// The decoded video's size as shown, its width times the pixel aspect
+  /// ratio, for the view's fitted rect.
   final ValueNotifier<Size?> videoSize = ValueNotifier<Size?>(null);
+
+  /// The pixel aspect ratio of the decoded video, 1 for square pixels.
+  double _pixelRatio = 1;
 
   /// [videoSize] and [failed], merged once for the view. A merge made in each
   /// build subscribed again on every rebuild, which asserted once [dispose]
@@ -343,19 +347,20 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       case 'videoSize':
         final int w = args['w'], h = args['h'];
         if (w <= 0 || h <= 0) return;
+        // Pixels that aren't square (`M19.1`); none seen on Bilibili so far.
+        final par = switch (args['par']) {
+          final num p when p > 0 => p.toDouble(),
+          _ => 1.0,
+        };
+        _pixelRatio = par;
         state
           ..width = w
           ..height = h
           ..videoParams = _videoParams(w, h);
         videoParamsController.add(state.videoParams);
         sizeController.add((w, h));
-        videoSize.value = Size(w.toDouble(), h.toDouble());
-        videoController.rect.value = Rect.fromLTWH(
-          0,
-          0,
-          w.toDouble(),
-          h.toDouble(),
-        );
+        videoSize.value = Size(w * par, h.toDouble());
+        videoController.rect.value = Rect.fromLTWH(0, 0, w * par, h.toDouble());
       case 'videoFormat':
         facts.setVideo(args);
         state
@@ -784,6 +789,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       state.tracks = const Tracks();
       tracksController.add(state.tracks);
       videoSize.value = null;
+      _pixelRatio = 1;
       facts.clear();
     }
     // Whether it's a live room, from the page that opens it. This player's
@@ -1324,9 +1330,9 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     return VideoParams(
       w: w,
       h: h,
-      dw: w,
+      dw: (w * _pixelRatio).round(),
       dh: h,
-      aspect: h > 0 ? w / h : null,
+      aspect: h > 0 ? w * _pixelRatio / h : null,
       primaries: hdr == null || hdr == 'sdr' ? null : 'bt.2020',
       gamma: switch (hdr) {
         'hdr10' => 'pq',

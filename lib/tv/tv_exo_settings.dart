@@ -20,14 +20,26 @@ abstract final class TvExoSettings {
   /// once from the bridge at start-up; `null` until then or if it can't be.
   static int? heapLimit;
 
-  /// Reads [heapLimit] from the bridge. Called once on TV at start-up.
+  /// Who made this device's SoC (`Build.SOC_MANUFACTURER`), read once from
+  /// the bridge at start-up, for [widenNonWide]'s default; `null` until then.
+  @visibleForTesting
+  static String? socMaker;
+
+  /// Reads [heapLimit] and [socMaker] from the bridge. Called once on TV at
+  /// start-up.
   static Future<void> load() async {
-    try {
-      heapLimit = await TvExoPlayer.channel.invokeMethod<int>('heapLimit');
-    } on PlatformException catch (e) {
-      debugPrint('[TvExoSettings] heapLimit failed: ${e.message}');
-    } on MissingPluginException {
-      // No bridge (tests).
+    for (final (method, set) in <(String, void Function(Object?))>[
+      ('heapLimit', (v) => heapLimit = v as int?),
+      ('socMaker', (v) => socMaker = v as String?),
+    ]) {
+      try {
+        set(await TvExoPlayer.channel.invokeMethod<Object?>(method));
+      } on PlatformException catch (e) {
+        debugPrint('[TvExoSettings] $method failed: ${e.message}');
+      } on MissingPluginException {
+        // No bridge (tests).
+        return;
+      }
     }
   }
 
@@ -117,8 +129,9 @@ abstract final class TvExoSettings {
             '高于 100% 仅对音频页生效'
       : null;
 
-  /// 解码能力 (M17.10): the hook at the top of 音视频设置; nothing off TV.
-  static List<SettingsModel> get capabilitiesEntry => TvPlatform.isTv
+  /// The TV's own entries, the hook at the top of 音视频设置; nothing off
+  /// TV: 解码能力 (M17.10) and 适配电视的图像比例「自动」(M19.1).
+  static List<SettingsModel> get entries => TvPlatform.isTv
       ? [
           NormalModel(
             title: '解码能力',
@@ -126,8 +139,41 @@ abstract final class TvExoSettings {
             leading: const Icon(Icons.memory_rounded),
             onTap: (_, _) => Get.to(() => const TvExoCapabilitiesPage()),
           ),
+          SwitchModel(
+            title: widenTitle,
+            subtitle:
+                '电视的图像比例为「自动」（默认）时，竖屏和 4:3 视频不再被压窄；'
+                '电视设为 16:9 或放大时请关闭',
+            leading: const Icon(Icons.aspect_ratio_rounded),
+            setKey: widenKey,
+            defaultVal: widenDefault,
+          ),
         ]
       : const [];
+
+  // ---- 图像比例 自动 on the TV (M19.1, the user's option A) ----
+
+  static const String widenTitle = '适配电视的图像比例「自动」';
+  static const String widenKey = 'tvExoWidenNonWide';
+
+  /// On by default on a MediaTek SoC, whose TV picture logic narrows a
+  /// source it doesn't call wide (`<physical-tv>`); off elsewhere, such as
+  /// the emulator, where the wider layer would stretch the picture.
+  static bool get widenDefault {
+    final maker = socMaker?.toLowerCase() ?? '';
+    return maker.contains('mediatek') || RegExp(r'^mt\d').hasMatch(maker);
+  }
+
+  /// Whether the video's layer is made wider for a source the TV doesn't
+  /// call wide, so its 图像比例 自动 draws it in the hole (`TvExoView`).
+  static bool get widenNonWide {
+    try {
+      return GStorage.setting.get(widenKey, defaultValue: widenDefault) as bool;
+    } catch (_) {
+      // GStorage.setting may not be initialized in isolated widget tests.
+      return widenDefault;
+    }
+  }
 
   // ---- 音量均衡 on TV (the user, 2026-11-16) ----
   //

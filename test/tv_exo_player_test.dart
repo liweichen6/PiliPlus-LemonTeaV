@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/tv/tv_exo_player.dart';
+import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
@@ -1402,6 +1403,154 @@ void main() {
       expect(rects.last, video);
       await tester.pumpWidget(const SizedBox());
       expect(rects.last, isNull);
+      await player.dispose();
+    });
+  });
+
+  group('non-wide video on the TV\'s 图像比例 自动 (M19.1)', () {
+    const screen = Rect.fromLTWH(0, 0, 1920, 1080);
+    // A 9:16 video contained in a 1920 × 1080 box.
+    final vertical = Rect.fromCenter(
+      center: screen.center,
+      width: 1080 * 1080 / 1920,
+      height: 1080,
+    );
+
+    test('a source the TV doesn\'t call wide gets a layer 4/3 as wide, '
+        'centred on the hole', () {
+      final layer = TvExoView.layerRect(
+        vertical,
+        const Size(1080, 1920),
+        widen: true,
+      );
+      expect(layer.center, vertical.center);
+      expect(layer.height, vertical.height);
+      expect(layer.width, closeTo(810, 1e-9));
+      // The TV draws it in the middle 3/4 (`x:1250 w:7500`): the hole.
+      expect(layer.width * 3 / 4, closeTo(vertical.width, 1e-9));
+      // A 4:3 source contained in the screen: the layer is the screen.
+      final fourThree = Rect.fromCenter(
+        center: screen.center,
+        width: 1440,
+        height: 1080,
+      );
+      expect(
+        TvExoView.layerRect(fourThree, const Size(1440, 1080), widen: true),
+        screen,
+      );
+    });
+
+    test('a wide source, an unknown size or the switch off keep the hole', () {
+      for (final (video, widen) in <(Size?, bool)>[
+        (const Size(1920, 1080), true),
+        (const Size(1920, 800), true),
+        // The line is assumed just above 4:3 until it's measured.
+        (const Size(1620, 1080), true),
+        (null, true),
+        (Size.zero, true),
+        (const Size(1080, 1920), false),
+      ]) {
+        expect(
+          TvExoView.layerRect(vertical, video, widen: widen),
+          vertical,
+          reason: '$video $widen',
+        );
+      }
+      expect(TvExoView.tvCallsWide(const Size(1440, 1080)), isFalse);
+      expect(TvExoView.tvCallsWide(const Size(1080, 1080)), isFalse);
+      expect(TvExoView.tvCallsWide(const Size(1441, 1080)), isTrue);
+    });
+
+    Future<(TvExoPlayer, _Bridge)> mount(WidgetTester tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: TvExoView(
+            player: player,
+            videoFit: VideoFitType.contain,
+            alignment: Alignment.center,
+          ),
+        ),
+      );
+      await player.open(const Media('https://cdn/v.m4s'));
+      await bridge.state(_ready);
+      await tester.pump();
+      return (player, bridge);
+    }
+
+    List<Object?> rects(_Bridge bridge) => [
+      for (final c in bridge.calls)
+        if (c.method == 'layerRect') c.arguments,
+    ];
+
+    testWidgets('the layer follows a new video size at once, without the '
+        '500 ms tick (N4)', (tester) async {
+      TvExoSettings.socMaker = null;
+      final (player, bridge) = await mount(tester);
+      await bridge.send('videoSize', {'w': 1920, 'h': 1080});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 0, 't': 0, 'w': 1920, 'h': 1080});
+      await bridge.send('videoSize', {'w': 1080, 'h': 1920});
+      await tester.pump();
+      // The emulator and other SoCs: the layer is the hole.
+      expect(rects(bridge).last, {'l': 656, 't': 0, 'w': 608, 'h': 1080});
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+
+    testWidgets('on a MediaTek SoC the layer of a vertical video is made '
+        'wider, and a wide one keeps its hole', (tester) async {
+      TvExoSettings.socMaker = 'Mediatek';
+      addTearDown(() => TvExoSettings.socMaker = null);
+      final (player, bridge) = await mount(tester);
+      await bridge.send('videoSize', {'w': 1080, 'h': 1920});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 555, 't': 0, 'w': 810, 'h': 1080});
+      await bridge.send('videoSize', {'w': 3840, 'h': 2160});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 0, 't': 0, 'w': 1920, 'h': 1080});
+      // The switch in 音视频设置 turns it off; the view reads it as it builds.
+      await GStorage.setting.put(TvExoSettings.widenKey, false);
+      addTearDown(() => GStorage.setting.delete(TvExoSettings.widenKey));
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: TvExoView(
+            key: UniqueKey(),
+            player: player,
+            videoFit: VideoFitType.contain,
+            alignment: Alignment.center,
+          ),
+        ),
+      );
+      await bridge.send('videoSize', {'w': 1080, 'h': 1920});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 656, 't': 0, 'w': 608, 'h': 1080});
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+
+    testWidgets('pixels that aren\'t square fit at their shown width', (
+      tester,
+    ) async {
+      TvExoSettings.socMaker = 'Mediatek';
+      addTearDown(() => TvExoSettings.socMaker = null);
+      final (player, bridge) = await mount(tester);
+      // 1440 × 1080 anamorphic, shown as 16:9.
+      await bridge.send('videoSize', {'w': 1440, 'h': 1080, 'par': 4 / 3});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 0, 't': 0, 'w': 1920, 'h': 1080});
+      expect(player.videoSize.value, const Size(1920, 1080));
+      expect(player.state.width, 1440);
+      expect(player.state.videoParams.dw, 1920);
+      expect(player.state.videoParams.aspect, closeTo(16 / 9, 1e-9));
+      await tester.pumpWidget(const SizedBox());
       await player.dispose();
     });
   });

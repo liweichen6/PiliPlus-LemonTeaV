@@ -214,6 +214,7 @@ class TvExoPlayer private constructor(
                 }
                 "stats" -> result.success(stats())
                 "heapLimit" -> result.success(Runtime.getRuntime().maxMemory())
+                "socMaker" -> result.success(socMaker())
                 "decoders" -> offMain(call.method, result) { decoders() }
                 "supports" -> {
                     val streams = call.arguments as List<*>
@@ -502,7 +503,15 @@ class TvExoPlayer private constructor(
         override fun onIsLoadingChanged(isLoading: Boolean) = sendState()
 
         override fun onVideoSizeChanged(size: VideoSize) {
-            send("videoSize", mapOf("w" to size.width, "h" to size.height))
+            send(
+                "videoSize",
+                mapOf(
+                    "w" to size.width,
+                    "h" to size.height,
+                    // Pixels that aren't square (`M19.1`): Dart fits w × par.
+                    "par" to size.pixelWidthHeightRatio.toDouble(),
+                ),
+            )
         }
 
         override fun onRenderedFirstFrame() {
@@ -1259,6 +1268,20 @@ class TvExoPlayer private constructor(
         bound = surface
         player?.setVideoSurface(surface)
         Log.i(TAG, "surfaceBound player=${player != null}")
+    }
+
+    /**
+     * Who made the SoC, for `M19.1`'s default in Dart: MediaTek's TV picture
+     * logic draws a source it doesn't call wide in the middle 3/4 of the layer
+     * on 图像比例 自动. `Build.HARDWARE` before Android 12 or when unknown.
+     */
+    private fun socMaker(): String {
+        val maker = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MANUFACTURER
+        } else {
+            Build.UNKNOWN
+        }
+        return if (maker.isNullOrBlank() || maker == Build.UNKNOWN) Build.HARDWARE else maker
     }
 
     /** The `SurfaceView` under Flutter's view, at the rect in pixels; null lets it go. */

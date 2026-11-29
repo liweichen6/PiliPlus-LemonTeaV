@@ -221,10 +221,31 @@ void main() {
       );
     });
 
-    test('解码能力 is only in the settings on TV', () {
-      expect(TvExoSettings.capabilitiesEntry, isEmpty);
+    test('解码能力 and 图像比例 are only in the settings on TV', () {
+      expect(TvExoSettings.entries, isEmpty);
       TvPlatform.setTvModeForTesting(true);
-      expect(TvExoSettings.capabilitiesEntry.single.title, '解码能力');
+      expect(TvExoSettings.entries.map((m) => m.title), [
+        '解码能力',
+        TvExoSettings.widenTitle,
+      ]);
+    });
+
+    test('图像比例 自动 is on by default on a MediaTek SoC only (M19.1)', () {
+      addTearDown(() => TvExoSettings.socMaker = null);
+      for (final (maker, on) in [
+        (null, false),
+        ('Mediatek', true),
+        ('MediaTek', true),
+        ('mt5895', true),
+        ('Google', false),
+        ('ranchu', false),
+        ('Amlogic', false),
+      ]) {
+        TvExoSettings.socMaker = maker;
+        expect(TvExoSettings.widenDefault, on, reason: '$maker');
+        // No settings box in this test: the default stands.
+        expect(TvExoSettings.widenNonWide, on, reason: '$maker');
+      }
     });
 
     test('the loudness hook adds nothing off TV', () {
@@ -388,8 +409,8 @@ void main() {
         read('lib/pages/setting/models/video_settings.dart'),
         contains(
           'List<SettingsModel> get videoSettings => TvExoSettings.shown([\n'
-          '  // TV: what this TV can decode and show (docs/tv/PLAN.md, M17.10).\n'
-          '  ...TvExoSettings.capabilitiesEntry,\n',
+          '  // TV: 解码能力 and 图像比例 (docs/tv/PLAN.md, M17.10, M19.1).\n'
+          '  ...TvExoSettings.entries,\n',
         ),
       );
 
@@ -620,6 +641,7 @@ void main() {
       TvPlatform.setTvModeForTesting(true);
       expect(titles(videoSettings), [
         '解码能力',
+        TvExoSettings.widenTitle,
         '免登录1080P',
         'B站定向流量支持',
         'CDN 设置',
