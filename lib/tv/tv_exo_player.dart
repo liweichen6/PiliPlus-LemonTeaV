@@ -105,6 +105,61 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     if (log) debugPrint('[TvExoPlayer] $text');
   }
 
+  /// Whether the TV's `media.player` service stopped answering decoder
+  /// queries (M19.6, `R41`). Only a restart of the TV clears that hang, and
+  /// while it lasts no video plays in any app. A later query that answers
+  /// sets it back.
+  static final ValueNotifier<bool> mediaServiceHung = ValueNotifier(false);
+
+  /// What a hung media service shows: on the failure screen, in a toast and
+  /// on 解码能力.
+  static const String mediaServiceHungText = '电视的媒体服务没有响应，重启电视后才能播放视频';
+
+  /// The bridge's error code when its decoder query thread is still waiting.
+  @visibleForTesting
+  static const String mediaServiceHungCode = 'mediaServiceHung';
+
+  /// How long a decoder query may take. A healthy TV answers in well under
+  /// a second, its first codec list included; a hung service never does.
+  @visibleForTesting
+  static Duration codecQueryTimeout = const Duration(seconds: 8);
+
+  /// A decoder query to the bridge (`supports`, `audioSupport`,
+  /// `capabilities`, `decoders`), which runs off the main thread there
+  /// (M19.6). One that times out, or that the bridge refuses because an
+  /// earlier one still waits, marks [mediaServiceHung] and throws a
+  /// [PlatformException] with [mediaServiceHungCode], which the callers
+  /// already handle as a query that failed.
+  static Future<T?> codecQuery<T>(String method, [Object? arguments]) async {
+    try {
+      final answer = await channel
+          .invokeMethod<T>(method, arguments)
+          .timeout(codecQueryTimeout);
+      mediaServiceHung.value = false;
+      return answer;
+    } on TimeoutException {
+      _onMediaServiceHung(method);
+      throw PlatformException(
+        code: mediaServiceHungCode,
+        message: 'no answer in ${codecQueryTimeout.inSeconds} s',
+      );
+    } on PlatformException catch (e) {
+      if (e.code == mediaServiceHungCode) _onMediaServiceHung(method);
+      rethrow;
+    }
+  }
+
+  static void _onMediaServiceHung(String method) {
+    _log('$method: the media service is not answering');
+    if (mediaServiceHung.value) return;
+    mediaServiceHung.value = true;
+    hungToast(mediaServiceHungText);
+  }
+
+  /// Shows [mediaServiceHungText] once, when the hang is first seen.
+  @visibleForTesting
+  static void Function(String text) hungToast = SmartDialog.showToast;
+
   /// What the HUD of the page on top offers: 降低画质 for the failure screen
   /// and a fresh play link. Pages stack (a live room over a video page), so
   /// the newest HUD's hooks apply, and the one below takes over when it goes.
@@ -760,6 +815,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       if (_opening(gen)) _fail('ExoPlayer 启动失败（$_bridgeError），已停止播放');
       return;
     }
+    // Media3 would wait on the hung service for good, with the spinner up
+    // (M19.6).
+    if (mediaServiceHung.value) {
+      if (_opening(gen)) _fail(mediaServiceHungText);
+      return;
+    }
     try {
       if (!_opening(gen)) return;
       await channel.invokeMethod<void>(
@@ -841,8 +902,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     }.toList();
     if (ask.isNotEmpty) {
       try {
-        final answer =
-            await channel.invokeMethod<List>('audioSupport', ask) ?? const [];
+        final answer = await codecQuery<List>('audioSupport', ask) ?? const [];
         for (final (i, c) in ask.indexed) {
           if (answer.elementAtOrNull(i) case final String a) {
             _audioSupport[c] = a;

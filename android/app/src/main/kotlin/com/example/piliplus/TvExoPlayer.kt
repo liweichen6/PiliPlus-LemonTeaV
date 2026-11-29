@@ -60,6 +60,8 @@ import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.WeakHashMap
+import java.util.concurrent.Executors
 import kotlin.math.floor
 
 /**
@@ -82,9 +84,14 @@ import kotlin.math.floor
  */
 @OptIn(UnstableApi::class)
 class TvExoPlayer private constructor(
-    private val activity: Activity,
+    activity: Activity,
     private val channel: MethodChannel,
 ) : MethodChannel.MethodCallHandler {
+    /**
+     * The activity showing the engine. A re-created activity on the same
+     * engine replaces it ([attach]), and this player carries on (`F6`, M19.6).
+     */
+    private var activity: Activity = activity
     private val context: Context = activity.applicationContext
     private val main = Handler(Looper.getMainLooper())
 
@@ -131,6 +138,10 @@ class TvExoPlayer private constructor(
     private val surfaces = ArrayList<Surface>()
     private var bound: Surface? = null
     private var layer: SurfaceView? = null
+
+    /** The layer's last rect and whether Flutter should be see-through, for [attach]. */
+    private var lastRect: Map<*, *>? = null
+    private var transparent = false
 
     // Flutter's surface turns opaque only once the layer is gone: an opaque
     // Flutter surface drops off the top, and for the hide delay the layer
@@ -203,10 +214,20 @@ class TvExoPlayer private constructor(
                 }
                 "stats" -> result.success(stats())
                 "heapLimit" -> result.success(Runtime.getRuntime().maxMemory())
-                "decoders" -> result.success(decoders())
-                "supports" -> result.success(supports(call.arguments as List<*>))
-                "audioSupport" -> result.success(audioSupport(call.arguments as List<*>))
-                "capabilities" -> result.success(capabilities())
+                "decoders" -> offMain(call.method, result) { decoders() }
+                "supports" -> {
+                    val streams = call.arguments as List<*>
+                    offMain(call.method, result) { supports(streams) }
+                }
+                "audioSupport" -> {
+                    val codecs = call.arguments as List<*>
+                    offMain(call.method, result) { audioSupport(codecs) }
+                }
+                "capabilities" -> {
+                    // The display is read here; the decoders on the codec thread.
+                    val display = displayCapabilities()
+                    offMain(call.method, result) { capabilities() + display }
+                }
                 "displayHdr" -> result.success(displayHdrTypes())
                 "layerRect" -> {
                     layerRect(call.arguments as? Map<*, *>)
@@ -1085,6 +1106,16 @@ class TvExoPlayer private constructor(
         val passthrough = PASSTHROUGH_ENCODINGS.mapValues { (_, encoding) ->
             output?.supportsEncoding(encoding) ?: false
         }
+        return mapOf(
+            "video" to video,
+            "audio" to audio,
+            "passthrough" to passthrough,
+            "maxChannels" to output?.maxChannelCount,
+        )
+    }
+
+    /** The display's part of [capabilities], read on the main thread. */
+    private fun displayCapabilities(): Map<String, Any?> {
         @Suppress("DEPRECATION")
         val mode = try {
             activity.windowManager.defaultDisplay.mode
@@ -1100,14 +1131,42 @@ class TvExoPlayer private constructor(
             emptyList()
         }
         return mapOf(
-            "video" to video,
-            "audio" to audio,
-            "passthrough" to passthrough,
-            "maxChannels" to output?.maxChannelCount,
             "displayHdr" to displayHdrTypes(),
             "display" to mode?.let { listOf(it.physicalWidth, it.physicalHeight, it.refreshRate.toDouble()) },
             "modes" to modes,
         )
+    }
+
+    /**
+     * Runs a decoder query on [codecThread], off the main thread (M19.6).
+     * Android builds its codec list through the TV's `media.player` service,
+     * and when that service hangs the call never returns: on the main thread
+     * the app froze until the ANR killed it (`R41`). A query that finds the
+     * codec thread still waiting after [CODEC_STUCK_MS] answers
+     * [MEDIA_SERVICE_HUNG] at once, and Dart gives up on its own after a
+     * timeout of its own.
+     */
+    private fun offMain(method: String, result: MethodChannel.Result, query: () -> Any?) {
+        val since = codecQuerySince
+        if (since != 0L && SystemClock.elapsedRealtime() - since > CODEC_STUCK_MS) {
+            Log.w(TAG, "$method: a decoder query has waited ${SystemClock.elapsedRealtime() - since} ms")
+            result.error(MEDIA_SERVICE_HUNG, "media service not answering", null)
+            return
+        }
+        codecThread.execute {
+            codecQuerySince = SystemClock.elapsedRealtime()
+            val answer = runCatching(query)
+            codecQuerySince = 0L
+            main.post {
+                answer.fold(
+                    { result.success(it) },
+                    { e ->
+                        Log.e(TAG, "$method failed", e)
+                        result.error("exo", e.toString(), null)
+                    },
+                )
+            }
+        }
     }
 
     /**
@@ -1205,6 +1264,7 @@ class TvExoPlayer private constructor(
     /** The `SurfaceView` under Flutter's view, at the rect in pixels; null lets it go. */
     private fun layerRect(rect: Map<*, *>?) {
         main.removeCallbacks(hideLayer)
+        lastRect = rect
         if (rect == null) {
             // A route change sends null and then a new rect, so wait a moment.
             main.postDelayed(hideLayer, HIDE_DELAY_MS)
@@ -1235,6 +1295,7 @@ class TvExoPlayer private constructor(
      * see [layerRect]), and a new player view in that time cancels it.
      */
     private fun setTransparent(on: Boolean): Boolean {
+        transparent = on
         if (!on && layer?.visibility == View.VISIBLE) {
             opaquePending = true
             // Dart sends the null rect first; make sure the hide is coming.
@@ -1262,6 +1323,36 @@ class TvExoPlayer private constructor(
             }
         }
         return null
+    }
+
+    /**
+     * A new activity on this engine (`F6`, M19.6). `MainActivity` runs on
+     * audio_service's cached engine, so Dart and this player outlive a
+     * re-created activity (a configuration change, or 不保留活动). The old
+     * activity's layer went with it, and Dart, which already sent its rect,
+     * won't send it again: the layer comes back at the last rect, and
+     * Flutter's new surface is made see-through again, once the new
+     * activity has its views.
+     */
+    private fun attach(newActivity: Activity) {
+        if (newActivity === activity) return
+        Log.i(TAG, "attach: activity re-created, player=${player != null} rect=${lastRect != null}")
+        main.removeCallbacks(hideLayer)
+        layer?.let { old ->
+            old.holder.removeCallback(surfaceCallback)
+            (old.parent as? ViewGroup)?.removeView(old)
+        }
+        layer = null
+        bound?.let { player?.clearVideoSurface(it) }
+        bound = null
+        surfaces.clear()
+        opaquePending = false
+        activity = newActivity
+        main.post {
+            if (activity !== newActivity) return@post
+            lastRect?.let(::layerRect)
+            if (transparent) applyTransparent(true)
+        }
     }
 
     /** The dev build's test page, asked for with `--es tv_exo_test` at launch. */
@@ -1321,9 +1412,56 @@ class TvExoPlayer private constructor(
             MimeTypes.VIDEO_DOLBY_VISION,
         )
 
+        /** What Dart's `TvExoPlayer.mediaServiceHungCode` matches. */
+        private const val MEDIA_SERVICE_HUNG = "mediaServiceHung"
+        private const val CODEC_STUCK_MS = 5000L
+
+        /**
+         * One thread for every decoder query ([offMain]): a hung service
+         * holds it, and the queries behind it wait or fail at once instead
+         * of each taking a thread of their own.
+         */
+        private val codecThread = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "TvExoCodecs").apply { isDaemon = true }
+        }
+
+        /** When the running decoder query started, or 0 when none runs. */
+        @Volatile
+        private var codecQuerySince = 0L
+
+        /** One player per engine, so a re-created activity finds it (`F6`). */
+        private val players = WeakHashMap<FlutterEngine, TvExoPlayer>()
+
         fun register(flutterEngine: FlutterEngine, activity: Activity) {
+            players[flutterEngine]?.let {
+                it.attach(activity)
+                return
+            }
             val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
-            channel.setMethodCallHandler(TvExoPlayer(activity, channel))
+            val exo = TvExoPlayer(activity, channel)
+            channel.setMethodCallHandler(exo)
+            players[flutterEngine] = exo
+            flutterEngine.addEngineLifecycleListener(
+                object : FlutterEngine.EngineLifecycleListener {
+                    // A hot restart: Dart starts over and makes a new player.
+                    override fun onPreEngineRestart() = exo.release()
+
+                    override fun onEngineWillDestroy() {
+                        exo.release()
+                        players.remove(flutterEngine)
+                    }
+                },
+            )
+        }
+
+        /**
+         * Releases every player and its decoders, for 退出应用 and 重启应用,
+         * which end the process: a process killed while holding hardware
+         * decoders is the suspected trigger of the TV's media service hang
+         * (M19.6).
+         */
+        fun releaseAll() {
+            players.values.forEach { it.release() }
         }
 
         // Stream URLs carry signed query strings.

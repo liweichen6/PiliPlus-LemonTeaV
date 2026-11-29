@@ -2623,6 +2623,116 @@ void main() {
     });
   });
 
+  group('a hung media service (M19.6)', () {
+    void answer(Future<Object?> Function(MethodCall call) handler) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, handler);
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(_channel, null),
+      );
+    }
+
+    final toasts = <String>[];
+
+    setUp(() {
+      TvExoPlayer.clearAudioSupportForTesting();
+      TvExoPlayer.mediaServiceHung.value = false;
+      TvExoPlayer.codecQueryTimeout = const Duration(milliseconds: 50);
+      toasts.clear();
+      TvExoPlayer.hungToast = toasts.add;
+    });
+
+    tearDown(() {
+      TvExoPlayer.mediaServiceHung.value = false;
+      TvExoPlayer.codecQueryTimeout = const Duration(seconds: 8);
+    });
+
+    test('a decoder query with no answer gives up, and says the service '
+        'is hung', () async {
+      answer((call) => Completer<Object?>().future);
+      expect(
+        TvExoPlayer.codecQueryTimeout,
+        lessThan(const Duration(seconds: 1)),
+      );
+      await expectLater(
+        TvExoPlayer.codecQuery<List>('supports', const []),
+        throwsA(
+          isA<PlatformException>().having(
+            (e) => e.code,
+            'code',
+            TvExoPlayer.mediaServiceHungCode,
+          ),
+        ),
+      );
+      expect(TvExoPlayer.mediaServiceHung.value, isTrue);
+      expect(toasts, [TvExoPlayer.mediaServiceHungText]);
+      // Said once, not on every query while it lasts.
+      await expectLater(
+        TvExoPlayer.codecQuery<List>('supports', const []),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(toasts, hasLength(1));
+    });
+
+    test('the default timeout leaves a slow first codec list room', () {
+      TvExoPlayer.codecQueryTimeout = const Duration(seconds: 8);
+      expect(
+        TvExoPlayer.codecQueryTimeout,
+        greaterThanOrEqualTo(const Duration(seconds: 5)),
+      );
+    });
+
+    test('the bridge\'s own refusal (its query thread still waits) says '
+        'the same, and a later answer clears it', () async {
+      var hung = true;
+      answer((call) async {
+        if (hung) {
+          throw PlatformException(code: TvExoPlayer.mediaServiceHungCode);
+        }
+        return ['decode'];
+      });
+      await expectLater(
+        TvExoPlayer.codecQuery<List>('audioSupport', ['mp4a.40.2']),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(TvExoPlayer.mediaServiceHung.value, isTrue);
+      hung = false;
+      expect(await TvExoPlayer.codecQuery<List>('audioSupport', ['x']), [
+        'decode',
+      ]);
+      expect(TvExoPlayer.mediaServiceHung.value, isFalse);
+    });
+
+    test('any other bridge error is no hang', () async {
+      answer((call) async => throw PlatformException(code: 'exo'));
+      await expectLater(
+        TvExoPlayer.codecQuery<Map>('capabilities'),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(TvExoPlayer.mediaServiceHung.value, isFalse);
+    });
+
+    test('音质\'s audio support with no answer reads as unknown, not a '
+        'failure', () async {
+      answer((call) => Completer<Object?>().future);
+      expect(await TvExoPlayer.audioSupport(['ec-3', null]), [null, null]);
+      expect(TvExoPlayer.mediaServiceHung.value, isTrue);
+    });
+
+    test('an open while it hangs goes to the failure screen with why, and '
+        'asks the bridge to open nothing', () async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      TvExoPlayer.mediaServiceHung.value = true;
+      await player.open(Media(_edl(_videoUrl, _audioUrl)));
+      expect(player.failed.value, TvExoPlayer.mediaServiceHungText);
+      expect(bridge.methods, isNot(contains('open')));
+      expect(player.state.playing, isFalse);
+      await player.dispose();
+    });
+  });
+
   group('dispose', () {
     test('a disposed player answers nothing and sends nothing', () async {
       final bridge = _Bridge();

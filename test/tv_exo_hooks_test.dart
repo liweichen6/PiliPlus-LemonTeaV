@@ -2,6 +2,7 @@
 // player is ExoPlayer, a failure ends on its failure screen, the quality list
 // holds only what plays, and the TV defaults and descriptions are ExoPlayer's.
 // `M17.11` adds the adapter's own tests beside these.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:PiliPlus/models/common/audio_normalization.dart';
@@ -32,7 +33,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
-import 'package:material_ui/material_ui.dart' show MaterialApp, ListTile;
+import 'package:material_ui/material_ui.dart'
+    show CircularProgressIndicator, ListTile, MaterialApp;
 import 'package:media_kit/media_kit.dart';
 
 CodecItem _codec(String name, int qn) => CodecItem(
@@ -1526,6 +1528,29 @@ void main() {
         expect(find.text('视频解码器'), findsOneWidget);
         expect(find.text('AVC · c2.mtk.avc.decoder（硬件）'), findsOneWidget);
         expect(find.byType(ListTile), findsNWidgets(4));
+      });
+
+      testWidgets('解码能力 says the media service hangs instead of freezing '
+          '(M19.6)', (tester) async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              TvExoPlayer.channel,
+              (call) => Completer<Object?>().future,
+            );
+        TvExoPlayer.hungToast = (_) {};
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(TvExoPlayer.channel, null);
+          TvExoPlayer.mediaServiceHung.value = false;
+        });
+        await tester.pumpWidget(
+          const MaterialApp(home: TvExoCapabilitiesPage()),
+        );
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        await tester.pump(TvExoPlayer.codecQueryTimeout);
+        await tester.pump();
+        expect(find.text(TvExoPlayer.mediaServiceHungText), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 5));
       });
 
       test('the HUD\'s words', () {

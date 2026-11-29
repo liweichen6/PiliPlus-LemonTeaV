@@ -96,7 +96,7 @@ abstract final class TvExoQualities {
     if (videos == null || videos.isEmpty) return;
     try {
       final support =
-          await TvExoPlayer.channel.invokeMethod<List>('supports', [
+          await TvExoPlayer.codecQuery<List>('supports', [
             for (final v in videos)
               <String, Object?>{
                 'codecs': v.codecs,

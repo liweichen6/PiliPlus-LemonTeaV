@@ -199,6 +199,8 @@ class TvBridge private constructor(
                     return
                 }
                 result.success(true)
+                // The player's decoders go before the process (M19.6).
+                TvExoPlayer.releaseAll()
                 act.finishAndRemoveTask()
                 endProcessSoon()
             }
@@ -220,6 +222,7 @@ class TvBridge private constructor(
                 // the process ends right after the start is handed to
                 // Android, which then launches it in a fresh process.
                 Handler(Looper.getMainLooper()).post {
+                    TvExoPlayer.releaseAll()
                     act.startActivity(Intent.makeRestartActivityTask(component))
                     Process.killProcess(Process.myPid())
                 }
