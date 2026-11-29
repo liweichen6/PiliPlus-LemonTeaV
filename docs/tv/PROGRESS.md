@@ -159,8 +159,8 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.5` | mpv-Only Settings on TV | ⏳ Planned (reported 2026-11-19; the review's `N12`, `N15` and `N21` added 2026-11-23) | `lib/pages/setting/models/video_settings.dart`, `play_settings.dart` (播放器设置), the player's settings sheet (`header_control.dart`), `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_actions.dart`, `lib/plugin/pl_player/controller.dart` |
 | **M19: After M17: Fixes Before M18** | — | `M19.6` | The Media Service Hang on ExoPlayer | ⏳ Planned (found 2026-11-19; proposed first in M19; the review's `F6` added 2026-11-23) | `<physical-tv>`, `TvExoPlayer.kt`, `TvBridge.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_capabilities.dart`, `tool/tv_m17/` |
 | **M19: After M17: Fixes Before M18** | — | `M19.7` | Settings Values That Break Playback | 🔄 In Progress 2026-11-28 (from the 2026-11-23 review; checked on `<physical-tv>`; landed by PR 52; the user's listening left) | `TvExoLoadControl.kt`, `TvExoAudio.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_exo.dart`; `lib/plugin/pl_player/controller.dart` (a hook) |
-| **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; in code with tests, the Mac's Kotlin run and the check on `<physical-tv>` held for the user) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
-| **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; with `M19.4`; in code with tests, the check on `<physical-tv>` held for the user) | `lib/tv/tv_exo_player.dart`; `lib/pages/video/controller.dart` (three hooks) |
+| **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | ✅ Done 2026-11-29 (from the 2026-11-23 review; checked on `<physical-tv>`) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
+| **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | ✅ Done 2026-11-29 (from the 2026-11-23 review; with `M19.4`; checked on `<physical-tv>`) | `lib/tv/tv_exo_player.dart`; `lib/pages/video/controller.dart` (three hooks) |
 | **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | ✅ Done 2026-11-28 (from the 2026-11-23 review; first, the user's pick; checked on `<physical-tv>`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart`; `lib/pages/danmaku/view.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | ✅ Done 2026-11-28 (from the 2026-11-23 review; checked on `<physical-tv>`; landed by PR 51) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.12` | Focus Engine and SDK Patches | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_layers.dart`, `lib/scripts/tv_gesture_detector.patch`, both `tv_ink_well.patch` files, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md` |
@@ -3177,8 +3177,8 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Afterwards**: the clean `9c0b052` build installed, force-stopped; 缓冲时长 back to 180 s, checked on screen; Gboard back to 拼音 (the first run had left it on English); adb disconnected. On the Mac, the patches are reverted and the worktree is removed.
 * **Next**: the user listening to 动态压缩 and `dynaudnorm=f=250:g=5:p=0.5` on `<physical-tv>`, which has the build. Then `M19.7` is done.
 
-### [2026-11-29] Milestone M19 (Task `M19.9`): The Fresh-Link Path — In Progress
-* **Status**: 🔄 In Progress. Every item is in code with tests, and the TV checks pass. The check on `<physical-tv>` waits for the user.
+### [2026-11-29] Milestone M19 (Task `M19.9`): The Fresh-Link Path — Done
+* **Status**: ✅ Done. Every item is in code with tests, the TV checks pass, and the check on `<physical-tv>` passed (below), after the user's "Go" the same evening.
 * **Asked** (2026-11-28): after `M19.7` merged, the user wrote: "I'm not at the TV right now, so if possible get a few tasks fixed together and hold the tests forlater in case they need me." `M19.9` is the review's next after `M19.7`, and `M19.8` follows it.
 * **Files Changed**: `lib/tv/tv_exo_player.dart`; `lib/pages/video/controller.dart` (three hooks); `test/tv_exo_player_test.dart`, `tv_exo_hooks_test.dart`; `docs/tv/PLAN.md`.
 * **A fresh link resumes a paused video** (`F4`):
@@ -3202,14 +3202,24 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * The tests drive the page's re-query as the hooks see it: `playerInit` reads `refetchAutoplay` and opens the fresh link with it.
   * With each fix undone in turn, its tests fail: `V23`'s guard, `V30`'s reset, `F4`'s intent (two tests) and `F8`'s hand-over.
   * The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 380 tests pass (372 before, plus 8).
-* **Held for the user** (`<physical-tv>`, `无痕模式` on):
-  1. A video paused past its link's deadline (over 2 hours on another page) stays paused after the fresh link.
-  2. Home during a stall's retries: nothing plays over the launcher.
-  3. 下集 during a refetch plays the new episode, and its history is its own.
-  4. A refetch whose request fails stays in fullscreen on the failure screen.
+* **On `<physical-tv>`** (2026-11-29, driven from the user's Mac at the user's "Go"):
+  * **Build**: `dc9f9b1` as a `-Pdev` `android-arm` build. Two temporary builds, never committed, added log lines and triggers fired over adb: a synthetic 403, opens that fail, a held or failed answer for the refetch's query. Nobody waited 2 hours for a real expiry: the synthetic 403 takes its place, and it reaches `_onError` as a real one does. `无痕模式` (仅本次) was on.
+  * **Video**: one with 4 parts, 1080P 高码率 AVC. Every decoder start showed `c2.mtk.avc.decoder`, `hwRender:1, gdec:0`, 1920 × 1080. The network was slow (41 load timeouts on the ripper's proxy, up to 49 s to a reopen's first frame).
 
-### [2026-11-29] Milestone M19 (Task `M19.8`): Playback State on ExoPlayer — In Progress
-* **Status**: 🔄 In Progress. Every item is in code with tests, and the TV checks pass. The bridge's build, its Kotlin tests against the real Media3 and the check on `<physical-tv>` wait for the user.
+    | Check | Result | What happened |
+    | :--- | :--- | :--- |
+    | A paused video's fresh link | Pass | Paused on P1 at 0:17. The 403 refetched, `refetchAutoplay` gave `autoplay=false`, and the fresh link opened paused at 17,232 ms. It reached READY still paused, on the same frame. |
+    | Home during a stall's retries | Pass | P2 playing, then failing opens. Home during retry 1 paused it, retries 2 and 3 opened paused, and the refetch opened with `autoplay=false`. Nothing played over the launcher. |
+    | 下集 during a refetch | Pass | The refetch's answer was held 20 s on P1 at 2:39, and 下集 was pressed during the hold. The log showed the query for P1's `cid` as stale, then a query for P2 with `fromReset=false`. P2 played from 0:00 with its own title, length and danmaku. |
+    | A failed refetch | Pass | A 403 at 0:23.7 with the answer forced to fail: fullscreen stayed, with 视频链接打开失败（HTTP 403），已停止播放 (so `M19.8`'s `N6` text). Select fetched again and played at 23.7 s. |
+
+  * **Seen, not changed**:
+    * On return from Home, the video plays again. Upstream's `didChangeAppLifecycleState` (`lib/plugin/pl_player/view/view.dart`) pauses a playing video on the way out and plays it on the way back. A plain Home and back does the same. So the fix keeps the launcher quiet, but the return plays, as for any Home.
+    * After a failed refetch, the danmaku stay frozen over the failure screen.
+  * **Health**: `media.player` answered in 0.29 s before and 0.23 s after; no crash, ANR or Flutter error. Afterwards the clean `dc9f9b1` build was installed, no setting had changed, and on the Mac the SDK patches were reverted and the worktree removed.
+
+### [2026-11-29] Milestone M19 (Task `M19.8`): Playback State on ExoPlayer — Done
+* **Status**: ✅ Done. Every item is in code with tests, the TV checks pass, the bridge builds and its Kotlin tests pass on the user's Mac, and the check on `<physical-tv>` passed (below).
 * **Asked** (2026-11-28): the same request as `M19.9`'s, a few tasks fixed together with the device checks held. `M19.8` is the review's next after `M19.9`.
 * **Files Changed**: `lib/tv/tv_exo_player.dart`; `TvExoPlayer.kt`, `TvExoRules.kt` and `TvExoRulesTest.kt`; `test/tv_exo_player_test.dart`; `docs/tv/PLAN.md`.
 * **Play after the end** (`F12`): mpv pauses at the end of a video (`keep-open`), and media_kit's `play()` seeks to 0 first when it has completed. Media3 keeps `playWhenReady` at the end and ignores it there.
@@ -3240,8 +3250,16 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `V25` and `V27` need Android and Media3's player, so a source check in the same group keeps the two overrides in place; the device check is the record.
   * Kotlin: `TvExoRulesTest`'s error kinds test has 2003 and 2005–2008, and `io` among the kinds that aren't retried. Compiled with kotlinc 2.4.0 against the stand-ins for Media3 kept outside the repository, as for `M19.7`: all 29 pass, and without the `io` line the test fails at 2005. `TvExoPlayer.kt` can't be compiled here (Google's Maven is blocked), so the bridge's build waits for the Mac.
   * The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 391 tests pass (380 before, plus 11).
-* **Held for the user** (`<physical-tv>`, `无痕模式` on, on the Mac first: `./gradlew :app:testDebugUnitTest` and a `-Pdev` build):
-  1. Play after the end restarts the video, and a seek after the end stays paused.
-  2. A quality change during a stall shows the spinner.
-  3. 听视频 on and then off brings the picture back without a reload.
-  4. A failed open shows its own reason.
+* **On the user's Mac** (2026-11-29): `TvExoPlayer.kt` compiles against the real Media3 1.11.1, with the `shouldUseDetachedSurface` override and the processors made in `create`. `TvExoRulesTest` 14/14 and `TvExoAudioTest` 15/15. The TV runs API 34, so `V27`'s override never applies there; `V25` and `V27` are checked by the build only.
+* **On `<physical-tv>`** (2026-11-29, the same run and builds as `M19.9`'s, on the same 4-part 1080P video):
+
+  | Check | Result | What happened |
+  | :--- | :--- | :--- |
+  | Play after the end | Pass | P2 ended under 播完暂停. Play went to 0:00 and played. After another end, a seek through upstream's `seekTo` (which doesn't ask to play) to 2:30 stayed paused. |
+  | A quality change during a stall | Pass | The network stalled every few seconds at the user's 180 s, so 缓冲时长 wasn't touched. A change to 1080P 高清 in a stall opened with `play=false`, and the stream sent "not buffering", then "buffering". Upstream set `isBuffering` and the spinner showed. The change back did the same. The changes went through a trigger, so 默认画质 was never saved. |
+  | 听视频 on, then off | Pass | On: the picture went and the audio played on. Off: the picture came back after a rebuffer of about 12 s on the video track, with no open, no `playerInit` and the same `gen`. The position ran on. Three tracks were listed. |
+  | A failed open's reason | Pass | A network error on P2, then 下集 before its retry. P3's opens were made to fail at the bridge: ExoPlayer 启动失败（java.lang.NullPointerException…）, P3's own text. Upstream's autoplay reopened P3 once (not a refetch), and Select later played it. |
+
+  * **Seen, not changed**: the HUD's Left and Right always play after their seek (`tv_player_hud.dart`, `seekTo(target).whenComplete(_pl.play)`), at the end and mid-video alike. So with the remote, a seek after the end plays on. That's the HUD's choice, not `F12`. Whether a HUD seek should keep a pause is the user's call.
+  * **Slips**: a few keys landed after the HUD hid (Right seeked +10 s about four times, Select toggled once or twice), all in `无痕模式`. 点赞, 投币 and 收藏 in 更多 were passed over, not pressed.
+  * **Health and afterwards**: as in `M19.9`'s entry.
