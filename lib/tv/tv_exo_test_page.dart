@@ -13,7 +13,10 @@
 // av1), `ripper=1` (through the thread ripper) and `seek` (seconds, once, 8 s
 // after the first frame); or `live` (a room id) with `qn`, `proto`
 // (http_stream or http_hls), `fmt` (flv, ts or fmp4) and `codec` (avc or
-// hevc). Every stream is capped at 1920 × 1080 pixels unless `nocap=1`.
+// hevc); or `url`, a file to play as it is, such as a test clip served
+// from a computer through `adb reverse` (`M19.1`'s aspect ratio clips:
+// `url=http://127.0.0.1:8000/4x3.mp4`). Every stream is capped at
+// 1920 × 1080 pixels unless `nocap=1`.
 // The page asks as a signed-out viewer unless `signedIn=1`.
 //
 // On the page: Select plays or pauses, Left and Right seek 10 s, Up logs the
@@ -31,6 +34,7 @@ import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/data.dart';
 import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
+import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -147,6 +151,8 @@ class _TvExoTestPageState extends State<TvExoTestPage>
     try {
       final open = spec.containsKey('live')
           ? await _liveSource()
+          : spec.containsKey('url')
+          ? _urlSource()
           : await _videoSource();
       if (open == null) return;
       await TvExoTestPage.channel.invokeMethod<void>('create');
@@ -207,7 +213,7 @@ class _TvExoTestPageState extends State<TvExoTestPage>
               'codecs': v.codecs,
               'width': v.width,
               'height': v.height,
-              'frameRate': double.tryParse(v.frameRate ?? ''),
+              'frameRate': TvExoQualities.frameRate(v.frameRate),
             },
         ]) ??
         const [];
@@ -260,6 +266,15 @@ class _TvExoTestPageState extends State<TvExoTestPage>
       'bufferMs': (Pref.bufferSec * 1000).round(),
     };
   }
+
+  Map<String, Object?> _urlSource() => <String, Object?>{
+    'video': spec['url'],
+    'audio': null,
+    'live': false,
+    'startMs': 0,
+    'bufferBytes': (Pref.bufferSize * 0x100000).round(),
+    'bufferMs': (Pref.bufferSec * 1000).round(),
+  };
 
   Future<Map<String, Object?>?> _liveSource() async {
     final room = spec['live']!;

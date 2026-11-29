@@ -32,11 +32,12 @@ class TvHudGroups {
   }) {
     final TvHudGroups defaults = defaultsFor(live: live);
     final Set<TvHudActionId> seen = {};
+    final Map<String, TvHudActionId> byName = TvHudActionId.values.asNameMap();
     List<TvHudActionId> parse(Object? saved, List<TvHudActionId> fallback) {
       if (saved is! Iterable) return [...fallback.where(seen.add)];
       final List<TvHudActionId> ids = [];
       for (final Object? name in saved) {
-        final TvHudActionId? id = TvHudActionId.values.asNameMap()[name];
+        final TvHudActionId? id = byName[name];
         if (id != null &&
             id.pinnable &&
             id.scope.allows(live: live) &&

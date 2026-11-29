@@ -60,6 +60,9 @@ import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.InterruptedIOException
+import java.util.WeakHashMap
+import java.util.concurrent.Executors
 import kotlin.math.floor
 
 /**
@@ -82,9 +85,14 @@ import kotlin.math.floor
  */
 @OptIn(UnstableApi::class)
 class TvExoPlayer private constructor(
-    private val activity: Activity,
+    activity: Activity,
     private val channel: MethodChannel,
 ) : MethodChannel.MethodCallHandler {
+    /**
+     * The activity showing the engine. A re-created activity on the same
+     * engine replaces it ([attach]), and this player carries on (`F6`, M19.6).
+     */
+    private var activity: Activity = activity
     private val context: Context = activity.applicationContext
     private val main = Handler(Looper.getMainLooper())
 
@@ -98,6 +106,9 @@ class TvExoPlayer private constructor(
 
     private var gen = 0
     private var live = false
+
+    /** A live room's segment fetcher (`M19.2`), for HLS fMP4 with 直播加速 on. */
+    private var liveAccel: TvLiveAccel? = null
     private var openedAt = 0L
     private var videoDecoder: String? = null
     private var audioDecoder: String? = null
@@ -105,6 +116,15 @@ class TvExoPlayer private constructor(
     private var lastPosition = longArrayOf(-1, -1, -1)
     private var rateAt = 0L
     private var rateFrames = -1
+
+    /**
+     * While an open sets up its media: Media3 reports each step at once, and
+     * the first state, from the new media, still carries the last one's
+     * playWhenReady, which Dart read as a moment of playing (`M19.16`, lead
+     * 10). The open sends one state when it's set up.
+     */
+    private var opening = false
+    private var rateSpeed = 1f
 
     /** Pixels a video may have; 0 for no limit. Read on the playback thread. */
     @Volatile
@@ -122,6 +142,10 @@ class TvExoPlayer private constructor(
     private val surfaces = ArrayList<Surface>()
     private var bound: Surface? = null
     private var layer: SurfaceView? = null
+
+    /** The layer's last rect and whether Flutter should be see-through, for [attach]. */
+    private var lastRect: Map<*, *>? = null
+    private var transparent = false
 
     // Flutter's surface turns opaque only once the layer is gone: an opaque
     // Flutter surface drops off the top, and for the hide delay the layer
@@ -194,10 +218,21 @@ class TvExoPlayer private constructor(
                 }
                 "stats" -> result.success(stats())
                 "heapLimit" -> result.success(Runtime.getRuntime().maxMemory())
-                "decoders" -> result.success(decoders())
-                "supports" -> result.success(supports(call.arguments as List<*>))
-                "audioSupport" -> result.success(audioSupport(call.arguments as List<*>))
-                "capabilities" -> result.success(capabilities())
+                "socMaker" -> result.success(socMaker())
+                "decoders" -> offMain(call.method, result) { decoders() }
+                "supports" -> {
+                    val streams = call.arguments as List<*>
+                    offMain(call.method, result) { supports(streams) }
+                }
+                "audioSupport" -> {
+                    val codecs = call.arguments as List<*>
+                    offMain(call.method, result) { audioSupport(codecs) }
+                }
+                "capabilities" -> {
+                    // The display is read here; the decoders on the codec thread.
+                    val display = displayCapabilities()
+                    offMain(call.method, result) { capabilities() + display }
+                }
                 "displayHdr" -> result.success(displayHdrTypes())
                 "layerRect" -> {
                     layerRect(call.arguments as? Map<*, *>)
@@ -298,16 +333,34 @@ class TvExoPlayer private constructor(
         )
 
         val headers = HashMap(call.argument<Map<String, String>>("headers") ?: emptyMap())
+        val wantAccel = live && hls && call.argument<Boolean>("liveAccel") == true
+        // A reopen of the same room keeps its accelerator, nodes and cache.
+        val kept = liveAccel?.takeIf { wantAccel && it.serves(video) }
+        if (kept == null) liveAccel?.close()
+        val accel = kept ?: if (wantAccel) {
+            TvLiveAccel(
+                TvLiveHttp(HashMap(headers)) { SystemClock.elapsedRealtime() },
+                call.argument<List<String>>("liveHosts") ?: emptyList(),
+                now = { SystemClock.elapsedRealtime() },
+                log = { Log.i(TAG, "liveAccel $it") },
+            )
+        } else {
+            null
+        }
+        liveAccel = accel
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
         headers.remove("User-Agent")?.let { http.setUserAgent(it) }
         http.setDefaultRequestProperties(headers)
         val isLive = live
-        val upstream = DataSource.Factory { RangeZeroDataSource(http.createDataSource(), isLive) }
+        val upstream = DataSource.Factory {
+            val direct = RangeZeroDataSource(http.createDataSource(), isLive)
+            if (accel == null) direct else LiveAccelDataSource(direct, accel)
+        }
         val data = DefaultDataSource.Factory(context, upstream)
 
         val source: MediaSource = if (hls) {
             HlsMediaSource.Factory(data)
-                .apply { if (live) setPlaylistParserFactory(LiveEdgePlaylistParserFactory()) }
+                .apply { if (live) setPlaylistParserFactory(LiveEdgePlaylistParserFactory(accel)) }
                 .createMediaSource(MediaItem.fromUri(video))
         } else {
             val progressive = ProgressiveMediaSource.Factory(data)
@@ -321,23 +374,30 @@ class TvExoPlayer private constructor(
 
         gen = call.argument<Int>("gen")!!
         openedAt = SystemClock.elapsedRealtime()
-        videoDecoder = null
-        audioDecoder = null
+        // The decoder names stay: Media3 may keep both codecs for this open,
+        // and then no decoder-initialized event names them (`R39`, `V22`).
+        // A release clears its own name.
         dropped = 0
         lastPosition = longArrayOf(-1, -1, -1)
         rateFrames = -1
         // 听视频's switch lasts until the next open.
         setVideoEnabled(true)
-        if (live) {
-            // A live room starts at its live edge.
-            p.setMediaSource(source)
-        } else {
-            p.setMediaSource(source, call.argument<Number>("startMs")?.toLong() ?: 0L)
+        opening = true
+        try {
+            if (live) {
+                // A live room starts at its live edge.
+                p.setMediaSource(source)
+            } else {
+                p.setMediaSource(source, call.argument<Number>("startMs")?.toLong() ?: 0L)
+            }
+            p.repeatMode = Player.REPEAT_MODE_OFF
+            p.playWhenReady = call.argument<Boolean>("play") ?: true
+            p.prepare()
+        } finally {
+            opening = false
         }
-        p.repeatMode = Player.REPEAT_MODE_OFF
-        p.playWhenReady = call.argument<Boolean>("play") ?: true
-        p.prepare()
-        Log.i(TAG, "open gen=$gen live=$live hls=$hls audio=${audio != null} maxPixels=$maxPixels tryAnyway=$tryAnyway")
+        sendState()
+        Log.i(TAG, "open gen=$gen live=$live hls=$hls audio=${audio != null} maxPixels=$maxPixels tryAnyway=$tryAnyway liveAccel=${accel != null}")
     }
 
     /**
@@ -379,6 +439,8 @@ class TvExoPlayer private constructor(
 
     private fun release() {
         main.removeCallbacks(ticker)
+        liveAccel?.close()
+        liveAccel = null
         player?.let {
             it.removeListener(listener)
             it.removeAnalyticsListener(analytics)
@@ -420,10 +482,74 @@ class TvExoPlayer private constructor(
     }
 
     /**
-     * A live room's playlists without `#EXT-X-START` (see
-     * [TvExoRules.withoutStartTag]), so playback starts near the live edge.
+     * A live room's segments from [TvLiveAccel] (`M19.2`): a whole segment it
+     * takes is served from memory; anything else, or a failure there, goes
+     * to [inner] as Media3 made it.
      */
-    private class LiveEdgePlaylistParserFactory : HlsPlaylistParserFactory {
+    private class LiveAccelDataSource(
+        private val inner: DataSource,
+        private val accel: TvLiveAccel,
+    ) : DataSource {
+        private var bytes: ByteArray? = null
+        private var read = 0
+        private var uri: Uri? = null
+
+        override fun addTransferListener(transferListener: TransferListener) =
+            inner.addTransferListener(transferListener)
+
+        override fun open(dataSpec: DataSpec): Long {
+            val url = dataSpec.uri.toString()
+            if (dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong() && accel.handles(url)) {
+                val got = try {
+                    accel.fetch(url)
+                } catch (_: InterruptedException) {
+                    // Media3 cancels a load by interrupting its thread.
+                    Thread.currentThread().interrupt()
+                    throw InterruptedIOException()
+                }
+                if (got != null) {
+                    bytes = got
+                    read = 0
+                    uri = dataSpec.uri
+                    return got.size.toLong()
+                }
+            }
+            return inner.open(dataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val b = bytes ?: return inner.read(buffer, offset, length)
+            if (length == 0) return 0
+            if (read >= b.size) return C.RESULT_END_OF_INPUT
+            val n = minOf(length, b.size - read)
+            System.arraycopy(b, read, buffer, offset, n)
+            read += n
+            return n
+        }
+
+        override fun getUri(): Uri? = if (bytes != null) uri else inner.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            if (bytes != null) emptyMap() else inner.responseHeaders
+
+        override fun close() {
+            if (bytes != null) {
+                bytes = null
+                uri = null
+            } else {
+                inner.close()
+            }
+        }
+    }
+
+    /**
+     * A live room's playlists without `#EXT-X-START` (see
+     * [TvExoRules.withoutStartTag]), so playback starts near the live edge;
+     * each one also goes to [accel], which fetches what it announces.
+     */
+    private class LiveEdgePlaylistParserFactory(
+        private val accel: TvLiveAccel?,
+    ) : HlsPlaylistParserFactory {
         private val inner = DefaultHlsPlaylistParserFactory()
 
         override fun createPlaylistParser(): ParsingLoadable.Parser<HlsPlaylist> =
@@ -438,6 +564,7 @@ class TvExoPlayer private constructor(
         private fun wrap(parser: ParsingLoadable.Parser<HlsPlaylist>) =
             ParsingLoadable.Parser<HlsPlaylist> { uri, stream ->
                 val text = stream.readBytes().toString(Charsets.UTF_8)
+                accel?.onPlaylist(uri.toString(), text)
                 parser.parse(uri, TvExoRules.withoutStartTag(text).byteInputStream(Charsets.UTF_8))
             }
     }
@@ -465,7 +592,15 @@ class TvExoPlayer private constructor(
         override fun onIsLoadingChanged(isLoading: Boolean) = sendState()
 
         override fun onVideoSizeChanged(size: VideoSize) {
-            send("videoSize", mapOf("w" to size.width, "h" to size.height))
+            send(
+                "videoSize",
+                mapOf(
+                    "w" to size.width,
+                    "h" to size.height,
+                    // Pixels that aren't square (`M19.1`): Dart fits w × par.
+                    "par" to size.pixelWidthHeightRatio.toDouble(),
+                ),
+            )
         }
 
         override fun onRenderedFirstFrame() {
@@ -578,6 +713,17 @@ class TvExoPlayer private constructor(
             sendAudioFormat()
         }
 
+        override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+            videoDecoder = TvExoRules.afterRelease(videoDecoder, decoderName)
+            sendVideoFormat()
+        }
+
+        override fun onAudioDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+            // A switch to passthrough releases the codec and starts none.
+            audioDecoder = TvExoRules.afterRelease(audioDecoder, decoderName)
+            sendAudioFormat()
+        }
+
         override fun onAudioInputFormatChanged(
             eventTime: AnalyticsListener.EventTime,
             format: Format,
@@ -645,8 +791,9 @@ class TvExoPlayer private constructor(
     }
 
     /**
-     * Frames per second, measured from the decoder's output every 2 s while
-     * playing. Live FLV and fMP4 carry no frame rate, so the format says -1.
+     * Frames per second of the video, measured from the decoder's output
+     * every 2 s while playing at one speed. Live FLV and fMP4 carry no frame
+     * rate, so the format says -1.
      */
     private fun measureFrameRate() {
         val p = player ?: return
@@ -654,19 +801,22 @@ class TvExoPlayer private constructor(
         c.ensureUpdated()
         val frames = c.renderedOutputBufferCount + c.droppedBufferCount + c.skippedOutputBufferCount
         val now = SystemClock.elapsedRealtime()
-        if (rateFrames < 0 || frames < rateFrames || !p.isPlaying) {
+        val speed = p.playbackParameters.speed
+        if (rateFrames < 0 || frames < rateFrames || !p.isPlaying || speed != rateSpeed) {
             rateAt = now
             rateFrames = frames
+            rateSpeed = speed
             return
         }
         if (now - rateAt < RATE_WINDOW_MS) return
-        send("frameRate", mapOf("fps" to (frames - rateFrames) * 1000.0 / (now - rateAt)))
+        send("frameRate", mapOf("fps" to TvExoRules.contentFps(frames - rateFrames, now - rateAt, speed)))
         rateAt = now
         rateFrames = frames
     }
 
     private fun sendState() {
         val p = player ?: return
+        if (opening) return
         send(
             "state",
             mapOf(
@@ -715,6 +865,8 @@ class TvExoPlayer private constructor(
             "allocatedBytes" to loadControl?.totalBytesAllocated,
             "heapUsedBytes" to runtime.totalMemory() - runtime.freeMemory(),
             "heapLimitBytes" to runtime.maxMemory(),
+            "liveAccel" to liveAccel?.stats(),
+            "liveAccelHosts" to liveAccel?.hosts(),
         )
     }
 
@@ -875,7 +1027,9 @@ class TvExoPlayer private constructor(
      * profile, the level, the size (aligned, as Media3 aligns it), then the
      * frame rate at that size. Hardware decoders are asked when there are
      * any. `kind` is `limit` (the dev page's cap), `noDecoder`, `dvProfile`,
-     * `profile`, `level`, `size`, `rate` or `unknown`; with the decoder's
+     * `profile`, `level`, `size`, `rate`, `software` (only software decoders,
+     * which declare it, but [withinDeclared] takes only hardware ones past
+     * Media3's check) or `unknown`; with the decoder's
      * name and what it declares (`maxLevel`, `maxWidth`, `maxHeight`,
      * `maxFps`) and the stream's own `profile` and `level`, as Android's
      * `CodecProfileLevel` numbers. Dart words it.
@@ -950,7 +1104,10 @@ class TvExoPlayer private constructor(
                 return base + mapOf("kind" to "rate", "decoder" to d.name, "maxFps" to maxFps)
             }
         }
-        return base + mapOf("kind" to "unknown", "decoder" to sized.first().name)
+        // Past every check: with no hardware decoder, that is why (`M19.16`,
+        // lead 19).
+        val kind = if (all.none { it.hardwareAccelerated }) "software" else "unknown"
+        return base + mapOf("kind" to kind, "decoder" to sized.first().name)
     }
 
     /**
@@ -1049,6 +1206,16 @@ class TvExoPlayer private constructor(
         val passthrough = PASSTHROUGH_ENCODINGS.mapValues { (_, encoding) ->
             output?.supportsEncoding(encoding) ?: false
         }
+        return mapOf(
+            "video" to video,
+            "audio" to audio,
+            "passthrough" to passthrough,
+            "maxChannels" to output?.maxChannelCount,
+        )
+    }
+
+    /** The display's part of [capabilities], read on the main thread. */
+    private fun displayCapabilities(): Map<String, Any?> {
         @Suppress("DEPRECATION")
         val mode = try {
             activity.windowManager.defaultDisplay.mode
@@ -1064,14 +1231,42 @@ class TvExoPlayer private constructor(
             emptyList()
         }
         return mapOf(
-            "video" to video,
-            "audio" to audio,
-            "passthrough" to passthrough,
-            "maxChannels" to output?.maxChannelCount,
             "displayHdr" to displayHdrTypes(),
             "display" to mode?.let { listOf(it.physicalWidth, it.physicalHeight, it.refreshRate.toDouble()) },
             "modes" to modes,
         )
+    }
+
+    /**
+     * Runs a decoder query on [codecThread], off the main thread (M19.6).
+     * Android builds its codec list through the TV's `media.player` service,
+     * and when that service hangs the call never returns: on the main thread
+     * the app froze until the ANR killed it (`R41`). A query that finds the
+     * codec thread still waiting after [CODEC_STUCK_MS] answers
+     * [MEDIA_SERVICE_HUNG] at once, and Dart gives up on its own after a
+     * timeout of its own.
+     */
+    private fun offMain(method: String, result: MethodChannel.Result, query: () -> Any?) {
+        val since = codecQuerySince
+        if (since != 0L && SystemClock.elapsedRealtime() - since > CODEC_STUCK_MS) {
+            Log.w(TAG, "$method: a decoder query has waited ${SystemClock.elapsedRealtime() - since} ms")
+            result.error(MEDIA_SERVICE_HUNG, "media service not answering", null)
+            return
+        }
+        codecThread.execute {
+            codecQuerySince = SystemClock.elapsedRealtime()
+            val answer = runCatching(query)
+            codecQuerySince = 0L
+            main.post {
+                answer.fold(
+                    { result.success(it) },
+                    { e ->
+                        Log.e(TAG, "$method failed", e)
+                        result.error("exo", e.toString(), null)
+                    },
+                )
+            }
+        }
     }
 
     /**
@@ -1166,9 +1361,24 @@ class TvExoPlayer private constructor(
         Log.i(TAG, "surfaceBound player=${player != null}")
     }
 
+    /**
+     * Who made the SoC, for `M19.1`'s default in Dart: MediaTek's TV picture
+     * logic draws a source it doesn't call wide in the middle 3/4 of the layer
+     * on 图像比例 自动. `Build.HARDWARE` before Android 12 or when unknown.
+     */
+    private fun socMaker(): String {
+        val maker = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MANUFACTURER
+        } else {
+            Build.UNKNOWN
+        }
+        return if (maker.isNullOrBlank() || maker == Build.UNKNOWN) Build.HARDWARE else maker
+    }
+
     /** The `SurfaceView` under Flutter's view, at the rect in pixels; null lets it go. */
     private fun layerRect(rect: Map<*, *>?) {
         main.removeCallbacks(hideLayer)
+        lastRect = rect
         if (rect == null) {
             // A route change sends null and then a new rect, so wait a moment.
             main.postDelayed(hideLayer, HIDE_DELAY_MS)
@@ -1199,6 +1409,7 @@ class TvExoPlayer private constructor(
      * see [layerRect]), and a new player view in that time cancels it.
      */
     private fun setTransparent(on: Boolean): Boolean {
+        transparent = on
         if (!on && layer?.visibility == View.VISIBLE) {
             opaquePending = true
             // Dart sends the null rect first; make sure the hide is coming.
@@ -1226,6 +1437,36 @@ class TvExoPlayer private constructor(
             }
         }
         return null
+    }
+
+    /**
+     * A new activity on this engine (`F6`, M19.6). `MainActivity` runs on
+     * audio_service's cached engine, so Dart and this player outlive a
+     * re-created activity (a configuration change, or 不保留活动). The old
+     * activity's layer went with it, and Dart, which already sent its rect,
+     * won't send it again: the layer comes back at the last rect, and
+     * Flutter's new surface is made see-through again, once the new
+     * activity has its views.
+     */
+    private fun attach(newActivity: Activity) {
+        if (newActivity === activity) return
+        Log.i(TAG, "attach: activity re-created, player=${player != null} rect=${lastRect != null}")
+        main.removeCallbacks(hideLayer)
+        layer?.let { old ->
+            old.holder.removeCallback(surfaceCallback)
+            (old.parent as? ViewGroup)?.removeView(old)
+        }
+        layer = null
+        bound?.let { player?.clearVideoSurface(it) }
+        bound = null
+        surfaces.clear()
+        opaquePending = false
+        activity = newActivity
+        main.post {
+            if (activity !== newActivity) return@post
+            lastRect?.let(::layerRect)
+            if (transparent) applyTransparent(true)
+        }
     }
 
     /** The dev build's test page, asked for with `--es tv_exo_test` at launch. */
@@ -1285,9 +1526,56 @@ class TvExoPlayer private constructor(
             MimeTypes.VIDEO_DOLBY_VISION,
         )
 
+        /** What Dart's `TvExoPlayer.mediaServiceHungCode` matches. */
+        private const val MEDIA_SERVICE_HUNG = "mediaServiceHung"
+        private const val CODEC_STUCK_MS = 5000L
+
+        /**
+         * One thread for every decoder query ([offMain]): a hung service
+         * holds it, and the queries behind it wait or fail at once instead
+         * of each taking a thread of their own.
+         */
+        private val codecThread = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "TvExoCodecs").apply { isDaemon = true }
+        }
+
+        /** When the running decoder query started, or 0 when none runs. */
+        @Volatile
+        private var codecQuerySince = 0L
+
+        /** One player per engine, so a re-created activity finds it (`F6`). */
+        private val players = WeakHashMap<FlutterEngine, TvExoPlayer>()
+
         fun register(flutterEngine: FlutterEngine, activity: Activity) {
+            players[flutterEngine]?.let {
+                it.attach(activity)
+                return
+            }
             val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
-            channel.setMethodCallHandler(TvExoPlayer(activity, channel))
+            val exo = TvExoPlayer(activity, channel)
+            channel.setMethodCallHandler(exo)
+            players[flutterEngine] = exo
+            flutterEngine.addEngineLifecycleListener(
+                object : FlutterEngine.EngineLifecycleListener {
+                    // A hot restart: Dart starts over and makes a new player.
+                    override fun onPreEngineRestart() = exo.release()
+
+                    override fun onEngineWillDestroy() {
+                        exo.release()
+                        players.remove(flutterEngine)
+                    }
+                },
+            )
+        }
+
+        /**
+         * Releases every player and its decoders, for 退出应用 and 重启应用,
+         * which end the process: a process killed while holding hardware
+         * decoders is the suspected trigger of the TV's media service hang
+         * (M19.6).
+         */
+        fun releaseAll() {
+            players.values.forEach { it.release() }
         }
 
         // Stream URLs carry signed query strings.

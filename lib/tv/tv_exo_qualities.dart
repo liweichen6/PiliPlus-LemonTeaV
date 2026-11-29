@@ -58,6 +58,19 @@ abstract final class TvExoQualities {
 
   static Set<int>? _displayHdr;
 
+  /// A DASH frame rate, sent as a decimal (`29.970`) or a ratio
+  /// (`16000/672`); `null` when it is neither, which the bridge reads as
+  /// unknown (`N3`, M19.14).
+  static double? frameRate(String? value) {
+    if (value == null) return null;
+    final slash = value.indexOf('/');
+    if (slash == -1) return double.tryParse(value);
+    final frames = double.tryParse(value.substring(0, slash));
+    final seconds = double.tryParse(value.substring(slash + 1));
+    if (frames == null || seconds == null || seconds == 0) return null;
+    return frames / seconds;
+  }
+
   static final Expando<TvExoQualityReport> _reports = Expando(
     'TvExoQualityReport',
   );
@@ -75,19 +88,21 @@ abstract final class TvExoQualities {
     PlayUrlModel data, {
     int? preferQuality,
     List<VideoDecodeFormatType> preferCodecs = const [],
+    int? preferAudio,
   }) async {
     if (!TvPlatform.isTv) return;
+    await _onTvAudio(data, preferAudio);
     final videos = data.dash?.video;
     if (videos == null || videos.isEmpty) return;
     try {
       final support =
-          await TvExoPlayer.channel.invokeMethod<List>('supports', [
+          await TvExoPlayer.codecQuery<List>('supports', [
             for (final v in videos)
               <String, Object?>{
                 'codecs': v.codecs,
                 'width': v.width,
                 'height': v.height,
-                'frameRate': double.tryParse(v.frameRate ?? ''),
+                'frameRate': frameRate(v.frameRate),
               },
           ]) ??
           const [];
@@ -124,6 +139,58 @@ abstract final class TvExoQualities {
       // No bridge (tests).
     }
   }
+
+  /// The audio half of [onTv]: the streams the TV can neither decode nor
+  /// pass through go before upstream picks one, with a toast when the saved
+  /// 音质 was one of them (`V10`, M19.14).
+  static Future<void> _onTvAudio(PlayUrlModel data, int? preferAudio) async {
+    final audio = data.dash?.audio;
+    if (audio == null || audio.isEmpty) return;
+    final support = await TvExoPlayer.audioSupport([
+      for (final a in audio) a.codecs,
+    ], fresh: true);
+    final served = preferAudio == null
+        ? null
+        : VideoUtils.findTargetAudio(audio, preferAudio);
+    final removed = applyAudio(data, support);
+    if (removed.isEmpty) return;
+    debugPrint(
+      '[TvExoQualities] audio not offered: '
+      '${[for (final a in removed) '${a.id} ${a.codecs}'].join(', ')}',
+    );
+    if (served != null && removed.any((a) => identical(a, served))) {
+      SmartDialog.showToast(
+        audioFallbackText(
+          served,
+          VideoUtils.findTargetAudio(audio, preferAudio!),
+        ),
+      );
+    }
+  }
+
+  /// No AAC fallback when E-AC-3 can't play (`V10`, M19.14): the user chose
+  /// one on 2026-11-29, against the risk `M17.2` had accepted. A stream the
+  /// bridge answers `no` for, which the TV can neither decode nor pass
+  /// through, is dropped from [data], so upstream picks one that plays
+  /// instead of 杜比全景声 playing silent. A stream with no answer stays,
+  /// and with none left the list stays as served. Returns the dropped ones.
+  @visibleForTesting
+  static List<AudioItem> applyAudio(PlayUrlModel data, List<String?> support) {
+    final audio = data.dash?.audio;
+    if (audio == null) return const [];
+    final drop = [
+      for (final (i, a) in audio.indexed)
+        if (support.elementAtOrNull(i) == 'no') a,
+    ];
+    if (drop.isEmpty || drop.length == audio.length) return const [];
+    audio.removeWhere((a) => drop.any((d) => identical(a, d)));
+    return drop;
+  }
+
+  /// The toast when the saved 音质 [served] can't play and [picked] plays.
+  @visibleForTesting
+  static String audioFallbackText(AudioItem served, AudioItem picked) =>
+      '${served.quality}：无法在当前音频输出上播放，本次使用 ${picked.quality}';
 
   /// What upstream's `findTargetVideo` picks from [data] as it stands.
   static VideoItem? _pick(
@@ -232,7 +299,7 @@ abstract final class TvExoQualities {
         codecs: v.codecs,
         width: v.width,
         height: v.height,
-        frameRate: double.tryParse(v.frameRate ?? ''),
+        frameRate: frameRate(v.frameRate),
       );
       var answer = TvExoSupport.parse(support[i], stream);
       if (displayRefusal(v.id, answer.support, displayHdr) case final need?) {
@@ -264,7 +331,8 @@ abstract final class TvExoQualities {
         (c) => drop.any((v) => v.id == q && v.codecs == c),
       );
       final suffix = report.suffixOf(q);
-      if (suffix.isNotEmpty) f.newDesc = '${f.newDesc ?? q}$suffix';
+      // The same name the report gives it, not a bare code (`N22`).
+      if (suffix.isNotEmpty) f.newDesc = '${names[q] ?? q}$suffix';
     }
     if (drop.isEmpty) return const [];
     videos
@@ -276,14 +344,34 @@ abstract final class TvExoQualities {
     return [for (final v in drop) '${v.id} ${v.codecs}'];
   }
 
-  /// 仍要尝试: puts a refused [stream] back into [data] for one try, so
-  /// upstream's `updatePlayer` can pick it; the caller sets
-  /// [TvExoPlayer.tryAnywayNext]. Returns whether it's there.
+  /// The streams 仍要尝试 put back, per play link (`V16`, M19.14).
+  static final Expando<Set<String>> _tried = Expando('TvExoQualities tried');
+
+  static String _streamKey(VideoItem v) => '${v.id} ${v.codecs}';
+
+  /// The hook in the video page's `playerInit`: a stream that 仍要尝试 put
+  /// back opens as a try each time, so Back to the page, an 音质 change or
+  /// 听视频 off reopen it instead of being refused (`V16`, M19.14). Each
+  /// open is still one try, with no automatic retry. Nothing off TV.
+  static void beforeOpen(PlayUrlModel data, VideoItem video) {
+    if (!TvPlatform.isTv) return;
+    if (_tried[data]?.contains(_streamKey(video)) ?? false) {
+      TvExoPlayer.tryAnywayNext = true;
+    }
+  }
+
+  /// 仍要尝试: puts a refused [stream] back into [data], so upstream's
+  /// `updatePlayer` can pick it, and marks it for [beforeOpen]; the caller
+  /// sets [TvExoPlayer.tryAnywayNext]. Returns whether it's there.
   static bool restore(PlayUrlModel data, VideoItem stream) {
     final videos = data.dash?.video;
     if (videos == null) return false;
+    (_tried[data] ??= <String>{}).add(_streamKey(stream));
     if (!videos.contains(stream)) {
-      final at = videos.indexWhere((v) => v.id < stream.id);
+      // Ahead of its quality's other streams: upstream falls back to a
+      // quality's first stream when no codec matches, as for two 杜比视界
+      // profiles in one quality, so the try plays this one (`M19.16`).
+      final at = videos.indexWhere((v) => v.id <= stream.id);
       videos.insert(at == -1 ? videos.length : at, stream);
     }
     final accept = data.acceptQuality;
@@ -291,9 +379,13 @@ abstract final class TvExoQualities {
       final at = accept.indexWhere((q) => q < stream.id);
       accept.insert(at == -1 ? accept.length : at, stream.id);
     }
-    for (final f in data.supportFormats ?? const <FormatItem>[]) {
-      if (f.quality == stream.id && f.codecs != null) {
-        if (!f.codecs!.contains(stream.codecs)) f.codecs!.add(stream.codecs!);
+    final codecs = stream.codecs;
+    if (codecs != null) {
+      for (final f in data.supportFormats ?? const <FormatItem>[]) {
+        final served = f.codecs;
+        if (f.quality == stream.id && served != null) {
+          if (!served.contains(codecs)) served.add(codecs);
+        }
       }
     }
     return true;

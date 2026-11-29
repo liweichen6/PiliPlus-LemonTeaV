@@ -141,9 +141,11 @@ abstract final class TvExoCodec {
     '1', '1.1', '2', '2.1', '3', '3.1', '4', '4.1', '5', '5.1', '5.2', //
     '6', '6.1', '6.2',
   ];
+  // `CodecProfileLevel.DolbyVisionLevelHd24` (0x1) to `…Level8k60` (0x800),
+  // with `…Level8k30` (0x400) before it (`N11`, M19.14).
   static const _dolbyVisionLevels = [
     'HD24', 'HD30', 'FHD24', 'FHD30', 'FHD60', 'UHD24', 'UHD30', 'UHD48', //
-    'UHD60', 'UHD120', '8K60',
+    'UHD60', 'UHD120', '8K30', '8K60',
   ];
 
   /// A codecs prefix for a decoder's MIME type, so the names above apply.
@@ -276,7 +278,7 @@ class TvExoRefusal {
   static int? _int(Object? v) => v is num ? v.toInt() : null;
 
   /// `limit`, `noDecoder`, `dvProfile`, `profile`, `level`, `size`, `rate`,
-  /// `display` or `unknown`.
+  /// `software` (only software decoders, `M19.16`), `display` or `unknown`.
   final String kind;
   final TvExoStream stream;
   final String? decoder;
@@ -334,6 +336,7 @@ class TvExoRefusal {
     'rate' when maxFps != null => '解码器在此分辨率最高 $maxFps 帧',
     'rate' => '超出解码器帧率',
     'display' => '显示器未报告$_displayName',
+    'software' => '仅有 $_codec 软件解码器',
     _ => '$_codec 解码器不支持',
   };
 
@@ -354,6 +357,7 @@ class TvExoRefusal {
       'rate' when maxFps != null => '$decoder 此分辨率最高 $maxFps 帧',
       'display' => '显示器未报告$_displayName',
       'limit' => '超出播放上限',
+      'software' => '$decoder 是软件解码器',
       _ when decoder != null => '$decoder 不支持',
       _ => '不支持',
     };

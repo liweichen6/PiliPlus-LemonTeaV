@@ -9,7 +9,7 @@ Run locally what the **TV analyze and tests** check runs on every pull request a
 
 1. `flutter pub get`, then `./tool/tv_patch.sh apply`. A line with `[ERROR]` or `[CONFLICT]` is a real failure, usually after a Flutter bump or an upstream merge. Stop and report which patch; don't skip it.
 2. Open `.github/workflows/tv-checks.yml` and run the commands of its "Analyze TV code" and "Run TV tests" steps exactly, with their file lists. Take the lists from the workflow, not from the READMEs.
-3. If the change touches `android/app/src/main/kotlin/**/Tv*.kt`, also run `cd android && ./gradlew :app:testDebugUnitTest`. CI doesn't run these.
+3. If the change touches `android/app/src/main/kotlin/**/Tv*.kt`, also run `cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug`, as CI does since `M19.15` (CI first runs `flutter build apk --config-only` for the Gradle wrapper).
 4. While fixing a failure, re-run only that file, or one test with `--plain-name '<name>'`. Run the full lists once more at the end.
 5. `./tool/tv_patch.sh revert` when done, unless a build comes next.
 

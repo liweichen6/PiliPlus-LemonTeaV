@@ -117,7 +117,15 @@ extension _TvHudExo on _TvHudActionTable {
           SmartDialog.showToast('标灰画质需要bilibili会员（已是会员？请关闭无痕模式）');
           return;
         }
-        _explainOrTry(dialogContext, ctr, refused.first);
+        // With 仍要尝试 on, the first codec it can try, in the preferred
+        // order: the preferred one may have no decoder at all (`M19.16`,
+        // lead 7). Else the preferred one's reason.
+        final TvExoStreamReport stream =
+            (TvExoQualities.tryAnywayEnabled
+                ? refused.firstWhereOrNull((s) => s.refusal!.tryable)
+                : null) ??
+            refused.first;
+        _explainOrTry(dialogContext, ctr, stream);
       },
     );
   }
@@ -462,10 +470,43 @@ extension _TvHudExo on _TvHudActionTable {
   /// reopened at the position. `null` in a live room, which the player
   /// reconnects itself, and for a local file.
   Future<void> Function()? _refetchLink() {
+    if (!_isVideo) {
+      // A live room: upstream's 刷新, a fresh link at the same quality and
+      // route, for Select on the failure screen only (`M19.2`, lead 14).
+      final LiveRoomController? liveCtr = _liveRoomCtr;
+      return liveCtr?.queryLiveUrl;
+    }
+    final VideoDetailController? ctr = _videoDetailCtr;
+    if (ctr == null || ctr.isFileSource) return null;
+    return () async {
+      // The fresh link keeps the quality that was playing, such as
+      // 降低画质's, which upstream's pick by the saved one would undo
+      // (`M19.16`, lead 4).
+      final PlPlayerController pl = ctr.plPlayerController;
+      final int? saved = pl.cacheVideoQa;
+      final int? playing = ctr.currentVideoQa.value?.code;
+      if (playing != null) pl.cacheVideoQa = playing;
+      try {
+        await ctr.queryVideoUrl(fromReset: true);
+      } finally {
+        // Unless a 画质 pick saved another meanwhile.
+        if (pl.cacheVideoQa == playing) pl.cacheVideoQa = saved;
+      }
+    };
+  }
+
+  /// When the video's play link stops working: the `deadline` of the
+  /// stream the page picked, as the play-URL API gave it (M19.4). `null` in
+  /// a live room, for a local file, or before the page has a stream.
+  DateTime? _linkDeadline() {
     if (!_isVideo) return null;
     final VideoDetailController? ctr = _videoDetailCtr;
     if (ctr == null || ctr.isFileSource) return null;
-    return () => ctr.queryVideoUrl(fromReset: true);
+    try {
+      return TvExoPlayer.deadlineOf(ctr.firstVideo.baseUrl);
+    } catch (_) {
+      return null; // `firstVideo` isn't set yet.
+    }
   }
 
   // ---- 降低画质 on the failure screen (M17.10, item 6) ----
@@ -475,6 +516,9 @@ extension _TvHudExo on _TvHudActionTable {
   ({String label, VoidCallback run})? _lowerQuality() {
     final TvExoPlayer? exo = _exo;
     if (exo == null || exo.failed.value == null) return null;
+    // Down only plays it in fullscreen; on the page it moves the focus, so
+    // the failure screen doesn't offer it there (`M19.16`, lead 6).
+    if (!_isFullScreen) return null;
     if (_isVideo) {
       final VideoDetailController? ctr = _videoDetailCtr;
       final int? current = ctr?.currentVideoQa.value?.code;

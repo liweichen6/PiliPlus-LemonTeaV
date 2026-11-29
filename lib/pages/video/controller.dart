@@ -769,6 +769,9 @@ class VideoDetailController extends GetxController
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
+    // TV: a 仍要尝试 stream reopens as one (docs/tv/PLAN.md, M19.14).
+    // Nothing off TV.
+    if (!isFileSource) TvExoQualities.beforeOpen(data, firstVideo);
     await plPlayerController.setDataSource(
       isFileSource
           ? FileSource(
@@ -931,13 +934,14 @@ class VideoDetailController extends GetxController
     if (result case Success(:final response)) {
       data = response;
       if (data.dash != null) await _supplementVideoQualities();
-      // TV: only the streams ExoPlayer's decoders and the display can play,
-      // and a toast when the saved quality can't (docs/tv/PLAN.md, M17.9,
-      // M17.10). Nothing off TV.
+      // TV: only the streams ExoPlayer's decoders, the display and the audio
+      // output can play, and a toast when the saved quality can't
+      // (docs/tv/PLAN.md, M17.9, M17.10, M19.14). Nothing off TV.
       await TvExoQualities.onTv(
         data,
         preferQuality: plPlayerController.cacheVideoQa,
         preferCodecs: preferCodecs,
+        preferAudio: plPlayerController.cacheAudioQa,
       );
       // TV: 下集 while a fresh link was fetched plays the new episode, not
       // the old one's link (docs/tv/PLAN.md, M19.9). Nothing off TV.

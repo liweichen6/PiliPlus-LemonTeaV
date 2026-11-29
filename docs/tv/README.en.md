@@ -2,13 +2,13 @@
 
 [中文](./README.md) | English
 
-This directory (`docs/tv/`) contains the architectural specification, milestone/task plan, execution log, and developer build/sync guide for **PiliPlus-LemonTeaV** (`PiliPlus TV`) — an Android TV & overseas-accelerated Bilibili client built on top of [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus) and [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus).
+This directory (`docs/tv/`) contains the architectural specification, milestone/task plan, execution log, and developer build/sync guide for **PiliPlus-LemonTeaV** (`PiliPlus TV`) — an Android TV & overseas-accelerated Bilibili client built on top of [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus), with the thread ripper from [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus).
 
 ---
 
 ## 1. Design Goals
 
-1. **Near-Zero Upstream Merge Conflicts**: Keep upstream modifications to an absolute minimum (since M17, about 16 upstream Dart files in `lib/` carry small hooks, about 110 lines in all) so automated weekly merges from `lemonteaau/PiliPlus` run cleanly without manual conflict resolution.
+1. **Near-Zero Upstream Merge Conflicts**: Keep upstream modifications to an absolute minimum (since M17, about 16 upstream Dart files in `lib/` carry small hooks, about 110 lines in all) so automated weekly merges from `bggRGjQaUbCoE/PiliPlus` run cleanly without manual conflict resolution.
 2. **10-Foot D-Pad First Experience**: Provide spatial 2D directional focus traversal (`TvFocusTraversalPolicy`), zero-rebuild focus ring rendering (`ValueNotifier<Rect?>` + `RepaintBoundary` + `CustomPaint`), automatic scroll-into-view (`cacheExtent` pre-rendering), kept-alive offscreen `PageView`/`TabBarView` focus isolation, multi-layer `MiniScaffold` inline sheet focus isolation & LIFO promotion/restoration (`评论详情` / `对话列表` / `选集` / `AI总结`), a unified focus-layer stack that moves D-pad focus into popup menus and overlay dialogs outside the `Navigator` (such as the `SmartDialog` update dialog), keeps the page behind them unreachable, and restores the trigger on close, pinned/floating sliver header dual-coordinate scrolling and D-pad exits, embedded comment action stepping, closed-loop escape from scrollable dialogs/popups/lists, and a dedicated 10-foot TV Player HUD (`TvPlayerHud`) with progressive virtual seek and Hold-Select `3.0x` temporary speed.
 3. **Framework-Level Widget Adaptation (`patch.ps1` / `tool/tv_patch.sh`)**: Fix Flutter/Material D-pad limitations (`GestureDetector` lacking focus, `RadioGroup` trapping arrow keys, `InkResponse` missing keyboard activation for `onTapDown`/`onTapUp` hold-to-triple-like and coordinate menus, plus respecting `enabled && canRequestFocus` in directional mode) at the build-time patch layer rather than editing 40+ upstream business pages.
 4. **Universal APK & Side-by-Side Coexistence**:
@@ -36,7 +36,7 @@ This directory (`docs/tv/`) contains the architectural specification, milestone/
 
 ---
 
-## 3. Upstream Sync Guide (`lemonteaau/PiliPlus`)
+## 3. Upstream Sync Guide (`bggRGjQaUbCoE/PiliPlus`)
 
 ### Option A: Automated Weekly / Manual Sync on GitHub Actions
 The workflow [`.github/workflows/tv-sync-build.yml`](../../.github/workflows/tv-sync-build.yml) runs:
@@ -44,17 +44,17 @@ The workflow [`.github/workflows/tv-sync-build.yml`](../../.github/workflows/tv-
 - **On every code push** to `main` (ignoring `**.md` documentation-only changes), or
 - **Manually** via GitHub → **Actions** → **Sync upstream and build PiliPlus TV** → **Run workflow**.
 
-> `sync-upstream-build.yml` is upstream's own sync workflow (it syncs `bggRGjQaUbCoE/PiliPlus` and builds every platform). It is kept identical to upstream so upstream merges never conflict on it, and it must stay **disabled** in this repository's Actions settings.
+> Upstream was `lemonteaau/PiliPlus` until 2026-11-29, when the user chose `bggRGjQaUbCoE/PiliPlus` (`PLAN.md`, `M19.2`). The thread ripper that lemonteaau added (`lib/services/thread_ripper/`, its settings and tests) is this fork's own code since, and lemonteaau's own sync workflow (`sync-upstream-build.yml`) is gone. Upstream's build workflows (`build.yml` and the platform ones) stay **disabled** in this repository's Actions settings.
 
 What the workflow does:
-1. Fetches `https://github.com/lemonteaau/PiliPlus.git` (`main`) and merges it into `main` (`README.md` and `README.en.md` are protected via `merge=ours` in [`.gitattributes`](../../.gitattributes)).
+1. Fetches `https://github.com/bggRGjQaUbCoE/PiliPlus.git` (`main`) and merges it into `main` (`README.md` and `README.en.md` are protected via `merge=ours` in [`.gitattributes`](../../.gitattributes)).
 2. Computes `version_code = $(git rev-list --count HEAD)` and tags `v<upstream_version>-fork.<version_code>`.
 3. Applies the SDK, pub-cache, and TV patches via [`lib/scripts/patch.ps1 android`](../../lib/scripts/patch.ps1).
 4. Signs and builds split-ABI Android release APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`).
 5. Runs the TV checks (below) on the same commit, alongside the build.
 6. Publishes a GitHub Release on `liweichen6/PiliPlus-LemonTeaV` only if both the build and the TV checks passed. A red check means no APK and no release; the version tag from step 2 may already exist and is moved by the next run.
 
-> **Off for now** (2026-11-19): this workflow is disabled in Actions until M19 settles which upstream to follow (`PLAN.md`, `M19.2`). Upstream changes come in by hand, through a pull request, and releases go through the workflow below.
+> **Off until the user turns it on** (2026-11-29): it was disabled on 2026-11-19 until M19 settled which upstream to follow. The user chose `bggRGjQaUbCoE/PiliPlus` on 2026-11-29 (`M19.2`), and the workflow now merges it. Turning it on in Actions (GitHub → **Actions** → **Sync upstream and build PiliPlus TV** → **Enable workflow**) is the owner's step, since it pushes to `main` and publishes; watch its first run (`M19.15`). Until then upstream changes come in by hand, through a pull request, and releases go through the workflow below.
 
 ### Option B: Manual Release Without a Sync (`tv-release.yml`)
 [`.github/workflows/tv-release.yml`](../../.github/workflows/tv-release.yml) releases `main` as it is and merges nothing from upstream. It runs only by hand: GitHub → **Actions** → **Release PiliPlus TV (no sync)** → **Run workflow** on `main`, or:
@@ -81,7 +81,7 @@ Always revert local SDK/package patches before pulling or merging so your workin
 ./tool/tv_patch.sh revert
 
 # 2. Add upstream remote (one-time setup) and fetch latest upstream/main
-git remote add upstream https://github.com/lemonteaau/PiliPlus.git 2>/dev/null || true
+git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git 2>/dev/null || true
 git fetch upstream main
 
 # 3. Enable the 'ours' merge driver (keeps local README.md / README.en.md) and merge

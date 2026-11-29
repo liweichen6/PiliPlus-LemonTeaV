@@ -2,6 +2,7 @@
 // player is ExoPlayer, a failure ends on its failure screen, the quality list
 // holds only what plays, and the TV defaults and descriptions are ExoPlayer's.
 // `M17.11` adds the adapter's own tests beside these.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:PiliPlus/models/common/audio_normalization.dart';
@@ -13,6 +14,9 @@ import 'package:PiliPlus/models_new/live/live_room_play_info/codec.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/format.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/stream.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/pages/setting/models/play_settings.dart';
+import 'package:PiliPlus/pages/setting/models/video_settings.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/tv/tv_exo_capabilities.dart';
@@ -32,7 +36,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
-import 'package:material_ui/material_ui.dart' show MaterialApp, ListTile;
+import 'package:material_ui/material_ui.dart'
+    show CircularProgressIndicator, ListTile, MaterialApp;
 import 'package:media_kit/media_kit.dart';
 
 CodecItem _codec(String name, int qn) => CodecItem(
@@ -108,6 +113,22 @@ PlayUrlModel _model() => PlayUrlModel.fromJson({
   },
 });
 
+/// Hi-Res (FLAC), 杜比全景声 (E-AC-3), 192K and 64K (AAC), as `Dash` lists
+/// them.
+List<AudioItem> _audio() => [
+  for (final (id, codecs) in const [
+    (30251, 'fLaC'),
+    (30250, 'ec-3'),
+    (30280, 'mp4a.40.2'),
+    (30216, 'mp4a.40.2'),
+  ])
+    AudioItem.fromJson({
+      'id': id,
+      'base_url': 'https://cdn/$id.m4s',
+      'codecs': codecs,
+    }),
+];
+
 const _allHdr = {
   TvExoQualities.displayDolbyVision,
   TvExoQualities.displayHdr10,
@@ -168,14 +189,25 @@ void main() {
           calls.add(call.method);
           return null;
         });
-        final model = _model();
-        await TvExoQualities.onTv(model);
+        final model = _model()..dash!.audio = _audio();
+        await TvExoQualities.onTv(model, preferAudio: 30250);
         expect(calls, isEmpty);
         expect(model.dash!.video, hasLength(7));
+        expect(model.dash!.audio, hasLength(4));
         expect(model.acceptQuality, [126, 125, 120, 116, 80]);
         expect(_desc(model, 126), '杜比视界');
       },
     );
+
+    test('a 仍要尝试 stream marks no open (V16, M19.14)', () {
+      final model = _model();
+      final p5 = model.dash!.video![1];
+      TvPlatform.setTvModeForTesting(true);
+      TvExoQualities.restore(model, p5);
+      TvPlatform.setTvModeForTesting(false);
+      TvExoQualities.beforeOpen(model, p5);
+      expect(TvExoPlayer.tryAnywayNext, isFalse);
+    });
 
     test('the settings keep upstream\'s descriptions', () {
       expect(TvExoSettings.bufferSize, isNull);
@@ -189,10 +221,31 @@ void main() {
       );
     });
 
-    test('解码能力 is only in the settings on TV', () {
-      expect(TvExoSettings.capabilitiesEntry, isEmpty);
+    test('解码能力 and 图像比例 are only in the settings on TV', () {
+      expect(TvExoSettings.entries, isEmpty);
       TvPlatform.setTvModeForTesting(true);
-      expect(TvExoSettings.capabilitiesEntry.single.title, '解码能力');
+      expect(TvExoSettings.entries.map((m) => m.title), [
+        '解码能力',
+        TvExoSettings.widenTitle,
+      ]);
+    });
+
+    test('图像比例 自动 is on by default on a MediaTek SoC only (M19.1)', () {
+      addTearDown(() => TvExoSettings.socMaker = null);
+      for (final (maker, on) in [
+        (null, false),
+        ('Mediatek', true),
+        ('MediaTek', true),
+        ('mt5895', true),
+        ('Google', false),
+        ('ranchu', false),
+        ('Amlogic', false),
+      ]) {
+        TvExoSettings.socMaker = maker;
+        expect(TvExoSettings.widenDefault, on, reason: '$maker');
+        // No settings box in this test: the default stands.
+        expect(TvExoSettings.widenNonWide, on, reason: '$maker');
+      }
     });
 
     test('the loudness hook adds nothing off TV', () {
@@ -225,6 +278,86 @@ void main() {
       // unset, so upstream's own defaults (4 MB, 16 s, 0) apply.
       expect(TvPlatform.isTv, isFalse);
       expect(GStorage.setting.containsKey(SettingBoxKey.bufferSize), isFalse);
+    });
+
+    test('CI analyzes every upstream file that calls into lib/tv, and runs '
+        'the Kotlin tests (M19.15, N23, R34)', () {
+      final workflow = File(
+        '.github/workflows/tv-checks.yml',
+      ).readAsStringSync();
+      final analyze = workflow.substring(
+        workflow.indexOf('flutter analyze --no-pub'),
+        workflow.indexOf('- name: Install Linux build dependencies'),
+      );
+      final listed = RegExp(r'lib/\S+\.dart').allMatches(analyze).map((m) {
+        return m[0]!;
+      }).toSet();
+      final hooks = [
+        for (final f in Directory('lib').listSync(recursive: true))
+          if (f is File &&
+              f.path.endsWith('.dart') &&
+              !f.path.startsWith('lib/tv/') &&
+              f.readAsStringSync().contains("import 'package:PiliPlus/tv/"))
+            f.path,
+      ];
+      expect(hooks, isNotEmpty);
+      expect(listed, containsAll(hooks));
+      // The fork's identity and update URLs, which import nothing from it.
+      expect(
+        listed,
+        containsAll(['lib/common/constants.dart', 'lib/http/api.dart']),
+      );
+      expect(
+        workflow,
+        contains(
+          './gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug',
+        ),
+      );
+    });
+
+    test('tv_patch.sh applies the patches CI applies for Android, to the '
+        'locked material_ui (M19.15, V28)', () {
+      final ps1 = File('lib/scripts/patch.ps1').readAsStringSync();
+      final paths = {
+        for (final m in RegExp(
+          r'^\$(\w+)\s*=\s*"(lib/scripts/[^"]+\.patch)"',
+          multiLine: true,
+        ).allMatches(ps1))
+          m[1]!: m[2]!,
+      };
+      // A list, then what the android branch of the switch after it adds.
+      Set<String> android(String list) {
+        final start = ps1.indexOf('\$$list = @(');
+        final names = ps1.substring(start, ps1.indexOf(')', start));
+        final branch = ps1.indexOf('"android" {', start);
+        final added = ps1.substring(branch, ps1.indexOf('}', branch));
+        return {
+          for (final m in RegExp(r'\$(\w+)').allMatches(names).skip(1))
+            paths[m[1]]!,
+          for (final m in RegExp(
+            '\\\$$list \\+= \\\$(\\w+)',
+          ).allMatches(added))
+            paths[m[1]]!,
+        };
+      }
+
+      final sh = File('tool/tv_patch.sh').readAsStringSync();
+      Set<String> listed(String array) {
+        final start = sh.indexOf('$array=(');
+        return RegExp(r'"(lib/scripts/[^"]+\.patch)"')
+            .allMatches(sh.substring(start, sh.indexOf('\n)', start)))
+            .map((m) => m[1]!)
+            .toSet();
+      }
+
+      final flutter = android('patches');
+      final material = android('patches_material');
+      expect(flutter, hasLength(29));
+      expect(material, hasLength(10));
+      expect(listed('FLUTTER_PATCHES'), flutter);
+      expect(listed('MATERIAL_PATCHES'), material);
+      expect(sh, contains('"\${REPO_ROOT}/pubspec.lock"'));
+      expect(sh, isNot(contains("-name 'material_ui-*'")));
     });
 
     // The hooks in upstream's files are inserted blocks, each behind
@@ -265,15 +398,19 @@ void main() {
       );
       expect(
         read('lib/pages/video/controller.dart'),
-        contains('await TvExoQualities.onTv(\n        data,'),
+        allOf(
+          contains('await TvExoQualities.onTv(\n        data,'),
+          // The saved 音质, for the AAC fallback's toast (V10, M19.14).
+          contains('preferAudio: plPlayerController.cacheAudioQa,'),
+        ),
       );
       // 解码能力 (M17.10): one inserted spread at the top of 音视频设置.
       expect(
         read('lib/pages/setting/models/video_settings.dart'),
         contains(
-          'List<SettingsModel> get videoSettings => [\n'
-          '  // TV: what this TV can decode and show (docs/tv/PLAN.md, M17.10).\n'
-          '  ...TvExoSettings.capabilitiesEntry,\n',
+          'List<SettingsModel> get videoSettings => TvExoSettings.shown([\n'
+          '  // TV: 解码能力 and 图像比例 (docs/tv/PLAN.md, M17.10, M19.1).\n'
+          '  ...TvExoSettings.entries,\n',
         ),
       );
 
@@ -336,6 +473,14 @@ void main() {
         page.indexOf('Future<void> playerInit({'),
         page.indexOf('bool isQuerying = false;'),
       );
+      // 仍要尝试 (M19.14, V16): checked before each open of the page.
+      expect(
+        playerInit.indexOf(
+          '    if (!isFileSource) TvExoQualities.beforeOpen(data, firstVideo);\n'
+          '    await plPlayerController.setDataSource(\n',
+        ),
+        greaterThan(0),
+      );
       expect(
         playerInit,
         contains(
@@ -382,10 +527,10 @@ void main() {
       );
       expect(failedQuery, greaterThan(stale));
 
-      // 完整设置 (M17.10): one inserted `if` before each of mpv's entries.
+      // 完整设置 (M17.10): one inserted `if` before each of mpv's entries,
+      // on TV whether or not a player exists yet (M19.5, N12).
       final header = read('lib/pages/video/widgets/header_control.dart');
-      const guard =
-          'if (TvExoPlayer.notExo(plPlayerController.videoPlayerController))';
+      const guard = 'if (!TvPlatform.isTv)';
       expect(guard.allMatches(header), hasLength(4));
       for (final next in const [
         'PopupListTile<SuperResolutionType>(',
@@ -421,7 +566,27 @@ void main() {
             'if (TvExoSettings.normalizationSubtitle case final tv?) return tv;',
           ),
           contains('TvExoSettings.normalizationDialog('),
+          // mpv's entries hide on TV (M19.5): the list is wrapped once.
+          contains(
+            'List<SettingsModel> get playSettings => TvExoSettings.shown([\n',
+          ),
+          contains('TvExoSettings.playerVolume ??'),
         ),
+      );
+      expect(
+        settings,
+        allOf(
+          contains(
+            'List<SettingsModel> get videoSettings => TvExoSettings.shown([\n',
+          ),
+          contains('TvExoSettings.audioOutput ??'),
+        ),
+      );
+      // A 超分辨率 imported into the settings never reaches ExoPlayer
+      // (M19.5, N21).
+      expect(
+        read('lib/plugin/pl_player/controller.dart'),
+        contains('(isAnim && !TvPlatform.isTv\n'),
       );
     });
   });
@@ -455,6 +620,95 @@ void main() {
     test('off, the bottom bar until the page reads the screen', () async {
       await GStorage.setting.put(SettingBoxKey.useSideBar, false);
       expect(MainController().useBottomNav, isTrue);
+    });
+  });
+
+  group('mpv\'s settings on TV (M19.5)', () {
+    List<String?> titles(List<SettingsModel> models) => [
+      for (final m in models) m.title,
+    ];
+
+    test('音视频设置 on TV: every entry ExoPlayer or the 音频 page reads, '
+        'and none only mpv reads', () {
+      TvPlatform.setTvModeForTesting(false);
+      final upstream = titles(videoSettings);
+      expect(
+        upstream,
+        containsAll(['开启硬解', '自动同步', '视频同步', '硬解模式']),
+      );
+      expect(TvExoSettings.audioOutput, isNull);
+
+      TvPlatform.setTvModeForTesting(true);
+      expect(titles(videoSettings), [
+        '解码能力',
+        TvExoSettings.widenTitle,
+        '免登录1080P',
+        'B站定向流量支持',
+        'CDN 设置',
+        '线程撕裂者',
+        '线程撕裂者：剧集加速',
+        '线程撕裂者：海外节点',
+        '线程撕裂者：并发数',
+        '线程撕裂者：自动并发数（推荐）',
+        '线程撕裂者：自定义节点',
+        TvExoSettings.liveAccelTitle,
+        '直播 CDN 设置',
+        'CDN 测速',
+        '音频不跟随 CDN 设置',
+        '默认画质',
+        '蜂窝网络画质',
+        '默认音质',
+        '蜂窝网络音质',
+        '直播默认画质',
+        '蜂窝网络直播默认画质',
+        '首选解码格式',
+        '蜂窝网络首选解码格式',
+        '音频输出设备',
+        '缓冲大小',
+        '缓冲时长',
+        '直播缓冲大小',
+        '直播缓冲时长',
+      ]);
+      expect(TvExoSettings.audioOutput, contains('仅对音频页生效'));
+    });
+
+    test('播放器设置 on TV: 超分辨率 and the screenshot button go, the rest '
+        'stays in upstream\'s order', () {
+      TvPlatform.setTvModeForTesting(false);
+      final upstream = titles(playSettings);
+      expect(upstream, containsAll(['超分辨率', '全屏显示截图按钮']));
+      expect(TvExoSettings.playerVolume, isNull);
+
+      TvPlatform.setTvModeForTesting(true);
+      final tv = titles(playSettings);
+      expect(tv, [
+        for (final t in upstream)
+          if (t != '超分辨率' && t != '全屏显示截图按钮') t,
+      ]);
+      // Kept, since ExoPlayer or the page reads them.
+      expect(
+        tv,
+        containsAll([
+          '音量均衡',
+          '自动播放',
+          '提前初始化播放器',
+          '播放器音量',
+          '自动启用字幕',
+          '播放顺序',
+        ]),
+      );
+      expect(TvExoSettings.playerVolume, contains('视频和直播最高 100%'));
+    });
+
+    test('the hidden set names entries that exist', () {
+      TvPlatform.setTvModeForTesting(false);
+      final all = {...titles(videoSettings), ...titles(playSettings)};
+      for (final t in TvExoSettings.mpvOnly) {
+        expect(all, contains(t), reason: t);
+      }
+      // 直播加速 (M19.2) follows an entry that exists, and only on TV.
+      expect(all, contains(TvExoSettings.liveAccelAfter));
+      expect(all, isNot(contains(TvExoSettings.liveAccelTitle)));
     });
   });
 
@@ -817,6 +1071,171 @@ void main() {
         expect(model.dash!.video, hasLength(7));
       });
 
+      test('a frame rate sent as a ratio is read like a decimal (N3, '
+          'M19.14)', () async {
+        expect(TvExoQualities.frameRate('16000/672'), closeTo(23.81, 0.01));
+        expect(TvExoQualities.frameRate('30000/1001'), closeTo(29.97, 0.01));
+        expect(TvExoQualities.frameRate('29.970'), 29.97);
+        expect(TvExoQualities.frameRate('60'), 60);
+        for (final bad in [null, '', 'abc', '1/0', '/25', '25/']) {
+          expect(TvExoQualities.frameRate(bad), isNull, reason: '$bad');
+        }
+        final sent = <Object?>[];
+        _mockBridge((call) async {
+          if (call.method == 'supports') {
+            for (final s in call.arguments as List) {
+              sent.add((s as Map)['frameRate']);
+            }
+            return List.filled((call.arguments as List).length, 'yes');
+          }
+          return call.method == 'displayHdr' ? [1, 2, 3, 4] : null;
+        });
+        final model = _model();
+        model.dash!.video!.last.frameRate = '16000/672';
+        await TvExoQualities.onTv(model);
+        expect(sent.first, 60.0);
+        expect(sent.last, closeTo(23.81, 0.01));
+      });
+
+      test('a quality with no new_description keeps its name with a suffix '
+          '(N22, M19.14)', () {
+        final model = _model();
+        model.supportFormats!.firstWhere((f) => f.quality == 120).newDesc =
+            null;
+        TvExoQualities.apply(model, const [
+          'yes',
+          'yes',
+          'yes',
+          'yes',
+          'no',
+          'yes',
+          'yes',
+        ], _allHdr);
+        // From display_desc, as the report names it; not "120（仅 HEVC）".
+        expect(_desc(model, 120), '4K 超清（仅 HEVC）');
+      });
+
+      test('a 仍要尝试 stream opens as a try each time the page opens it, '
+          'and only for that play link (V16, M19.14)', () {
+        final model = _model();
+        TvExoQualities.apply(model, const [
+          'dolbyVision',
+          'no',
+          'yes',
+          'yes',
+          'yes',
+          'yes',
+          'yes',
+        ], _allHdr);
+        final p5 = _model().dash!.video![1];
+        expect(
+          model.dash!.video!.map((v) => v.codecs),
+          isNot(contains(p5.codecs)),
+        );
+        final p84 = model.dash!.video!.first;
+        expect(TvExoQualities.restore(model, p5), isTrue);
+        final restored = model.dash!.video!.firstWhere(
+          (v) => v.codecs == p5.codecs,
+        );
+        // Ahead of P8.4 in 杜比视界, so upstream's pick plays the one tried
+        // (M19.16, lead 5).
+        expect(model.dash!.video!.firstWhere((v) => v.id == 126), restored);
+        final (_, _, _, picked) = VideoUtils.findTargetVideo(
+          model.dash!.video!,
+          126,
+          model.acceptQuality,
+          model.supportFormats!,
+          VideoDecodeFormatType.values,
+        );
+        expect(picked, restored);
+        expect(model.supportFormats!.first.codecs, [
+          'dvh1.08.07',
+          'dvh1.05.06',
+        ]);
+        expect(
+          TvExoQualities.restore(
+            model,
+            VideoItem(id: 80, baseUrl: 'x', quality: VideoQuality.high1080),
+          ),
+          isTrue,
+          reason: 'a stream with no codecs',
+        );
+        // Back to the page, an 音质 change, 听视频 off: each a new open.
+        for (var i = 0; i < 3; i++) {
+          TvExoQualities.beforeOpen(model, restored);
+          expect(TvExoPlayer.tryAnywayNext, isTrue, reason: 'open ${i + 1}');
+          TvExoPlayer.tryAnywayNext = false;
+        }
+        TvExoQualities.beforeOpen(model, p84);
+        expect(TvExoPlayer.tryAnywayNext, isFalse);
+        // A fresh play link starts unmarked.
+        TvExoQualities.beforeOpen(_model(), restored);
+        expect(TvExoPlayer.tryAnywayNext, isFalse);
+      });
+
+      test('audio the TV can neither decode nor pass through is dropped '
+          'before upstream picks (V10, M19.14)', () {
+        final model = _model()..dash!.audio = _audio();
+        final dolby = model.dash!.audio![1];
+        expect(VideoUtils.findTargetAudio(model.dash!.audio!, 30250), dolby);
+        final dropped = TvExoQualities.applyAudio(model, const [
+          'decode',
+          'no',
+          'decode',
+          'decode',
+        ]);
+        expect(dropped, [dolby]);
+        expect(model.dash!.audio!.map((a) => a.id), [30251, 30280, 30216]);
+        // A saved 杜比全景声 now gets the AAC one below it.
+        final picked = VideoUtils.findTargetAudio(model.dash!.audio!, 30250);
+        expect(picked.id, 30280);
+        expect(
+          TvExoQualities.audioFallbackText(dolby, picked),
+          '杜比全景声：无法在当前音频输出上播放，本次使用 192K',
+        );
+
+        // No answer keeps a stream, and with none left the list stays.
+        final unknown = _model()..dash!.audio = _audio();
+        expect(
+          TvExoQualities.applyAudio(unknown, const [null, null, 'no']),
+          hasLength(1),
+        );
+        expect(unknown.dash!.audio!.map((a) => a.id), [30251, 30250, 30216]);
+        final none = _model()..dash!.audio = _audio();
+        expect(TvExoQualities.applyAudio(none, List.filled(4, 'no')), isEmpty);
+        expect(none.dash!.audio, hasLength(4));
+      });
+
+      test(
+        'the hook asks the audio output afresh each time (V10, M19.14)',
+        () async {
+          TvExoPlayer.clearAudioSupportForTesting();
+          final asked = <List<Object?>>[];
+          var eac3 = 'no';
+          _mockBridge((call) async {
+            if (call.method != 'audioSupport') return null;
+            final codecs = call.arguments as List;
+            asked.add(codecs);
+            return [for (final c in codecs) c == 'ec-3' ? eac3 : 'decode'];
+          });
+          final model = _model()..dash!.audio = _audio();
+          await TvExoQualities.onTv(model, preferAudio: 30251);
+          expect(asked.single, ['fLaC', 'ec-3', 'mp4a.40.2']);
+          expect(model.dash!.audio!.map((a) => a.id), [30251, 30280, 30216]);
+          // A soundbar plugged in since: 杜比全景声 passes through now.
+          eac3 = 'passthrough';
+          final next = _model()..dash!.audio = _audio();
+          await TvExoQualities.onTv(next, preferAudio: 30251);
+          expect(asked, hasLength(2));
+          expect(next.dash!.audio, hasLength(4));
+          expect(
+            await TvExoPlayer.audioSupport(['ec-3']),
+            ['passthrough'],
+            reason: '音质 reads the last answer',
+          );
+        },
+      );
+
       test('the hook asks the bridge on TV', () async {
         final calls = <String>[];
         _mockBridge((call) async {
@@ -864,6 +1283,10 @@ void main() {
         expect(TvExoCodec.androidLevel('avc1', 0x8000), '5.1');
         expect(TvExoCodec.androidLevel('av01', 0x2000), '5.1');
         expect(TvExoCodec.androidLevel('av01', 3), isNull);
+        // Dolby Vision's, with 8K30 before 8K60 (N11, M19.14).
+        expect(TvExoCodec.androidLevel('dvhe', 0x200), 'UHD120');
+        expect(TvExoCodec.androidLevel('dvhe', 0x400), '8K30');
+        expect(TvExoCodec.androidLevel('dvhe', 0x800), '8K60');
       });
 
       test('each refusal has a short reason and a detail line', () {
@@ -891,6 +1314,14 @@ void main() {
           r({'kind': 'rate', 'decoder': 'x', 'maxFps': 30}).short,
           '解码器在此分辨率最高 30 帧',
         );
+        // Only a software decoder, which declares the stream (M19.16, lead
+        // 19): said so, not "不支持".
+        final software = r({
+          'kind': 'software',
+          'decoder': 'c2.android.av1.decoder',
+        }, const TvExoStream(codecs: 'av01.0.13M.10'));
+        expect(software.short, '仅有 AV1 软件解码器');
+        expect(software.detail, endsWith('c2.android.av1 是软件解码器'));
         expect(
           r({
             'kind': 'noDecoder',
@@ -1107,6 +1538,7 @@ void main() {
       test(
         'audio tracks: the bridge\'s answer, asked once per codec',
         () async {
+          TvExoPlayer.clearAudioSupportForTesting();
           var asked = 0;
           _mockBridge((call) async {
             if (call.method != 'audioSupport') return null;
@@ -1231,6 +1663,29 @@ void main() {
         expect(find.byType(ListTile), findsNWidgets(4));
       });
 
+      testWidgets('解码能力 says the media service hangs instead of freezing '
+          '(M19.6)', (tester) async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              TvExoPlayer.channel,
+              (call) => Completer<Object?>().future,
+            );
+        TvExoPlayer.hungToast = (_) {};
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(TvExoPlayer.channel, null);
+          TvExoPlayer.mediaServiceHung.value = false;
+        });
+        await tester.pumpWidget(
+          const MaterialApp(home: TvExoCapabilitiesPage()),
+        );
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        await tester.pump(TvExoPlayer.codecQueryTimeout);
+        await tester.pump();
+        expect(find.text(TvExoPlayer.mediaServiceHungText), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 5));
+      });
+
       test('the HUD\'s words', () {
         final facts = TvExoFacts();
         expect(TvExoHudText.qualityLabel('原画', facts), '原画');
@@ -1246,12 +1701,11 @@ void main() {
         );
         expect(
           TvExoHudText.routeLabel(
-            formatName: 'flv',
             codecName: 'hevc',
             quality: '原画',
             host: 'cn-a',
           ),
-          'HEVC (fMP4) · 原画 · cn-a',
+          'HEVC · 原画 · cn-a',
         );
         facts.setAudio({'mime': 'audio/eac3', 'codecs': 'ec-3'});
         expect(facts.audioPassthrough, isTrue);

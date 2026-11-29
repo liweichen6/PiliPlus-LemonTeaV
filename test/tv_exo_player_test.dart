@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/tv/tv_exo_player.dart';
+import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
@@ -228,6 +229,18 @@ void main() {
         'edl://!no_chapters;',
         null,
       ));
+    });
+
+    test('a malformed edl:// is one URL, not a throw (M19.16)', () {
+      for (final uri in [
+        'edl://%12',
+        'edl://%x1%https://cdn/v',
+        'edl://%-1%https://cdn/v',
+        'edl://%99%https://cdn/v',
+        'edl://!no_chapters;%5',
+      ]) {
+        expect(TvExoPlayer.splitEdl(uri), (uri, null), reason: uri);
+      }
     });
 
     test('an old multi-part video (durl) plays its first part, never a '
@@ -464,6 +477,68 @@ void main() {
       facts.dispose();
     });
 
+    test('the decoder is the one the bridge names, kept over a reused codec '
+        'and gone with a released one (V22, R39, M19.14)', () {
+      final facts = TvExoFacts()
+        ..setAudio({'mime': 'audio/eac3', 'decoder': 'c2.dolby.eac3.decoder'});
+      expect(facts.audioPassthrough, isFalse);
+      // The codec released for passthrough: no name, not the last one.
+      facts.setAudio({'mime': 'audio/eac3'});
+      expect(facts.audioPassthrough, isTrue);
+      facts
+        ..setVideo({'mime': 'video/hevc', 'decoder': 'c2.mtk.hevc.decoder'})
+        ..setVideo({'mime': 'video/hevc'});
+      expect(facts.videoDecoder, isNull);
+      facts.dispose();
+
+      // The bridge keeps a name across opens and clears it on its release:
+      // Media3 sends no decoder-initialized event for a reused codec.
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      final open = kotlin.substring(
+        kotlin.indexOf('gen = call.argument<Int>("gen")!!'),
+        kotlin.indexOf('// 听视频\'s switch lasts until the next open.'),
+      );
+      expect(open, isNot(contains('Decoder = null')));
+      for (final kind in ['Video', 'Audio']) {
+        final lower = kind.toLowerCase();
+        final released = kotlin.substring(
+          kotlin.indexOf('override fun on${kind}DecoderReleased('),
+        );
+        expect(
+          released.substring(0, released.indexOf('}')),
+          allOf(
+            contains(
+              '${lower}Decoder = TvExoRules.afterRelease(${lower}Decoder, '
+              'decoderName)',
+            ),
+            contains('send${kind}Format()'),
+          ),
+        );
+      }
+    });
+
+    test('the measured frame rate is counted at one speed and divided by it '
+        '(V20, M19.14)', () {
+      // At 2× the decoder puts out twice the frames each second. The rule is
+      // TvExoRulesTest's; this keeps the bridge using it.
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      final measure = kotlin.substring(
+        kotlin.indexOf('private fun measureFrameRate() {'),
+        kotlin.indexOf('private fun sendState() {'),
+      );
+      expect(measure, contains('speed != rateSpeed'));
+      expect(
+        measure,
+        contains(
+          'TvExoRules.contentFps(frames - rateFrames, now - rateAt, speed)',
+        ),
+      );
+    });
+
     test('Dolby Vision and HLG read as mpv would name them', () async {
       final bridge = _Bridge();
       final player = await TvExoPlayer.create(isLive: () => false);
@@ -517,7 +592,7 @@ void main() {
       await player.dispose();
     });
 
-    test('seeking: none in a live room, and a Hi-Res FLAC seek stops short '
+    test('seeking: none in a live room, and a Hi-Res FLAC retry opens short '
         'of the end', () async {
       expect(
         TvExoPlayer.guardSeek(
@@ -567,6 +642,78 @@ void main() {
       await player.seek(const Duration(seconds: 10));
       expect(bridge.argsOf('seek'), {'ms': 10000});
       expect(player.state.completed, isFalse);
+      await player.dispose();
+    });
+
+    test('a seek into a Hi-Res video\'s last 3 s ends it, so a 片尾 set to '
+        '总是跳过 skips once (M19.16, lead 2)', () async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      await player.open(const Media(_videoUrl));
+      await bridge.send('audioFormat', {'mime': 'audio/flac', 'channels': 2});
+      await bridge.send('position', {
+        'pos': 100000,
+        'buf': 120000,
+        'dur': 300000,
+      });
+      await bridge.state(_ready);
+      final completed = <bool>[];
+      final sub = player.stream.completed.listen(completed.add);
+      // Kept, since the events take their gen from the last open.
+      var mark = bridge.calls.length;
+      List<String> since() => bridge.methods.sublist(mark);
+
+      await player.seek(const Duration(seconds: 298));
+      await pumpEventQueue();
+      // Media3 would fail a seek there, and landing 3 s short sat inside
+      // the segment, which skipped again each second.
+      expect(since(), ['pause']);
+      expect(player.state.completed, isTrue);
+      expect(player.state.playing, isFalse);
+      expect(player.state.position, const Duration(seconds: 300));
+      expect(completed, [true]);
+
+      // Media3, paused where it was, reports on; the video stays ended.
+      await bridge.state(_ready, play: false);
+      await bridge.send('position', {
+        'pos': 100500,
+        'buf': 120000,
+        'dur': 300000,
+      });
+      expect(player.state.completed, isTrue);
+      expect(player.state.position, const Duration(seconds: 300));
+
+      // A seek back plays on from there, as after any end.
+      await player.seek(const Duration(seconds: 10));
+      expect(bridge.argsOf('seek'), {'ms': 10000});
+      expect(player.state.completed, isFalse);
+      await bridge.send('position', {
+        'pos': 10000,
+        'buf': 20000,
+        'dur': 300000,
+      });
+      expect(player.state.position, const Duration(seconds: 10));
+
+      // Play after a tail end restarts the video.
+      await player.seek(const Duration(seconds: 299));
+      expect(player.state.completed, isTrue);
+      mark = bridge.calls.length;
+      await player.play();
+      expect(since(), ['seek', 'play']);
+      expect(bridge.argsOf('seek'), {'ms': 0});
+      expect(player.state.completed, isFalse);
+
+      // A new open isn't ended by the last one's tail.
+      await player.seek(const Duration(seconds: 299));
+      await player.open(const Media(_videoUrl));
+      await bridge.send('position', {'pos': 0, 'buf': 5000, 'dur': 300000});
+      expect(player.state.position, Duration.zero);
+
+      // Other audio seeks there as asked.
+      await bridge.send('audioFormat', {'mime': 'audio/mp4a-latm'});
+      await player.seek(const Duration(seconds: 298));
+      expect(bridge.argsOf('seek'), {'ms': 298000});
+      await sub.cancel();
       await player.dispose();
     });
   });
@@ -766,6 +913,25 @@ void main() {
       await player.dispose();
     });
 
+    testWidgets('a 仍要尝试 flag set for the page\'s open waits for it, '
+        'past a retry this player runs itself (V16, M19.14)', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await bridge.error('network', recoverable: true, status: 404);
+      // 仍要尝试 while the retry waits: the retry isn't the try.
+      TvExoPlayer.tryAnywayNext = true;
+      await tester.pump(const Duration(seconds: 30));
+      expect(bridge.opens, hasLength(2));
+      expect(bridge.lastOpen['tryAnyway'], isFalse);
+      expect(TvExoPlayer.tryAnywayNext, isTrue);
+      await player.open(const Media('https://cdn/try.m4s'));
+      expect(bridge.lastOpen['tryAnyway'], isTrue);
+      expect(TvExoPlayer.tryAnywayNext, isFalse);
+      await player.dispose();
+    });
+
     test('an open the bridge rejects ends on the failure screen, with '
         'nothing else opened', () async {
       final bridge = _Bridge(failOpen: true);
@@ -922,6 +1088,44 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       expect(fetched, 0);
       expect(bridge.opens.last['video'], 'https://cdn/next.m4s');
+      await player.dispose();
+    });
+
+    testWidgets('Select on a live room\'s failure screen fetches a fresh '
+        'link, and one that brings none ends there again (M19.2, lead 14)', (
+      tester,
+    ) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => true);
+      var fetched = 0;
+      var opens = true;
+      hooks(() async {
+        fetched++;
+        if (opens) await player.open(const Media('https://live/room.m3u8?k=2'));
+      });
+      await player.open(const Media('https://live/room.m3u8?k=1'));
+      for (var i = 0; i <= TvExoPlayer.liveAttempts; i++) {
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump(const Duration(seconds: 4));
+      }
+      // Its own reconnects reused the link.
+      expect(fetched, 0);
+      expect(player.failed.value, isNotNull);
+      await player.play();
+      expect(fetched, 1);
+      expect(player.failed.value, isNull);
+      expect(bridge.lastOpen['video'], 'https://live/room.m3u8?k=2');
+      expect(bridge.lastOpen['play'], isTrue);
+
+      // The room went off air: upstream's query opens nothing.
+      opens = false;
+      for (var i = 0; i <= TvExoPlayer.liveAttempts; i++) {
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump(const Duration(seconds: 4));
+      }
+      await player.play();
+      expect(fetched, 2);
+      expect(player.failed.value, isNotNull);
       await player.dispose();
     });
 
@@ -1241,7 +1445,228 @@ void main() {
     });
   });
 
+  group('non-wide video on the TV\'s 图像比例 自动 (M19.1)', () {
+    const screen = Rect.fromLTWH(0, 0, 1920, 1080);
+    // A 9:16 video contained in a 1920 × 1080 box.
+    final vertical = Rect.fromCenter(
+      center: screen.center,
+      width: 1080 * 1080 / 1920,
+      height: 1080,
+    );
+
+    test('a source the TV doesn\'t call wide gets a layer 4/3 as wide, '
+        'centred on the hole', () {
+      final layer = TvExoView.layerRect(
+        vertical,
+        const Size(1080, 1920),
+        widen: true,
+      );
+      expect(layer.center, vertical.center);
+      expect(layer.height, vertical.height);
+      expect(layer.width, closeTo(810, 1e-9));
+      // The TV draws it in the middle 3/4 (`x:1250 w:7500`): the hole.
+      expect(layer.width * 3 / 4, closeTo(vertical.width, 1e-9));
+      // A 4:3 source contained in the screen: the layer is the screen.
+      final fourThree = Rect.fromCenter(
+        center: screen.center,
+        width: 1440,
+        height: 1080,
+      );
+      expect(
+        TvExoView.layerRect(fourThree, const Size(1440, 1080), widen: true),
+        screen,
+      );
+    });
+
+    test('a wide source, an unknown size or the switch off keep the hole', () {
+      for (final (video, widen) in <(Size?, bool)>[
+        (const Size(1920, 1080), true),
+        (const Size(1920, 800), true),
+        // The line is assumed just above 4:3 until it's measured.
+        (const Size(1620, 1080), true),
+        (null, true),
+        (Size.zero, true),
+        (const Size(1080, 1920), false),
+      ]) {
+        expect(
+          TvExoView.layerRect(vertical, video, widen: widen),
+          vertical,
+          reason: '$video $widen',
+        );
+      }
+      expect(TvExoView.tvCallsWide(const Size(1440, 1080)), isFalse);
+      expect(TvExoView.tvCallsWide(const Size(1080, 1080)), isFalse);
+      expect(TvExoView.tvCallsWide(const Size(1441, 1080)), isTrue);
+    });
+
+    Future<(TvExoPlayer, _Bridge)> mount(WidgetTester tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: TvExoView(
+            player: player,
+            videoFit: VideoFitType.contain,
+            alignment: Alignment.center,
+          ),
+        ),
+      );
+      await player.open(const Media('https://cdn/v.m4s'));
+      await bridge.state(_ready);
+      await tester.pump();
+      return (player, bridge);
+    }
+
+    List<Object?> rects(_Bridge bridge) => [
+      for (final c in bridge.calls)
+        if (c.method == 'layerRect') c.arguments,
+    ];
+
+    testWidgets('the layer follows a new video size at once, without the '
+        '500 ms tick (N4)', (tester) async {
+      TvExoSettings.socMaker = null;
+      final (player, bridge) = await mount(tester);
+      await bridge.send('videoSize', {'w': 1920, 'h': 1080});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 0, 't': 0, 'w': 1920, 'h': 1080});
+      await bridge.send('videoSize', {'w': 1080, 'h': 1920});
+      await tester.pump();
+      // The emulator and other SoCs: the layer is the hole.
+      expect(rects(bridge).last, {'l': 656, 't': 0, 'w': 608, 'h': 1080});
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+
+    testWidgets('on a MediaTek SoC the layer of a vertical video is made '
+        'wider, and a wide one keeps its hole', (tester) async {
+      TvExoSettings.socMaker = 'Mediatek';
+      addTearDown(() => TvExoSettings.socMaker = null);
+      final (player, bridge) = await mount(tester);
+      await bridge.send('videoSize', {'w': 1080, 'h': 1920});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 555, 't': 0, 'w': 810, 'h': 1080});
+      await bridge.send('videoSize', {'w': 3840, 'h': 2160});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 0, 't': 0, 'w': 1920, 'h': 1080});
+      // The switch in 音视频设置 turns it off; the view reads it as it builds.
+      await GStorage.setting.put(TvExoSettings.widenKey, false);
+      addTearDown(() => GStorage.setting.delete(TvExoSettings.widenKey));
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: TvExoView(
+            key: UniqueKey(),
+            player: player,
+            videoFit: VideoFitType.contain,
+            alignment: Alignment.center,
+          ),
+        ),
+      );
+      await bridge.send('videoSize', {'w': 1080, 'h': 1920});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 656, 't': 0, 'w': 608, 'h': 1080});
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+
+    testWidgets('pixels that aren\'t square fit at their shown width', (
+      tester,
+    ) async {
+      TvExoSettings.socMaker = 'Mediatek';
+      addTearDown(() => TvExoSettings.socMaker = null);
+      final (player, bridge) = await mount(tester);
+      // 1440 × 1080 anamorphic, shown as 16:9.
+      await bridge.send('videoSize', {'w': 1440, 'h': 1080, 'par': 4 / 3});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 0, 't': 0, 'w': 1920, 'h': 1080});
+      expect(player.videoSize.value, const Size(1920, 1080));
+      expect(player.state.width, 1440);
+      expect(player.state.videoParams.dw, 1920);
+      expect(player.state.videoParams.aspect, closeTo(16 / 9, 1e-9));
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+  });
+
+  group('the view after dispose (M19.16, lead 9)', () {
+    testWidgets('a view still mounted when its player is disposed rebuilds '
+        'without subscribing again', (tester) async {
+      _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      final width = ValueNotifier(400.0);
+      addTearDown(width.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ValueListenableBuilder<double>(
+            valueListenable: width,
+            builder: (_, w, _) => Center(
+              child: SizedBox(
+                width: w,
+                height: 225,
+                child: TvExoView(
+                  player: player,
+                  videoFit: VideoFitType.contain,
+                  alignment: Alignment.center,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(identical(player.viewState, player.viewState), isTrue);
+      // Upstream disposes the player a frame before the page goes.
+      await player.dispose();
+      width.value = 500;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   group('live rooms', () {
+    test('a live room\'s open asks for 直播加速 with the ripper\'s '
+        '自定义节点, and a video\'s doesn\'t (M19.2)', () async {
+      final bridge = _Bridge();
+      addTearDown(
+        () => GStorage.setting.deleteAll([
+          TvExoSettings.liveAccelKey,
+          SettingBoxKey.threadRipperEnabled,
+          SettingBoxKey.threadRipperCustomHosts,
+        ]),
+      );
+      var live = true;
+      final player = await TvExoPlayer.create(isLive: () => live);
+      await player.open(const Media('https://live/room.m3u8'));
+      expect(bridge.lastOpen['liveAccel'], isTrue);
+      expect(bridge.lastOpen['liveHosts'], isEmpty);
+
+      await GStorage.setting.put(SettingBoxKey.threadRipperCustomHosts, [
+        'd1--cn-gotcha204.bilivideo.com',
+      ]);
+      await player.open(const Media('https://live/room.m3u8'));
+      expect(bridge.lastOpen['liveHosts'], ['d1--cn-gotcha204.bilivideo.com']);
+
+      // Off with 直播加速 off, or with the thread ripper off.
+      await GStorage.setting.put(TvExoSettings.liveAccelKey, false);
+      await player.open(const Media('https://live/room.m3u8'));
+      expect(bridge.lastOpen['liveAccel'], isFalse);
+      await GStorage.setting.put(TvExoSettings.liveAccelKey, true);
+      await GStorage.setting.put(SettingBoxKey.threadRipperEnabled, false);
+      await player.open(const Media('https://live/room.m3u8'));
+      expect(bridge.lastOpen['liveAccel'], isFalse);
+
+      live = false;
+      await player.open(const Media('https://cdn/v.m4s'));
+      expect(bridge.lastOpen.containsKey('liveAccel'), isFalse);
+      await player.dispose();
+    });
+
     testWidgets('a live room reconnects 5 times, every 4 s, from the live '
         'edge, without upstream\'s endless retry, then fails', (tester) async {
       final bridge = _Bridge();
@@ -1302,6 +1727,26 @@ void main() {
       for (var i = 1; i < TvExoPlayer.liveAttempts; i++) {
         await bridge.state(_ended);
         await tester.pump(const Duration(seconds: 1));
+      }
+      await bridge.state(_ended);
+      expect(player.failed.value, '直播已断开，重连失败');
+      await player.dispose();
+    });
+
+    testWidgets('a live end reported twice still gets five reconnects '
+        '(V5, M19.13)', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => true);
+      await player.open(const Media('https://live/room.m3u8'));
+      await bridge.state(_ready);
+      // The bridge reports the end from both the state change and the
+      // isPlaying change.
+      for (var i = 0; i < TvExoPlayer.liveAttempts; i++) {
+        await bridge.state(_ended);
+        await bridge.state(_ended);
+        expect(player.failed.value, isNull, reason: 'end ${i + 1}');
+        await tester.pump(const Duration(seconds: 1));
+        expect(bridge.opens, hasLength(i + 2));
       }
       await bridge.state(_ended);
       expect(player.failed.value, '直播已断开，重连失败');
@@ -1739,6 +2184,23 @@ void main() {
   });
 
   group('subtitles', () {
+    test('a cue id that begins with a block\'s word is a cue\'s (M19.16)', () {
+      final cues = TvExoCues.parse(
+        'WEBVTT\n'
+        '\n'
+        'NOTE\tthe comment\n'
+        '\n'
+        'NOTE1\n'
+        '00:00:01.000 --> 00:00:02.000\n'
+        '第一条\n'
+        '\n'
+        'STYLE-2\n'
+        '00:00:03.000 --> 00:00:04.000\n'
+        '第二条\n',
+      );
+      expect([for (final c in cues.cues) c.text], ['第一条', '第二条']);
+    });
+
     test('WebVTT cues, with ids, settings, notes, tags and entities', () {
       final cues = TvExoCues.parse(
         '﻿WEBVTT - 中文\n'
@@ -2067,6 +2529,25 @@ void main() {
       );
     });
 
+    test('a video\'s time scales with the speed it opens at, as upstream\'s '
+        'cache-secs; a live room\'s doesn\'t (M19.16, lead 15)', () {
+      ({int bytes, int ms}) at(double speed, {bool live = false}) =>
+          TvExoBuffer.resolve(
+            live: live,
+            bufferSizeMb: 100,
+            bufferSec: 16,
+            liveBufferSizeMb: 0,
+            liveBufferSec: 10,
+            speed: speed,
+          );
+      expect(at(2).ms, 32000);
+      expect(at(0.5).ms, 8000);
+      expect(at(2).bytes, 100 * 1024 * 1024);
+      expect(at(0).ms, 16000);
+      expect(at(double.nan).ms, 16000);
+      expect(at(2, live: true).ms, 10000);
+    });
+
     test('a value typed as Infinity or NaN is no cap, not a throw '
         '(M19.7)', () {
       for (final v in [double.infinity, double.nan]) {
@@ -2363,6 +2844,297 @@ void main() {
       expect(asked, [
         ['ec-3', 'mp4a.40.2'],
       ]);
+    });
+  });
+
+  group('a link past its deadline (M19.4)', () {
+    final deadline = DateTime.utc(2026, 11, 29, 12);
+    late DateTime now;
+
+    setUp(() {
+      now = deadline.subtract(const Duration(hours: 1));
+      TvExoPlayer.clock = () => now;
+    });
+    tearDown(() => TvExoPlayer.clock = DateTime.now);
+
+    TvExoHudHooks hooks(Future<void> Function() fetch, {bool known = true}) {
+      final h = TvExoHudHooks(
+        lowerQuality: () => null,
+        refetch: () => fetch,
+        linkDeadline: () => known ? deadline : null,
+      );
+      TvExoPlayer.addHooks(h);
+      addTearDown(() => TvExoPlayer.removeHooks(h));
+      return h;
+    }
+
+    const fresh = Media('https://upos-sz-mirrorcos.bilivideo.com/v.m4s?e=2');
+
+    test('a play link\'s deadline is read from its query', () {
+      expect(
+        TvExoPlayer.deadlineOf(
+          'https://upos-sz-mirrorcos.bilivideo.com/v.m4s?e=1&deadline=1764417600&gen=playurlv2',
+        ),
+        DateTime.fromMillisecondsSinceEpoch(1764417600 * 1000),
+      );
+      expect(TvExoPlayer.deadlineOf(_videoUrl), isNull);
+      expect(TvExoPlayer.deadlineOf('https://x/v.m4s?deadline=soon'), isNull);
+      expect(TvExoPlayer.deadlineOf('http://127.0.0.1:8080/3'), isNull);
+      expect(TvExoPlayer.deadlineOf(null), isNull);
+    });
+
+    testWidgets('Play after a pause past the deadline fetches a fresh link '
+        'at once, and it plays', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      hooks(() async {
+        fetched++;
+        // Upstream's reopen, with its `playerInit` hook (`F4`, M19.9).
+        await player.open(
+          fresh,
+          play: TvExoPlayer.refetchAutoplay(player) ?? false,
+        );
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await bridge.send('position', {'pos': 61000, 'buf': 70000, 'dur': 3e6});
+      await player.pause();
+      await bridge.state(_ready, play: false);
+
+      // Ten hours later, the TV woken.
+      now = deadline.add(const Duration(hours: 9));
+      bridge.calls.clear();
+      await player.play();
+      await tester.pump();
+      expect(fetched, 1);
+      expect(bridge.methods, isNot(contains('play')));
+      expect(bridge.lastOpen['video'], fresh.uri);
+      // The reopen plays, as Play asked.
+      expect(bridge.lastOpen['play'], isTrue);
+      expect(player.failed.value, isNull);
+      await player.dispose();
+    });
+
+    testWidgets('Play well before the deadline just plays; within the margin '
+        'it fetches', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      hooks(() async {
+        fetched++;
+        await player.open(fresh);
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      now = deadline.subtract(
+        TvExoPlayer.linkMargin + const Duration(seconds: 1),
+      );
+      await player.play();
+      expect(fetched, 0);
+      expect(bridge.methods.last, 'play');
+
+      await player.pause();
+      now = deadline.subtract(TvExoPlayer.linkMargin);
+      await player.play();
+      await tester.pump();
+      expect(fetched, 1);
+      await player.dispose();
+    });
+
+    testWidgets('a timeout past the deadline fetches at once instead of '
+        'three retries on the dead link', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      hooks(() async {
+        fetched++;
+        await player.open(fresh);
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+
+      // Before the deadline a timeout retries as before.
+      await bridge.error('network', recoverable: true, code: 'IO_TIMEOUT');
+      expect(fetched, 0);
+      await tester.pump(const Duration(seconds: 4));
+      expect(bridge.opens, hasLength(2));
+      await bridge.state(_ready);
+
+      now = deadline.add(const Duration(minutes: 1));
+      await bridge.error('network', recoverable: true, code: 'IO_TIMEOUT');
+      await tester.pump();
+      expect(fetched, 1);
+      expect(bridge.lastOpen['video'], fresh.uri);
+      await player.dispose();
+    });
+
+    testWidgets('a fresh link that can\'t be fetched ends on the failure '
+        'screen, and Select tries again', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      var online = false;
+      hooks(() async {
+        fetched++;
+        if (!online) throw Exception('no network');
+        await player.open(fresh);
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      now = deadline.add(const Duration(hours: 1));
+      await player.play();
+      await tester.pump();
+      expect(fetched, 1);
+      expect(player.failed.value, '视频链接打开失败（链接已过期），已停止播放');
+
+      online = true;
+      await player.play();
+      await tester.pump();
+      expect(fetched, 2);
+      expect(player.failed.value, isNull);
+      expect(bridge.lastOpen['video'], fresh.uri);
+      await player.dispose();
+    });
+
+    testWidgets('no deadline known, or a live room: no early fetch', (
+      tester,
+    ) async {
+      final bridge = _Bridge();
+      var live = false;
+      final player = await TvExoPlayer.create(isLive: () => live);
+      var fetched = 0;
+      hooks(() async => fetched++, known: false);
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      now = deadline.add(const Duration(hours: 5));
+      await player.play();
+      expect(fetched, 0);
+      expect(bridge.methods.last, 'play');
+
+      TvExoPlayer.removeHooks(TvExoPlayer.hooks!);
+      hooks(() async => fetched++);
+      live = true;
+      await player.open(const Media('https://live/room.m3u8'));
+      await bridge.state(_ready);
+      await player.pause();
+      await player.play();
+      expect(fetched, 0);
+      expect(bridge.methods.last, 'play');
+      await player.dispose();
+    });
+  });
+
+  group('a hung media service (M19.6)', () {
+    void answer(Future<Object?> Function(MethodCall call) handler) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, handler);
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(_channel, null),
+      );
+    }
+
+    final toasts = <String>[];
+
+    setUp(() {
+      TvExoPlayer.clearAudioSupportForTesting();
+      TvExoPlayer.mediaServiceHung.value = false;
+      TvExoPlayer.codecQueryTimeout = const Duration(milliseconds: 50);
+      toasts.clear();
+      TvExoPlayer.hungToast = toasts.add;
+    });
+
+    tearDown(() {
+      TvExoPlayer.mediaServiceHung.value = false;
+      TvExoPlayer.codecQueryTimeout = const Duration(seconds: 8);
+    });
+
+    test('a decoder query with no answer gives up, and says the service '
+        'is hung', () async {
+      answer((call) => Completer<Object?>().future);
+      expect(
+        TvExoPlayer.codecQueryTimeout,
+        lessThan(const Duration(seconds: 1)),
+      );
+      await expectLater(
+        TvExoPlayer.codecQuery<List>('supports', const []),
+        throwsA(
+          isA<PlatformException>().having(
+            (e) => e.code,
+            'code',
+            TvExoPlayer.mediaServiceHungCode,
+          ),
+        ),
+      );
+      expect(TvExoPlayer.mediaServiceHung.value, isTrue);
+      expect(toasts, [TvExoPlayer.mediaServiceHungText]);
+      // Said once, not on every query while it lasts.
+      await expectLater(
+        TvExoPlayer.codecQuery<List>('supports', const []),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(toasts, hasLength(1));
+    });
+
+    test('the default timeout leaves a slow first codec list room', () {
+      TvExoPlayer.codecQueryTimeout = const Duration(seconds: 8);
+      expect(
+        TvExoPlayer.codecQueryTimeout,
+        greaterThanOrEqualTo(const Duration(seconds: 5)),
+      );
+    });
+
+    test('the bridge\'s own refusal (its query thread still waits) says '
+        'the same, and a later answer clears it', () async {
+      var hung = true;
+      answer((call) async {
+        if (hung) {
+          throw PlatformException(code: TvExoPlayer.mediaServiceHungCode);
+        }
+        return ['decode'];
+      });
+      await expectLater(
+        TvExoPlayer.codecQuery<List>('audioSupport', ['mp4a.40.2']),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(TvExoPlayer.mediaServiceHung.value, isTrue);
+      hung = false;
+      expect(await TvExoPlayer.codecQuery<List>('audioSupport', ['x']), [
+        'decode',
+      ]);
+      expect(TvExoPlayer.mediaServiceHung.value, isFalse);
+    });
+
+    test('any other bridge error is no hang', () async {
+      answer((call) async => throw PlatformException(code: 'exo'));
+      await expectLater(
+        TvExoPlayer.codecQuery<Map>('capabilities'),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(TvExoPlayer.mediaServiceHung.value, isFalse);
+    });
+
+    test('音质\'s audio support with no answer reads as unknown, not a '
+        'failure', () async {
+      answer((call) => Completer<Object?>().future);
+      expect(await TvExoPlayer.audioSupport(['ec-3', null]), [null, null]);
+      expect(TvExoPlayer.mediaServiceHung.value, isTrue);
+    });
+
+    test('an open while it hangs goes to the failure screen with why, and '
+        'asks the bridge to open nothing', () async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      TvExoPlayer.mediaServiceHung.value = true;
+      await player.open(Media(_edl(_videoUrl, _audioUrl)));
+      expect(player.failed.value, TvExoPlayer.mediaServiceHungText);
+      expect(bridge.methods, isNot(contains('open')));
+      expect(player.state.playing, isFalse);
+      await player.dispose();
     });
   });
 

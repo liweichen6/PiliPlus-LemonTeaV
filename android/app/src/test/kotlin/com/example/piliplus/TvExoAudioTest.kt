@@ -197,6 +197,24 @@ class TvExoAudioTest {
     }
 
     @Test
+    fun equalSettingsSentAgainKeepTheGain() {
+        // M19.16: each open sends the settings again, as a new object.
+        val settings = TvExoDynamicNormalizer.Settings(
+            frameMs = 100,
+            window = 1,
+            targetRms = 0.2,
+            peak = 1.0,
+            maxGain = 10.0,
+        )
+        val processor = TvExoDynamicNormalizer().apply { current = settings }
+        configure(processor)
+        run(processor, square(0.05, 1.0))
+        processor.current = settings.copy()
+        // Less than a frame: a reset would play it at a gain of 1, 0.05 RMS.
+        assertEquals(0.2, run(processor, square(0.05, 0.05)).rms(), 2e-3)
+    }
+
+    @Test
     fun theDynamicGainIsSmoothedOverTheWindow() {
         val processor = TvExoDynamicNormalizer().apply {
             current = TvExoDynamicNormalizer.Settings(
@@ -279,6 +297,25 @@ class TvExoAudioTest {
         assertEquals(1.0, inf.gain, 0.0)
         // loudnorm's lowest TP, -9 dB, not silence.
         assertEquals(Math.pow(10.0, -9.0 / 20), inf.ceiling, 1e-12)
+    }
+
+    @Test
+    fun aFrameIsRaisedNoFurtherThanItsPeakAllows() {
+        // M19.16, lead 8: ffmpeg caps the RMS gain by p / the frame's peak.
+        val preset = TvExoDynamicNormalizer.Settings(
+            frameMs = 250,
+            window = 5,
+            targetRms = 0.9,
+            peak = 0.5,
+            maxGain = 10.0,
+        )
+        // RMS 0.1 with a peak of 0.4: 0.5 / 0.4, not 0.9 / 0.1.
+        assertEquals(1.25, TvExoDynamicNormalizer.localGain(preset, 0.1, 0.4), 1e-9)
+        // An even quiet frame keeps the RMS gain, below the peak's.
+        val even = preset.copy(targetRms = 0.2, peak = 1.0)
+        assertEquals(4.0, TvExoDynamicNormalizer.localGain(even, 0.05, 0.05), 1e-9)
+        // Digital silence: the most gain, as in ffmpeg.
+        assertEquals(10.0, TvExoDynamicNormalizer.localGain(preset, 0.0, 0.0), 1e-9)
     }
 
     @Test

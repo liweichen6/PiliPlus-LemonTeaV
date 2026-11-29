@@ -22,9 +22,9 @@ import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
-List<SettingsModel> get videoSettings => [
-  // TV: what this TV can decode and show (docs/tv/PLAN.md, M17.10).
-  ...TvExoSettings.capabilitiesEntry,
+List<SettingsModel> get videoSettings => TvExoSettings.shown([
+  // TV: 解码能力 and 图像比例 (docs/tv/PLAN.md, M17.10, M19.1).
+  ...TvExoSettings.entries,
   const SwitchModel(
     title: '开启硬解',
     subtitle: '以较低功耗播放视频，若异常卡死请关闭',
@@ -272,7 +272,7 @@ List<SettingsModel> get videoSettings => [
     NormalModel(
       title: '音频输出设备',
       leading: const Icon(Icons.speaker_outlined),
-      getSubtitle: () => '当前：${Pref.audioOutput}',
+      getSubtitle: () => TvExoSettings.audioOutput ?? '当前：${Pref.audioOutput}',
       onTap: _showAudioOutputDialog,
     ),
   NormalModel(
@@ -325,7 +325,7 @@ List<SettingsModel> get videoSettings => [
     getSubtitle: () => '当前：${Pref.hardwareDecoding}（此项即mpv的--hwdec）',
     onTap: _showHwDecDialog,
   ),
-];
+]);
 
 Future<void> _showCDNDialog(BuildContext context, VoidCallback setState) async {
   final res = await showDialog<CDNService>(

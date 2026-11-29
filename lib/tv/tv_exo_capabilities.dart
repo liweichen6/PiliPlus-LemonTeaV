@@ -148,7 +148,7 @@ class TvExoCapabilities {
   /// Asks the bridge; `null` when it can't answer.
   static Future<TvExoCapabilities?> load() async {
     try {
-      final m = await TvExoPlayer.channel.invokeMethod<Map>('capabilities');
+      final m = await TvExoPlayer.codecQuery<Map>('capabilities');
       return m == null ? null : TvExoCapabilities.fromMap(m);
     } on PlatformException catch (e) {
       debugPrint('[TvExoCapabilities] failed: ${e.message}');
@@ -303,7 +303,13 @@ class _TvExoCapabilitiesPageState extends State<TvExoCapabilitiesPage> {
     if (!_loaded) {
       body = const Center(child: CircularProgressIndicator());
     } else if (caps == null) {
-      body = const Center(child: Text('无法读取解码能力'));
+      body = Center(
+        child: Text(
+          TvExoPlayer.mediaServiceHung.value
+              ? TvExoPlayer.mediaServiceHungText
+              : '无法读取解码能力',
+        ),
+      );
     } else {
       final rows = caps.rows;
       body = ListView.builder(

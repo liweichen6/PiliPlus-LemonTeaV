@@ -1,8 +1,8 @@
 # PiliPlus-LemonTeaV
 
-A fork of [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus), the Flutter Bilibili client, that adds an Android TV layer: D-pad focus, a 10-foot player HUD, and Media3 ExoPlayer on the TV's video plane (M17). App ID `com.lemontea.piliplus.tv`, label `PiliPlus TV`. Phones and tablets behave as upstream does. The repository's owner is the app's only user, and they test on a real TV over adb.
+A fork of [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus), the Flutter Bilibili client, by way of [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus), that adds an Android TV layer: D-pad focus, a 10-foot player HUD, and Media3 ExoPlayer on the TV's video plane (M17). App ID `com.lemontea.piliplus.tv`, label `PiliPlus TV`. Phones and tablets behave as upstream does. The repository's owner is the app's only user, and they test on a real TV over adb.
 
-Upstream is still `lemonteaau/PiliPlus`; whether to follow `bggRGjQaUbCoE/PiliPlus` instead is open (`M19.2`).
+Upstream is `bggRGjQaUbCoE/PiliPlus` since 2026-11-29 (the user's choice in `M19.2`). The thread ripper lemonteaau added is the fork's own code now; their later changes come in only when the user picks them.
 
 ## Rules
 
@@ -23,8 +23,9 @@ Fork-only, edit freely:
 * `android/app/src/main/kotlin/com/example/piliplus/Tv*.kt` and their tests in `android/app/src/test/`
 * `test/tv_*.dart`, `tool/tv_*`, `docs/tv/`, `.github/workflows/tv-*.yml`
 * `README.md` and `README.en.md` (kept on upstream merges by `merge=ours` in `.gitattributes`)
+* The thread ripper, from lemonteaau (`M19.2`): `lib/services/thread_ripper/`, `docs/thread-ripper.md`, `test/thread_ripper*_test.dart`, `test/fixtures/ripper_*.json`, `tool/generate_ripper_resolver_fixture.cjs`. Its hooks in upstream files (`lib/utils/storage_pref.dart`, `video_utils.dart`, the 线程撕裂者 entries in `video_settings.dart`, `pl_player/controller.dart`) are kept small like the TV hooks
 
-Everything else is upstream's, `lib/services/thread_ripper/` included (change it only by the user's decision). About 16 upstream Dart files carry small TV hooks; `.github/workflows/tv-checks.yml` lists them under "Analyze TV code". In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV, and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. `sync-upstream-build.yml` and the other upstream workflows stay identical to upstream and disabled in Actions.
+Everything else is upstream's. About 17 upstream Dart files carry small TV hooks; `.github/workflows/tv-checks.yml` lists them under "Analyze TV code". In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV, and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. Upstream's workflows (`build.yml` and the platform ones) stay as upstream has them and disabled in Actions; `tv-sync-build.yml` merges upstream, and stays off until the user turns it on.
 
 ## Toolchain and patches
 
@@ -44,7 +45,7 @@ Run what CI runs: the `flutter analyze` and `flutter test` commands in `.github/
 * Analyze uses `--no-pub --no-fatal-infos`: errors and warnings fail, infos don't.
 * Add a new TV test file to both the analyze list and the test list in `tv-checks.yml`.
 * Upstream's `.gitignore` ignores `test*` outside `/test/`, so a new Kotlin test under `android/app/src/test/` needs `git add -f`.
-* The Kotlin tests (`TvExoRulesTest`, `TvExoAudioTest`) run locally only: `cd android && ./gradlew :app:testDebugUnitTest`.
+* The Kotlin tests (`TvExoRulesTest`, `TvExoAudioTest`): `cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug`, with a JDK no newer than 25. CI runs them too since `M19.15` (after `flutter build apk --config-only`, which writes the ignored Gradle wrapper), and that is the only place the app's Kotlin is compiled before a build.
 * Run single tests while fixing (`flutter test --no-pub test/tv_exo_player_test.dart --plain-name '<name>'`), and the whole TV list once before a commit.
 
 ## Building for the TV

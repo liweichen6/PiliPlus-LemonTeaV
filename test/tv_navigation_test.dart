@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
+import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart'
     as custom_list_tile;
 import 'package:PiliPlus/common/widgets/radio_widget.dart';
@@ -17,6 +19,7 @@ import 'package:PiliPlus/tv/tv_navigation.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -51,7 +54,7 @@ void main() {
 
     test('wired Ethernet counts as Wi-Fi on TV', () async {
       reported = const <String>['ethernet'];
-      expect(await TvPlatform.isOnWifiOrEthernet(), isTrue);
+      expect(await TvPlatform.isUnmetered(), isTrue);
       expect(await ConnectivityUtils.isWiFi, isTrue);
     });
 
@@ -60,11 +63,20 @@ void main() {
       expect(await ConnectivityUtils.isWiFi, isTrue);
     });
 
-    test('a mobile or missing connection is not Wi-Fi on TV', () async {
+    test('only a mobile connection with no Wi-Fi or Ethernet is metered on '
+        'TV (N27, M19.16)', () async {
       reported = const <String>['mobile'];
       expect(await ConnectivityUtils.isWiFi, isFalse);
-      reported = const <String>['none'];
+      reported = const <String>['mobile', 'vpn'];
       expect(await ConnectivityUtils.isWiFi, isFalse);
+      reported = const <String>['mobile', 'wifi'];
+      expect(await ConnectivityUtils.isWiFi, isTrue);
+      reported = const <String>['ethernet', 'mobile'];
+      expect(await ConnectivityUtils.isWiFi, isTrue);
+      for (final other in ['vpn', 'other', 'none', 'bluetooth']) {
+        reported = <String>[other];
+        expect(await ConnectivityUtils.isWiFi, isTrue, reason: other);
+      }
     });
   });
 
@@ -657,12 +669,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(tapCount, 1);
 
-        // Activate onLongPress via KeyRepeatEvent on LogicalKeyboardKey.select.
+        // Activate onLongPress by holding Select for kLongPressTimeout
+        // (M19.12, V11): once, and without the tap.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.pump(kLongPressTimeout);
         await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
         await tester.pumpAndSettle();
         expect(longPressCount, 1);
+        expect(tapCount, 1);
       },
     );
 
@@ -899,6 +914,95 @@ void main() {
         expect(TvPlatform.isSoftKeyboardAllowed, isTrue);
 
         // Moving focus back up to TopBtn automatically re-arms the soft-keyboard gate.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(topBtnNode.hasPrimaryFocus, isTrue);
+        expect(TvPlatform.isSoftKeyboardAllowed, isFalse);
+      },
+    );
+
+    testWidgets(
+      'Select on upstream\'s RichTextField (回复, 发评论, 发弹幕) unlocks the '
+      'gate and asks for the keyboard (F1, M19.3)',
+      (tester) async {
+        final topBtnNode = FocusNode(debugLabel: 'top_btn');
+        final replyNode = FocusNode(debugLabel: 'reply_input');
+        final controller = RichTextEditingController();
+        addTearDown(() {
+          topBtnNode.dispose();
+          replyNode.dispose();
+          controller.dispose();
+        });
+        final List<String> textInput = [];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.textInput,
+          (call) async {
+            textInput.add(call.method);
+            return null;
+          },
+        );
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('com.example.piliplus/tv'),
+          (call) async => true,
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger
+            ..setMockMethodCallHandler(SystemChannels.textInput, null)
+            ..setMockMethodCallHandler(
+              const MethodChannel('com.example.piliplus/tv'),
+              null,
+            );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TvNavigation(
+              child: Scaffold(
+                body: Column(
+                  children: [
+                    SizedBox(
+                      width: 240,
+                      height: 56,
+                      child: ElevatedButton(
+                        focusNode: topBtnNode,
+                        autofocus: true,
+                        onPressed: () {},
+                        child: const Text('TopBtn'),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: 240,
+                      height: 56,
+                      child: RichTextField(
+                        controller: controller,
+                        focusNode: replyNode,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(replyNode.hasPrimaryFocus, isTrue);
+        expect(TvPlatform.isFocusedOnEditableText(), isTrue);
+        expect(TvPlatform.isSoftKeyboardAllowed, isFalse);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(TvPlatform.isSoftKeyboardAllowed, isTrue);
+        // The bridge's showSoftKeyboard goes out on Android only.
+        expect(
+          textInput,
+          containsAll(['TextInput.updateConfig', 'TextInput.show']),
+        );
+
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
         expect(topBtnNode.hasPrimaryFocus, isTrue);
@@ -6736,6 +6840,645 @@ void main() {
   // `Focus` saw it and popped the route itself, skipping its `PopScope`. On
   // TV its hook steps aside: the focus tree sees Escape first, and one that
   // nothing takes does what Android's Back does.
+  group('focus after a popup that pushes a page (M19.12, F3)', () {
+    setUp(() {
+      TvPlatform.setTvModeForTesting(true);
+    });
+
+    tearDown(() {
+      TvPlatform.setTvModeForTesting(false);
+    });
+
+    /// A page whose tile opens [open], and the page [open]'s item pushes:
+    /// [push] alone, as a card's ⋮ → 访问：<UP主> does after its menu pops,
+    /// or [go] (`Get.back(); Get.to…`), as the account dialog's 登录 does.
+    /// Focus must end on the new page. With [sheetKey], the tile sits in the
+    /// body of a `MiniScaffold`, whose inline sheets are what [open] shows.
+    Future<void> pushFromPopup(
+      WidgetTester tester,
+      Future<void> Function(
+        BuildContext context,
+        VoidCallback push,
+        VoidCallback go,
+      )
+      open, {
+      GlobalKey<MiniScaffoldState>? sheetKey,
+    }) async {
+      final pageTile = FocusNode(debugLabel: 'pageTile');
+      final newButton = FocusNode(debugLabel: 'newButton');
+      addTearDown(() {
+        pageTile.dispose();
+        newButton.dispose();
+      });
+      void push() {
+        Get.to<void>(
+          () => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                focusNode: newButton,
+                onPressed: () {},
+                child: const Text('新页面'),
+              ),
+            ),
+          ),
+        );
+      }
+
+      void go() {
+        Get.back<void>();
+        push();
+      }
+
+      await tester.pumpWidget(
+        GetMaterialApp(
+          navigatorObservers: [TvNavigationObserver()],
+          builder: (context, child) => TvNavigation(child: child!),
+          home: Builder(
+            builder: (pageContext) {
+              final Widget tile = Center(
+                child: ListTile(
+                  focusNode: pageTile,
+                  autofocus: true,
+                  title: const Text('页面项'),
+                  onTap: () => open(pageContext, push, go),
+                ),
+              );
+              return Scaffold(
+                body: sheetKey == null
+                    ? tile
+                    : MiniScaffold(key: sheetKey, body: tile),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(pageTile.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(pageTile.hasPrimaryFocus, isFalse);
+      // The popup's item.
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      for (int i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('新页面'), findsOneWidget);
+      expect(pageTile.hasPrimaryFocus, isFalse);
+      expect(newButton.hasPrimaryFocus, isTrue);
+    }
+
+    testWidgets('a popup menu item that pushes a page', (tester) async {
+      await pushFromPopup(
+        tester,
+        (context, push, _) => showMenu<void>(
+          context: context,
+          requestFocus: false,
+          position: const RelativeRect.fromLTRB(100, 100, 100, 100),
+          // The item pops the menu, then runs onTap.
+          items: [
+            PopupMenuItem<void>(onTap: push, child: const Text('访问：UP主')),
+          ],
+        ),
+      );
+    });
+
+    testWidgets('a dialog button that pushes a page', (tester) async {
+      await pushFromPopup(
+        tester,
+        (context, _, go) => showDialog<void>(
+          context: context,
+          builder: (_) => AlertDialog(
+            content: const Text('账号'),
+            actions: [TextButton(onPressed: go, child: const Text('登录'))],
+          ),
+        ),
+      );
+    });
+
+    testWidgets('an inline sheet whose button pushes a page (N8)', (
+      tester,
+    ) async {
+      final sheetKey = GlobalKey<MiniScaffoldState>();
+      await pushFromPopup(
+        tester,
+        sheetKey: sheetKey,
+        // Back (Get.back) closes an inline sheet: it's a local history entry
+        // of the page's route.
+        (context, _, go) async => sheetKey.currentState!.showBottomSheet(
+          constraints: const BoxConstraints(),
+          (_) => SizedBox(
+            height: 200,
+            child: Center(
+              child: TextButton(onPressed: go, child: const Text('去看看')),
+            ),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('the ring follows an item that layout moves (M19.12, F15)', () {
+    setUp(() {
+      TvPlatform.setTvModeForTesting(true);
+    });
+
+    tearDown(() {
+      TvPlatform.setTvModeForTesting(false);
+    });
+
+    Future<void> pumpPage(WidgetTester tester, Widget body) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        GetMaterialApp(
+          builder: (context, child) => TvNavigation(child: child!),
+          home: Scaffold(body: body),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    void expectRingOn(WidgetTester tester, FocusNode node) {
+      final Finder ring = find
+          .descendant(
+            of: find.byType(TvNavigation),
+            matching: find.byType(CustomPaint),
+          )
+          .last;
+      final Rect? rect =
+          (tester.widget<CustomPaint>(ring).painter! as dynamic).rect as Rect?;
+      expect(rect, isNotNull, reason: 'no focus ring is shown');
+      expect(rect!.left, closeTo(node.rect.left, 0.5));
+      expect(rect.top, closeTo(node.rect.top, 0.5));
+      expect(rect.right, closeTo(node.rect.right, 0.5));
+      expect(rect.bottom, closeTo(node.rect.bottom, 0.5));
+    }
+
+    testWidgets('a header above the list grows', (tester) async {
+      final item = FocusNode(debugLabel: 'item');
+      final header = ValueNotifier<double>(60);
+      addTearDown(() {
+        item.dispose();
+        header.dispose();
+      });
+      await pumpPage(
+        tester,
+        CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: ValueListenableBuilder<double>(
+                valueListenable: header,
+                builder: (_, height, _) => SizedBox(height: height),
+              ),
+            ),
+            SliverList.list(
+              children: [
+                ListTile(
+                  focusNode: item,
+                  autofocus: true,
+                  title: const Text('条目'),
+                  onTap: () {},
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      expect(item.hasPrimaryFocus, isTrue);
+      expectRingOn(tester, item);
+
+      // The list's own layout offset stays 0: only the sliver's paint
+      // offset in the viewport moves.
+      header.value = 200;
+      await tester.pumpAndSettle();
+      expect(item.rect.top, closeTo(200, 0.5));
+      expectRingOn(tester, item);
+    });
+
+    testWidgets('a grid reflows the row the item is in', (tester) async {
+      final item = FocusNode(debugLabel: 'item');
+      final names = ValueNotifier<List<String>>(<String>['甲', '乙', '丙']);
+      addTearDown(() {
+        item.dispose();
+        names.dispose();
+      });
+      await pumpPage(
+        tester,
+        ValueListenableBuilder<List<String>>(
+          valueListenable: names,
+          builder: (_, list, _) => GridView.count(
+            crossAxisCount: 4,
+            children: [
+              for (final String name in list)
+                Padding(
+                  key: ValueKey<String>(name),
+                  padding: const EdgeInsets.all(8),
+                  child: ElevatedButton(
+                    focusNode: name == '乙' ? item : null,
+                    autofocus: name == '乙',
+                    onPressed: () {},
+                    child: Text(name),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      expect(item.hasPrimaryFocus, isTrue);
+      expectRingOn(tester, item);
+      final double before = item.rect.left;
+
+      // A new first card moves 乙 one column right in the same row: its
+      // layout offset and size stay, only its cross-axis offset changes.
+      names.value = <String>['新', '甲', '乙', '丙'];
+      await tester.pumpAndSettle();
+      expect(item.hasPrimaryFocus, isTrue);
+      expect(item.rect.left, greaterThan(before + 100));
+      expectRingOn(tester, item);
+    });
+  });
+
+  group('Select on a patched GestureDetector (M19.12, V11)', () {
+    setUp(() {
+      TvPlatform.setTvModeForTesting(true);
+    });
+
+    tearDown(() {
+      TvPlatform.setTvModeForTesting(false);
+    });
+
+    Future<void> pumpDetector(
+      WidgetTester tester, {
+      VoidCallback? onTap,
+      VoidCallback? onLongPress,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TvNavigation(
+            child: Scaffold(
+              body: Center(
+                child: GestureDetector(
+                  onTap: onTap,
+                  onLongPress: onLongPress,
+                  child: const SizedBox(
+                    width: 180,
+                    height: 64,
+                    child: Center(child: Text('歌名')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+
+    /// Holds Select for [held], with the remote's repeats every 50 ms.
+    Future<void> hold(WidgetTester tester, Duration held) async {
+      const Duration step = Duration(milliseconds: 50);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      for (Duration t = Duration.zero; t < held; t += step) {
+        await tester.pump(step);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a short Select taps once, when it comes up', (tester) async {
+      int taps = 0;
+      int longPresses = 0;
+      await pumpDetector(
+        tester,
+        onTap: () => taps++,
+        onLongPress: () => longPresses++,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(taps, 0);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(taps, 1);
+      expect(longPresses, 0);
+    });
+
+    testWidgets('a held Select long-presses once and drops the tap', (
+      tester,
+    ) async {
+      int taps = 0;
+      int longPresses = 0;
+      await pumpDetector(
+        tester,
+        onTap: () => taps++,
+        onLongPress: () => longPresses++,
+      );
+      // The music page searches on a tap and copies on a long press: a
+      // second's hold copies once, and searches nothing.
+      await hold(tester, const Duration(seconds: 1));
+      expect(longPresses, 1);
+      expect(taps, 0);
+    });
+
+    testWidgets('with only onLongPress, a held Select fires it once', (
+      tester,
+    ) async {
+      int longPresses = 0;
+      await pumpDetector(tester, onLongPress: () => longPresses++);
+      // The video title copies and toasts once, not 20 times a second.
+      await hold(tester, const Duration(seconds: 1));
+      expect(longPresses, 1);
+      await hold(tester, const Duration(milliseconds: 200));
+      expect(longPresses, 1);
+    });
+
+    testWidgets('a release whose press opened this page is no tap', (
+      tester,
+    ) async {
+      int taps = 0;
+      await tester.pumpWidget(
+        GetMaterialApp(
+          navigatorObservers: [TvNavigationObserver()],
+          builder: (context, child) => TvNavigation(child: child!),
+          home: Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                autofocus: true,
+                onPressed: () => Get.to<void>(
+                  () => Scaffold(
+                    body: Center(
+                      child: GestureDetector(
+                        onTap: () => taps++,
+                        child: const SizedBox(
+                          width: 180,
+                          height: 64,
+                          child: Center(child: Text('新页面')),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('新页面'), findsOneWidget);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(taps, 0);
+    });
+
+    testWidgets('off TV, a GestureDetector takes no focus, as stock', (
+      tester,
+    ) async {
+      TvPlatform.setTvModeForTesting(false);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TvNavigation(
+            child: Scaffold(
+              body: Center(
+                child: GestureDetector(
+                  onTap: () {},
+                  onLongPress: () {},
+                  child: const Text('歌名'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GestureDetector),
+          matching: find.byType(Focus),
+        ),
+        findsNothing,
+      );
+    });
+  });
+
+  group('the InkWell patch (M19.12, V12, N24)', () {
+    tearDown(() {
+      TvPlatform.setTvModeForTesting(false);
+    });
+
+    Future<void> pumpInk(
+      WidgetTester tester,
+      Widget Function(StateSetter setState) ink, {
+      required bool tv,
+    }) async {
+      TvPlatform.setTvModeForTesting(tv);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TvNavigation(
+            child: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 160,
+                  height: 60,
+                  child: StatefulBuilder(
+                    builder: (context, setState) => ink(setState),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('off TV, Enter on tap down and up or a long press does '
+        'nothing, as stock', (tester) async {
+      int downs = 0;
+      int ups = 0;
+      int longPresses = 0;
+      final tapNode = FocusNode(debugLabel: 'tap');
+      final longNode = FocusNode(debugLabel: 'long');
+      addTearDown(() {
+        tapNode.dispose();
+        longNode.dispose();
+      });
+      await pumpInk(
+        tester,
+        (_) => Column(
+          children: [
+            InkWell(
+              focusNode: tapNode,
+              autofocus: true,
+              onTapDown: (_) => downs++,
+              onTapUp: (_) => ups++,
+              child: const Text('三连'),
+            ),
+            InkWell(
+              focusNode: longNode,
+              onLongPress: () => longPresses++,
+              child: const Text('长按'),
+            ),
+          ],
+        ),
+        tv: false,
+      );
+      expect(tapNode.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(downs, 0);
+      expect(ups, 0);
+
+      longNode.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(longPresses, 0);
+    });
+
+    for (final bool tv in <bool>[false, true]) {
+      testWidgets('a key handler on the caller\'s own node is kept '
+          '(${tv ? 'TV' : 'off TV'})', (tester) async {
+        int seen = 0;
+        int downs = 0;
+        final node = FocusNode(
+          debugLabel: 'own',
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent) seen++;
+            return KeyEventResult.ignored;
+          },
+        );
+        addTearDown(node.dispose);
+        await pumpInk(
+          tester,
+          (_) => InkWell(
+            focusNode: node,
+            autofocus: true,
+            onTapDown: (_) => downs++,
+            onTapUp: (_) {},
+            child: const Text('三连'),
+          ),
+          tv: tv,
+        );
+        expect(node.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.pumpAndSettle();
+        expect(seen, 1);
+        if (tv) {
+          // Select still presses, through 'ActivateIntent'.
+          await tester.sendKeyEvent(LogicalKeyboardKey.select);
+          await tester.pumpAndSettle();
+          expect(downs, 1);
+        }
+      });
+    }
+
+    testWidgets('on TV, Space presses down and up like Select', (
+      tester,
+    ) async {
+      int downs = 0;
+      int ups = 0;
+      final node = FocusNode(debugLabel: 'ink');
+      addTearDown(node.dispose);
+      await pumpInk(
+        tester,
+        (_) => InkWell(
+          focusNode: node,
+          autofocus: true,
+          onTapDown: (_) => downs++,
+          onTapUp: (_) => ups++,
+          child: const Text('三连'),
+        ),
+        tv: true,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(downs, 1);
+      expect(ups, 0);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(ups, 1);
+    });
+
+    testWidgets('on TV, a held Select is cancelled when the widget stops '
+        'taking tap down and up', (tester) async {
+      int ups = 0;
+      int cancels = 0;
+      bool withUp = true;
+      late StateSetter rebuild;
+      final node = FocusNode(debugLabel: 'ink');
+      addTearDown(node.dispose);
+      await pumpInk(
+        tester,
+        (setState) {
+          rebuild = setState;
+          return InkWell(
+            focusNode: node,
+            autofocus: true,
+            onTapDown: (_) {},
+            onTapUp: withUp ? (_) => ups++ : null,
+            onTapCancel: () => cancels++,
+            child: const Text('三连'),
+          );
+        },
+        tv: true,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      rebuild(() => withUp = false);
+      await tester.pump();
+      expect(cancels, 1);
+      rebuild(() => withUp = true);
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(ups, 0);
+    });
+
+    testWidgets('on TV, a held Select is dropped when the widget moves in '
+        'the tree', (tester) async {
+      int ups = 0;
+      bool padded = false;
+      late StateSetter rebuild;
+      final node = FocusNode(debugLabel: 'ink');
+      final key = GlobalKey();
+      addTearDown(node.dispose);
+      await pumpInk(
+        tester,
+        (setState) {
+          rebuild = setState;
+          final Widget ink = InkWell(
+            key: key,
+            focusNode: node,
+            autofocus: true,
+            onTapDown: (_) {},
+            onTapUp: (_) => ups++,
+            child: const Text('三连'),
+          );
+          return padded
+              ? Padding(padding: const EdgeInsets.all(4), child: ink)
+              : ink;
+        },
+        tv: true,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      rebuild(() => padded = true);
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(ups, 0);
+    });
+  });
+
   group('Escape as Back (M19.11, N1)', () {
     tearDown(() {
       TvPlatform.setTvModeForTesting(false);

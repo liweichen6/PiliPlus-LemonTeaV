@@ -20,14 +20,26 @@ abstract final class TvExoSettings {
   /// once from the bridge at start-up; `null` until then or if it can't be.
   static int? heapLimit;
 
-  /// Reads [heapLimit] from the bridge. Called once on TV at start-up.
+  /// Who made this device's SoC (`Build.SOC_MANUFACTURER`), read once from
+  /// the bridge at start-up, for [widenNonWide]'s default; `null` until then.
+  @visibleForTesting
+  static String? socMaker;
+
+  /// Reads [heapLimit] and [socMaker] from the bridge. Called once on TV at
+  /// start-up.
   static Future<void> load() async {
-    try {
-      heapLimit = await TvExoPlayer.channel.invokeMethod<int>('heapLimit');
-    } on PlatformException catch (e) {
-      debugPrint('[TvExoSettings] heapLimit failed: ${e.message}');
-    } on MissingPluginException {
-      // No bridge (tests).
+    for (final (method, set) in <(String, void Function(Object?))>[
+      ('heapLimit', (v) => heapLimit = v as int?),
+      ('socMaker', (v) => socMaker = v as String?),
+    ]) {
+      try {
+        set(await TvExoPlayer.channel.invokeMethod<Object?>(method));
+      } on PlatformException catch (e) {
+        debugPrint('[TvExoSettings] $method failed: ${e.message}');
+      } on MissingPluginException {
+        // No bridge (tests).
+        return;
+      }
     }
   }
 
@@ -51,7 +63,7 @@ abstract final class TvExoSettings {
 
   /// 缓冲时长 on TV.
   static String? get bufferSec => TvPlatform.isTv
-      ? '当前：${_mb(Pref.bufferSec)}s。点播视频的前向缓冲时长上限，'
+      ? '当前：${_mb(Pref.bufferSec)}s。点播视频的前向缓冲时长上限（按播放倍速放大），'
             '实际缓冲为大小与时长二者的最小值。${heapNote(heapLimit)}。'
             '直播流请设置下方的直播缓冲时长'
       : null;
@@ -76,17 +88,131 @@ abstract final class TvExoSettings {
         '${heapNote(heapLimit)}';
   }
 
-  /// 解码能力 (M17.10): the hook at the top of 音视频设置; nothing off TV.
-  static List<SettingsModel> get capabilitiesEntry => TvPlatform.isTv
+  // ---- mpv's own settings on TV (M19.5) ----
+
+  /// The entries of 音视频设置 and 播放器设置 that only mpv reads for videos
+  /// and live rooms, which ExoPlayer plays on TV. 最高音量 is upstream's
+  /// desktop entry, never shown on Android.
+  ///
+  /// Kept on TV, since ExoPlayer or the 音频 page reads them: 音频输出设备
+  /// and 播放器音量 (the 音频 page still plays on mpv; ExoPlayer starts at
+  /// 播放器音量, up to 100 %), 提前初始化播放器 (the page's own logic), and
+  /// every entry about qualities, codecs, CDNs, buffers and 音量均衡.
+  @visibleForTesting
+  static const Set<String> mpvOnly = {
+    '开启硬解', // --hwdec on or off
+    '硬解模式', // --hwdec
+    '自动同步', // --autosync
+    '视频同步', // --video-sync
+    '超分辨率', // mpv's shaders
+    '全屏显示截图按钮', // no screenshot of the video plane
+  };
+
+  /// The hook around 音视频设置's and 播放器设置's lists (and so the
+  /// settings search): on TV, [all] without [mpvOnly], and with
+  /// [liveAccelTitle] after the thread ripper's last entry; [all] elsewhere.
+  static List<SettingsModel> shown(List<SettingsModel> all) => TvPlatform.isTv
+      ? [
+          for (final m in all) ...[
+            if (!mpvOnly.contains(m.title)) m,
+            if (m.title == liveAccelAfter) liveAccelEntry,
+          ],
+        ]
+      : all;
+
+  // ---- 直播加速 on TV (M19.2) ----
+
+  static const String liveAccelTitle = '线程撕裂者：直播加速';
+  static const String liveAccelKey = 'tvExoLiveAccel';
+
+  /// The ripper's entry that 直播加速 follows in 音视频设置.
+  @visibleForTesting
+  static const String liveAccelAfter = '线程撕裂者：自定义节点';
+
+  static SettingsModel get liveAccelEntry => const SwitchModel(
+    title: liveAccelTitle,
+    subtitle:
+        '直播为 HLS fMP4 时，在多个 B 站节点间竞速下载分片，并预取已公布的分片；'
+        '需开启线程撕裂者，下次进入直播间生效',
+    leading: Icon(Icons.live_tv_rounded),
+    setKey: liveAccelKey,
+    defaultVal: true,
+  );
+
+  /// What the bridge's open takes for a live room: whether to accelerate it
+  /// (the thread ripper and 直播加速 both on) and the user's 自定义节点,
+  /// which stand in for BTR's known nodes when there are any.
+  static Map<String, Object?> liveAccelArgs() {
+    try {
+      return {
+        'liveAccel':
+            Pref.threadRipperEnabled &&
+            GStorage.setting.get(liveAccelKey, defaultValue: true) as bool,
+        'liveHosts': Pref.threadRipperCustomHosts,
+      };
+    } catch (_) {
+      // GStorage.setting may not be initialized in isolated widget tests.
+      return const {'liveAccel': false};
+    }
+  }
+
+  /// 音频输出设备 on TV, where only the 音频 page reads it.
+  static String? get audioOutput => TvPlatform.isTv
+      ? '当前：${Pref.audioOutput}。仅对音频页生效；视频和直播由 ExoPlayer 播放，'
+            '跟随电视的音频输出'
+      : null;
+
+  /// 播放器音量 on TV, where ExoPlayer stops at 100 %.
+  static String? get playerVolume => TvPlatform.isTv
+      ? '当前:「${Pref.playerVolume.toStringAsFixed(0)}%」。视频和直播最高 100%，'
+            '高于 100% 仅对音频页生效'
+      : null;
+
+  /// The TV's own entries, the hook at the top of 音视频设置; nothing off
+  /// TV: 解码能力 (M17.10) and 适配电视的图像比例「自动」(M19.1).
+  static List<SettingsModel> get entries => TvPlatform.isTv
       ? [
           NormalModel(
             title: '解码能力',
             subtitle: '本机的视频、音频解码器，显示器 HDR 和音频直通，ExoPlayer 按这些判断能否播放',
             leading: const Icon(Icons.memory_rounded),
-            onTap: (_, _) => Get.to(const TvExoCapabilitiesPage()),
+            onTap: (_, _) => Get.to(() => const TvExoCapabilitiesPage()),
+          ),
+          SwitchModel(
+            title: widenTitle,
+            subtitle:
+                '电视的图像比例为「自动」（默认）时，竖屏和 4:3 视频不再被压窄；'
+                '电视设为 16:9 或放大时请关闭',
+            leading: const Icon(Icons.aspect_ratio_rounded),
+            setKey: widenKey,
+            defaultVal: widenDefault,
           ),
         ]
       : const [];
+
+  // ---- 图像比例 自动 on the TV (M19.1, the user's option A) ----
+
+  static const String widenTitle = '适配电视的图像比例「自动」';
+  static const String widenKey = 'tvExoWidenNonWide';
+
+  /// On by default on a MediaTek SoC, whose TV picture logic narrows a
+  /// source it doesn't call wide (`<physical-tv>`); off elsewhere, such as
+  /// the emulator, where the wider layer would stretch the picture.
+  static bool get widenDefault {
+    final maker = socMaker?.toLowerCase() ?? '';
+    return maker.contains('mediatek') || RegExp(r'^mt\d').hasMatch(maker);
+  }
+
+  /// Whether the video's layer is made wider for a source the TV doesn't
+  /// call wide, so its 图像比例 自动 draws it in the hole (`TvExoView`).
+  static bool get widenNonWide {
+    try {
+      return GStorage.setting.get(widenKey, defaultValue: widenDefault) as bool;
+    } catch (_) {
+      // GStorage.setting may not be initialized in isolated widget tests.
+      return widenDefault;
+    }
+  }
 
   // ---- 音量均衡 on TV (the user, 2026-11-16) ----
   //

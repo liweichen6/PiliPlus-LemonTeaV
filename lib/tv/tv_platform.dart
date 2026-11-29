@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:PiliPlus/common/widgets/flutter/text_field/editable_text.dart'
+    as rich;
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_test_page.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -228,14 +230,17 @@ abstract final class TvPlatform {
     }
   }
 
-  /// Whether the TV is on an unmetered connection for quality defaults: Wi-Fi
-  /// or wired Ethernet, which most TV boxes use. `ConnectivityUtils.isWiFi`
+  /// Whether the TV is on an unmetered connection for quality defaults.
+  /// Only a mobile connection with no Wi-Fi or Ethernet beside it is metered,
+  /// so a VPN, an "other" link or a brief "none" keep the Wi-Fi defaults (the
+  /// user's decision on `N27`, 2026-11-29, M19.16). `ConnectivityUtils.isWiFi`
   /// calls this on TV through a one-line hook, so upstream can keep editing
   /// that function without touching TV logic.
-  static Future<bool> isOnWifiOrEthernet() async {
+  static Future<bool> isUnmetered() async {
     final List<ConnectivityResult> results = await Connectivity()
         .checkConnectivity();
-    return results.contains(ConnectivityResult.wifi) ||
+    return !results.contains(ConnectivityResult.mobile) ||
+        results.contains(ConnectivityResult.wifi) ||
         results.contains(ConnectivityResult.ethernet);
   }
 
@@ -267,30 +272,60 @@ abstract final class TvPlatform {
     return descendant;
   }
 
-  /// Returns `true` when [node] (or current primary focus) belongs to an
-  /// [EditableText] / `TextField`.
+  /// The text field that owns [node] (or the current primary focus):
+  /// Flutter's `EditableText`, or upstream's own copy that its
+  /// `RichTextField` builds (回复, 发评论, a live room's 发弹幕, 私信, 发动态
+  /// and 转发). Only Flutter's was known, so Select neither unlocked the gate
+  /// nor asked for the keyboard in those (`F1`, M19.3).
+  static TvEditable? findEditable([FocusNode? node]) {
+    final FocusNode? target = node ?? FocusManager.instance.primaryFocus;
+    final BuildContext? context = target?.context;
+    if (context == null) return null;
+
+    final TvEditable? ancestor = TvEditable._of(
+      context.findAncestorStateOfType<EditableTextState>() ??
+          context.findAncestorStateOfType<rich.EditableTextState>(),
+    );
+    if (ancestor != null) return ancestor;
+
+    TvEditable? descendant;
+    void visit(Element element, int depth) {
+      if (descendant != null || depth > 8) return;
+      if (element is StatefulElement) {
+        descendant = TvEditable._of(element.state);
+        if (descendant != null) return;
+      }
+      element.visitChildren((Element child) => visit(child, depth + 1));
+    }
+
+    if (context is Element) {
+      visit(context, 0);
+    }
+    return descendant;
+  }
+
+  /// Returns `true` when [node] (or current primary focus) belongs to a
+  /// text field: Flutter's or upstream's `RichTextField` ([findEditable]).
   static bool isFocusedOnEditableText([FocusNode? node]) =>
-      findEditableTextState(node) != null;
+      findEditable(node) != null;
 
   /// Explicitly opens the Android TV soft keyboard for the currently focused
-  /// [EditableText] when the user presses `Select` / `Enter` on the remote.
+  /// text field when the user presses `Select` / `Enter` on the remote.
   static Future<bool> requestSoftKeyboard([FocusNode? node]) async {
-    final EditableTextState? editable = findEditableTextState(node);
+    final TvEditable? editable = findEditable(node);
     final FocusNode? targetNode =
-        editable?.widget.focusNode ??
-        node ??
-        FocusManager.instance.primaryFocus;
+        editable?.focusNode ?? node ?? FocusManager.instance.primaryFocus;
     _unlockedNode = targetNode;
     TextInput.restorePlatformInputControl();
 
     if (editable != null) {
-      if (!editable.widget.focusNode.hasPrimaryFocus) {
-        editable.widget.focusNode.requestFocus();
+      if (!editable.focusNode.hasPrimaryFocus) {
+        editable.focusNode.requestFocus();
       }
       SystemChannels.textInput
           .invokeMethod<void>(
             'TextInput.updateConfig',
-            editable.textInputConfiguration.toJson(),
+            editable.configuration().toJson(),
           )
           .ignore();
       editable.requestKeyboard();
@@ -341,4 +376,28 @@ abstract final class TvPlatform {
       _uninstallSoftKeyboardGate();
     }
   }
+}
+
+/// A text field's editable state, of either kind [TvPlatform.findEditable]
+/// knows: what the keyboard gate needs from it.
+final class TvEditable {
+  const TvEditable._(this.focusNode, this.configuration, this.requestKeyboard);
+
+  static TvEditable? _of(State? state) => switch (state) {
+    final EditableTextState s => TvEditable._(
+      s.widget.focusNode,
+      () => s.textInputConfiguration,
+      s.requestKeyboard,
+    ),
+    final rich.EditableTextState s => TvEditable._(
+      s.widget.focusNode,
+      () => s.textInputConfiguration,
+      s.requestKeyboard,
+    ),
+    _ => null,
+  };
+
+  final FocusNode focusNode;
+  final TextInputConfiguration Function() configuration;
+  final VoidCallback requestKeyboard;
 }

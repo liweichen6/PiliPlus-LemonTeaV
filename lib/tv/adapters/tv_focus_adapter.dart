@@ -142,6 +142,18 @@ bool tvIsScopeInactive(FocusScopeNode scope) {
   return false;
 }
 
+/// Whether [node] sits on a route that another route now covers, or in an
+/// inactive scope. A route sets `skipTraversal` on its scope only when it
+/// next builds, so a route pushed in this frame shows only in `isCurrent`:
+/// a popup's item that pops the popup and pushes a page leaves the page
+/// behind it current for nothing but that frame (`F3`, M19.12).
+bool tvIsNodeCovered(FocusNode node) {
+  final ModalRoute<dynamic>? route = tvRouteOfFocusNode(node);
+  if (route != null && !route.isCurrent) return true;
+  final FocusScopeNode? scope = node.nearestScope;
+  return scope != null && tvIsScopeInactive(scope);
+}
+
 /// The active scope next to the inactive branch that holds [scope]: the route
 /// that covers it.
 FocusScopeNode? tvFindActiveSiblingScope(FocusScopeNode scope) {

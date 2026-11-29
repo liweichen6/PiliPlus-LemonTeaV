@@ -38,10 +38,7 @@ class TvExoCues {
         i++;
         continue;
       }
-      if (line.startsWith('NOTE') ||
-          line.startsWith('STYLE') ||
-          line.startsWith('REGION') ||
-          line.startsWith('WEBVTT')) {
+      if (_block.hasMatch(line)) {
         // A block runs to the next blank line.
         while (i < lines.length && lines[i].trim().isNotEmpty) {
           i++;
@@ -141,6 +138,13 @@ class TvExoCues {
   }
 
   static final RegExp _tag = RegExp(r'<[^>]*>');
+
+  /// A header or a `NOTE`, `STYLE` or `REGION` block: the word alone or
+  /// before a space or tab, so a cue id such as `NOTE1` is still a cue's
+  /// (`M19.16`).
+  static final RegExp _block = RegExp(
+    r'^(?:NOTE|STYLE|REGION|WEBVTT)(?:[ \t]|$)',
+  );
 
   static String _clean(String text) => text
       .replaceAll(_tag, '')

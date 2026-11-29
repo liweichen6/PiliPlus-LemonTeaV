@@ -2,13 +2,13 @@
 
 中文 | [English](./README.en.md)
 
-本目录（`docs/tv/`）包含 **PiliPlus-LemonTeaV**（`PiliPlus TV`）的架构规范、里程碑规划、性能演进日志，以及上游同步与本地 APK 构建指南。本项目基于 [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus) 与 [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)，专为 **Android TV 大屏遥控器**与**海外多线程流畅播放**打造。
+本目录（`docs/tv/`）包含 **PiliPlus-LemonTeaV**（`PiliPlus TV`）的架构规范、里程碑规划、性能演进日志，以及上游同步与本地 APK 构建指南。本项目基于 [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)，并保留 [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus) 的线程撕裂者，专为 **Android TV 大屏遥控器**与**海外多线程流畅播放**打造。
 
 ---
 
 ## 1. 核心设计目标
 
-1. **近零上游合并冲突（Near-Zero Merge Conflicts）**：将上游业务代码改动压缩到极致（**M17 起，`lib/` 下约 16 个上游 Dart 文件带有少量挂载代码，合计约 110 行**），确保每周自动合并 `lemonteaau/PiliPlus` 时无需人工处理冲突。
+1. **近零上游合并冲突（Near-Zero Merge Conflicts）**：将上游业务代码改动压缩到极致（**M17 起，`lib/` 下约 16 个上游 Dart 文件带有少量挂载代码，合计约 110 行**），确保每周自动合并 `bggRGjQaUbCoE/PiliPlus` 时无需人工处理冲突。
 2. **原生级 10 英尺遥控器交互（D-Pad First Experience）**：提供 2D 空间方向键焦点寻路引擎（`TvFocusTraversalPolicy`）、零重建（Zero-Rebuild）独立重绘焦点高亮框（`ValueNotifier<Rect?>` + `RepaintBoundary` + `CustomPaint`）、离屏预渲染平滑滚动（`cacheExtent`）、保活离屏页面焦点隔离（`PageView`/`TabBarView`）、`MiniScaffold` 多层内嵌面板焦点隔离与自动晋升/还原（`评论详情` / `对话列表` / `选集` / `AI总结`）、弹窗菜单与 `SmartDialog` 覆盖层对话框（如「发现新版本」更新弹窗）的统一焦点层（打开时焦点进入、背后页面不可达、关闭后还原）、吸顶/浮动 Sliver 标题双坐标空间滚动与退出、嵌入式评论操作步进、弹窗/菜单/列表边界闭环跳出，以及支持长按确认键 `3.0x` 倍速与虚拟进度快进的 10 英尺电视播控 HUD（`TvPlayerHud`）。
 3. **框架层补丁适配（`patch.ps1` / `tool/tv_patch.sh`）**：通过构建期补丁解决 Flutter/Material 在电视端的焦点限制（`GestureDetector` 不可聚焦、`RadioGroup` 吞噬上下方向键、`InkResponse` 缺少键盘长按三连/坐标菜单触发及 `NavigationMode.directional` 下忽略 `enabled && canRequestFocus` 的缺陷），无需侵入修改 40+ 个上游业务页面。
 4. **通用安装包与多版本并存（Universal APK & Side-by-Side Coexistence）**：
@@ -36,7 +36,7 @@
 
 ---
 
-## 3. 上游同步指南（`lemonteaau/PiliPlus`）
+## 3. 上游同步指南（`bggRGjQaUbCoE/PiliPlus`）
 
 ### 方式 A：通过 GitHub Actions 每周自动同步 / 手动触发同步
 工作流 [`.github/workflows/tv-sync-build.yml`](../../.github/workflows/tv-sync-build.yml) 会在以下时机运行：
@@ -44,17 +44,17 @@
 - **代码推送触发**：向 `main` 分支推送代码时自动触发（忽略纯文档 `**.md` 改动）；
 - **手动触发**：在 GitHub 仓库页面点击 **Actions** → **Sync upstream and build PiliPlus TV** → **Run workflow**。
 
-> `sync-upstream-build.yml` 是上游自己的同步工作流（同步 `bggRGjQaUbCoE/PiliPlus` 并构建全部平台）。本仓库保持该文件与上游完全一致，合并上游时不会再产生冲突；它必须在本仓库的 Actions 设置中保持**禁用**状态。
+> 上游在 2026-11-29 之前是 `lemonteaau/PiliPlus`，当天用户改为跟随 `bggRGjQaUbCoE/PiliPlus`（`PLAN.md`，`M19.2`）。lemonteaau 加入的线程撕裂者（`lib/services/thread_ripper/` 及其设置和测试）从此是本仓库自己的代码，lemonteaau 自己的同步工作流（`sync-upstream-build.yml`）已删除。上游的构建工作流（`build.yml` 及各平台的工作流）在本仓库的 Actions 设置中保持**禁用**。
 
 工作流执行步骤：
-1. 拉取 `https://github.com/lemonteaau/PiliPlus.git`（`main` 分支）并合并入本仓库 `main`（通过 [`.gitattributes`](../../.gitattributes) 中的 `merge=ours` 策略自动保留本仓库的 `README.md` 与 `README.en.md`）。
+1. 拉取 `https://github.com/bggRGjQaUbCoE/PiliPlus.git`（`main` 分支）并合并入本仓库 `main`（通过 [`.gitattributes`](../../.gitattributes) 中的 `merge=ours` 策略自动保留本仓库的 `README.md` 与 `README.en.md`）。
 2. 计算提交计数 `version_code = $(git rev-list --count HEAD)`，生成版本标签 `v<upstream_version>-fork.<version_code>`。
 3. 执行 [`lib/scripts/patch.ps1 android`](../../lib/scripts/patch.ps1) 应用 Flutter SDK、pub-cache 及 TV 框架补丁。
 4. 使用签名密钥构建分架构 Release APK（`arm64-v8a`、`armeabi-v7a`、`x86_64`）。
 5. 与构建并行，对同一提交运行 TV 检查（见下文）。
 6. 仅当构建与 TV 检查都通过时，才发布至本仓库 GitHub Releases。检查失败时不会发布 APK，也不会创建 Release；第 2 步的版本标签可能已经存在，下一次运行会移动它。
 
-> **暂时停用**（2026-11-19）：在 M19 决定跟随哪个上游之前（`PLAN.md`，`M19.2`），该工作流在 Actions 中保持禁用。上游改动改为手动通过 Pull Request 合入，发布改用下面的工作流。
+> **等仓库所有者启用**（2026-11-29）：该工作流自 2026-11-19 起停用，等 M19 决定跟随哪个上游。用户在 2026-11-29 选定 `bggRGjQaUbCoE/PiliPlus`（`M19.2`），工作流现在合并它。在 Actions 中启用（GitHub → **Actions** → **Sync upstream and build PiliPlus TV** → **Enable workflow**）由仓库所有者操作，因为它会推送到 `main` 并发布；首次运行需要留意（`M19.15`）。在此之前，上游改动仍手动通过 Pull Request 合入，发布改用下面的工作流。
 
 ### 方式 B：不同步上游的手动发布（`tv-release.yml`）
 [`.github/workflows/tv-release.yml`](../../.github/workflows/tv-release.yml) 按 `main` 当前的状态发布，不合并任何上游改动。它只能手动运行：在 GitHub 点击 **Actions** → **Release PiliPlus TV (no sync)** → 在 `main` 上 **Run workflow**，或执行：
@@ -81,7 +81,7 @@ gh workflow run tv-release.yml --ref main
 ./tool/tv_patch.sh revert
 
 # 2. 添加上游远程仓库（首次执行）并拉取最新 upstream/main
-git remote add upstream https://github.com/lemonteaau/PiliPlus.git 2>/dev/null || true
+git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git 2>/dev/null || true
 git fetch upstream main
 
 # 3. 启用 'ours' 合并驱动（自动保留本仓库 README.md / README.en.md）并合并上游

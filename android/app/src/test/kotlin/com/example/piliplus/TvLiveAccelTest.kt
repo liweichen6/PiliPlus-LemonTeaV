@@ -1,0 +1,326 @@
+package com.example.piliplus
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Live acceleration (docs/tv/PLAN.md, M19.2), BTR's live module on the JVM:
+ * `./gradlew :app:testDebugUnitTest` in `android/`.
+ */
+class TvLiveAccelTest {
+    private val dir = "https://cn-hk-eq-01-01.bilivideo.com/live-bvc/123/live_456_bluray"
+    private val playlistUrl = "$dir/index.m3u8?expires=1&sign=abc"
+
+    private fun playlist(from: Long, to: Long, map: String = "h100.m4s") = buildString {
+        appendLine("#EXTM3U")
+        appendLine("#EXT-X-VERSION:7")
+        appendLine("#EXT-X-START:TIME-OFFSET=0")
+        appendLine("#EXT-X-MEDIA-SEQUENCE:$from")
+        appendLine("#EXT-X-TARGETDURATION:1")
+        appendLine("#EXT-X-MAP:URI=\"$map\"")
+        for (n in from..to) {
+            appendLine("#EXTINF:1.000,")
+            appendLine("$n.m4s")
+        }
+    }
+
+    // ---- The rules ----
+
+    @Test
+    fun segmentsAndPlaylistsOnBilibiliNodes() {
+        assertTrue(TvLiveRules.isSegment("$dir/1000.m4s"))
+        assertTrue(TvLiveRules.isSegment("$dir/h100.m4s?x=1"))
+        assertFalse(TvLiveRules.isSegment("http://cn-hk-eq-01-01.bilivideo.com/live-bvc/1/2.m4s"))
+        assertFalse(TvLiveRules.isSegment("https://example.com/live-bvc/1/2.m4s"))
+        assertFalse(TvLiveRules.isSegment("https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/2.m4s"))
+        assertFalse(TvLiveRules.isSegment("$dir/1000.ts"))
+        assertTrue(TvLiveRules.isPlaylist(playlistUrl))
+        assertFalse(TvLiveRules.isPlaylist("$dir/1000.m4s"))
+    }
+
+    @Test
+    fun p2pNodesAndRelays() {
+        assertTrue(TvLiveRules.isP2p("https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/live-bvc/1/2.m4s"))
+        assertTrue(TvLiveRules.isP2p("https://a.szbdyd.com/live-bvc/1/2.m4s"))
+        assertTrue(TvLiveRules.isP2p("https://cn-302-node.bilivideo.com/live-bvc/1/2.m4s"))
+        assertFalse(TvLiveRules.isP2p("$dir/1.m4s"))
+        assertEquals(
+            "https://cn-hk-eq-01-01.bilivideo.com/live-bvc/1/2.m4s?a=b",
+            TvLiveRules.unwrap("https://x1.smtcdns.net/cn-hk-eq-01-01.bilivideo.com/live-bvc/1/2.m4s?a=b"),
+        )
+        assertEquals("$dir/1.m4s", TvLiveRules.unwrap("$dir/1.m4s"))
+    }
+
+    @Test
+    fun aHostSwapKeepsThePathAndQuery() {
+        assertEquals(
+            "https://d1--cn-gotcha208.bilivideo.com/live-bvc/123/live_456_bluray/9.m4s?a=1&b=%2F",
+            TvLiveRules.swapHost("https://other.bilivideo.com:8443/live-bvc/123/live_456_bluray/9.m4s?a=1&b=%2F", "d1--cn-gotcha208.bilivideo.com"),
+        )
+        assertEquals("cn-hk-eq-01-01.bilivideo.com/live-bvc/123/live_456_bluray/", TvLiveRules.directoryOf(playlistUrl))
+    }
+
+    @Test
+    fun anFmp4PlaylistParses() {
+        val parsed = TvLiveRules.parsePlaylist(playlist(1000, 1006), playlistUrl)!!
+        assertEquals("$dir/h100.m4s", parsed.mapUrl)
+        assertEquals(7, parsed.segments.size)
+        assertEquals("$dir/1000.m4s", parsed.segments.first().url)
+        assertEquals(1006L, parsed.lastNum)
+        assertEquals("$dir/1007.m4s", TvLiveRules.nextSegment(parsed.segments.last()))
+        // A multivariant playlist, TS, or no map: not taken.
+        assertNull(TvLiveRules.parsePlaylist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nindex.m3u8\n", playlistUrl))
+        assertNull(TvLiveRules.parsePlaylist("#EXTM3U\n#EXTINF:1,\n1000.ts\n", playlistUrl))
+        assertNull(TvLiveRules.parsePlaylist("#EXTM3U\n#EXT-X-MAP:URI=\"h.m4s\"\n#EXTINF:1,\n1000.ts\n", playlistUrl))
+    }
+
+    // ---- The nodes ----
+
+    @Test
+    fun nodesRankByAnswerThenFirstByteThenSpeed() {
+        var t = 0L
+        val pool = TvLiveHostPool { t }
+        pool.add("origin", true)
+        pool.add("a", false)
+        pool.add("b", false)
+        assertEquals(listOf("origin", "a"), pool.pick(2))
+        pool.success("b", 50.0, 1e6)
+        pool.success("a", 200.0, 1e6)
+        pool.success("origin", 100.0, 1e6)
+        assertEquals(listOf("b", "origin", "a"), pool.pick(3))
+        // The first-byte time is averaged: 0.6 × old + 0.4 × new.
+        pool.success("b", 300.0, 1e6)
+        assertEquals(150.0, pool.host("b")!!.fbMs, 1e-9)
+        assertEquals(listOf("origin", "b", "a"), pool.pick(3))
+    }
+
+    @Test
+    fun aFailureBlocksANodeFor3Then6Then12Seconds() {
+        var t = 0L
+        val pool = TvLiveHostPool { t }
+        pool.add("a", true)
+        pool.add("b", true)
+        for (blocked in listOf(3000L, 6000L, 12_000L, 12_000L)) {
+            pool.failure("a", 100)
+            assertEquals(t + blocked, pool.host("a")!!.blockedUntil)
+            assertEquals(listOf("b"), pool.pick(2))
+            t += blocked
+            assertEquals(listOf("a", "b"), pool.pick(2))
+        }
+        pool.success("a", 10.0, 1.0)
+        assertEquals(0, pool.host("a")!!.failures)
+    }
+
+    @Test
+    fun twoEmptyRepliesBanANodeUntilItAnswers() {
+        var t = 0L
+        val pool = TvLiveHostPool { t }
+        pool.add("a", true)
+        pool.add("b", true)
+        pool.failure("a", 0)
+        t += 3000
+        assertFalse(pool.host("a")!!.banned)
+        pool.failure("a", 0)
+        assertTrue(pool.host("a")!!.banned)
+        t += 60_000
+        assertEquals(listOf("b"), pool.pick(2))
+        // With every node blocked or banned, the unbanned ones still serve.
+        pool.failure("b", 100)
+        assertEquals(listOf("b"), pool.pick(2))
+        pool.success("a", 10.0, 1.0)
+        assertFalse(pool.host("a")!!.banned)
+    }
+
+    // ---- The accelerator ----
+
+    /** Per node: what a request gets, after how long. */
+    private class FakeNodes : TvLiveFetcher {
+        val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val delays = ConcurrentHashMap<String, Long>()
+        val status = ConcurrentHashMap<String, Int>()
+        val inFlight = AtomicInteger()
+        val maxInFlight = AtomicInteger()
+
+        override fun fetch(url: String, range: String?, call: TvLiveCall): ByteArray {
+            val host = TvLiveRules.hostOf(url)!!
+            if (range == null) requests += url
+            val now = inFlight.incrementAndGet()
+            maxInFlight.accumulateAndGet(now) { a, b -> maxOf(a, b) }
+            try {
+                val end = System.currentTimeMillis() + (delays[host] ?: 20L)
+                while (System.currentTimeMillis() < end) {
+                    if (call.cancelled) throw TvLiveFetchException("cancelled")
+                    Thread.sleep(5)
+                }
+                status[host]?.let { throw TvLiveFetchException("HTTP $it", it) }
+                call.firstByteAt = System.nanoTime() / 1_000_000
+                if (range != null) return ByteArray(2048)
+                return "$host ${url.substringAfterLast('/')}".toByteArray()
+            } finally {
+                inFlight.decrementAndGet()
+            }
+        }
+
+        fun requestsFor(name: String) = synchronized(requests) { requests.filter { it.substringAfterLast('/').startsWith(name) } }
+    }
+
+    private val accels = mutableListOf<TvLiveAccel>()
+
+    private fun accel(nodes: FakeNodes, extra: List<String> = listOf("d1--cn-gotcha208.bilivideo.com")) =
+        TvLiveAccel(nodes, extra).also { accels += it }
+
+    @After
+    fun closeAll() = accels.forEach { it.close() }
+
+    private fun waitFor(ms: Long = 3000, check: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (!check()) {
+            assertTrue("timed out", System.currentTimeMillis() < end)
+            Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun theFirstPlaylistFetchesItsLastSegmentsAndTheMapAhead() {
+        val nodes = FakeNodes()
+        val accel = accel(nodes)
+        accel.onPlaylist(playlistUrl, playlist(1000, 1006))
+        waitFor { nodes.requestsFor("100").size + nodes.requestsFor("h100").size >= 5 }
+        Thread.sleep(100)
+        val fetched = synchronized(nodes.requests) { nodes.requests.map { it.substringAfterLast('/') }.toSet() }
+        assertEquals(setOf("h100.m4s", "1003.m4s", "1004.m4s", "1005.m4s", "1006.m4s"), fetched)
+        assertTrue(accel.handles("$dir/1006.m4s"))
+        val before = nodes.requests.size
+        // Served from the cache.
+        assertTrue(String(accel.fetch("$dir/1006.m4s")!!).endsWith(".bilivideo.com 1006.m4s"))
+        assertEquals(before, nodes.requests.size)
+        assertEquals(1, accel.stats()["hit"])
+        // The init segment stays for the next open of the same stream.
+        assertNotNull(accel.fetch("$dir/h100.m4s"))
+        assertNotNull(accel.fetch("$dir/h100.m4s"))
+        assertEquals(1, nodes.requestsFor("h100").size)
+    }
+
+    @Test
+    fun laterPlaylistsFetchOnlyNewSegmentsThenTheNextOneAhead() {
+        val nodes = FakeNodes()
+        val accel = accel(nodes)
+        accel.onPlaylist(playlistUrl, playlist(1000, 1006))
+        accel.onPlaylist(playlistUrl, playlist(1001, 1007))
+        waitFor { nodes.requestsFor("1007").isNotEmpty() }
+        Thread.sleep(100)
+        assertTrue(nodes.requestsFor("1000").isEmpty())
+        assertEquals(1, nodes.requestsFor("1006").size)
+        // Nothing new announced: the next segment is fetched before it is.
+        accel.onPlaylist(playlistUrl, playlist(1001, 1007))
+        waitFor { nodes.requestsFor("1008").isNotEmpty() }
+    }
+
+    @Test
+    fun aSlowNodeGetsASecondCopyOnAnotherAfter400Ms() {
+        val nodes = FakeNodes()
+        nodes.delays["cn-hk-eq-01-01.bilivideo.com"] = 3000
+        val accel = accel(nodes)
+        accel.onPlaylist(playlistUrl, "#EXTM3U\n#EXT-X-MAP:URI=\"h100.m4s\"\n#EXTINF:1,\n1000.m4s\n")
+        val begun = System.currentTimeMillis()
+        val bytes = accel.fetch("$dir/1000.m4s")!!
+        val took = System.currentTimeMillis() - begun
+        assertEquals("d1--cn-gotcha208.bilivideo.com 1000.m4s", String(bytes))
+        assertTrue("took $took ms", took < 1500)
+        assertTrue((accel.stats()["hedgeWon"] ?: 0) >= 1)
+    }
+
+    @Test
+    fun aFailedNodeGetsTheSecondCopyAtOnceAndBothFailingFallsBack() {
+        val nodes = FakeNodes()
+        nodes.status["cn-hk-eq-01-01.bilivideo.com"] = 503
+        val accel = accel(nodes)
+        accel.onPlaylist(playlistUrl, "#EXTM3U\n#EXT-X-MAP:URI=\"h100.m4s\"\n#EXTINF:1,\n1000.m4s\n")
+        val begun = System.currentTimeMillis()
+        assertEquals("d1--cn-gotcha208.bilivideo.com 1000.m4s", String(accel.fetch("$dir/1000.m4s")!!))
+        assertTrue(System.currentTimeMillis() - begun < 1000)
+
+        nodes.status["d1--cn-gotcha208.bilivideo.com"] = 503
+        accel.onPlaylist(playlistUrl, "#EXTM3U\n#EXT-X-MAP:URI=\"h100.m4s\"\n#EXTINF:1,\n1001.m4s\n")
+        assertNull(accel.fetch("$dir/1001.m4s"))
+        assertTrue((accel.stats()["fallback"] ?: 0) >= 1)
+    }
+
+    @Test
+    fun a404IsNoFaultOfTheNode() {
+        val nodes = FakeNodes()
+        nodes.status["cn-hk-eq-01-01.bilivideo.com"] = 404
+        nodes.status["d1--cn-gotcha208.bilivideo.com"] = 404
+        val accel = accel(nodes)
+        accel.onPlaylist(playlistUrl, "#EXTM3U\n#EXT-X-MAP:URI=\"h100.m4s\"\n#EXTINF:1,\n1000.m4s\n")
+        assertNull(accel.fetch("$dir/1000.m4s"))
+        val pool = accel.pool()!!
+        for (host in pool.names()) {
+            assertEquals(host, 0, pool.host(host)!!.failures)
+            assertEquals(host, 0L, pool.host(host)!!.blockedUntil)
+        }
+    }
+
+    @Test
+    fun atMostThreeSegmentsAreFetchedAheadAtOnce() {
+        val nodes = FakeNodes()
+        nodes.delays["cn-hk-eq-01-01.bilivideo.com"] = 300
+        nodes.delays["d1--cn-gotcha208.bilivideo.com"] = 300
+        val accel = accel(nodes)
+        accel.onPlaylist(playlistUrl, playlist(1000, 1006))
+        accel.onPlaylist(playlistUrl, playlist(1003, 1012))
+        waitFor(6000) { nodes.requestsFor("1012").isNotEmpty() }
+        // Three prefetches, each with at most a hedge, plus the map's two.
+        assertTrue("max ${nodes.maxInFlight.get()}", nodes.maxInFlight.get() <= 8)
+    }
+
+    @Test
+    fun aP2pOriginIsLeftOut() {
+        val nodes = FakeNodes()
+        val p2p = "https://xy1x2xy.mcdn.bilivideo.cn/live-bvc/123/live_456_bluray/index.m3u8"
+        val accel = accel(nodes)
+        accel.onPlaylist(p2p, playlist(1000, 1001))
+        assertEquals(listOf("d1--cn-gotcha208.bilivideo.com"), accel.hosts())
+        assertEquals(
+            "d1--cn-gotcha208.bilivideo.com 1001.m4s",
+            String(accel.fetch("https://xy1x2xy.mcdn.bilivideo.cn/live-bvc/123/live_456_bluray/1001.m4s")!!),
+        )
+    }
+
+    @Test
+    fun aReopenOfTheSameRoomKeepsItsAccelerator() {
+        val accel = accel(FakeNodes())
+        assertFalse(accel.serves(playlistUrl))
+        accel.onPlaylist(playlistUrl, playlist(1000, 1001))
+        assertTrue(accel.serves("$dir/index.m3u8?expires=2&sign=def"))
+        assertFalse(accel.serves("https://cn-hk-eq-01-01.bilivideo.com/live-bvc/999/other/index.m3u8"))
+    }
+
+    @Test
+    fun otherRequestsAreLeftAlone() {
+        val nodes = FakeNodes()
+        val accel = accel(nodes)
+        assertFalse(accel.handles("$dir/1000.m4s"))
+        accel.onPlaylist(playlistUrl, playlist(1000, 1001))
+        assertFalse(accel.handles("https://cn-hk-eq-01-01.bilivideo.com/live-bvc/999/other/1000.m4s"))
+        assertFalse(accel.handles(playlistUrl))
+        assertNull(accel.fetch("https://cn-hk-eq-01-01.bilivideo.com/live-bvc/999/other/1000.m4s"))
+        accel.close()
+        assertFalse(accel.handles("$dir/1000.m4s"))
+    }
+
+    @Test
+    fun knownNodesStandInWhenThereAreNoCustomOnes() {
+        val accel = accel(FakeNodes(), extra = emptyList())
+        accel.onPlaylist(playlistUrl, playlist(1000, 1001))
+        assertEquals(1 + TvLiveRules.KNOWN_FMP4_HOSTS.size, accel.hosts().size)
+    }
+}

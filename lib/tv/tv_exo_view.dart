@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
+import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -86,26 +87,58 @@ class TvExoView extends StatelessWidget {
     );
   }
 
+  /// Whether `<physical-tv>`'s picture logic calls a [video] of this size
+  /// wide. It reads the decoded size, and on 图像比例 自动 draws a source it
+  /// doesn't call wide as 4:3 (`CalcDisplayRatio … bIsWideRatio = 0`): 16:9
+  /// is wide, 9:16 isn't (`M17.12`). The line between them is assumed at
+  /// 4:3 until it's measured on the TV with 4:3 and 3:2 sources (`M19.1`).
+  @visibleForTesting
+  static bool tvCallsWide(Size video) => video.width * 3 > video.height * 4;
+
+  /// Where the layer goes for a [hole] (`M19.1`, the user's option A). On
+  /// 图像比例 自动 the TV draws a source it doesn't call wide in the middle
+  /// 3/4 of the layer's width (`output region x:1250 w:7500`), so with
+  /// [widen] such a layer is made 4/3 as wide as the hole, centred on it,
+  /// and that middle is the hole again. Otherwise the layer is the hole.
+  @visibleForTesting
+  static Rect layerRect(Rect hole, Size? video, {required bool widen}) {
+    if (!widen || video == null || video.isEmpty || tvCallsWide(video)) {
+      return hole;
+    }
+    return Rect.fromCenter(
+      center: hole.center,
+      width: hole.width * 4 / 3,
+      height: hole.height,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final widen = TvExoSettings.widenNonWide;
     return ColoredBox(
       color: fill,
       child: LayoutBuilder(
         builder: (context, constraints) => ListenableBuilder(
-          listenable: Listenable.merge([player.videoSize, player.failed]),
-          builder: (context, child) {
+          listenable: player.viewState,
+          builder: (context, _) {
+            final video = player.videoSize.value;
             final failed = player.failed.value;
             return Stack(
               children: [
                 Positioned.fromRect(
                   rect: fitRect(
                     box: constraints.biggest,
-                    video: player.videoSize.value,
+                    video: video,
                     fit: videoFit,
                     alignment: alignment,
                   ),
-                  child: child!,
+                  // Rebuilt with the video's size, which places the layer.
+                  child: _VideoHole(
+                    pixelRatio: pixelRatio,
+                    video: video,
+                    widen: widen,
+                  ),
                 ),
                 if (failed != null)
                   Positioned.fill(
@@ -117,7 +150,6 @@ class TvExoView extends StatelessWidget {
               ],
             );
           },
-          child: _VideoHole(pixelRatio: pixelRatio),
         ),
       ),
     );
@@ -166,11 +198,22 @@ class _FailureScreen extends StatelessWidget {
 }
 
 /// A hole in Flutter's frame, with its place on screen, in physical pixels,
-/// sent to the `SurfaceView` under Flutter's view.
+/// sent to the `SurfaceView` under Flutter's view (made wider for a source
+/// the TV doesn't call wide, see [TvExoView.layerRect]).
 class _VideoHole extends StatefulWidget {
-  const _VideoHole({required this.pixelRatio});
+  const _VideoHole({
+    required this.pixelRatio,
+    required this.video,
+    required this.widen,
+  });
 
   final double pixelRatio;
+
+  /// The video's size as shown, `null` before it's known.
+  final Size? video;
+
+  /// [TvExoSettings.widenNonWide], read once per build of the view.
+  final bool widen;
 
   @override
   State<_VideoHole> createState() => _VideoHoleState();
@@ -235,13 +278,34 @@ class _VideoHoleState extends State<_VideoHole> {
     }
   }
 
+  bool _sendQueued = false;
+
+  /// Sends the layer's rect once this frame is done: after each paint of the
+  /// hole, which follows each layout that moves or sizes it, and after each
+  /// build. The review's `N4`: a hole the view moved for a new video size
+  /// only sent its rect at the next 500 ms tick.
+  void _queueSend() {
+    if (_sendQueued) return;
+    _sendQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _sendQueued = false;
+      _send();
+    });
+  }
+
   void _send() {
     if (!mounted || !identical(_holes.lastOrNull, this)) return;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) return;
     final origin = box.localToGlobal(Offset.zero) * widget.pixelRatio;
-    final rect = origin & (box.size * widget.pixelRatio);
-    if (rect == _sent || rect.isEmpty) return;
+    final hole = origin & (box.size * widget.pixelRatio);
+    if (hole.isEmpty) return;
+    final rect = TvExoView.layerRect(
+      hole,
+      widget.video,
+      widen: widget.widen,
+    );
+    if (rect == _sent) return;
     _sent = rect;
     unawaited(
       _call('layerRect', <String, int>{
@@ -255,19 +319,48 @@ class _VideoHoleState extends State<_VideoHole> {
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _send());
-    return const CustomPaint(painter: _HolePainter(), size: Size.infinite);
+    _queueSend();
+    return _HoleBox(onPainted: _queueSend);
   }
 }
 
-class _HolePainter extends CustomPainter {
-  const _HolePainter();
+/// The hole itself, which tells its state each time it's painted.
+class _HoleBox extends LeafRenderObjectWidget {
+  const _HoleBox({required this.onPainted});
+
+  final VoidCallback onPainted;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..blendMode = BlendMode.clear);
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHole(onPainted);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderHole renderObject) {
+    renderObject.onPainted = onPainted;
   }
+}
+
+class _RenderHole extends RenderBox {
+  _RenderHole(this.onPainted);
+
+  VoidCallback onPainted;
 
   @override
-  bool shouldRepaint(_HolePainter oldDelegate) => false;
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  // As the `CustomPaint` it replaces.
+  @override
+  bool hitTestSelf(Offset position) => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    context.canvas.drawRect(
+      offset & size,
+      Paint()..blendMode = BlendMode.clear,
+    );
+    onPainted();
+  }
 }

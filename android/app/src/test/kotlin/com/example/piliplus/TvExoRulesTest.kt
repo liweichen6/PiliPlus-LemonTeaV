@@ -152,6 +152,23 @@ class TvExoRulesTest {
     }
 
     @Test
+    fun aDecoderNameLastsUntilItsOwnRelease() {
+        // R39, V22 (M19.14): a reopen that keeps the codec names none.
+        val eac3 = "c2.dolby.eac3.decoder"
+        assertEquals(eac3, TvExoRules.afterRelease(eac3, "c2.android.aac.decoder"))
+        assertNull(TvExoRules.afterRelease(eac3, eac3))
+        assertNull(TvExoRules.afterRelease(null, eac3))
+    }
+
+    @Test
+    fun theMeasuredFrameRateIsTheVideosAtAnySpeed() {
+        // V20 (M19.14): 120 frames in 2 s at 2× is a 30 fps video.
+        assertEquals(30.0, TvExoRules.contentFps(120, 2000, 2f), 1e-9)
+        assertEquals(60.0, TvExoRules.contentFps(120, 2000, 1f), 1e-9)
+        assertEquals(24.0, TvExoRules.contentFps(36, 3000, 0.5f), 1e-9)
+    }
+
+    @Test
     fun errorKindsAndWhichAreRetried() {
         // PlaybackException's codes.
         val cases = mapOf(

@@ -35,6 +35,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart' show buildDmChart;
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
+import 'package:PiliPlus/tv/tv_exo_live_source.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
@@ -200,6 +201,22 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   bool _longPressSpeedActive = false;
   ({bool forward, String text})? _seekPreview;
   Duration? _virtualSeekTarget;
+
+  /// The media [_virtualSeekTarget] is a place in. A held Right that reaches
+  /// the end starts the next episode (播放顺序), and the old episode's end
+  /// then seeked the new one to its end too, skipping it (`M19.16`, lead 1).
+  Object? _virtualSeekSource;
+
+  /// Upstream's `late dataSource`: a new one for each open, so a new
+  /// episode or quality. `null` before the first.
+  Object? get _currentSource {
+    try {
+      return _pl.dataSource;
+    } catch (_) {
+      return null;
+    }
+  }
+
   int _consecutiveSeekSteps = 0;
   DateTime? _lastSeekKeyTime;
   bool? _lastSeekForward;
@@ -317,6 +334,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   late final TvExoHudHooks _exoHooks = TvExoHudHooks(
     lowerQuality: _lowerQuality,
     refetch: _refetchLink,
+    linkDeadline: _linkDeadline,
   );
 
   @override
@@ -599,7 +617,11 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     final totalDuration = state.duration.inSeconds > 0
         ? state.duration
         : Duration(seconds: _pl.duration.value);
-    final startPos = _virtualSeekTarget ?? state.position;
+    final startPos =
+        (identical(_virtualSeekSource, _currentSource)
+            ? _virtualSeekTarget
+            : null) ??
+        state.position;
     // With no length known yet (a video still opening), only 0 bounds it:
     // the player keeps a seek past the end for when it knows (`F7`).
     final int endMs = totalDuration.inMilliseconds;
@@ -609,6 +631,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         : math.max(0, rawMs);
     final target = Duration(milliseconds: targetMs);
     _virtualSeekTarget = target;
+    _virtualSeekSource = _currentSource;
 
     // Not upstream's `onForwardBackward`: it clamps to the player's length,
     // which a new media resets to 0, so a seek while a video opened went to

@@ -183,16 +183,21 @@ enum TvHudActionId {
     Icons.av_timer_outlined,
     scope: TvHudScope.video,
   ),
+  // mpv's: never shown on ExoPlayer, which plays everything on TV, so the
+  // button editor doesn't offer them, and a saved pin is dropped (M19.5,
+  // N15).
   superResolution(
     TvHudMenuGroup.pictureAndSound,
     '超分辨率',
     Icons.auto_awesome_rounded,
+    pinnable: false,
     scope: TvHudScope.video,
   ),
   playerVolume(
     TvHudMenuGroup.pictureAndSound,
     '播放器音量',
     Icons.volume_up_rounded,
+    pinnable: false,
   ),
 
   /// 音量均衡 on ExoPlayer (M17.10, the user, 2026-11-16): the setting's TV
@@ -668,6 +673,10 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
 
   /// The routes of the current live room, one row per CDN host, grouped
   /// under `协议 · 格式` headers; `null` before the room has loaded.
+  ///
+  /// On ExoPlayer, FLV with HEVC is left out: `initLiveUrl` plays it as HLS
+  /// fMP4 with HEVC, whose hosts are listed under their own header, and an
+  /// FLV host's index would pick another HLS host (`N2`, M19.13).
   List<({String header, List<_TvLiveRoute> routes})>? _liveRoutes(
     LiveRoomController liveCtr,
   ) {
@@ -682,30 +691,31 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       for (final (int fi, live_format.Format format) in stream.format.indexed) {
         final List<_TvLiveRoute> routes = [
           for (final (int ci, CodecItem codec) in format.codec.indexed)
-            for (final (int ui, UrlInfo url) in codec.urlInfo.indexed)
-              _TvLiveRoute(
-                streamIndex: si,
-                formatIndex: fi,
-                codecIndex: ci,
-                urlIndex: ui,
-                label: _onExo
-                    ? TvExoHudText.routeLabel(
-                        formatName: format.formatName,
-                        codecName: codec.codecName,
-                        quality: codec.currentQn.desc,
-                        host: _hostOf(url.host),
-                      )
-                    : '${codec.codecName ?? ci} (${codec.currentQn.desc}) · '
-                          '${_hostOf(url.host)}',
-                current:
-                    si == liveCtr.streamIndex &&
-                    fi == liveCtr.formatIndex &&
-                    ci == liveCtr.codecIndex &&
-                    ui == liveCtr.liveUrlIndex,
-                protocolName: stream.protocolName,
-                formatName: format.formatName,
-                codecName: codec.codecName,
-              ),
+            if (!_onExo ||
+                !TvExoLiveSource.unreadable(format.formatName, codec.codecName))
+              for (final (int ui, UrlInfo url) in codec.urlInfo.indexed)
+                _TvLiveRoute(
+                  streamIndex: si,
+                  formatIndex: fi,
+                  codecIndex: ci,
+                  urlIndex: ui,
+                  label: _onExo
+                      ? TvExoHudText.routeLabel(
+                          codecName: codec.codecName,
+                          quality: codec.currentQn.desc,
+                          host: _hostOf(url.host),
+                        )
+                      : '${codec.codecName ?? ci} (${codec.currentQn.desc}) · '
+                            '${_hostOf(url.host)}',
+                  current:
+                      si == liveCtr.streamIndex &&
+                      fi == liveCtr.formatIndex &&
+                      ci == liveCtr.codecIndex &&
+                      ui == liveCtr.liveUrlIndex,
+                  protocolName: stream.protocolName,
+                  formatName: format.formatName,
+                  codecName: codec.codecName,
+                ),
         ];
         if (routes.isEmpty) continue;
         groups.add((
@@ -1092,7 +1102,10 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
                 Navigator.of(dialogContext).pop();
                 if (widget.introController
                     case final PgcIntroController pgcCtr) {
-                  pgcCtr.onChangeEpisode(ep.item);
+                  // The list holds the main episodes, so a pick from a PV
+                  // or 花絮 goes back to them, as upstream's 选集 does
+                  // (`M19.16`, lead 3).
+                  pgcCtr.onChangeEpisode(ep.item, episodeType: .episode);
                 } else if (widget.introController
                     case final UgcIntroController ugcCtr) {
                   ugcCtr.onChangeEpisode(ep.item);
