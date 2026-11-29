@@ -8,6 +8,7 @@
 // in upstream's files), the TV defaults and descriptions, the quality list,
 // the refusal reasons and fail-closed creation; this file doesn't repeat
 // them.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -41,6 +42,7 @@ class _Bridge {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, (call) async {
           calls.add(call);
+          await hold?.call(call);
           if (call.method == 'open' && failOpen) {
             throw PlatformException(code: 'exo', message: 'no surface');
           }
@@ -54,6 +56,9 @@ class _Bridge {
 
   bool failOpen;
   final List<MethodCall> calls = [];
+
+  /// Awaited before each call is answered: a slow round trip.
+  Future<void> Function(MethodCall call)? hold;
 
   List<String> get methods => [for (final c in calls) c.method];
 
@@ -752,7 +757,7 @@ void main() {
       expect(bridge.lastOpen['tryAnyway'], isTrue);
       expect(TvExoPlayer.tryAnywayNext, isFalse);
       await bridge.error('network', recoverable: true, status: 404);
-      expect(player.failed.value, '仍要尝试失败：视频链接打开失败（HTTP 404），已重试 3 次');
+      expect(player.failed.value, '仍要尝试失败：视频链接打开失败（HTTP 404），已停止播放');
       await tester.pump(const Duration(seconds: 30));
       expect(bridge.opens, hasLength(1));
       // The retry from the failure screen isn't a 仍要尝试.
@@ -853,7 +858,8 @@ void main() {
       await player.open(const Media(_videoUrl));
       await bridge.error('http', recoverable: true, status: 403);
       await tester.pump();
-      expect(player.failed.value, '视频链接打开失败（HTTP 403），已重试 3 次');
+      // No retry ran before the fresh link (`N6`, M19.8).
+      expect(player.failed.value, '视频链接打开失败（HTTP 403），已停止播放');
       expect(player.state.buffering, isFalse);
       await player.dispose();
     });
@@ -917,6 +923,236 @@ void main() {
       expect(fetched, 0);
       expect(bridge.opens.last['video'], 'https://cdn/next.m4s');
       await player.dispose();
+    });
+
+    group('M19.9', () {
+      /// Upstream's re-query as the hooks see it: `playerInit` reads the
+      /// play intent ([TvExoPlayer.refetchAutoplay], else upstream's
+      /// `_autoPlay`, true once a video has played) and opens [media] with it.
+      Future<void> reopen(TvExoPlayer player, Media media) => player.open(
+        media,
+        play: TvExoPlayer.refetchAutoplay(player) ?? true,
+      );
+
+      testWidgets('a paused video\'s fresh link opens paused, and a playing '
+          'one\'s plays (F4)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        final seen = <bool?>[];
+        hooks(() async {
+          seen.add(TvExoPlayer.refetchAutoplay(player));
+          await reopen(player, fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready, play: false);
+        expect(TvExoPlayer.refetchAutoplay(player), isNull);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(seen, [false]);
+        expect(bridge.lastOpen['video'], fresh.uri);
+        expect(bridge.lastOpen['play'], isFalse);
+        expect(player.state.playing, isFalse);
+        expect(TvExoPlayer.refetchAutoplay(player), isNull);
+
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(seen, [false, true]);
+        expect(bridge.lastOpen['play'], isTrue);
+        await player.dispose();
+      });
+
+      testWidgets('Home or a pause during the fetch keeps the reopen paused, '
+          'and Play makes it play (F4)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        var gate = Completer<void>();
+        hooks(() async {
+          await gate.future;
+          await reopen(player, fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(TvExoPlayer.refetchAutoplay(player), isTrue);
+        // Home pauses (M17.2).
+        await player.pause();
+        expect(TvExoPlayer.refetchAutoplay(player), isFalse);
+        gate.complete();
+        await tester.pump();
+        expect(bridge.lastOpen['play'], isFalse);
+
+        gate = Completer<void>();
+        await bridge.state(_ready, play: false);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        await player.play();
+        expect(TvExoPlayer.refetchAutoplay(player), isTrue);
+        gate.complete();
+        await tester.pump();
+        expect(bridge.lastOpen['play'], isTrue);
+        await player.dispose();
+      });
+
+      testWidgets('Select on the failure screen fetches a link that plays, '
+          'even after a pause (F4)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        var fetch = false;
+        hooks(() async {
+          if (!fetch) throw Exception('no network');
+          await reopen(player, fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready, play: false);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(player.failed.value, isNotNull);
+        fetch = true;
+        await player.play();
+        await tester.pump();
+        expect(bridge.lastOpen['video'], fresh.uri);
+        expect(bridge.lastOpen['play'], isTrue);
+        expect(player.state.playing, isTrue);
+        await player.dispose();
+      });
+
+      testWidgets('下集 during the fetch: the stale query gives way, and the '
+          'new episode plays with a fetch of its own (F8)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        const next = Media('https://upos-sz-mirrorcos.bilivideo.com/ep2.m4s');
+        var cid = 1;
+        var fetched = 0;
+        final stale = <bool>[];
+        hooks(() async {
+          fetched++;
+          // The page's query for cid 1; 下集 (pausing first) moves the page
+          // to cid 2 before the answer comes back.
+          final queried = cid;
+          if (fetched == 1) {
+            await player.pause();
+            cid = 2;
+          }
+          final isStale = TvExoPlayer.isStaleQuery(player, queried, cid);
+          stale.add(isStale);
+          await reopen(player, isStale ? next : fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(stale, [true]);
+        expect(bridge.lastOpen['video'], next.uri);
+        // As upstream's episode change: it plays, the pause before it
+        // notwithstanding.
+        expect(bridge.lastOpen['play'], isTrue);
+        expect(player.failed.value, isNull);
+
+        // The new episode's link may be fetched afresh before it plays.
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(fetched, 2);
+        expect(stale, [true, false]);
+        await player.dispose();
+      });
+
+      test(
+        'a query is stale only on this player and for another cid (F8)',
+        () async {
+          _Bridge();
+          final player = await TvExoPlayer.create(isLive: () => false);
+          expect(TvExoPlayer.isStaleQuery(null, 1, 2), isFalse);
+          expect(TvExoPlayer.isStaleQuery(player, 2, 2), isFalse);
+          expect(TvExoPlayer.isStaleQuery(player, 1, 2), isTrue);
+          await player.dispose();
+        },
+      );
+
+      testWidgets('a fetch whose request fails keeps the page\'s player and '
+          'ends on the failure screen (V21)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        final during = <bool>[];
+        // Upstream's error path, with the hook: the toast, then nothing.
+        hooks(() async => during.add(TvExoPlayer.isRefetching(player)));
+        expect(TvExoPlayer.isRefetching(null), isFalse);
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        expect(TvExoPlayer.isRefetching(player), isFalse);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(during, [true]);
+        expect(TvExoPlayer.isRefetching(player), isFalse);
+        expect(player.failed.value, '视频链接打开失败（HTTP 403），已停止播放');
+        await player.dispose();
+      });
+
+      testWidgets('an error from the fresh link\'s open during the fetch is '
+          'handled, not dropped (V23)', (tester) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        var fatal = true;
+        hooks(() async {
+          await reopen(player, fresh);
+          // Upstream's playerInit goes on after the open; the new link
+          // fails before the page's query returns.
+          if (fatal) {
+            await bridge.error('decoder', code: 'DECODING_FAILED');
+          } else {
+            await bridge.error('network', recoverable: true);
+          }
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(player.failed.value, '解码器出错（DECODING_FAILED），已停止播放');
+
+        fatal = false;
+        await player.open(const Media(_videoUrl));
+        await bridge.state(_ready);
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(player.failed.value, isNull);
+        expect(player.state.buffering, isTrue);
+        final opens = bridge.opens.length;
+        await tester.pump(const Duration(seconds: 10));
+        // The fresh link retried.
+        expect(bridge.opens, hasLength(opens + 1));
+        expect(bridge.lastOpen['video'], fresh.uri);
+        await player.dispose();
+      });
+
+      testWidgets('a fetch spent on one media leaves the next media its own, '
+          'and the fresh link\'s own 403 doesn\'t fetch again (V30)', (
+        tester,
+      ) async {
+        final bridge = _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        var fetched = 0;
+        hooks(() async {
+          fetched++;
+          await reopen(player, fresh);
+        });
+        await player.open(const Media(_videoUrl));
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(fetched, 1);
+        // The fresh link is refused too: retries, no loop of fetches.
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(fetched, 1);
+        expect(player.state.buffering, isTrue);
+
+        // Another quality or video, before anything played.
+        await player.open(const Media('https://cdn/1080p.m4s'));
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump();
+        expect(fetched, 2);
+        await player.dispose();
+      });
     });
 
     test('the newest page\'s hooks apply, and the one below takes over', () {
@@ -1092,9 +1328,331 @@ void main() {
     });
   });
 
+  group('playback state (M19.8)', () {
+    testWidgets('Play after the end restarts the video, and a seek after '
+        'the end stays paused (F12)', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await bridge.state(_ended);
+      expect(player.state.completed, isTrue);
+      expect(player.state.playing, isFalse);
+      // As mpv's keep-open: paused at the end.
+      expect(bridge.methods.last, 'pause');
+
+      var mark = bridge.calls.length;
+      await player.seek(const Duration(seconds: 30));
+      expect(player.state.completed, isFalse);
+      expect(player.state.playing, isFalse);
+      expect(bridge.methods.sublist(mark), ['seek']);
+      await bridge.state(_ready, play: false);
+      expect(player.state.playing, isFalse);
+
+      // The end again, then Play (upstream's toggle).
+      await bridge.state(_ended, play: false);
+      expect(player.state.completed, isTrue);
+      mark = bridge.calls.length;
+      await player.playOrPause();
+      expect(bridge.methods.sublist(mark), ['seek', 'play']);
+      expect(bridge.argsOf('seek'), {'ms': 0});
+      expect(player.state.completed, isFalse);
+      expect(player.state.playing, isTrue);
+      await player.dispose();
+    });
+
+    testWidgets('a live room that ends isn\'t paused or sought (F12)', (
+      tester,
+    ) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => true);
+      await player.open(const Media('https://live/room.m3u8'));
+      await bridge.state(_ready);
+      final mark = bridge.calls.length;
+      await bridge.state(_ended);
+      expect(bridge.methods.sublist(mark), isNot(contains('pause')));
+      await tester.pump(const Duration(seconds: 2));
+      // It reconnects, as before.
+      expect(bridge.methods.sublist(mark), contains('open'));
+      await player.dispose();
+    });
+
+    // Real async, as the other tests of media_kit's streams: they close on
+    // dispose, which a widget test's fake clock never lets finish.
+    test('an open from upstream\'s setDataSource while buffering says so '
+        'again; upstream\'s retry doesn\'t (V17)', () async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      final seen = <bool>[];
+      final sub = player.stream.buffering.listen(seen.add);
+      await player.open(const Media(_videoUrl), play: false);
+      await bridge.state(_ready);
+      await bridge.state(_buffering);
+      await pumpEventQueue();
+      expect(seen, [true, false, true]);
+
+      // A quality change during the stall.
+      seen.clear();
+      await player.open(const Media('https://cdn/720p.m4s'), play: false);
+      await pumpEventQueue();
+      expect(seen, [false, true]);
+      expect(player.state.buffering, isTrue);
+
+      // Upstream's refreshPlayer (play: true) keeps its own flag.
+      seen.clear();
+      await player.open(const Media('https://cdn/720p.m4s'));
+      await pumpEventQueue();
+      expect(seen, isEmpty);
+      await sub.cancel();
+      await player.dispose();
+    });
+
+    testWidgets('the bridge\'s tracks are listed, so 听视频 off re-enables the '
+        'picture instead of reloading (V26)', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      await player.open(const Media(_videoUrl));
+      // media_kit's default: only `auto` and `no`, which upstream reloads on.
+      expect(player.state.tracks.video, hasLength(2));
+      await bridge.send('tracks', {
+        'videoTracks': 1,
+        'videoSelected': true,
+        'audioTracks': 1,
+        'audioSelected': 1,
+      });
+      expect(player.state.tracks.video.map((t) => t.id), ['auto', 'no', '1']);
+      expect(player.state.tracks.audio.map((t) => t.id), ['auto', 'no', '1']);
+      // 听视频 on, then off: the picture comes back on the same open.
+      player.setProperty('file-local-options/vid', 'no');
+      await bridge.send('tracks', {
+        'videoTracks': 1,
+        'videoSelected': false,
+        'audioTracks': 1,
+        'audioSelected': 1,
+      });
+      expect(player.state.tracks.video, hasLength(3));
+      player.setProperty('file-local-options/vid', 'auto');
+      await tester.pump();
+      expect(
+        [
+          for (final c in bridge.calls)
+            if (c.method == 'setVideoEnabled') c.arguments,
+        ],
+        [false, true],
+      );
+      expect(bridge.opens, hasLength(1));
+
+      // An audio-only open (听视频 from the start) lists none, so turning it
+      // off reloads, which fetches the picture.
+      await player.open(const Media('https://cdn/audio.m4a'));
+      expect(player.state.tracks.video, hasLength(2));
+      await bridge.send('tracks', {
+        'videoTracks': 0,
+        'videoSelected': false,
+        'audioTracks': 1,
+        'audioSelected': 1,
+      });
+      expect(player.state.tracks.video, hasLength(2));
+      await player.dispose();
+    });
+
+    testWidgets('a pause during the open\'s round trip opens paused; a newer '
+        'open or a dispose sends none (V6)', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var gate = Completer<void>();
+      bridge.hold = (call) async {
+        if (call.method == 'setNormalization') await gate.future;
+      };
+      final opening = player.open(const Media(_videoUrl));
+      await tester.pump();
+      await player.pause();
+      gate.complete();
+      await opening;
+      expect(bridge.lastOpen['play'], isFalse);
+
+      // A newer open while the first waits: only the newer one is sent.
+      gate = Completer<void>();
+      final first = player.open(const Media('https://cdn/a.m4s'));
+      await tester.pump();
+      bridge.hold = null;
+      await player.open(const Media('https://cdn/b.m4s'));
+      gate.complete();
+      await first;
+      final videos = [for (final o in bridge.opens) o['video']];
+      expect(videos, [_videoUrl, 'https://cdn/b.m4s']);
+      expect(bridge.lastOpen['gen'], isNot(bridge.opens.first['gen']));
+
+      // A dispose while an open waits: no open to the released bridge, and
+      // no failure on the closed streams.
+      gate = Completer<void>();
+      bridge
+        ..hold = (call) async {
+          if (call.method == 'setNormalization') await gate.future;
+        }
+        ..failOpen = true;
+      final last = player.open(const Media('https://cdn/c.m4s'));
+      await tester.pump();
+      await player.dispose();
+      gate.complete();
+      await last;
+      expect(bridge.opens, hasLength(2));
+    });
+
+    testWidgets('Select after an open the bridge refused reopens, and shows '
+        'its own reason, not an earlier media\'s (N10)', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      final h = TvExoHudHooks(
+        lowerQuality: () => null,
+        refetch: () => () async {
+          fetched++;
+        },
+      );
+      TvExoPlayer.addHooks(h);
+      addTearDown(() => TvExoPlayer.removeHooks(h));
+      await player.open(const Media(_videoUrl));
+      await bridge.error('http', recoverable: true, status: 403);
+      await tester.pump();
+      expect(fetched, 1);
+      expect(player.failed.value, '视频链接打开失败（HTTP 403），已停止播放');
+
+      bridge.failOpen = true;
+      await player.open(const Media('https://cdn/next.m4s'));
+      expect(player.failed.value, 'ExoPlayer 启动失败（no surface），已停止播放');
+      bridge.failOpen = false;
+      // Upstream's autoplay, or Select.
+      await player.play();
+      await tester.pump();
+      expect(fetched, 1);
+      expect(player.failed.value, isNull);
+      expect(bridge.lastOpen['video'], 'https://cdn/next.m4s');
+      await player.dispose();
+    });
+
+    testWidgets('a permanent IO error ends at once, with no retry (N6)', (
+      tester,
+    ) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      await player.open(const Media(_videoUrl));
+      // The bridge sends these as `io`, not recoverable.
+      await bridge.error('io', code: 'ERROR_CODE_IO_FILE_NOT_FOUND');
+      expect(
+        player.failed.value,
+        '视频链接打开失败（ERROR_CODE_IO_FILE_NOT_FOUND），已停止播放',
+      );
+      await tester.pump(const Duration(seconds: 30));
+      expect(bridge.opens, hasLength(1));
+      await player.dispose();
+    });
+
+    testWidgets('a video\'s retry after a live room flipped the flag reopens '
+        'it as a video (V31)', (tester) async {
+      final bridge = _Bridge();
+      var live = false;
+      final player = await TvExoPlayer.create(isLive: () => live);
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await bridge.error('network', recoverable: true);
+      // A live room opens over the video page meanwhile.
+      live = true;
+      await tester.pump(const Duration(seconds: 10));
+      expect(bridge.opens, hasLength(2));
+      expect(bridge.lastOpen['live'], isFalse);
+      expect(player.isLive, isFalse);
+      // The next open from a page reads it.
+      await player.open(const Media('https://live/room.m3u8'));
+      expect(bridge.lastOpen['live'], isTrue);
+      await player.dispose();
+    });
+
+    test(
+      'a subtitle download gives up on a body that never ends (N20)',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) {
+          final path = request.uri.path;
+          if (path == '/whole.vtt') {
+            request.response.write('WEBVTT\n');
+            unawaited(request.response.close());
+            return;
+          }
+          if (path == '/missing.vtt') {
+            request.response
+              ..statusCode = HttpStatus.notFound
+              ..write('not here');
+            unawaited(request.response.close());
+            return;
+          }
+          // Headers and the start of a body, then nothing more.
+          request.response
+            ..contentLength = 1 << 20
+            ..write('WEBVTT\n');
+          unawaited(request.response.flush());
+        });
+        final saved = TvExoPlayer.subtitleTimeout;
+        TvExoPlayer.subtitleTimeout = const Duration(milliseconds: 300);
+        addTearDown(() => TvExoPlayer.subtitleTimeout = saved);
+        final base = 'http://${server.address.host}:${server.port}';
+        // A real client: the test binding's answers every request with 400.
+        await HttpOverrides.runWithHttpOverrides(() async {
+          final watch = Stopwatch()..start();
+          expect(await TvExoPlayer.loadSubtitle('$base/stalls.vtt'), isNull);
+          expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+          expect(await TvExoPlayer.loadSubtitle('$base/missing.vtt'), isNull);
+          expect(
+            await TvExoPlayer.loadSubtitle('$base/whole.vtt'),
+            'WEBVTT\n',
+          );
+        }, _RealHttp());
+      },
+    );
+
+    test('the bridge keeps no decoder on a detached surface and gives each '
+        'player its own audio processors (V27, V25)', () {
+      // Media3's renderer and player need Android; the device check is the
+      // record. This keeps the two overrides from going missing.
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      final renderer = kotlin.substring(
+        kotlin.indexOf('private inner class PlaneVideoRenderer('),
+      );
+      expect(
+        renderer.substring(0, renderer.indexOf('override fun supportsFormat')),
+        contains(
+          'override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): '
+          'Boolean = false',
+        ),
+      );
+      final create = kotlin.substring(
+        kotlin.indexOf('private fun create() {'),
+        kotlin.indexOf('val load = TvExoLoadControl()'),
+      );
+      expect(
+        create,
+        contains(
+          'val l = TvExoLoudnessProcessor().also { it.current = '
+          'loudness.current }',
+        ),
+      );
+      expect(
+        create,
+        contains(
+          'val d = TvExoDynamicNormalizer().also { it.current = '
+          'dynamic.current }',
+        ),
+      );
+      expect(create, contains('.setAudioProcessors(arrayOf(l, d))'));
+    });
+  });
+
   group('error wording', () {
-    String text(Map args, {bool live = false, bool exhausted = false}) =>
-        TvExoPlayer.failureText(args, live: live, exhausted: exhausted);
+    String text(Map args, {bool live = false, int? retried}) =>
+        TvExoPlayer.failureText(args, live: live, retried: retried);
 
     test('each kind the bridge sends has its own words', () {
       expect(
@@ -1125,12 +1683,32 @@ void main() {
         'ExoPlayer 播放失败（HTTP 403），已停止播放',
       );
       expect(
-        text({'kind': 'http', 'status': 403}, exhausted: true),
-        '视频链接打开失败（HTTP 403），已重试 ${TvExoPlayer.videoAttempts} 次',
+        text({'kind': 'http', 'status': 403}, retried: 3),
+        '视频链接打开失败（HTTP 403），已重试 3 次',
       );
       expect(
-        text({'kind': 'behindLiveWindow'}, live: true, exhausted: true),
-        '直播连接失败（behindLiveWindow），已重试 ${TvExoPlayer.liveAttempts} 次',
+        text({'kind': 'behindLiveWindow'}, live: true, retried: 5),
+        '直播连接失败（behindLiveWindow），已重试 5 次',
+      );
+      // No retry ran: a 仍要尝试, or a direct 403's fresh link (`N6`, M19.8).
+      expect(
+        text({'kind': 'http', 'status': 403}, retried: 0),
+        '视频链接打开失败（HTTP 403），已停止播放',
+      );
+      expect(
+        text({'kind': 'network'}, live: true, retried: 0),
+        '直播连接失败（network），已停止播放',
+      );
+    });
+
+    test('a permanent IO error says the link failed, with no retry (N6)', () {
+      expect(
+        text({'kind': 'io', 'code': 'ERROR_CODE_IO_FILE_NOT_FOUND'}),
+        '视频链接打开失败（ERROR_CODE_IO_FILE_NOT_FOUND），已停止播放',
+      );
+      expect(
+        text({'kind': 'io', 'status': 416}, live: true),
+        '直播连接失败（HTTP 416），已停止播放',
       );
     });
 
@@ -1816,3 +2394,6 @@ int utf8Length(String s) => const Utf8Encoder().convert(s).length;
 
 /// Any player that isn't ExoPlayer.
 class _NotExo extends Fake implements Player {}
+
+/// Real HTTP for the subtitle test, past the test binding's stand-in client.
+class _RealHttp extends HttpOverrides {}

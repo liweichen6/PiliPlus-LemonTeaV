@@ -52,6 +52,7 @@ import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/heart_beat_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
+import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
@@ -804,7 +805,14 @@ class VideoDetailController extends GetxController
       aid: aid,
       bvid: bvid,
       cid: cid.value,
-      autoplay: autoplay ?? _autoPlay.value,
+      // TV: a fresh play link keeps a paused video paused (docs/tv/PLAN.md,
+      // M19.9). Nothing off TV.
+      autoplay:
+          TvExoPlayer.refetchAutoplay(
+            plPlayerController.videoPlayerController,
+          ) ??
+          autoplay ??
+          _autoPlay.value,
       epid: isUgc ? null : epId,
       seasonId: isUgc ? null : seasonId,
       pgcType: isUgc ? null : pgcType,
@@ -917,6 +925,7 @@ class VideoDetailController extends GetxController
       preferCodecs = isWiFi ? Pref.preferCodecs : Pref.preferCodecsCellular;
     }
 
+    final queriedCid = cid.value;
     final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
 
     if (result case Success(:final response)) {
@@ -930,6 +939,15 @@ class VideoDetailController extends GetxController
         preferQuality: plPlayerController.cacheVideoQa,
         preferCodecs: preferCodecs,
       );
+      // TV: 下集 while a fresh link was fetched plays the new episode, not
+      // the old one's link (docs/tv/PLAN.md, M19.9). Nothing off TV.
+      if (TvExoPlayer.isStaleQuery(
+        plPlayerController.videoPlayerController,
+        queriedCid,
+        cid.value,
+      )) {
+        return _queryVideoUrl(false, autoFullScreenFlag);
+      }
 
       languages.value = data.language?.items;
       currLang.value = data.curLanguage;
@@ -1045,6 +1063,12 @@ class VideoDetailController extends GetxController
       }
       await initPlayerIfNeeded(autoFullScreenFlag);
     } else {
+      // TV: a fresh link that can't be fetched ends on ExoPlayer's failure
+      // screen, in fullscreen (docs/tv/PLAN.md, M19.9). Nothing off TV.
+      if (TvExoPlayer.isRefetching(plPlayerController.videoPlayerController)) {
+        result.toast();
+        return;
+      }
       _autoPlay.value = false;
       videoState.value = false;
       if (plPlayerController.isFullScreen.value) {

@@ -328,6 +328,60 @@ void main() {
         ),
       );
 
+      // The fresh-link path (M19.9): the play intent ahead of upstream's
+      // autoplay, a stale query asked again, and a failed fetch kept on the
+      // player, each an inserted guard in upstream's code.
+      final page = read('lib/pages/video/controller.dart');
+      final playerInit = page.substring(
+        page.indexOf('Future<void> playerInit({'),
+        page.indexOf('bool isQuerying = false;'),
+      );
+      expect(
+        playerInit,
+        contains(
+          '      autoplay:\n'
+          '          TvExoPlayer.refetchAutoplay(\n'
+          '            plPlayerController.videoPlayerController,\n'
+          '          ) ??\n'
+          '          autoplay ??\n'
+          '          _autoPlay.value,\n',
+        ),
+      );
+      final query = page.substring(
+        page.indexOf('Future<void> _queryVideoUrl('),
+        page.indexOf('late final List<PostSegmentModel> postList'),
+      );
+      final asked = query.indexOf(
+        '    final queriedCid = cid.value;\n'
+        '    final result = await _getVideoUrl(VideoQuality.hdrVivid.code);\n',
+      );
+      final stale = query.indexOf(
+        '      if (TvExoPlayer.isStaleQuery(\n'
+        '        plPlayerController.videoPlayerController,\n'
+        '        queriedCid,\n'
+        '        cid.value,\n'
+        '      )) {\n'
+        '        return _queryVideoUrl(false, autoFullScreenFlag);\n'
+        '      }\n',
+      );
+      // After every await of the answer, before anything from it is used.
+      expect(asked, greaterThan(0));
+      expect(stale, greaterThan(query.indexOf('await TvExoQualities.onTv(')));
+      expect(stale, lessThan(query.indexOf('languages.value =')));
+      final failedQuery = query.indexOf(
+        '      if (TvExoPlayer.isRefetching(plPlayerController.videoPlayerController)) {\n'
+        '        result.toast();\n'
+        '        return;\n'
+        '      }\n'
+        '      _autoPlay.value = false;\n'
+        '      videoState.value = false;\n'
+        '      if (plPlayerController.isFullScreen.value) {\n'
+        '        plPlayerController.triggerFullScreen(status: false);\n'
+        '      }\n'
+        '      result.toast();\n',
+      );
+      expect(failedQuery, greaterThan(stale));
+
       // 完整设置 (M17.10): one inserted `if` before each of mpv's entries.
       final header = read('lib/pages/video/widgets/header_control.dart');
       const guard =

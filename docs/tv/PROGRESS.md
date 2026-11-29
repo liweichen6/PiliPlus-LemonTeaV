@@ -158,9 +158,9 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.4` | A Fresh Link Without the 2-Minute Stall | ⏳ Planned (found in `M17.12`'s long pause; `REVIEW.md` `R40`) | `lib/tv/tv_exo_player.dart`, `lib/services/thread_ripper/range_proxy.dart` |
 | **M19: After M17: Fixes Before M18** | — | `M19.5` | mpv-Only Settings on TV | ⏳ Planned (reported 2026-11-19; the review's `N12`, `N15` and `N21` added 2026-11-23) | `lib/pages/setting/models/video_settings.dart`, `play_settings.dart` (播放器设置), the player's settings sheet (`header_control.dart`), `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_actions.dart`, `lib/plugin/pl_player/controller.dart` |
 | **M19: After M17: Fixes Before M18** | — | `M19.6` | The Media Service Hang on ExoPlayer | ⏳ Planned (found 2026-11-19; proposed first in M19; the review's `F6` added 2026-11-23) | `<physical-tv>`, `TvExoPlayer.kt`, `TvBridge.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_capabilities.dart`, `tool/tv_m17/` |
-| **M19: After M17: Fixes Before M18** | — | `M19.7` | Settings Values That Break Playback | 🔄 In Progress 2026-11-28 (from the 2026-11-23 review; in code with tests, the check on `<physical-tv>` next) | `TvExoLoadControl.kt`, `TvExoAudio.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_exo.dart`; `lib/plugin/pl_player/controller.dart` (a hook) |
-| **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
-| **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | ⏳ Planned (from the 2026-11-23 review; with `M19.4`) | `lib/tv/tv_exo_player.dart`, `lib/tv/tv_hud_exo.dart`; `lib/pages/video/controller.dart` (a hook) |
+| **M19: After M17: Fixes Before M18** | — | `M19.7` | Settings Values That Break Playback | 🔄 In Progress 2026-11-28 (from the 2026-11-23 review; checked on `<physical-tv>`; landed by PR 52; the user's listening left) | `TvExoLoadControl.kt`, `TvExoAudio.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_exo.dart`; `lib/plugin/pl_player/controller.dart` (a hook) |
+| **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | ✅ Done 2026-11-29 (from the 2026-11-23 review; checked on `<physical-tv>`) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
+| **M19: After M17: Fixes Before M18** | — | `M19.9` | The Fresh-Link Path | ✅ Done 2026-11-29 (from the 2026-11-23 review; with `M19.4`; checked on `<physical-tv>`) | `lib/tv/tv_exo_player.dart`; `lib/pages/video/controller.dart` (three hooks) |
 | **M19: After M17: Fixes Before M18** | — | `M19.10` | Danmaku and Subtitles Between Position Ticks | ✅ Done 2026-11-28 (from the 2026-11-23 review; first, the user's pick; checked on `<physical-tv>`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart`; `lib/pages/danmaku/view.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | ✅ Done 2026-11-28 (from the 2026-11-23 review; checked on `<physical-tv>`; landed by PR 51) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.12` | Focus Engine and SDK Patches | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_layers.dart`, `lib/scripts/tv_gesture_detector.patch`, both `tv_ink_well.patch` files, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md` |
@@ -3176,3 +3176,90 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Decoder**: `c2.mtk.avc.decoder`, `hwRender:1, gdec:0` on every open, all 1080p. **Health**: `media.player` answered in 0.19 s before and 0.21 s after; up 9 days; no crash, ANR or Flutter error.
   * **Afterwards**: the clean `9c0b052` build installed, force-stopped; 缓冲时长 back to 180 s, checked on screen; Gboard back to 拼音 (the first run had left it on English); adb disconnected. On the Mac, the patches are reverted and the worktree is removed.
 * **Next**: the user listening to 动态压缩 and `dynaudnorm=f=250:g=5:p=0.5` on `<physical-tv>`, which has the build. Then `M19.7` is done.
+
+### [2026-11-29] Milestone M19 (Task `M19.9`): The Fresh-Link Path — Done
+* **Status**: ✅ Done. Every item is in code with tests, the TV checks pass, and the check on `<physical-tv>` passed (below), after the user's "Go" the same evening.
+* **Asked** (2026-11-28): after `M19.7` merged, the user wrote: "I'm not at the TV right now, so if possible get a few tasks fixed together and hold the tests forlater in case they need me." `M19.9` is the review's next after `M19.7`, and `M19.8` follows it.
+* **Files Changed**: `lib/tv/tv_exo_player.dart`; `lib/pages/video/controller.dart` (three hooks); `test/tv_exo_player_test.dart`, `tv_exo_hooks_test.dart`; `docs/tv/PLAN.md`.
+* **A fresh link resumes a paused video** (`F4`):
+  * While a refetch's query runs, the player keeps its play intent (`_refetchPlay`). It starts as the state when the link failed. Select on the failure screen counts as play. Each play or pause after that updates it, Home's pause among them (`M17.2`).
+  * The hook in upstream's `playerInit` puts `TvExoPlayer.refetchAutoplay` ahead of upstream's `autoplay ?? _autoPlay.value`, which is true once a video has played. It is `null` off this player and outside a refetch, so upstream's choice stands there.
+  * `setDataSource` pauses before the reopen and `playIfExists` plays after it, through the same play and pause, so the intent stays as the user left it.
+* **下集 during a refetch plays the old episode** (`F8`):
+  * `_queryVideoUrl` notes the `cid` it asks for. After the answer, the quality supplement (which asks again with the page's `cid`) and the TV's stream filter, the hook asks `TvExoPlayer.isStaleQuery`. If the page moved on, it queries the page's `cid` as the episode change would have (`fromReset: false`, so the new episode's progress and SponsorBlock), still holding `isQuerying`. So a further 下集 is caught the same way.
+  * The refetch under way gives up its play intent, so the new episode plays as upstream's episode change does, its pause before the change notwithstanding. It also gives up its spent fetch, so the new episode may fetch a fresh link of its own.
+  * A failed answer for the old `cid` isn't asked again. During a refetch that ends on the failure screen (`V21`), and Select there fetches the page's `cid`.
+* **A failed fetch leaves fullscreen** (`V21`): the hook in upstream's error path shows only the toast while this player fetches a fresh link (`TvExoPlayer.isRefetching`). `_autoPlay`, `videoState` and fullscreen stay, and `_refetch` ends on the failure screen, as for a fetch that opens nothing (`M17.6` decision 4).
+* **Errors dropped during a refetch** (`V23`): `_onError` no longer returns while `_refetching`. `_refetch` bumps the `gen`, so the failing open's events are already dropped in `_onEvent`, and an error here can only be from the open the refetch made. That open now retries or fails as any open does. `_canRefetch` is false while a refetch runs, so its 403 retries instead of fetching inside the fetch.
+* **`_refetches` for a new media** (`V30`): `open()` resets it for a new media, except the refetch's own open (its link differs too). A fresh link that is refused again ends on the failure screen, not in a loop of fetches.
+* **Not changed**:
+  * `tv_hud_exo.dart`'s `_refetchLink` is as it was. Upstream's `queryVideoUrl` takes no `autoplay`, so the intent goes through the player.
+  * `M19.4` (the 2-minute stall) is still its own task. This shares `_refetch` with it but doesn't change when a refetch starts.
+  * Upstream's other error path, 视频资源不存在 (an answer with no streams), still leaves fullscreen. The review named only the failed request.
+  * A refetch after a direct 403 that ends on the failure screen says 已重试 3 次, though no retry ran. That is `M19.8`'s `N6`, which comes next.
+* **Verification**:
+  * Dart: 8 new tests in `tv_exo_player_test.dart` (`a fresh play link (M17.11 review)` › `M19.9`), and the three hooks' places in `tv_exo_hooks_test.dart`.
+  * The tests drive the page's re-query as the hooks see it: `playerInit` reads `refetchAutoplay` and opens the fresh link with it.
+  * With each fix undone in turn, its tests fail: `V23`'s guard, `V30`'s reset, `F4`'s intent (two tests) and `F8`'s hand-over.
+  * The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 380 tests pass (372 before, plus 8).
+* **On `<physical-tv>`** (2026-11-29, driven from the user's Mac at the user's "Go"):
+  * **Build**: `dc9f9b1` as a `-Pdev` `android-arm` build. Two temporary builds, never committed, added log lines and triggers fired over adb: a synthetic 403, opens that fail, a held or failed answer for the refetch's query. Nobody waited 2 hours for a real expiry: the synthetic 403 takes its place, and it reaches `_onError` as a real one does. `无痕模式` (仅本次) was on.
+  * **Video**: one with 4 parts, 1080P 高码率 AVC. Every decoder start showed `c2.mtk.avc.decoder`, `hwRender:1, gdec:0`, 1920 × 1080. The network was slow (41 load timeouts on the ripper's proxy, up to 49 s to a reopen's first frame).
+
+    | Check | Result | What happened |
+    | :--- | :--- | :--- |
+    | A paused video's fresh link | Pass | Paused on P1 at 0:17. The 403 refetched, `refetchAutoplay` gave `autoplay=false`, and the fresh link opened paused at 17,232 ms. It reached READY still paused, on the same frame. |
+    | Home during a stall's retries | Pass | P2 playing, then failing opens. Home during retry 1 paused it, retries 2 and 3 opened paused, and the refetch opened with `autoplay=false`. Nothing played over the launcher. |
+    | 下集 during a refetch | Pass | The refetch's answer was held 20 s on P1 at 2:39, and 下集 was pressed during the hold. The log showed the query for P1's `cid` as stale, then a query for P2 with `fromReset=false`. P2 played from 0:00 with its own title, length and danmaku. |
+    | A failed refetch | Pass | A 403 at 0:23.7 with the answer forced to fail: fullscreen stayed, with 视频链接打开失败（HTTP 403），已停止播放 (so `M19.8`'s `N6` text). Select fetched again and played at 23.7 s. |
+
+  * **Seen, not changed**:
+    * On return from Home, the video plays again. Upstream's `didChangeAppLifecycleState` (`lib/plugin/pl_player/view/view.dart`) pauses a playing video on the way out and plays it on the way back. A plain Home and back does the same. So the fix keeps the launcher quiet, but the return plays, as for any Home.
+    * After a failed refetch, the danmaku stay frozen over the failure screen.
+  * **Health**: `media.player` answered in 0.29 s before and 0.23 s after; no crash, ANR or Flutter error. Afterwards the clean `dc9f9b1` build was installed, no setting had changed, and on the Mac the SDK patches were reverted and the worktree removed.
+
+### [2026-11-29] Milestone M19 (Task `M19.8`): Playback State on ExoPlayer — Done
+* **Status**: ✅ Done. Every item is in code with tests, the TV checks pass, the bridge builds and its Kotlin tests pass on the user's Mac, and the check on `<physical-tv>` passed (below).
+* **Asked** (2026-11-28): the same request as `M19.9`'s, a few tasks fixed together with the device checks held. `M19.8` is the review's next after `M19.9`.
+* **Files Changed**: `lib/tv/tv_exo_player.dart`; `TvExoPlayer.kt`, `TvExoRules.kt` and `TvExoRulesTest.kt`; `test/tv_exo_player_test.dart`; `docs/tv/PLAN.md`.
+* **Play after the end** (`F12`): mpv pauses at the end of a video (`keep-open`), and media_kit's `play()` seeks to 0 first when it has completed. Media3 keeps `playWhenReady` at the end and ignores it there.
+  * When a video reaches the end while playing, the player now pauses the bridge. A seek after the end stays paused, as on mpv. Before, it played on.
+  * `play()` at the end seeks to 0 first, so Play and upstream's Play/Pause restart the video.
+  * A seek leaves the ended state at once (buffering, as Media3's seek does). So a seek to 0 and then Play (upstream's 循环) seeks once, by the code, and doesn't report the end a second time.
+  * A live room that ends still reconnects; nothing above applies to it.
+* **No spinner for an open that starts while buffering** (`V17`): upstream's `setDataSource` clears `isBuffering` before each open, and media_kit's streams drop repeated values.
+  * So an open with `play: false` (upstream's) while the player buffers now sends "not buffering", then "buffering". The spinner shows, and upstream's own retry check (`isBuffering && buffered == 0`) works again.
+  * The open is paused, so upstream's buffering listener counts no stall for the thread ripper. Upstream's `refreshPlayer` (`play: true`) keeps its flag, so it gets neither.
+* **听视频 off reloads** (`V26`): the bridge's `tracks` event now fills `state.tracks`, with one entry per track after `auto` and `no`, ids only. Upstream's switch sees more than two video entries and turns the picture back on (`setVideoEnabled`) instead of calling `playerInit`. An audio-only open lists no video track, so turning 听视频 off there still reloads, which fetches the picture. A new media starts from media_kit's default until its tracks come.
+* **`_openMedia` races** (`V6`):
+  * The open notes its `gen`. After each round trip (making the bridge, `setNormalization`) it sends nothing if a newer open, a failure or a dispose came meanwhile, or if another player took the bridge.
+  * It sends the play intent as it is then, so a pause during the round trip opens paused.
+  * A failure from a superseded open is dropped, so nothing is added to a disposed player's streams.
+* **A stale `_lastError`** (`N10`): each open clears it. Select after an open the bridge refused now reopens that media, and shows its own reason. Before, an earlier media's recoverable error made it fetch a fresh link and show that media's text.
+* **Permanent IO errors** (`N6`):
+  * Media3's 2005–2008 (file not found, no permission, cleartext not permitted, read position out of range) are now the `io` kind in `TvExoRules.errorKind`. It isn't recoverable, so the failure screen shows at once: 视频链接打开失败（…），已停止播放.
+  * The failure text counts the retries that ran: 已重试 N 次 after N retries, 已停止播放 after none. So a 仍要尝试 and a direct 403's fresh link no longer claim 3 retries. That was the note in `M19.9`'s entry.
+* **Audio processors shared across players** (`V25`): `create` makes new `TvExoLoudnessProcessor` and `TvExoDynamicNormalizer` for each Media3 player, with the current settings. A release that times out leaves the old playback thread with its own processors.
+* **`isLive` at retry time** (`V31`): only `open()`, which upstream calls from the page, reads the global `isLive`. This player's own reopens (a retry, Select, a fresh link's) keep the open's value. So a video's retry after a live room opened over its page reopens it as a video.
+* **`shouldUseDetachedSurface`** (`V27`): `PlaneVideoRenderer` returns false, as it already does for the placeholder surface. So on API 35 and up a lost surface still releases the decoder (`M17.6` decision 3). Checked against Media3 1.11.1's source: the method is `protected` and open, and it is `SDK_INT >= 35 && codecInfo.detachedSurfaceSupported` there.
+* **The subtitle download** (`N20`): the 15 s limit now covers the request, the headers and the body, and the client always closes with `force`. So a body that stalls, or a status that isn't 200, can't hold a connection open.
+* **Verification**:
+  * Dart: 11 new tests in `tv_exo_player_test.dart` (`playback state (M19.8)`), and the failure text tests updated for the retry count and `io`.
+  * With each fix undone in turn, its test fails: the pause at the end, the seek in `play()`, the buffering pair, the track list, the play intent and the `gen` check in `_openMedia`, the cleared error, the open's `isLive`, and the subtitle's timeout (which then waits out the test's 30 s).
+  * The subtitle test runs against a local server through a real `HttpClient`. The test binding answers every request with 400 by itself, which made a first version pass on the old code.
+  * `V25` and `V27` need Android and Media3's player, so a source check in the same group keeps the two overrides in place; the device check is the record.
+  * Kotlin: `TvExoRulesTest`'s error kinds test has 2003 and 2005–2008, and `io` among the kinds that aren't retried. Compiled with kotlinc 2.4.0 against the stand-ins for Media3 kept outside the repository, as for `M19.7`: all 29 pass, and without the `io` line the test fails at 2005. `TvExoPlayer.kt` can't be compiled here (Google's Maven is blocked), so the bridge's build waits for the Mac.
+  * The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 391 tests pass (380 before, plus 11).
+* **On the user's Mac** (2026-11-29): `TvExoPlayer.kt` compiles against the real Media3 1.11.1, with the `shouldUseDetachedSurface` override and the processors made in `create`. `TvExoRulesTest` 14/14 and `TvExoAudioTest` 15/15. The TV runs API 34, so `V27`'s override never applies there; `V25` and `V27` are checked by the build only.
+* **On `<physical-tv>`** (2026-11-29, the same run and builds as `M19.9`'s, on the same 4-part 1080P video):
+
+  | Check | Result | What happened |
+  | :--- | :--- | :--- |
+  | Play after the end | Pass | P2 ended under 播完暂停. Play went to 0:00 and played. After another end, a seek through upstream's `seekTo` (which doesn't ask to play) to 2:30 stayed paused. |
+  | A quality change during a stall | Pass | The network stalled every few seconds at the user's 180 s, so 缓冲时长 wasn't touched. A change to 1080P 高清 in a stall opened with `play=false`, and the stream sent "not buffering", then "buffering". Upstream set `isBuffering` and the spinner showed. The change back did the same. The changes went through a trigger, so 默认画质 was never saved. |
+  | 听视频 on, then off | Pass | On: the picture went and the audio played on. Off: the picture came back after a rebuffer of about 12 s on the video track, with no open, no `playerInit` and the same `gen`. The position ran on. Three tracks were listed. |
+  | A failed open's reason | Pass | A network error on P2, then 下集 before its retry. P3's opens were made to fail at the bridge: ExoPlayer 启动失败（java.lang.NullPointerException…）, P3's own text. Upstream's autoplay reopened P3 once (not a refetch), and Select later played it. |
+
+  * **Seen, not changed**: the HUD's Left and Right always play after their seek (`tv_player_hud.dart`, `seekTo(target).whenComplete(_pl.play)`), at the end and mid-video alike. So with the remote, a seek after the end plays on. That's the HUD's choice, not `F12`. Whether a HUD seek should keep a pause is the user's call.
+  * **Slips**: a few keys landed after the HUD hid (Right seeked +10 s about four times, Select toggled once or twice), all in `无痕模式`. 点赞, 投币 and 收藏 in 更多 were passed over, not pressed.
+  * **Health and afterwards**: as in `M19.9`'s entry.
