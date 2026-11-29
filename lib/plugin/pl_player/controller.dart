@@ -815,7 +815,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   late final isAnim = _pgcType == 1 || _pgcType == 4;
   late final Rx<SuperResolutionType> superResolutionType =
-      (isAnim ? Pref.superResolutionType : SuperResolutionType.disable).obs;
+      // TV: no mpv shaders on ExoPlayer, whatever is stored (M19.5, N21).
+      (isAnim && !TvPlatform.isTv
+              ? Pref.superResolutionType
+              : SuperResolutionType.disable)
+          .obs;
   Future<void> setShader([SuperResolutionType? type, NativePlayer? pp]) async {
     if (type == null) {
       type = superResolutionType.value;

@@ -76,6 +76,47 @@ abstract final class TvExoSettings {
         '${heapNote(heapLimit)}';
   }
 
+  // ---- mpv's own settings on TV (M19.5) ----
+
+  /// The entries of 音视频设置 and 播放器设置 that only mpv reads for videos
+  /// and live rooms, which ExoPlayer plays on TV. 最高音量 is upstream's
+  /// desktop entry, never shown on Android.
+  ///
+  /// Kept on TV, since ExoPlayer or the 音频 page reads them: 音频输出设备
+  /// and 播放器音量 (the 音频 page still plays on mpv; ExoPlayer starts at
+  /// 播放器音量, up to 100 %), 提前初始化播放器 (the page's own logic), and
+  /// every entry about qualities, codecs, CDNs, buffers and 音量均衡.
+  @visibleForTesting
+  static const Set<String> mpvOnly = {
+    '开启硬解', // --hwdec on or off
+    '硬解模式', // --hwdec
+    '自动同步', // --autosync
+    '视频同步', // --video-sync
+    '超分辨率', // mpv's shaders
+    '全屏显示截图按钮', // no screenshot of the video plane
+  };
+
+  /// The hook around 音视频设置's and 播放器设置's lists (and so the
+  /// settings search): on TV, [all] without [mpvOnly]; [all] elsewhere.
+  static List<SettingsModel> shown(List<SettingsModel> all) => TvPlatform.isTv
+      ? [
+          for (final m in all)
+            if (!mpvOnly.contains(m.title)) m,
+        ]
+      : all;
+
+  /// 音频输出设备 on TV, where only the 音频 page reads it.
+  static String? get audioOutput => TvPlatform.isTv
+      ? '当前：${Pref.audioOutput}。仅对音频页生效；视频和直播由 ExoPlayer 播放，'
+            '跟随电视的音频输出'
+      : null;
+
+  /// 播放器音量 on TV, where ExoPlayer stops at 100 %.
+  static String? get playerVolume => TvPlatform.isTv
+      ? '当前:「${Pref.playerVolume.toStringAsFixed(0)}%」。视频和直播最高 100%，'
+            '高于 100% 仅对音频页生效'
+      : null;
+
   /// 解码能力 (M17.10): the hook at the top of 音视频设置; nothing off TV.
   static List<SettingsModel> get capabilitiesEntry => TvPlatform.isTv
       ? [

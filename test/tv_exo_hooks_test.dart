@@ -14,6 +14,9 @@ import 'package:PiliPlus/models_new/live/live_room_play_info/codec.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/format.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/stream.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/pages/setting/models/play_settings.dart';
+import 'package:PiliPlus/pages/setting/models/video_settings.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/tv/tv_exo_capabilities.dart';
@@ -384,7 +387,7 @@ void main() {
       expect(
         read('lib/pages/setting/models/video_settings.dart'),
         contains(
-          'List<SettingsModel> get videoSettings => [\n'
+          'List<SettingsModel> get videoSettings => TvExoSettings.shown([\n'
           '  // TV: what this TV can decode and show (docs/tv/PLAN.md, M17.10).\n'
           '  ...TvExoSettings.capabilitiesEntry,\n',
         ),
@@ -503,10 +506,10 @@ void main() {
       );
       expect(failedQuery, greaterThan(stale));
 
-      // 完整设置 (M17.10): one inserted `if` before each of mpv's entries.
+      // 完整设置 (M17.10): one inserted `if` before each of mpv's entries,
+      // on TV whether or not a player exists yet (M19.5, N12).
       final header = read('lib/pages/video/widgets/header_control.dart');
-      const guard =
-          'if (TvExoPlayer.notExo(plPlayerController.videoPlayerController))';
+      const guard = 'if (!TvPlatform.isTv)';
       expect(guard.allMatches(header), hasLength(4));
       for (final next in const [
         'PopupListTile<SuperResolutionType>(',
@@ -542,7 +545,27 @@ void main() {
             'if (TvExoSettings.normalizationSubtitle case final tv?) return tv;',
           ),
           contains('TvExoSettings.normalizationDialog('),
+          // mpv's entries hide on TV (M19.5): the list is wrapped once.
+          contains(
+            'List<SettingsModel> get playSettings => TvExoSettings.shown([\n',
+          ),
+          contains('TvExoSettings.playerVolume ??'),
         ),
+      );
+      expect(
+        settings,
+        allOf(
+          contains(
+            'List<SettingsModel> get videoSettings => TvExoSettings.shown([\n',
+          ),
+          contains('TvExoSettings.audioOutput ??'),
+        ),
+      );
+      // A 超分辨率 imported into the settings never reaches ExoPlayer
+      // (M19.5, N21).
+      expect(
+        read('lib/plugin/pl_player/controller.dart'),
+        contains('(isAnim && !TvPlatform.isTv\n'),
       );
     });
   });
@@ -576,6 +599,90 @@ void main() {
     test('off, the bottom bar until the page reads the screen', () async {
       await GStorage.setting.put(SettingBoxKey.useSideBar, false);
       expect(MainController().useBottomNav, isTrue);
+    });
+  });
+
+  group('mpv\'s settings on TV (M19.5)', () {
+    List<String?> titles(List<SettingsModel> models) => [
+      for (final m in models) m.title,
+    ];
+
+    test('音视频设置 on TV: every entry ExoPlayer or the 音频 page reads, '
+        'and none only mpv reads', () {
+      TvPlatform.setTvModeForTesting(false);
+      final upstream = titles(videoSettings);
+      expect(
+        upstream,
+        containsAll(['开启硬解', '自动同步', '视频同步', '硬解模式']),
+      );
+      expect(TvExoSettings.audioOutput, isNull);
+
+      TvPlatform.setTvModeForTesting(true);
+      expect(titles(videoSettings), [
+        '解码能力',
+        '免登录1080P',
+        'B站定向流量支持',
+        'CDN 设置',
+        '线程撕裂者',
+        '线程撕裂者：剧集加速',
+        '线程撕裂者：海外节点',
+        '线程撕裂者：并发数',
+        '线程撕裂者：自动并发数（推荐）',
+        '线程撕裂者：自定义节点',
+        '直播 CDN 设置',
+        'CDN 测速',
+        '音频不跟随 CDN 设置',
+        '默认画质',
+        '蜂窝网络画质',
+        '默认音质',
+        '蜂窝网络音质',
+        '直播默认画质',
+        '蜂窝网络直播默认画质',
+        '首选解码格式',
+        '蜂窝网络首选解码格式',
+        '音频输出设备',
+        '缓冲大小',
+        '缓冲时长',
+        '直播缓冲大小',
+        '直播缓冲时长',
+      ]);
+      expect(TvExoSettings.audioOutput, contains('仅对音频页生效'));
+    });
+
+    test('播放器设置 on TV: 超分辨率 and the screenshot button go, the rest '
+        'stays in upstream\'s order', () {
+      TvPlatform.setTvModeForTesting(false);
+      final upstream = titles(playSettings);
+      expect(upstream, containsAll(['超分辨率', '全屏显示截图按钮']));
+      expect(TvExoSettings.playerVolume, isNull);
+
+      TvPlatform.setTvModeForTesting(true);
+      final tv = titles(playSettings);
+      expect(tv, [
+        for (final t in upstream)
+          if (t != '超分辨率' && t != '全屏显示截图按钮') t,
+      ]);
+      // Kept, since ExoPlayer or the page reads them.
+      expect(
+        tv,
+        containsAll([
+          '音量均衡',
+          '自动播放',
+          '提前初始化播放器',
+          '播放器音量',
+          '自动启用字幕',
+          '播放顺序',
+        ]),
+      );
+      expect(TvExoSettings.playerVolume, contains('视频和直播最高 100%'));
+    });
+
+    test('the hidden set names entries that exist', () {
+      TvPlatform.setTvModeForTesting(false);
+      final all = {...titles(videoSettings), ...titles(playSettings)};
+      for (final t in TvExoSettings.mpvOnly) {
+        expect(all, contains(t), reason: t);
+      }
     });
   });
 

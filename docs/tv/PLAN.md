@@ -1220,7 +1220,7 @@
     * have the proxy answer a CDN 403 with a 403 before the player's timeout, so the existing 403 path applies.
     **Done when**: on `<physical-tv>`, a video paused past its link's `deadline` (over 2 hours) plays on through a fresh link with the picture still for no more than a few seconds, and a direct link (the ripper off) does too.
 
-  * **Task M19.5 (`⏳ Planned`) — mpv-Only Settings on TV**: reported by the user (2026-11-19). Since M17 every video and live room on TV plays on ExoPlayer, but 音视频设置 and 播放器设置 still offer many settings only mpv reads. Seen so far:
+  * **Task M19.5 (`🔄 In Progress` 2026-11-29; in code, the device check next) — mpv-Only Settings on TV**: reported by the user (2026-11-19). Since M17 every video and live room on TV plays on ExoPlayer, but 音视频设置 and 播放器设置 still offer many settings only mpv reads. Seen so far:
     * 音视频设置 (`lib/pages/setting/models/video_settings.dart`): 自动同步 (`--autosync`), 视频同步 (`--video-sync`), 硬解模式 (`--hwdec`), 开启硬解, 音频输出设备;
     * 播放器设置 (`play_settings.dart`): 超分辨率 (mpv's shaders), 播放器音量 and 最高音量 (mpv's volume, above 100 %), 提前初始化播放器, 全屏显示截图按钮, and the 自定义参数 behind 音量均衡's mpv filters;
     * the player's own settings sheet and the other copies of these entries (for example 播放器设置仅对当前生效).
@@ -1233,6 +1233,11 @@
     2. Hide the rest on TV through `TvExoSettings`, as the HUD already hides mpv's entries (`M17.10`), so off TV nothing changes. A test lists what TV shows.
     3. Note the touch- and phone-only entries (gestures, 画中画, 后台播放, 电池电量) for the user; hiding those too is the user's call.
     **Done when**: on `<physical-tv>`, 音视频设置, 播放器设置 and the player's settings sheet show no mpv-only entry, every remaining entry changes playback on ExoPlayer, and off TV the settings are as before.
+    * **Progress** (2026-11-29; `PROGRESS.md` has the full list):
+      * Hidden on TV through `TvExoSettings.shown`, which wraps both lists (and so the settings search): 开启硬解, 硬解模式, 自动同步, 视频同步, 超分辨率 and 全屏显示截图按钮. 最高音量 is upstream's desktop entry and never shows on Android.
+      * Kept, though the plan listed them: 音频输出设备 and 播放器音量, because upstream's 音频 page (music and audio items) still plays on mpv on TV and reads both, and ExoPlayer starts at 播放器音量 up to 100 %. On TV each says so. 提前初始化播放器 is the page's own logic, which ExoPlayer follows.
+      * `N12`: the sheet tests `TvPlatform.isTv`. `N15`: 超分辨率 and 播放器音量 can't be pinned in the HUD, and a saved pin is dropped. `N21`: on TV a stored 超分辨率 is never applied.
+      * The touch- and phone-only entries, kept for the user's call, are listed in `PROGRESS.md`.
   * **Task M19.6 (`🔄 In Progress` 2026-11-29; step 3, `F6` and the exit lead in code; the reproduction runs last, by the user's decision) — The Media Service Hang on ExoPlayer**: M16's open risk (`M16.3`) came back on the ExoPlayer build (`REVIEW.md` `R41`). On 2026-11-19 the TV's `media.player` service answered in 0.30 s at 14:02 and hung by 15:49 (`health.sh`: timed out after 6 s). While it hangs, no video plays in any app, every new process that asks for the codec list waits forever, and only restarting the TV clears it. The app shows it first as 解码能力 freezing: its `capabilities` call builds Android's `MediaCodecList` on the main thread, which waits in `BpMediaPlayerService::getCodecList` until the ANR kills the app (two ANRs at 15:49 and 15:51, traces from `adb bugreport`). What's known:
     * At 14:34 the TV went to sleep and killed `PiliPlus TV dev` with signal 9 (cached, 441 MB). That process was the soak's ExoPlayer, and a paused player keeps its decoders. The TV slept until 15:43; the release app opened no player before the freezes.
     * M16's hang also began right after a process holding hardware decoders was killed (a force-stop between two 4K AV1 runs), with launcher preview decoders left on abandoned surfaces.

@@ -183,16 +183,21 @@ enum TvHudActionId {
     Icons.av_timer_outlined,
     scope: TvHudScope.video,
   ),
+  // mpv's: never shown on ExoPlayer, which plays everything on TV, so the
+  // button editor doesn't offer them, and a saved pin is dropped (M19.5,
+  // N15).
   superResolution(
     TvHudMenuGroup.pictureAndSound,
     '超分辨率',
     Icons.auto_awesome_rounded,
+    pinnable: false,
     scope: TvHudScope.video,
   ),
   playerVolume(
     TvHudMenuGroup.pictureAndSound,
     '播放器音量',
     Icons.volume_up_rounded,
+    pinnable: false,
   ),
 
   /// 音量均衡 on ExoPlayer (M17.10, the user, 2026-11-16): the setting's TV

@@ -156,7 +156,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.2` | Live Acceleration (BTR's Live Module) and the Upstream Question | ⏳ Planned (found in `M17.12`; starts with a discussion) | `lib/services/thread_ripper/` or the bridge; the sync workflow |
 | **M19: After M17: Fixes Before M18** | — | `M19.3` | Chinese Text Input in Search | ⏳ Planned (reported 2026-11-18; the review's `F1` and `N19` added 2026-11-23) | `TvBridge.kt`, `lib/tv/tv_platform.dart`, `lib/tv/tv_navigation.dart` |
 | **M19: After M17: Fixes Before M18** | — | `M19.4` | A Fresh Link Without the 2-Minute Stall | ⏳ Planned (found in `M17.12`'s long pause; `REVIEW.md` `R40`) | `lib/tv/tv_exo_player.dart`, `lib/services/thread_ripper/range_proxy.dart` |
-| **M19: After M17: Fixes Before M18** | — | `M19.5` | mpv-Only Settings on TV | ⏳ Planned (reported 2026-11-19; the review's `N12`, `N15` and `N21` added 2026-11-23) | `lib/pages/setting/models/video_settings.dart`, `play_settings.dart` (播放器设置), the player's settings sheet (`header_control.dart`), `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_actions.dart`, `lib/plugin/pl_player/controller.dart` |
+| **M19: After M17: Fixes Before M18** | — | `M19.5` | mpv-Only Settings on TV | 🔄 In Progress 2026-11-29 (reported 2026-11-19; the review's `N12`, `N15` and `N21` added 2026-11-23; in code with tests, the device check next) | `lib/pages/setting/models/video_settings.dart`, `play_settings.dart` (播放器设置), the player's settings sheet (`header_control.dart`), `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_actions.dart`, `lib/plugin/pl_player/controller.dart` |
 | **M19: After M17: Fixes Before M18** | — | `M19.6` | The Media Service Hang on ExoPlayer | 🔄 In Progress 2026-11-29 (found 2026-11-19; the review's `F6` added 2026-11-23; decoder queries off the main thread, `F6` and the exit lead in code; the reproduction runs last on `<physical-tv>`, by the user's decision) | `<physical-tv>`, `TvExoPlayer.kt`, `TvBridge.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_capabilities.dart`, `tool/tv_m17/` |
 | **M19: After M17: Fixes Before M18** | — | `M19.7` | Settings Values That Break Playback | 🔄 In Progress 2026-11-28 (from the 2026-11-23 review; checked on `<physical-tv>`; landed by PR 52; the user's listening left) | `TvExoLoadControl.kt`, `TvExoAudio.kt`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_exo.dart`; `lib/plugin/pl_player/controller.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.8` | Playback State on ExoPlayer | ✅ Done 2026-11-29 (from the 2026-11-23 review; checked on `<physical-tv>`) | `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt`, `TvExoRules.kt` |
@@ -3432,4 +3432,23 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * 不保留活动 on, then Home and back during a paused video: the picture comes back, and Play plays. Then 不保留活动 off again.
   * 退出应用 during a paused video: the logs show `released` before the process ends.
   * The reproduction, last (the user's decision).
+
+### [2026-11-29] Milestone M19 (Task `M19.5`): mpv-Only Settings on TV — In Progress
+* **Status**: 🔄 In Progress. In code with tests, and the TV checks pass. The check on `<physical-tv>` is next.
+* **Asked** (2026-11-29): "Continue the rest of M19"; `M19.5` follows `M19.6`.
+* **Files Changed**: `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_hud_actions.dart`; upstream hooks in `lib/pages/setting/models/video_settings.dart` and `play_settings.dart` (each list wrapped once, plus one description), `lib/pages/video/widgets/header_control.dart` (the four guards) and `lib/plugin/pl_player/controller.dart` (one condition); `test/tv_exo_hooks_test.dart`, `tv_player_hud_test.dart`; `docs/tv/PLAN.md`.
+* **Step 1, what ExoPlayer reads** (every entry of 音视频设置 and 播放器设置, by the keys `lib/` reads on TV):
+  * Only mpv reads, for videos and live rooms: 开启硬解 and 硬解模式 (`--hwdec`; also the `webp` export, a touch-only path), 自动同步 (`--autosync`), 视频同步 (`--video-sync`), 超分辨率 (mpv's shaders), 全屏显示截图按钮 (upstream's full-screen bar, which the HUD replaces; ExoPlayer has no screenshot of the video plane). 最高音量 is upstream's desktop entry (`else` of `PlatformUtils.isMobile`), never shown on Android.
+  * Read on TV, so kept: 音频输出设备 (`--ao` of upstream's 音频 page, which still plays music and audio items on mpv), 播放器音量 (ExoPlayer's starting volume up to 100 %, and the 音频 page's above it), 提前初始化播放器 (the video page's own logic), 首选解码格式 and its cellular twin, 默认画质, 默认音质 and their cellular and live twins, the buffer entries, 音量均衡, 自动播放, 自动启用字幕, 播放顺序, CDN and 线程撕裂者 entries, and the page and danmaku entries.
+* **Step 2, hidden on TV**: `TvExoSettings.shown` wraps both lists, so the pages and the settings search drop `TvExoSettings.mpvOnly` on TV and nothing changes off TV. 音频输出设备 and 播放器音量 say on TV what they do there: 仅对音频页生效 and 视频和直播最高 100%.
+* **The sheet** (`N12`): its four guards test `TvPlatform.isTv` instead of `TvExoPlayer.notExo(player)`, which was true before a player existed, so 完整设置 showed 超分辨率 and the flips for a moment.
+* **The HUD's button editor** (`N15`): 超分辨率 and 播放器音量 are no longer pinnable. Neither shows on ExoPlayer, so a pinned one showed nowhere. A saved pin is dropped when the groups are read.
+* **An imported 超分辨率** (`N21`): on TV `superResolutionType` starts disabled whatever is stored, so 番剧 no longer copy mpv's shaders to storage.
+* **Step 3, for the user**: kept on TV, since hiding them is the user's call. Each does nothing with a remote:
+  * Touch gestures: 双击快退/快进, 左右侧滑动调节亮度/音量, 调节系统亮度, 中间滑动进入/退出全屏, 全屏手势反向, 启用双指缩小视频, 启用拖拽字幕调整底部边距, 滑动跳转预览视频缩略图, 滑动快进/快退使用相对时长 and 滑动快进/快退时长, 双击快进/快退时长, 滚轮调节音量 (a mouse).
+  * Phone and tablet: 全屏显示锁定按钮 and 全屏显示电池电量 (upstream's full-screen bar), 竖屏扩大展示, 默认全屏方向, 后台画中画 and 画中画不加载弹幕, 倾斜角度阈值, B站定向流量支持 and the 蜂窝网络 entries (since `N27`, only for a cellular-only TV).
+* **Verification**:
+  * New tests: 音视频设置's full list on TV, 播放器设置 on TV against upstream's order, the hidden set's titles all exist, and the hooks' shape (`tv_exo_hooks_test.dart`); the unpinnable pair and a saved pin dropped (`tv_player_hud_test.dart`, with the pinnable count now 24).
+  * The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 439 tests pass (436 before, plus 3).
+* **Left for `<physical-tv>`**: 音视频设置, 播放器设置 and the player's 完整设置 show none of the six; 音频输出设备 and 播放器音量 show their TV text; the HUD's 编辑按钮 doesn't offer 超分辨率 or 播放器音量.
 

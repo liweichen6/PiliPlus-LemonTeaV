@@ -2850,8 +2850,8 @@ bool _focusInsideRouteOf(String text) {
 }
 
 void _actionTableTests() {
-  test('every entry has a menu group, in menu order; only 编辑按钮 is '
-      'not pinnable', () {
+  test('every entry has a menu group, in menu order; 编辑按钮 and mpv\'s '
+      'two are not pinnable', () {
     final List<int> groups = [
       for (final TvHudActionId id in TvHudActionId.values) id.group.index,
     ];
@@ -2863,9 +2863,27 @@ void _actionTableTests() {
       '画面与声音',
       '其他',
     ]);
+    // 超分辨率 and 播放器音量 never show on ExoPlayer, which plays
+    // everything on TV, so the editor doesn't offer them (M19.5, N15).
+    expect(TvHudActionId.values.where((id) => !id.pinnable), [
+      TvHudActionId.superResolution,
+      TvHudActionId.playerVolume,
+      TvHudActionId.editButtons,
+    ]);
     expect(
-      TvHudActionId.values.where((id) => !id.pinnable),
-      [TvHudActionId.editButtons],
+      TvHudGroups.defaults.unpinned,
+      isNot(
+        anyOf(
+          contains(TvHudActionId.superResolution),
+          contains(TvHudActionId.playerVolume),
+        ),
+      ),
+    );
+    expect(
+      TvHudGroups.fromSaved(
+        topRight: const ['superResolution', 'playerVolume', 'speed'],
+      ).topRight,
+      [TvHudActionId.speed],
     );
   });
 
@@ -3693,12 +3711,12 @@ List<String> _drawn(WidgetTester tester, Key group) {
 void _layoutTests() {
   test('saved lists: unknown, unpinnable and repeated ids are skipped, the '
       'top right keeps its first 17, and an empty list stays empty', () {
-    // The 26 pinnable entries of a video, in menu order, with noise mixed in.
+    // The 24 pinnable entries of a video, in menu order, with noise mixed in.
     final List<String> all = [
       for (final TvHudActionId id in TvHudActionId.values)
         if (id.pinnable && id.scope.allows(live: false)) id.name,
     ];
-    expect(all, hasLength(26));
+    expect(all, hasLength(24));
     final TvHudGroups groups = TvHudGroups.fromSaved(
       topRight: ['gone', 'editButtons', all[0], all[0], ...all.skip(1)],
       bottom: [all[0], all[17], 42, all[23]],
