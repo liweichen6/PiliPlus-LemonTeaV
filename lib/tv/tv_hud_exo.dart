@@ -470,7 +470,12 @@ extension _TvHudExo on _TvHudActionTable {
   /// reopened at the position. `null` in a live room, which the player
   /// reconnects itself, and for a local file.
   Future<void> Function()? _refetchLink() {
-    if (!_isVideo) return null;
+    if (!_isVideo) {
+      // A live room: upstream's 刷新, a fresh link at the same quality and
+      // route, for Select on the failure screen only (`M19.2`, lead 14).
+      final LiveRoomController? liveCtr = _liveRoomCtr;
+      return liveCtr?.queryLiveUrl;
+    }
     final VideoDetailController? ctr = _videoDetailCtr;
     if (ctr == null || ctr.isFileSource) return null;
     return () async {

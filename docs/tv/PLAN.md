@@ -1209,7 +1209,7 @@
     1. Check whether upstream (`lemonteaau/PiliPlus`) has live acceleration.
     2. If not, discuss with the user whether to follow `bggRGjQaUbCoE/PiliPlus` instead of `lemonteaau/PiliPlus` as this fork's upstream.
     3. Then implement MrTangLuyao/Bilibili-thread-ripper's live module in this app ourselves, for ExoPlayer's live rooms (in the ripper's local proxy, or as a Media3 data source).
-    Also, from `M19.16` (lead 14, verified 2026-11-29): Select on a live room's failure screen reopens the same link, which may have expired. Upstream's own retries reuse it too, every 3 s; the TV stops after 5. A fresh link there (upstream's `queryLiveUrl`) would reverse `M17.11`'s "no fetch in a live room", so it waits for this task's live work.
+    Also, from `M19.16` (lead 14, verified 2026-11-29): Select on a live room's failure screen reopens the same link, which may have expired. Upstream's own retries reuse it too, every 3 s; the TV stops after 5. A fresh link there (upstream's `queryLiveUrl`) would reverse `M17.11`'s "no fetch in a live room", so it waits for this task's live work. **Done in code** (2026-11-29): Select on that screen now fetches a fresh link through upstream's 刷新 (`queryLiveUrl`); the room's own reconnects still never fetch.
     **Done when**: the user has decided the upstream question, and room 1703958289 (or one like it) plays its 原画 for 10 minutes on `<physical-tv>` without falling out of its window, or what's left is measured and written down.
     * **Progress** (2026-11-29; `PROGRESS.md` has the details):
       * Step 1: neither `lemonteaau/PiliPlus` nor `bggRGjQaUbCoE/PiliPlus` has live acceleration. Only BTR's web userscript has it (直播加速（实验性）, fMP4 HLS only, off by default since its 2026.10.8.1).

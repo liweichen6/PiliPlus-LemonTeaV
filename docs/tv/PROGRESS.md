@@ -3546,3 +3546,10 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * 1 new test in `tv_exo_player_test.dart` (a live room's open asks for 直播加速 with the 自定义节点; off with either switch off; a video's open doesn't), and the settings tests list the switch on TV only.
   * The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 499 tests pass (498 before, plus 1; the list has held the ripper's 46 since the switch).
 * **Left for `<physical-tv>`**: room 1703958289 (or one like it) on 原画 (1440 × 2560 HEVC, above 1080p, so with the user's go-ahead) for 10 minutes: no `behindLiveWindow`, and the `liveAccel` stats; then 直播加速 off for comparison. And a 1080p HLS fMP4 room on `<vm-tv>` for a first look.
+
+### [2026-11-29] Milestone M19 (Task `M19.2`): A Fresh Link on a Live Room's Failure Screen — In Progress
+* **Status**: 🔄 In Progress (the task). `M19.16`'s lead 14 is in code with a test.
+* **What changed**: Select on a live room's failure screen fetched nothing and reopened the same link, which may have expired; upstream's own retries reuse it too. Now Select fetches a fresh link through upstream's 刷新 (`LiveRoomController.queryLiveUrl`, the same quality and route) and plays it. The room's own reconnects (5, every 4 s) still reuse the link and never fetch, as `M17.11` decided; only the user's Select does. A room that went off air gets upstream's 当前直播间未开播, and the failure screen stays.
+* **Files Changed**: `lib/tv/tv_exo_player.dart`, `lib/tv/tv_hud_exo.dart`; `test/tv_exo_player_test.dart`; `docs/tv/PLAN.md`.
+* **Verification**: 1 new test in `tv_exo_player_test.dart`: after the reconnects spend their budget on the old link, Select fetches once and plays the fresh link; a fetch that opens nothing ends on the failure screen again. The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 500 tests pass (499 before, plus 1).
+* **Left for `<physical-tv>`**: a live room's failure screen (for example the network off for half a minute), then Select: the logs show `refetch the play link` and the room plays.

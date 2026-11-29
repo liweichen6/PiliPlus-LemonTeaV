@@ -1035,6 +1035,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       if (error != null && error['recoverable'] == true) {
         _refetches = 0;
         if (_canRefetch) return _refetch(error);
+        // A live room's link may have expired too, and its reconnects reuse
+        // it: Select fetches a fresh one, as upstream's 刷新 does (`M19.2`,
+        // lead 14). Its own reconnects still never fetch (`M17.11`).
+        if (_live && !_tryingAnyway && hooks?.refetch() != null) {
+          return _refetch(error);
+        }
       }
       // Select on a failed 仍要尝试 reopens it as an ordinary open.
       _tryingAnyway = false;
@@ -1898,7 +1904,8 @@ class TvExoHudHooks {
   final ({String label, VoidCallback run})? Function() lowerQuality;
 
   /// How to fetch a fresh play link and reopen at the position, or `null`
-  /// where the page can't (a live room, which reconnects; a local file).
+  /// where the page can't (a local file). A live room's is used only by
+  /// Select on its failure screen (`M19.2`, lead 14); it reconnects alone.
   final Future<void> Function()? Function() refetch;
 
   /// When the page's play link stops working (its `deadline`, M19.4), or

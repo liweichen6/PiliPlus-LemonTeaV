@@ -1091,6 +1091,44 @@ void main() {
       await player.dispose();
     });
 
+    testWidgets('Select on a live room\'s failure screen fetches a fresh '
+        'link, and one that brings none ends there again (M19.2, lead 14)', (
+      tester,
+    ) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => true);
+      var fetched = 0;
+      var opens = true;
+      hooks(() async {
+        fetched++;
+        if (opens) await player.open(const Media('https://live/room.m3u8?k=2'));
+      });
+      await player.open(const Media('https://live/room.m3u8?k=1'));
+      for (var i = 0; i <= TvExoPlayer.liveAttempts; i++) {
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump(const Duration(seconds: 4));
+      }
+      // Its own reconnects reused the link.
+      expect(fetched, 0);
+      expect(player.failed.value, isNotNull);
+      await player.play();
+      expect(fetched, 1);
+      expect(player.failed.value, isNull);
+      expect(bridge.lastOpen['video'], 'https://live/room.m3u8?k=2');
+      expect(bridge.lastOpen['play'], isTrue);
+
+      // The room went off air: upstream's query opens nothing.
+      opens = false;
+      for (var i = 0; i <= TvExoPlayer.liveAttempts; i++) {
+        await bridge.error('http', recoverable: true, status: 403);
+        await tester.pump(const Duration(seconds: 4));
+      }
+      await player.play();
+      expect(fetched, 2);
+      expect(player.failed.value, isNotNull);
+      await player.dispose();
+    });
+
     group('M19.9', () {
       /// Upstream's re-query as the hooks see it: `playerInit` reads the
       /// play intent ([TvExoPlayer.refetchAutoplay], else upstream's
