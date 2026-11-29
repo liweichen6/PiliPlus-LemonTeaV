@@ -2623,6 +2623,187 @@ void main() {
     });
   });
 
+  group('a link past its deadline (M19.4)', () {
+    final deadline = DateTime.utc(2026, 11, 29, 12);
+    late DateTime now;
+
+    setUp(() {
+      now = deadline.subtract(const Duration(hours: 1));
+      TvExoPlayer.clock = () => now;
+    });
+    tearDown(() => TvExoPlayer.clock = DateTime.now);
+
+    TvExoHudHooks hooks(Future<void> Function() fetch, {bool known = true}) {
+      final h = TvExoHudHooks(
+        lowerQuality: () => null,
+        refetch: () => fetch,
+        linkDeadline: () => known ? deadline : null,
+      );
+      TvExoPlayer.addHooks(h);
+      addTearDown(() => TvExoPlayer.removeHooks(h));
+      return h;
+    }
+
+    const fresh = Media('https://upos-sz-mirrorcos.bilivideo.com/v.m4s?e=2');
+
+    test('a play link\'s deadline is read from its query', () {
+      expect(
+        TvExoPlayer.deadlineOf(
+          'https://upos-sz-mirrorcos.bilivideo.com/v.m4s?e=1&deadline=1764417600&gen=playurlv2',
+        ),
+        DateTime.fromMillisecondsSinceEpoch(1764417600 * 1000),
+      );
+      expect(TvExoPlayer.deadlineOf(_videoUrl), isNull);
+      expect(TvExoPlayer.deadlineOf('https://x/v.m4s?deadline=soon'), isNull);
+      expect(TvExoPlayer.deadlineOf('http://127.0.0.1:8080/3'), isNull);
+      expect(TvExoPlayer.deadlineOf(null), isNull);
+    });
+
+    testWidgets('Play after a pause past the deadline fetches a fresh link '
+        'at once, and it plays', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      hooks(() async {
+        fetched++;
+        // Upstream's reopen, with its `playerInit` hook (`F4`, M19.9).
+        await player.open(
+          fresh,
+          play: TvExoPlayer.refetchAutoplay(player) ?? false,
+        );
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await bridge.send('position', {'pos': 61000, 'buf': 70000, 'dur': 3e6});
+      await player.pause();
+      await bridge.state(_ready, play: false);
+
+      // Ten hours later, the TV woken.
+      now = deadline.add(const Duration(hours: 9));
+      bridge.calls.clear();
+      await player.play();
+      await tester.pump();
+      expect(fetched, 1);
+      expect(bridge.methods, isNot(contains('play')));
+      expect(bridge.lastOpen['video'], fresh.uri);
+      // The reopen plays, as Play asked.
+      expect(bridge.lastOpen['play'], isTrue);
+      expect(player.failed.value, isNull);
+      await player.dispose();
+    });
+
+    testWidgets('Play well before the deadline just plays; within the margin '
+        'it fetches', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      hooks(() async {
+        fetched++;
+        await player.open(fresh);
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      now = deadline.subtract(
+        TvExoPlayer.linkMargin + const Duration(seconds: 1),
+      );
+      await player.play();
+      expect(fetched, 0);
+      expect(bridge.methods.last, 'play');
+
+      await player.pause();
+      now = deadline.subtract(TvExoPlayer.linkMargin);
+      await player.play();
+      await tester.pump();
+      expect(fetched, 1);
+      await player.dispose();
+    });
+
+    testWidgets('a timeout past the deadline fetches at once instead of '
+        'three retries on the dead link', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      hooks(() async {
+        fetched++;
+        await player.open(fresh);
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+
+      // Before the deadline a timeout retries as before.
+      await bridge.error('network', recoverable: true, code: 'IO_TIMEOUT');
+      expect(fetched, 0);
+      await tester.pump(const Duration(seconds: 4));
+      expect(bridge.opens, hasLength(2));
+      await bridge.state(_ready);
+
+      now = deadline.add(const Duration(minutes: 1));
+      await bridge.error('network', recoverable: true, code: 'IO_TIMEOUT');
+      await tester.pump();
+      expect(fetched, 1);
+      expect(bridge.lastOpen['video'], fresh.uri);
+      await player.dispose();
+    });
+
+    testWidgets('a fresh link that can\'t be fetched ends on the failure '
+        'screen, and Select tries again', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      var online = false;
+      hooks(() async {
+        fetched++;
+        if (!online) throw Exception('no network');
+        await player.open(fresh);
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      now = deadline.add(const Duration(hours: 1));
+      await player.play();
+      await tester.pump();
+      expect(fetched, 1);
+      expect(player.failed.value, '视频链接打开失败（链接已过期），已停止播放');
+
+      online = true;
+      await player.play();
+      await tester.pump();
+      expect(fetched, 2);
+      expect(player.failed.value, isNull);
+      expect(bridge.lastOpen['video'], fresh.uri);
+      await player.dispose();
+    });
+
+    testWidgets('no deadline known, or a live room: no early fetch', (
+      tester,
+    ) async {
+      final bridge = _Bridge();
+      var live = false;
+      final player = await TvExoPlayer.create(isLive: () => live);
+      var fetched = 0;
+      hooks(() async => fetched++, known: false);
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      now = deadline.add(const Duration(hours: 5));
+      await player.play();
+      expect(fetched, 0);
+      expect(bridge.methods.last, 'play');
+
+      TvExoPlayer.removeHooks(TvExoPlayer.hooks!);
+      hooks(() async => fetched++);
+      live = true;
+      await player.open(const Media('https://live/room.m3u8'));
+      await bridge.state(_ready);
+      await player.pause();
+      await player.play();
+      expect(fetched, 0);
+      expect(bridge.methods.last, 'play');
+      await player.dispose();
+    });
+  });
+
   group('a hung media service (M19.6)', () {
     void answer(Future<Object?> Function(MethodCall call) handler) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

@@ -529,8 +529,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     if (failed.value != null) return;
     _lastError = args;
     if (args['recoverable'] == true) {
-      // A direct 403 is a link the CDN refuses: the same link won't do.
-      if (args['status'] == 403 && _canRefetch) {
+      // A direct 403 is a link the CDN refuses, and any error past the
+      // link's deadline is the dead link too (through the ripper, a
+      // timeout): the same link won't do (M19.4).
+      if ((args['status'] == 403 || _linkExpiring) && _canRefetch) {
         unawaited(_refetch(args));
         return;
       }
@@ -546,6 +548,43 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       _fail(failureText(args, live: _live));
     }
   }
+
+  /// How long before its `deadline` a play link counts as expired (M19.4):
+  /// Media3 buffers up to 缓冲时长 ahead (180 s by default), and loads past
+  /// the deadline fail.
+  @visibleForTesting
+  static const Duration linkMargin = Duration(minutes: 5);
+
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
+  /// A Bilibili play link's `deadline` (seconds since the epoch), or `null`.
+  static DateTime? deadlineOf(String? url) {
+    final String? value = url == null
+        ? null
+        : Uri.tryParse(url)?.queryParameters['deadline'];
+    final int? seconds = value == null ? null : int.tryParse(value);
+    return seconds == null || seconds <= 0
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+  }
+
+  /// Whether the page's video link is past, or near, its deadline (M19.4).
+  /// Through the thread ripper the dead link reads as timeouts, never the
+  /// CDN's 403, so this is how the player tells.
+  bool get _linkExpiring {
+    if (_live) return false;
+    final DateTime? deadline = hooks?.linkDeadline?.call();
+    return deadline != null && !clock().isBefore(deadline.subtract(linkMargin));
+  }
+
+  /// What the failure screen and Select read when a fresh link for an
+  /// expired one fails.
+  static const Map<String, Object> _expired = {
+    'kind': 'expired',
+    'code': '链接已过期',
+    'recoverable': true,
+  };
 
   /// Whether a fresh play link may be fetched now: a video (a live room
   /// reconnects), not a 仍要尝试, none under way, once until the stream plays
@@ -991,6 +1030,16 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       // Select on a failed 仍要尝试 reopens it as an ordinary open.
       _tryingAnyway = false;
       return _openMedia(current.last, play: true, at: state.position);
+    }
+    // A video paused past its link's deadline (a long pause, the TV asleep)
+    // plays on through a fresh link at once, before the buffer runs out.
+    // Through the ripper the dead link only timed out, and three retries on
+    // it held the picture about 2 minutes (M19.4, `R40`).
+    if (_exoState != _ended && _linkExpiring && _canRefetch) {
+      _log('play: the link is past its deadline');
+      _playWhenReady = true;
+      _lastError = _expired;
+      return _refetch(_expired);
     }
     // media_kit's play restarts a video that has ended, and Media3 ignores
     // playWhenReady at the end (`F12`, M19.8).
@@ -1829,7 +1878,11 @@ class TvExoNormalization {
 
 /// What a page's TV HUD offers the player (`TvExoPlayer.addHooks`).
 class TvExoHudHooks {
-  const TvExoHudHooks({required this.lowerQuality, required this.refetch});
+  const TvExoHudHooks({
+    required this.lowerQuality,
+    required this.refetch,
+    this.linkDeadline,
+  });
 
   /// 降低画质 on the failure screen: the next quality that can play, or
   /// `null`.
@@ -1838,4 +1891,8 @@ class TvExoHudHooks {
   /// How to fetch a fresh play link and reopen at the position, or `null`
   /// where the page can't (a live room, which reconnects; a local file).
   final Future<void> Function()? Function() refetch;
+
+  /// When the page's play link stops working (its `deadline`, M19.4), or
+  /// `null` when it can't tell.
+  final DateTime? Function()? linkDeadline;
 }

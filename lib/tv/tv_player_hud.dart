@@ -334,6 +334,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   late final TvExoHudHooks _exoHooks = TvExoHudHooks(
     lowerQuality: _lowerQuality,
     refetch: _refetchLink,
+    linkDeadline: _linkDeadline,
   );
 
   @override

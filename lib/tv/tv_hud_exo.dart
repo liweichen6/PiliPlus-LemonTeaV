@@ -490,6 +490,20 @@ extension _TvHudExo on _TvHudActionTable {
     };
   }
 
+  /// When the video's play link stops working: the `deadline` of the
+  /// stream the page picked, as the play-URL API gave it (M19.4). `null` in
+  /// a live room, for a local file, or before the page has a stream.
+  DateTime? _linkDeadline() {
+    if (!_isVideo) return null;
+    final VideoDetailController? ctr = _videoDetailCtr;
+    if (ctr == null || ctr.isFileSource) return null;
+    try {
+      return TvExoPlayer.deadlineOf(ctr.firstVideo.baseUrl);
+    } catch (_) {
+      return null; // `firstVideo` isn't set yet.
+    }
+  }
+
   // ---- 降低画质 on the failure screen (M17.10, item 6) ----
 
   /// The next quality below the current one that can play, and how to play
