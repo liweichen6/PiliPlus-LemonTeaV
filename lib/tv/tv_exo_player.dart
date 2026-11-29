@@ -18,6 +18,7 @@ import 'dart:ui' as ui;
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
@@ -887,6 +888,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         'bufferMs': buffer.ms,
         'maxPixels': maxPixels,
         'tryAnyway': _tryingAnyway,
+        // 直播加速 (`M19.2`); the bridge takes it for HLS fMP4 only.
+        if (_live) ...TvExoSettings.liveAccelArgs(),
       });
     } on PlatformException catch (e) {
       // Fail closed: nothing else opens this media.

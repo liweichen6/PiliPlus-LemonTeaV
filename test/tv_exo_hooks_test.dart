@@ -651,6 +651,7 @@ void main() {
         '线程撕裂者：并发数',
         '线程撕裂者：自动并发数（推荐）',
         '线程撕裂者：自定义节点',
+        TvExoSettings.liveAccelTitle,
         '直播 CDN 设置',
         'CDN 测速',
         '音频不跟随 CDN 设置',
@@ -705,6 +706,9 @@ void main() {
       for (final t in TvExoSettings.mpvOnly) {
         expect(all, contains(t), reason: t);
       }
+      // 直播加速 (M19.2) follows an entry that exists, and only on TV.
+      expect(all, contains(TvExoSettings.liveAccelAfter));
+      expect(all, isNot(contains(TvExoSettings.liveAccelTitle)));
     });
   });
 
