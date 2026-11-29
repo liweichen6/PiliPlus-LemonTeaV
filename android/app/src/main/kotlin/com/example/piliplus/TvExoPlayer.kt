@@ -90,8 +90,11 @@ class TvExoPlayer private constructor(
 
     private var player: ExoPlayer? = null
     private var loadControl: TvExoLoadControl? = null
-    private val loudness = TvExoLoudnessProcessor()
-    private val dynamic = TvExoDynamicNormalizer()
+    // Each player gets its own (`create`): a release that times out leaves
+    // the old playback thread running its processors, which would otherwise
+    // be reset under the next player (`V25`, M19.8).
+    private var loudness = TvExoLoudnessProcessor()
+    private var dynamic = TvExoDynamicNormalizer()
 
     private var gen = 0
     private var live = false
@@ -214,6 +217,10 @@ class TvExoPlayer private constructor(
 
     private fun create() {
         release()
+        val l = TvExoLoudnessProcessor().also { it.current = loudness.current }
+        val d = TvExoDynamicNormalizer().also { it.current = dynamic.current }
+        loudness = l
+        dynamic = d
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildVideoRenderers(
                 context: Context,
@@ -245,7 +252,7 @@ class TvExoPlayer private constructor(
             ): AudioSink = DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
-                .setAudioProcessors(arrayOf(loudness, dynamic))
+                .setAudioProcessors(arrayOf(l, d))
                 .build()
         }
             .setEnableDecoderFallback(false)
@@ -1092,6 +1099,11 @@ class TvExoPlayer private constructor(
         builder: MediaCodecVideoRenderer.Builder,
     ) : MediaCodecVideoRenderer(builder) {
         override fun shouldUsePlaceholderSurface(codecInfo: MediaCodecInfo): Boolean = false
+
+        // A lost surface releases the decoder (`M17.6` decision 3). On API 35
+        // and up, Media3 would keep it running on a detached surface instead
+        // (`V27`, M19.8).
+        override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean = false
 
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int {
             val support = super.supportsFormat(mediaCodecSelector, format)

@@ -344,12 +344,35 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       case 'frameRate':
         facts.setMeasuredFps(_positive(args['fps']));
       case 'tracks':
-        if ((args['audioTracks'] ?? 0) > 0 && args['audioSelected'] == 0) {
-          SmartDialog.showToast('此音轨无法在当前音频输出上播放');
-        }
+        _onTracks(args);
       case 'error':
         _onError(args);
     }
+  }
+
+  /// Upstream's 听视频 switch reloads the video unless the player lists a
+  /// real video track beside `auto` and `no`, as mpv's does (`V26`, M19.8),
+  /// so the bridge's tracks are listed. Only their number: nothing on this
+  /// path reads more.
+  void _onTracks(Map args) {
+    final int videos = args['videoTracks'] ?? 0;
+    final int audios = args['audioTracks'] ?? 0;
+    if (audios > 0 && args['audioSelected'] == 0) {
+      SmartDialog.showToast('此音轨无法在当前音频输出上播放');
+    }
+    state.tracks = Tracks(
+      video: [
+        VideoTrack.auto(),
+        VideoTrack.no(),
+        for (var i = 1; i <= videos; i++) VideoTrack('$i', null, null),
+      ],
+      audio: [
+        AudioTrack.auto(),
+        AudioTrack.no(),
+        for (var i = 1; i <= audios; i++) AudioTrack('$i', null, null),
+      ],
+    );
+    tracksController.add(state.tracks);
   }
 
   void _onState(Map args) {
@@ -367,6 +390,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         delay: const Duration(seconds: 1),
       );
       return;
+    } else if (_exoState == _ended && !_live && _playWhenReady) {
+      // mpv pauses at the end of a video, so a seek after it stays paused.
+      // Media3 keeps playWhenReady there and would play on from a seek
+      // (`F12`, M19.8).
+      _playWhenReady = false;
+      unawaited(_invoke('pause'));
     }
     _emitState();
   }
@@ -466,7 +495,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   Future<void> _refetch(Map args) async {
     final fetch = hooks?.refetch();
     if (fetch == null) {
-      _fail(failureText(args, live: _live, exhausted: true));
+      _fail(failureText(args, live: _live, retried: _attempts));
       return;
     }
     _refetches++;
@@ -492,7 +521,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _refetchPlay = null;
     if (disposed) return;
     if (_gen == gen && failed.value == null) {
-      _fail(failureText(args, live: _live, exhausted: true));
+      _fail(failureText(args, live: _live, retried: _attempts));
     } else {
       _emitState();
     }
@@ -512,7 +541,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         unawaited(_refetch(args));
         return;
       }
-      _fail(failureText(args, live: _live, exhausted: true));
+      _fail(failureText(args, live: _live, retried: _attempts));
       return;
     }
     _attempts++;
@@ -560,11 +589,15 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   }
 
   /// The failure screen's text, by the bridge's error kinds.
+  ///
+  /// [retried] is set once the automatic retries and any fresh link are
+  /// spent: how many retries ran, which may be none (a 仍要尝试, a direct
+  /// 403's fresh link; `N6`, M19.8).
   @visibleForTesting
   static String failureText(
     Map args, {
     required bool live,
-    bool exhausted = false,
+    int? retried,
   }) {
     final kind = args['kind'];
     final code = args['code'];
@@ -593,11 +626,19 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       'decoder' => '解码器出错（$detail），已停止播放',
       'audio' => '音频输出出错（$detail），已停止播放',
       'ended' => '直播已断开，重连失败',
-      _ when exhausted && live => '直播连接失败（$detail），已重试 $liveAttempts 次',
-      _ when exhausted => '视频链接打开失败（$detail），已重试 $videoAttempts 次',
+      // A missing file, no permission, plain HTTP refused, a range past the
+      // end: no retry helps (`N6`, M19.8).
+      'io' when live => '直播连接失败（$detail），已停止播放',
+      'io' => '视频链接打开失败（$detail），已停止播放',
+      _ when retried != null && live =>
+        '直播连接失败（$detail），${_retriedText(retried)}',
+      _ when retried != null => '视频链接打开失败（$detail），${_retriedText(retried)}',
       _ => 'ExoPlayer 播放失败（$detail），已停止播放',
     };
   }
+
+  static String _retriedText(int retried) =>
+      retried > 0 ? '已重试 $retried 次' : '已停止播放';
 
   // ---- What PlPlayerController calls ----
 
@@ -634,8 +675,24 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       _emitSubtitle(Duration.zero);
       state.duration = Duration.zero;
       durationController.add(Duration.zero);
+      state.tracks = const Tracks();
+      tracksController.add(state.tracks);
       videoSize.value = null;
       facts.clear();
+    }
+    // Whether it's a live room, from the page that opens it. This player's
+    // own reopens (a retry, Select, a fresh link) keep it: the flag is
+    // global, and a live room over a video page flips it (`V31`, M19.8).
+    _live = _isLive();
+    // Upstream's setDataSource clears its spinner flag before each open
+    // (`play: false`), and media_kit's streams drop repeats. So an open that
+    // goes on buffering (a quality change in a stall, a fresh link's reopen)
+    // says "not buffering" first, or no spinner shows and upstream's own
+    // retry never runs (`V17`, M19.8). Paused, so upstream counts no stall.
+    // Upstream's retry (`play: true`) keeps its flag.
+    if (!play && state.buffering) {
+      state.buffering = false;
+      bufferingController.add(false);
     }
     await _openMedia(media, play: play);
   }
@@ -646,9 +703,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     Duration? at,
   }) async {
     final (video, audio) = splitEdl(media.uri);
-    _live = _isLive();
     _url = video;
     _gen = ++_gens;
+    final gen = _gen;
+    // This open's errors are its own: Select after a failure reads them, not
+    // an earlier media's (`N10`, M19.8).
+    _lastError = null;
     _tryingAnyway = tryAnywayNext && !_live;
     tryAnywayNext = false;
     // Media3 buffers once prepared. The earlier open's events are dropped
@@ -682,22 +742,25 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       'video=${_short(video)} audio=${_short(audio)}',
     );
     if (!_bridgeReady && !await _createBridge()) {
-      _fail('ExoPlayer 启动失败（$_bridgeError），已停止播放');
+      if (_opening(gen)) _fail('ExoPlayer 启动失败（$_bridgeError），已停止播放');
       return;
     }
     try {
+      if (!_opening(gen)) return;
       await channel.invokeMethod<void>(
         'setNormalization',
         normalization.toArgs(),
       );
+      if (!_opening(gen)) return;
       await channel.invokeMethod<void>('open', <String, Object?>{
         'video': video,
         'audio': audio,
         'live': _live,
         'hls': _isHls(video),
         'startMs': start.inMilliseconds,
-        'play': play,
-        'gen': _gen,
+        // A play or pause during the round trips counts (`V6`, M19.8).
+        'play': _playWhenReady,
+        'gen': gen,
         'headers': _headers,
         'bufferBytes': buffer.bytes,
         'bufferMs': buffer.ms,
@@ -706,9 +769,14 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       });
     } on PlatformException catch (e) {
       // Fail closed: nothing else opens this media.
-      _fail('ExoPlayer 启动失败（${e.message}），已停止播放');
+      if (_opening(gen)) _fail('ExoPlayer 启动失败（${e.message}），已停止播放');
     }
   }
+
+  /// Whether the open of [gen] is still this player's to send (`V6`,
+  /// M19.8): no newer open, failure or dispose came during its round trips,
+  /// and no newer player took the bridge.
+  bool _opening(int gen) => !disposed && gen == _gen && identical(_owner, this);
 
   TvExoNormalization _normalization(Media media) => TvExoNormalization.resolve(
     config: Pref.audioNormalization,
@@ -830,6 +898,9 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       }
       return _openMedia(current.last, play: true, at: state.position);
     }
+    // media_kit's play restarts a video that has ended, and Media3 ignores
+    // playWhenReady at the end (`F12`, M19.8).
+    if (_exoState == _ended && !_live) await seek(Duration.zero);
     // Reported at once, as mpv's `pause` property changes at once; the
     // bridge's state event confirms it.
     _playWhenReady = true;
@@ -859,6 +930,11 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       length: state.duration,
       audioMime: facts.audioMime,
     );
+    if (_exoState == _ended) {
+      // Out of the end, as Media3's seek leaves it (`F12`, M19.8).
+      _exoState = _buffering;
+      _emitState();
+    }
     if (state.completed) {
       state.completed = false;
       completedController.add(false);
@@ -1013,6 +1089,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _emitSubtitle(state.position, force: true);
   }
 
+  /// How long a subtitle's download may take, its body included.
+  @visibleForTesting
+  static Duration subtitleTimeout = const Duration(seconds: 15);
+
   @visibleForTesting
   static Future<String?> loadSubtitle(String id) async {
     const memory = 'memory://';
@@ -1023,14 +1103,18 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         final client = HttpClient()
           ..connectionTimeout = const Duration(seconds: 10);
         try {
-          final request = await client.getUrl(Uri.parse(id));
-          final response = await request.close().timeout(
-            const Duration(seconds: 15),
-          );
-          if (response.statusCode != HttpStatus.ok) return null;
-          return await response.transform(utf8.decoder).join();
+          // The whole download within the time, its body too (`N20`,
+          // M19.8).
+          return await () async {
+            final request = await client.getUrl(Uri.parse(id));
+            final response = await request.close();
+            if (response.statusCode != HttpStatus.ok) return null;
+            return response.transform(utf8.decoder).join();
+          }().timeout(subtitleTimeout);
         } finally {
-          client.close();
+          // Forced, so a body still coming (a timeout, an error, a status
+          // that isn't 200) doesn't keep its connection open.
+          client.close(force: true);
         }
       }
       final file = File(

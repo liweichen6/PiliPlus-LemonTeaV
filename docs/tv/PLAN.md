@@ -1187,7 +1187,7 @@
 
 ### Milestone M19: After M17: Fixes Before M18
 * **Goal**: fix four issues that `M17.12`'s device pass found and two found after M17 landed (`M19.5`, `M19.6`), each as its own task, branch and device check, after M17 lands on `main` and before M18, as M16 ran between M12 and M13.
-* **Status** (2026-11-29): started with `M19.10`, the user's pick on 2026-11-28, which is done and checked on `<physical-tv>`. `M19.11` followed, the review's next, and is done and checked on `<physical-tv>` too. `M19.7`, the review's next, is checked on `<physical-tv>` and landed by PR 52; the user's listening is left. `M19.9` followed in code, with its device check held until the user is back at the TV (the user, 2026-11-28). The rest of the order is still the user's. Recorded at the user's request on 2026-11-18; runs before M18 (the user, 2026-11-18).
+* **Status** (2026-11-29): started with `M19.10`, the user's pick on 2026-11-28, which is done and checked on `<physical-tv>`. `M19.11` followed, the review's next, and is done and checked on `<physical-tv>` too. `M19.7`, the review's next, is checked on `<physical-tv>` and landed by PR 52; the user's listening is left. `M19.9` and then `M19.8` followed in code, with their device checks held until the user is back at the TV (the user, 2026-11-28). The rest of the order is still the user's. Recorded at the user's request on 2026-11-18; runs before M18 (the user, 2026-11-18).
 * **The code review** (added 2026-11-23; how it ran is in `PROGRESS.md`, 2026-11-23): two reviews of everything the fork changed on top of upstream (`34980a145..f3c848ed2`) and two rounds of cross-checks found 63 issues: 25 important (20 confirmed, 5 plausible), 36 smaller and 2 of upstream's own, plus 20 leads nobody verified.
   * Tasks `M19.7`–`M19.16` hold them by area, and `M19.1`, `M19.3`, `M19.5` and `M19.6` take the ones in theirs.
   * Each issue keeps its review ID in brackets (`F`, `V` or `N`), which `PROGRESS.md` explains; untagged items are the second review's smaller notes.
@@ -1274,7 +1274,7 @@
       * On TV, upstream's `audioFilterExtras` isn't called (a hook): ExoPlayer reads the measured loudness from `loudnessExtras` instead.
       * Also checked on `<physical-tv>`: the Kotlin tests pass on the user's Mac against the real Media3; 直播缓冲时长 0.1 s played a 720p FLV room for 4 minutes without a rebuffer; 自定义 refuses `3`, `dynaudnorm=f=NaN` and `loudnorm=I=-18:linear=true` in 设置, and the HUD's 自定义 opens after its list with focus in it; the dialog's example kept the output peak near 0.5 (gain median +7 dB) and never near −40 dB.
       * Left: the user listening to 动态压缩 and a 自定义 `dynaudnorm` on `<physical-tv>`, which has the build.
-  * **Task M19.8 (`⏳ Planned`) — Playback State on ExoPlayer**: how `TvExoPlayer` (`lib/tv/tv_exo_player.dart`) reports state and recovers, from the review.
+  * **Task M19.8 (`🔄 In Progress` 2026-11-29; in code, the device check held for the user) — Playback State on ExoPlayer**: how `TvExoPlayer` (`lib/tv/tv_exo_player.dart`) reports state and recovers, from the review.
     * **Play after a video ends does nothing** (`F12`, `:744-746`):
       * media_kit's `play()` seeks to 0 when the video has completed. The adapter only sets `playWhenReady`, which Media3 ignores in `STATE_ENDED`, while upstream marks the status playing (`pl_player/controller.dart:1305-1319`).
       * So Play and Play/Pause do nothing until a seek. A seek after the end also resumes playback, where mpv stayed paused.
@@ -1302,6 +1302,13 @@
       * A quality change during a stall shows the spinner.
       * 听视频 off brings the picture back without a reload.
       * A failed open shows its own reason.
+    * **Result so far** (2026-11-29; `PROGRESS.md`): every item is in code with tests, and the TV checks pass. The Kotlin rule test passes against stand-ins for Media3; the bridge's build and the device check wait for the user's Mac and TV.
+      * `F12`: a video pauses at its end, as mpv's does, so a seek after it stays paused, and Play seeks to 0 first.
+      * `V17`: an open from upstream's `setDataSource` that goes on buffering sends "not buffering", then "buffering", since media_kit's streams drop repeats.
+      * `V26`: the bridge's tracks are listed beside `auto` and `no`, so 听视频 off turns the picture back on.
+      * `V6`: an open whose round trip a newer open, a failure, a dispose or another player overtook sends nothing, and it sends the play intent as it is then.
+      * `N10`: each open clears the last error. `N6`: Media3's 2005–2008 are `io`, which isn't retried, and the failure text counts the retries that ran.
+      * `V25`: each player gets its own audio processors. `V31`: only the page's open reads whether it's a live room. `V27`: no detached surface. `N20`: the subtitle's whole download has the 15 s limit, and its client closes with `force`.
   * **Task M19.9 (`🔄 In Progress` 2026-11-29; in code, the device check held for the user) — The Fresh-Link Path**: the refetch that `R30` added (`_refetch`, `tv_exo_player.dart:391-421`, and the page's hook at `tv_hud_exo.dart:462`), from the review. It shares code with `M19.4`, so run the two together or back to back.
     * **A fresh link resumes a paused or backgrounded video** (`F4`):
       * The hook reopens through `queryVideoUrl(fromReset: true)`, which calls `playerInit()` with no `autoplay`. That is `true` once the video has played.

@@ -159,7 +159,11 @@ class TvExoRulesTest {
             2001 to "network", // IO_NETWORK_CONNECTION_FAILED
             2002 to "network", // IO_NETWORK_CONNECTION_TIMEOUT
             2004 to "http", // IO_BAD_HTTP_STATUS
-            2005 to "network", // IO_FILE_NOT_FOUND
+            2003 to "network", // IO_INVALID_HTTP_CONTENT_TYPE
+            2005 to "io", // IO_FILE_NOT_FOUND
+            2006 to "io", // IO_NO_PERMISSION
+            2007 to "io", // IO_CLEARTEXT_NOT_PERMITTED
+            2008 to "io", // IO_READ_POSITION_OUT_OF_RANGE
             3001 to "format", // PARSING_CONTAINER_MALFORMED
             4001 to "decoder", // DECODER_INIT_FAILED
             4003 to "decoder", // DECODING_FAILED
@@ -174,7 +178,7 @@ class TvExoRulesTest {
         for (kind in listOf("http", "network", "behindLiveWindow")) {
             assertTrue(kind, TvExoRules.isRecoverable(kind))
         }
-        for (kind in listOf("format", "decoder", "audio", "other", "unsupported", "ended")) {
+        for (kind in listOf("io", "format", "decoder", "audio", "other", "unsupported", "ended")) {
             assertFalse(kind, TvExoRules.isRecoverable(kind))
         }
     }

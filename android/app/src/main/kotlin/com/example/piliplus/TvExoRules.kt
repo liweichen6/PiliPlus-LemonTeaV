@@ -108,6 +108,10 @@ object TvExoRules {
     fun errorKind(errorCode: Int): String = when (errorCode) {
         ERROR_CODE_BEHIND_LIVE_WINDOW -> "behindLiveWindow"
         ERROR_CODE_IO_BAD_HTTP_STATUS -> "http"
+        // File not found, no permission, cleartext not permitted, read
+        // position out of range: the same request fails the same way, so
+        // they aren't retried (`N6`, M19.8).
+        in ERROR_CODE_IO_FILE_NOT_FOUND..ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE -> "io"
         in 2000..2999 -> "network"
         in 3000..3999 -> "format"
         in 4000..4999 -> "decoder"
@@ -184,6 +188,8 @@ object TvExoRules {
     // Android classes.
     const val ERROR_CODE_BEHIND_LIVE_WINDOW = 1002
     const val ERROR_CODE_IO_BAD_HTTP_STATUS = 2004
+    const val ERROR_CODE_IO_FILE_NOT_FOUND = 2005
+    const val ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE = 2008
 
     private val DOLBY_VISION_PREFIXES = setOf("dvhe", "dvh1", "dvav", "dva1", "dav1")
 }
