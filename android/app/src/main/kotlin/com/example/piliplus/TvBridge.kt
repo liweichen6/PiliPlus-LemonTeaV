@@ -29,7 +29,22 @@ class TvBridge private constructor(
 ) : MethodChannel.MethodCallHandler {
     private val activityRef = WeakReference(activity)
     private val activity: Activity? get() = activityRef.get()
-    private var imeProxy: ImeProxyView? = null
+
+    // Weak, as the activity is: the proxy lives in the activity's views and
+    // holds the activity, which a strong reference kept alive after it was
+    // destroyed (`N19`, M19.3).
+    private var imeProxyRef: WeakReference<ImeProxyView>? = null
+    private var imeProxy: ImeProxyView?
+        get() = imeProxyRef?.get()
+        set(value) {
+            imeProxyRef = value?.let(::WeakReference)
+        }
+
+    /**
+     * Counts keyboard shows and hides. A show's posted work runs only if no
+     * hide came after it: a hide that arrived first was undone by it (`N19`).
+     */
+    private var keyboardRequests = 0
 
     /**
      * Gives Android focus to [ImeProxyView] in place of [flutterView], adding
@@ -121,7 +136,11 @@ class TvBridge private constructor(
                     ?: act?.currentFocus?.takeIf { it !is ImeProxyView }
                     ?: act?.window?.decorView
                 if (imm != null && act != null && anchor != null) {
+                    val request = ++keyboardRequests
                     anchor.post {
+                        if (request != keyboardRequests || act.isFinishing || act.isDestroyed) {
+                            return@post
+                        }
                         // Some TVs set config_preventImeStartupUnlessTextEditor:
                         // Android then won't start a keyboard session for a
                         // focused view that isn't a text editor, and the Flutter
@@ -151,6 +170,7 @@ class TvBridge private constructor(
             }
 
             "hideSoftKeyboard" -> {
+                keyboardRequests++
                 val act = activity
                 val imm =
                     act?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager

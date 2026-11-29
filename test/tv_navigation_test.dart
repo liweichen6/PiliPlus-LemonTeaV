@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
+import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart'
     as custom_list_tile;
 import 'package:PiliPlus/common/widgets/radio_widget.dart';
@@ -912,6 +914,95 @@ void main() {
         expect(TvPlatform.isSoftKeyboardAllowed, isTrue);
 
         // Moving focus back up to TopBtn automatically re-arms the soft-keyboard gate.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(topBtnNode.hasPrimaryFocus, isTrue);
+        expect(TvPlatform.isSoftKeyboardAllowed, isFalse);
+      },
+    );
+
+    testWidgets(
+      'Select on upstream\'s RichTextField (回复, 发评论, 发弹幕) unlocks the '
+      'gate and asks for the keyboard (F1, M19.3)',
+      (tester) async {
+        final topBtnNode = FocusNode(debugLabel: 'top_btn');
+        final replyNode = FocusNode(debugLabel: 'reply_input');
+        final controller = RichTextEditingController();
+        addTearDown(() {
+          topBtnNode.dispose();
+          replyNode.dispose();
+          controller.dispose();
+        });
+        final List<String> textInput = [];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.textInput,
+          (call) async {
+            textInput.add(call.method);
+            return null;
+          },
+        );
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('com.example.piliplus/tv'),
+          (call) async => true,
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger
+            ..setMockMethodCallHandler(SystemChannels.textInput, null)
+            ..setMockMethodCallHandler(
+              const MethodChannel('com.example.piliplus/tv'),
+              null,
+            );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TvNavigation(
+              child: Scaffold(
+                body: Column(
+                  children: [
+                    SizedBox(
+                      width: 240,
+                      height: 56,
+                      child: ElevatedButton(
+                        focusNode: topBtnNode,
+                        autofocus: true,
+                        onPressed: () {},
+                        child: const Text('TopBtn'),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: 240,
+                      height: 56,
+                      child: RichTextField(
+                        controller: controller,
+                        focusNode: replyNode,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(replyNode.hasPrimaryFocus, isTrue);
+        expect(TvPlatform.isFocusedOnEditableText(), isTrue);
+        expect(TvPlatform.isSoftKeyboardAllowed, isFalse);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(TvPlatform.isSoftKeyboardAllowed, isTrue);
+        // The bridge's showSoftKeyboard goes out on Android only.
+        expect(
+          textInput,
+          containsAll(['TextInput.updateConfig', 'TextInput.show']),
+        );
+
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
         expect(topBtnNode.hasPrimaryFocus, isTrue);
