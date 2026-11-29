@@ -20,7 +20,7 @@ flowchart TD
     end
 
     subgraph Tier2["Tier 2: Build-Time SDK & Package Patches (lib/scripts/) — 0 Upstream Repo Diffs"]
-        T2A["lib/scripts/tv_gesture_detector.patch<br/>(Flutter SDK GestureDetector: static key handler _handleDirectionalKeyEvent,<br/>auto-wrap onTap with Focus + Select/Enter activation in directional mode)"]
+        T2A["lib/scripts/tv_gesture_detector.patch<br/>(Flutter SDK GestureDetector: static key handler _handleDirectionalKeyEvent,<br/>auto-wrap onTap with Focus; Select taps on release, or long-presses once when held, in directional mode)"]
         T2B["lib/scripts/tv_radio_group.patch<br/>(Flutter SDK RadioGroup: disable arrow-key loop trapping in directional mode)"]
         T2C["lib/scripts/material/tv_ink_well.patch & lib/scripts/tv_ink_well.patch<br/>(material_ui & SDK InkResponse: synthesize center TapDown/TapUp details<br/>and respect enabled && widget.canRequestFocus in directional mode)"]
         T2D["tool/tv_patch.sh<br/>(Reversible local developer script for macOS/Linux to apply/revert patches)"]
@@ -143,6 +143,7 @@ Names used in §2.1–§2.13 are the ones of their time. M13.1 renamed several o
   * Until M10.8 `_TvNavigationState` carried this logic itself (`_promotePopupMenuFocusIfNeeded`, in two places). `_RouteFocusLayerProvider` now detects the same condition (an active popup scope while primary focus sits in the scope it covers), and the shared focus-layer stack (§2.13) saves the trigger, promotes focus into the popup menu's first reading-order item, pulls it back if it leaves, keeps the ring on the popup's layout animation, and restores the trigger on close—achieving full D-pad menu navigation with **zero diff in `popup_menu.patch`**.
 * **Directional `InkResponse._canRequestFocus` Fix**:
   * Stock Flutter Material's `_InkResponseState._canRequestFocus` returned hardcoded `true` for `NavigationMode.directional`, ignoring `enabled && widget.canRequestFocus`. Both `lib/scripts/tv_ink_well.patch` and `lib/scripts/material/tv_ink_well.patch` restore `NavigationMode.directional => enabled && widget.canRequestFocus`.
+  * **Off TV the patch is stock** (`M19.12`, `V12`, `N24`): the tap down and up and the long press it adds to `activateOnIntent` run only in directional navigation. Its key handler goes on the node only there too, and never over a handler the caller's own `FocusNode` has; a card's node that a lazy list hands to a new InkWell gets the new one's. Select, Enter, Space and the game pad's A press down and up. A held press is dropped when the InkWell leaves the tree, and cancelled (`onTapCancel`) when it loses focus, is disabled, or stops having tap down and up without a tap.
 
 ### 2.11 Offscreen `PageView`/`TabBarView` Focus Isolation, Repeat-Only Frame Throttle & Hold-Select 3x Speed (M7)
 * **Offscreen `PageView` / `TabBarView` / `KeepAlive` Isolation & Container-Aware Focus Recovery**:
@@ -236,7 +237,7 @@ The TV control layer maintains 27 verified capability invariants across navigati
 | **C4** | Zero-Height & Micro-Button Filtering | Skips collapsed subtrees (`AnimatedHeightWidget`, `heightFactor == 0`) and secondary micro-buttons ($\le 36\times 36$). | `test/tv_navigation_test.dart` |
 | **C5** | Ancestor Clip-Bounds Introspection | Filters off-screen slide-translated header items in `AppBarAni` via `RenderClipRect` / `RenderClipRRect` / `RenderClipPath`. | `test/tv_navigation_test.dart` |
 | **C6** | Scrollable Boundary Escape | Allows D-pad at list edges to escape cleanly to dialog footer/header actions (`取消`/`确定`). | `test/tv_navigation_test.dart` |
-| **C7** | Patched `GestureDetector` Activation | Patched `GestureDetector` gains focus in directional mode and activates `onTap` on Select/Enter and `onLongPress` on hold. | `test/tv_navigation_test.dart` |
+| **C7** | Patched `GestureDetector` Activation | Patched `GestureDetector` gains focus in directional mode. Select, Enter or Space fires `onTap` when it comes up, or `onLongPress` once when held for `kLongPressTimeout` (500 ms), without the tap. A release whose press started elsewhere is no tap (`M19.12`, `V11`). | `test/tv_navigation_test.dart` |
 | **C8** | Patched `RadioGroup` Traversal | Un-traps arrow keys in `RadioGroup` in directional mode, allowing free navigation across options and to dialog actions. | `test/tv_navigation_test.dart` |
 | **C9** | Patched `InkWell` Triple-Like | Synthesizes `onTapDown` and `onTapUp` on Select key press/release for `ActionItem` hold-to-triple-like on TV remote. | `test/tv_navigation_test.dart` |
 | **C10** | Coordinate-Dependent `InkResponse` Popups | Synthesizes global and local center `TapUpDetails` for coordinate-dependent popups such as `PopupListTile`. | `test/tv_navigation_test.dart` |

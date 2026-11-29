@@ -9,11 +9,11 @@ diff --git a/lib/src/ink_well.dart b/lib/src/ink_well.dart
  import 'package:flutter/widgets.dart';
  
  import 'debug.dart';
-@@ -929,6 +930,26 @@ class _InkResponseState extends State<_InkResponseStateWidget>
+@@ -929,6 +930,29 @@ class _InkResponseState extends State<_InkResponseStateWidget>
          Feedback.forTap(context);
        }
        widget.onTap?.call();
-+    } else if (widget.onTapDown != null || widget.onTapUp != null) {
++    } else if (_isDirectional && (widget.onTapDown != null || widget.onTapUp != null)) {
 +      if (widget.enableFeedback) {
 +        Feedback.forTap(context);
 +      }
@@ -21,6 +21,9 @@ diff --git a/lib/src/ink_well.dart b/lib/src/ink_well.dart
 +      widget.onTapDown?.call(
 +        TapDownDetails(globalPosition: global, localPosition: local),
 +      );
++      if (!mounted) {
++        return;
++      }
 +      widget.onTapUp?.call(
 +        TapUpDetails(
 +          kind: PointerDeviceKind.unknown,
@@ -28,7 +31,7 @@ diff --git a/lib/src/ink_well.dart b/lib/src/ink_well.dart
 +          localPosition: local,
 +        ),
 +      );
-+    } else if (widget.onLongPress != null) {
++    } else if (_isDirectional && widget.onLongPress != null) {
 +      if (widget.enableFeedback) {
 +        Feedback.forLongPress(context);
 +      }
@@ -36,11 +39,62 @@ diff --git a/lib/src/ink_well.dart b/lib/src/ink_well.dart
      }
      // Delay the call to `updateHighlight` to simulate a pressed delay
      // and give MaterialStatesController listeners a chance to react.
-@@ -1191,8 +1212,66 @@ class _InkResponseState extends State<_InkResponseStateWidget>
+@@ -998,6 +1022,9 @@ class _InkResponseState extends State<_InkResponseStateWidget>
+     if (widget.customBorder != oldWidget.customBorder) {
+       _updateHighlightsAndSplashes();
+     }
++    if (!enabled || !_handlesDirectionalTap) {
++      _cancelDirectionalTap();
++    }
+     if (enabled != isWidgetEnabled(oldWidget)) {
+       statesController.update(WidgetState.disabled, !enabled);
+       if (!enabled) {
+@@ -1191,8 +1218,107 @@ class _InkResponseState extends State<_InkResponseStateWidget>
    }
  
    bool _hasFocus = false;
 +  bool _isDirectionalTapDown = false;
++
++  bool get _isDirectional =>
++      MediaQuery.maybeNavigationModeOf(context) == NavigationMode.directional;
++
++  // A widget with tap down and up but no tap gets Select's down and up.
++  bool get _handlesDirectionalTap =>
++      widget.onTap == null && widget.onTapDown != null && widget.onTapUp != null;
++
++  // The handlers this patch put on callers' nodes. A card's node outlives
++  // the InkWell that a lazy list builds for it, and the next one takes over.
++  static final Expando<FocusOnKeyEventCallback> _directionalKeyHandlers =
++      Expando<FocusOnKeyEventCallback>('directional key handler');
++
++  // The key handler goes on the node only in directional navigation, and
++  // never over a handler the caller's own node has.
++  FocusOnKeyEventCallback? get _directionalKeyHandler {
++    if (!_isDirectional) {
++      return null;
++    }
++    final FocusNode? node = widget.focusNode;
++    if (node == null) {
++      return _handleDirectionalKeyEvent;
++    }
++    final FocusOnKeyEventCallback? own = node.onKeyEvent;
++    if (own != null && own != _directionalKeyHandlers[node]) {
++      return null;
++    }
++    return _directionalKeyHandlers[node] = _handleDirectionalKeyEvent;
++  }
++
++  // Drops a held Select's tap. [notify] is false while the widget leaves the
++  // tree, where a pointer's tap is dropped without callbacks too.
++  void _cancelDirectionalTap({bool notify = true}) {
++    if (!_isDirectionalTapDown) {
++      return;
++    }
++    _isDirectionalTapDown = false;
++    if (notify) {
++      handleTapCancel();
++    }
++  }
 +
 +  (Offset, Offset) _centerPositions() {
 +    final RenderObject? renderObject = context.findRenderObject();
@@ -52,16 +106,17 @@ diff --git a/lib/src/ink_well.dart b/lib/src/ink_well.dart
 +  }
 +
 +  KeyEventResult _handleDirectionalKeyEvent(FocusNode node, KeyEvent event) {
-+    if (!node.hasPrimaryFocus ||
-+        MediaQuery.maybeNavigationModeOf(context) != NavigationMode.directional) {
++    // A node can keep the handler of an InkWell that has left the tree.
++    if (!mounted || !node.hasPrimaryFocus || !_isDirectional) {
 +      return KeyEventResult.ignored;
 +    }
-+    if (widget.onTap == null && widget.onTapDown != null && widget.onTapUp != null) {
++    if (_handlesDirectionalTap) {
 +      final LogicalKeyboardKey key = event.logicalKey;
 +      final bool isSelectKey =
 +          key == LogicalKeyboardKey.select ||
 +          key == LogicalKeyboardKey.enter ||
 +          key == LogicalKeyboardKey.numpadEnter ||
++          key == LogicalKeyboardKey.space ||
 +          key == LogicalKeyboardKey.gameButtonA;
 +      if (!isSelectKey) {
 +        return KeyEventResult.ignored;
@@ -96,14 +151,21 @@ diff --git a/lib/src/ink_well.dart b/lib/src/ink_well.dart
 +
    void handleFocusUpdate(bool hasFocus) {
      _hasFocus = hasFocus;
-+    if (!hasFocus && _isDirectionalTapDown) {
-+      _isDirectionalTapDown = false;
-+      handleTapCancel();
++    if (!hasFocus) {
++      _cancelDirectionalTap();
 +    }
      // Set here rather than updateHighlight because this widget's
      // (WidgetState) states include WidgetState.focused if
      // the InkWell _has_ the focus, rather than if it's showing
-@@ -1396,7 +1466,7 @@ class _InkResponseState extends State<_InkResponseStateWidget>
+@@ -1329,6 +1455,7 @@ class _InkResponseState extends State<_InkResponseStateWidget>
+ 
+   @override
+   void deactivate() {
++    _cancelDirectionalTap(notify: false);
+     if (_splashes != null) {
+       final Set<InteractiveInkFeature> splashes = _splashes!;
+       _splashes = null;
+@@ -1396,7 +1523,7 @@ class _InkResponseState extends State<_InkResponseStateWidget>
  
    bool get _canRequestFocus => switch (MediaQuery.maybeNavigationModeOf(context)) {
      NavigationMode.traditional || null => enabled && widget.canRequestFocus,
@@ -112,11 +174,11 @@ diff --git a/lib/src/ink_well.dart b/lib/src/ink_well.dart
    };
  
    @override
-@@ -1455,6 +1525,7 @@ class _InkResponseState extends State<_InkResponseStateWidget>
+@@ -1455,6 +1582,7 @@ class _InkResponseState extends State<_InkResponseStateWidget>
            focusNode: widget.focusNode,
            canRequestFocus: _canRequestFocus,
            onFocusChange: handleFocusUpdate,
-+          onKeyEvent: _handleDirectionalKeyEvent,
++          onKeyEvent: _directionalKeyHandler,
            autofocus: widget.autofocus,
            child: MouseRegion(
              cursor: effectiveMouseCursor,

@@ -17,8 +17,10 @@ import 'package:flutter/rendering.dart'
         RenderSliverToBoxAdapter,
         RenderView,
         RenderViewportBase,
+        SliverGridParentData,
         SliverLogicalParentData,
-        SliverMultiBoxAdaptorParentData;
+        SliverMultiBoxAdaptorParentData,
+        SliverPhysicalParentData;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2067,11 +2069,21 @@ class _TvNavigationState extends State<TvNavigation>
           }
         }
       }
+      // The sum is a signature that changes when layout moves the node, not
+      // its position: a list's layout offset always goes on dy. A sliver's
+      // paint offset moves when a header above it grows, and a grid's
+      // cross-axis offset when it reflows (`F15`, M19.12).
       if (pd is BoxParentData) {
         dx += pd.offset.dx;
         dy += pd.offset.dy;
       } else if (pd is SliverLogicalParentData) {
         dy += pd.layoutOffset ?? 0.0;
+        if (pd is SliverGridParentData) {
+          dx += pd.crossAxisOffset ?? 0.0;
+        }
+      } else if (pd is SliverPhysicalParentData) {
+        dx += pd.paintOffset.dx;
+        dy += pd.paintOffset.dy;
       }
       if (current is RenderFractionalTranslation && current.hasSize) {
         dx += current.translation.dx * current.size.width;
@@ -2504,9 +2516,12 @@ class TvNavigationObserver extends NavigatorObserver {
     if (!TvPlatform.isTv || previousRoute == null) return;
     final FocusNode? savedNode = _savedFocusByRoute[previousRoute];
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // A popup's item that pushes a page pops the popup first: the page it
+      // returns to is covered again by now (`F3`, M19.12).
       if (savedNode != null &&
           savedNode.canRequestFocus &&
           (savedNode.context?.mounted ?? false) &&
+          !tvIsNodeCovered(savedNode) &&
           TvFocusTraversalPolicy.isEffectivelyFocusable(savedNode)) {
         savedNode
           ..requestFocus()

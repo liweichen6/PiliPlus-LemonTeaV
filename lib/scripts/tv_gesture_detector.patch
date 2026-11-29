@@ -1,8 +1,14 @@
 diff --git a/packages/flutter/lib/src/widgets/gesture_detector.dart b/packages/flutter/lib/src/widgets/gesture_detector.dart
-index 158e7c32..78633556 100644
+index b0d1205..0c6983a 100644
 --- a/packages/flutter/lib/src/widgets/gesture_detector.dart
 +++ b/packages/flutter/lib/src/widgets/gesture_detector.dart
-@@ -12,7 +12,11 @@ import 'package:flutter/foundation.dart';
+@@ -8,11 +8,17 @@
+ /// @docImport 'scrollable.dart';
+ library;
+ 
++import 'dart:async';
++
+ import 'package:flutter/foundation.dart';
  import 'package:flutter/gestures.dart';
  import 'package:flutter/rendering.dart';
  
@@ -14,7 +20,7 @@ index 158e7c32..78633556 100644
  import 'framework.dart';
  import 'media_query.dart';
  import 'scroll_configuration.dart';
-@@ -1260,12 +1264,55 @@ class GestureDetector extends StatelessWidget {
+@@ -1260,12 +1266,53 @@ class GestureDetector extends StatelessWidget {
            );
      }
  
@@ -47,27 +53,83 @@ index 158e7c32..78633556 100644
 +    VoidCallback? onTap,
 +    VoidCallback? onLongPress,
 +  ) {
-+    if (!node.hasPrimaryFocus) {
-+      return KeyEventResult.ignored;
-+    }
 +    final LogicalKeyboardKey key = event.logicalKey;
-+    final bool isSelectKey =
-+        key == LogicalKeyboardKey.select ||
-+        key == LogicalKeyboardKey.enter ||
-+        key == LogicalKeyboardKey.numpadEnter ||
-+        key == LogicalKeyboardKey.gameButtonA;
-+    if (!isSelectKey) {
++    final _DirectionalPress? press = _DirectionalPress.current;
++    if (event is KeyDownEvent) {
++      if (!node.hasPrimaryFocus || !_DirectionalPress.isSelectKey(key)) {
++        return KeyEventResult.ignored;
++      }
++      press?.cancel();
++      _DirectionalPress.current = _DirectionalPress(node, key, onTap, onLongPress);
++      return KeyEventResult.handled;
++    }
++    // Repeats and the release of a press that started here. A release whose
++    // press started elsewhere (on the page this one replaced) is not a tap.
++    if (press == null || !identical(press.node, node) || press.key != key) {
 +      return KeyEventResult.ignored;
 +    }
-+    if (event is KeyDownEvent && onTap != null) {
-+      onTap();
-+      return KeyEventResult.handled;
++    if (event is KeyUpEvent) {
++      press.release();
 +    }
-+    if (event is KeyRepeatEvent && onLongPress != null) {
-+      onLongPress();
-+      return KeyEventResult.handled;
-+    }
-+    return KeyEventResult.ignored;
++    return KeyEventResult.handled;
    }
  
    @override
+@@ -1275,6 +1322,57 @@ class GestureDetector extends StatelessWidget {
+   }
+ }
+ 
++/// Select held on a focused [GestureDetector] in directional navigation. Only
++/// the focused node gets the key, so one press is live at a time. Held for
++/// [kLongPressTimeout], it fires `onLongPress` once and drops the tap.
++/// Released sooner, it fires `onTap`.
++class _DirectionalPress {
++  _DirectionalPress(this.node, this.key, this.onTap, VoidCallback? onLongPress) {
++    if (onLongPress != null) {
++      _timer = Timer(kLongPressTimeout, () {
++        _timer = null;
++        if (!identical(current, this) || !node.hasPrimaryFocus) {
++          cancel();
++          return;
++        }
++        _longPressed = true;
++        onLongPress();
++      });
++    }
++  }
++
++  static _DirectionalPress? current;
++
++  static bool isSelectKey(LogicalKeyboardKey key) =>
++      key == LogicalKeyboardKey.select ||
++      key == LogicalKeyboardKey.enter ||
++      key == LogicalKeyboardKey.numpadEnter ||
++      key == LogicalKeyboardKey.space ||
++      key == LogicalKeyboardKey.gameButtonA;
++
++  final FocusNode node;
++  final LogicalKeyboardKey key;
++  final VoidCallback? onTap;
++  Timer? _timer;
++  bool _longPressed = false;
++
++  void cancel() {
++    _timer?.cancel();
++    _timer = null;
++    if (identical(current, this)) {
++      current = null;
++    }
++  }
++
++  void release() {
++    final bool tap = !_longPressed && node.hasPrimaryFocus;
++    cancel();
++    if (tap) {
++      onTap?.call();
++    }
++  }
++}
++
+ /// A widget that detects gestures described by the given gesture
+ /// factories.
+ ///

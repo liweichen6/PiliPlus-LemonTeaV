@@ -213,17 +213,24 @@ class _TvFocusLayerStack {
 
   /// Where focus goes after [closed] is gone: its trigger, or when the trigger
   /// has left the tree, the best node near it. `null` leaves it to the
-  /// caller's generic recovery.
+  /// caller's generic recovery, and so does a trigger on a page that a new
+  /// page now covers: the layer's item pushed it, and focus belongs there
+  /// (`F3`, M19.12).
   FocusNode? _restoreTarget(_TvFocusLayerRecord closed) {
     final FocusNode? saved = closed.savedFocusNode;
     if (saved != null &&
         (saved.context?.mounted ?? false) &&
         saved.canRequestFocus &&
+        !tvIsNodeCovered(saved) &&
         TvFocusTraversalPolicy.isEffectivelyFocusable(saved)) {
       return saved;
     }
     final FocusScopeNode? scope = closed.savedScope;
-    if (scope == null || !(scope.context?.mounted ?? false)) return null;
+    if (scope == null ||
+        !(scope.context?.mounted ?? false) ||
+        tvIsNodeCovered(scope)) {
+      return null;
+    }
     final FocusNode? recovered = policy.findRecoveryFocus(
       saved,
       scope,
@@ -712,10 +719,13 @@ class _TvSheetLayers {
             }
           }
         }
+        // A sheet whose button pushed a page leaves its trigger on a covered
+        // page: focus stays on the new one (`N8`, M19.12).
         final FocusNode? savedNode = record.savedFocusNode;
         if (savedNode != null &&
             savedNode.canRequestFocus &&
             (savedNode.context?.mounted ?? false) &&
+            !tvIsNodeCovered(savedNode) &&
             TvFocusTraversalPolicy.isEffectivelyFocusable(savedNode)) {
           focusMoved();
           savedNode
@@ -726,7 +736,7 @@ class _TvSheetLayers {
         }
         final FocusScopeNode? sheetScope = record.layer.scope;
         if (sheetScope != null &&
-            !tvIsScopeInactive(sheetScope) &&
+            !tvIsNodeCovered(sheetScope) &&
             sheetScope.canRequestFocus) {
           final FocusNode? fallback =
               record.layer.bodyFocus(policy, sheetScope) ??
