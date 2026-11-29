@@ -166,11 +166,15 @@ abstract final class TvExoSettings {
 
   static String _customHelp(String value) {
     final n = TvExoNormalization.custom(value, '');
+    // A value stored before `M19.7` checked it plays with each option in
+    // range, or its default (`N18`).
+    final error = TvExoNormalization.customError(value);
+    final fixed = error == null ? '' : '\n$error，播放时取范围内的值或缺省值';
     if (RegExp('(?:^|[^a-z])loudnorm(?:[^a-z]|\$)').hasMatch(value)) {
       return '按 B 站测得的响度调到 I，TP 为限幅（缺省 -24、-2）；'
-          '视频没有响度数据，或响度低于 -28 LUFS 时不调整。其他参数不生效';
+          '视频没有响度数据，或响度低于 -28 LUFS 时不调整。其他参数不生效$fixed';
     }
-    if (n.mode == 'dynamic') return '按 f、g、r、p、m 动态调整，其他参数不生效';
+    if (n.mode == 'dynamic') return '按 f、g、r、p、m 动态调整，其他参数不生效$fixed';
     return '此播放器只支持 loudnorm 和 dynaudnorm，按关闭处理';
   }
 
@@ -219,8 +223,13 @@ abstract final class TvExoSettings {
   static Future<String?> customDialog(BuildContext context, String initial) =>
       showDialog<String>(
         context: context,
-        builder: (context) => _CustomFilterDialog(initial: initial),
+        builder: (context) => customFilterDialog(initial),
       );
+
+  /// 自定义's dialog, for the HUD to open its own way. It pops with what was
+  /// typed, once `TvExoNormalization.customError` finds nothing wrong.
+  static Widget customFilterDialog(String initial) =>
+      _CustomFilterDialog(initial: initial);
 }
 
 /// 自定义's dialog. It owns its text controller, so the controller outlives
@@ -238,6 +247,21 @@ class _CustomFilterDialogState extends State<_CustomFilterDialog> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initial,
   );
+
+  /// What's wrong with the text, after 确定 (`M19.7`, `N18`).
+  String? _error;
+
+  void _submit() {
+    final String text = _controller.text.trim();
+    final String? error = text.isEmpty
+        ? null
+        : TvExoNormalization.customError(text);
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    Navigator.of(context).pop(text);
+  }
 
   @override
   void dispose() {
@@ -257,7 +281,14 @@ class _CustomFilterDialogState extends State<_CustomFilterDialog> {
           '例如 loudnorm=I=-18:TP=-1 或 dynaudnorm=f=250:g=5:p=0.5\n'
           '此播放器只读取 loudnorm 的 I、TP 和 dynaudnorm 的 f、g、r、p、m',
         ),
-        TextField(controller: _controller),
+        TextField(
+          controller: _controller,
+          decoration: InputDecoration(errorText: _error, errorMaxLines: 2),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          onSubmitted: (_) => _submit(),
+        ),
       ],
     ),
     actions: [
@@ -265,10 +296,7 @@ class _CustomFilterDialogState extends State<_CustomFilterDialog> {
         onPressed: () => Navigator.of(context).pop(),
         child: const Text('取消'),
       ),
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-        child: const Text('确定'),
-      ),
+      TextButton(onPressed: _submit, child: const Text('确定')),
     ],
   );
 }

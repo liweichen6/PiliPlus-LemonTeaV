@@ -1840,6 +1840,8 @@ void main() {
   group('ExoPlayer entries (M17.10)', _exoTests);
 
   group('player HUD fixes (M19.11)', _m1911Tests);
+
+  group('settings values that break playback (M19.7)', _m197Tests);
 }
 
 /// The remote's menu key, which opens and closes the HUD.
@@ -6186,5 +6188,124 @@ void _m1911Tests() {
     expect(_savedIds(TvHudGroups.topRightKey), contains('videoFit'));
     expect(inView(carried), isTrue);
     await _press(tester, dpadBack);
+  });
+}
+
+void _m197Tests() {
+  testWidgets('N16: 自定义 in the HUD opens its text box after the list '
+      'closes, with focus in it; refuses what can\'t play; focus comes back '
+      'as after any HUD dialog', (tester) async {
+    final List<MethodCall> calls = _mockExoBridge();
+    await GStorage.setting.put(SettingBoxKey.audioNormalization, '0');
+    addTearDown(
+      () => GStorage.setting.put(SettingBoxKey.audioNormalization, '0'),
+    );
+    final _ActionScene scene = _ActionScene();
+    final TvHudActionSource source = await scene.pump(tester);
+    final TvExoPlayer exo = await _exoOn(scene);
+    await exo.open(const Media('https://cdn/v.m4s'), play: false);
+
+    // A plain pick, for where focus lands after a HUD dialog.
+    _one(source, TvHudActionId.audioNormalization).onPressed();
+    await tester.pumpAndSettle();
+    await tester.tap(_optionRow(0));
+    await tester.pumpAndSettle();
+    final FocusNode? afterDialog = FocusManager.instance.primaryFocus;
+    expect(afterDialog, isNotNull);
+
+    _one(source, TvHudActionId.audioNormalization).onPressed();
+    await tester.pumpAndSettle();
+    _expectOption(4, '自定义');
+    await tester.tap(_optionRow(4));
+    await tester.pumpAndSettle();
+    expect(_optionRow(0), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    // The D-pad has to reach the text box: focus is in its dialog.
+    expect(_focusInsideRouteOf('确定'), isTrue);
+
+    await tester.enterText(find.byType(TextField), 'dynaudnorm=f=NaN');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('dynaudnorm 的「f=NaN」不是数字'), findsOneWidget);
+    expect(GStorage.setting.get(SettingBoxKey.audioNormalization), '0');
+
+    calls.clear();
+    await tester.enterText(
+      find.byType(TextField),
+      'dynaudnorm=f=250:g=5:p=0.5',
+    );
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(
+      GStorage.setting.get(SettingBoxKey.audioNormalization),
+      'dynaudnorm=f=250:g=5:p=0.5',
+    );
+    final MethodCall sent = calls.singleWhere(
+      (c) => c.method == 'setNormalization',
+    );
+    expect(sent.arguments, <String, Object>{
+      'mode': 'dynamic',
+      'frameMs': 250,
+      'window': 5,
+      'targetRms': 0.0,
+      'peak': 0.5,
+      'maxGain': 10.0,
+    });
+    expect(FocusManager.instance.primaryFocus, same(afterDialog));
+    await tester.pump(const Duration(seconds: 3));
+    await exo.dispose();
+  });
+
+  testWidgets('N16: when 音量均衡 does nothing, the toast says why', (
+    tester,
+  ) async {
+    _mockExoBridge();
+    await GStorage.setting.put(SettingBoxKey.audioNormalization, '0');
+    addTearDown(
+      () => GStorage.setting.put(SettingBoxKey.audioNormalization, '0'),
+    );
+    final _ActionScene scene = _ActionScene();
+    final TvHudActionSource source = await scene.pump(tester);
+    final TvExoPlayer exo = await _exoOn(scene);
+
+    Future<void> pick(int row) async {
+      _one(source, TvHudActionId.audioNormalization).onPressed();
+      await tester.pumpAndSettle();
+      await tester.tap(_optionRow(row));
+      await tester.pumpAndSettle();
+    }
+
+    // Measured, but below Bilibili's -28 LUFS: not "no data".
+    await exo.open(
+      const Media(
+        'https://cdn/v.m4s',
+        extras: {TvExoNormalization.loudnessKey: '-31.2'},
+      ),
+      play: false,
+    );
+    await pick(1);
+    expect(
+      find.text('音量均衡：标准 (-14 LUFS)（本视频响度低于 -28 LUFS，不调整）'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    await exo.open(const Media('https://cdn/v.m4s'), play: false);
+    await pick(2);
+    expect(
+      find.text('音量均衡：高动态 (-24 LUFS)（本视频无响度数据，不调整）'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    // 动态压缩 needs no data.
+    await pick(3);
+    expect(find.text('音量均衡：动态压缩'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await exo.dispose();
   });
 }

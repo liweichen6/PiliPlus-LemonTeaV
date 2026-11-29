@@ -117,9 +117,14 @@ abstract class TvExoNormalizer : BaseAudioProcessor() {
  * not oversampled true peaks, so it can let an inter-sample peak through.
  */
 class TvExoLoudnessProcessor : TvExoNormalizer() {
+    /**
+     * A gain that isn't a number is none, and the ceiling is loudnorm's `TP`
+     * range, −9 to 0 dB, so neither can silence the audio (`M19.7`, `N18`).
+     */
     data class Settings(val gainDb: Double, val ceilingDb: Double) {
-        val gain: Double = 10.0.pow(gainDb / 20.0)
-        val ceiling: Double = 10.0.pow(ceilingDb / 20.0).coerceAtMost(1.0)
+        val gain: Double = if (gainDb.isFinite()) 10.0.pow(gainDb / 20.0) else 1.0
+        val ceiling: Double =
+            if (ceilingDb.isNaN()) 1.0 else 10.0.pow(ceilingDb.coerceIn(-9.0, 0.0) / 20.0)
     }
 
     @Volatile
@@ -139,6 +144,10 @@ class TvExoLoudnessProcessor : TvExoNormalizer() {
  * [Settings.maxGain], smoothed over about [Settings.window] frames, and a
  * limiter at [Settings.peak]. ffmpeg smooths with a Gaussian over `g` frames;
  * this smooths exponentially over the same span, as loneshu7 does.
+ *
+ * With no target RMS (`r` missing or 0, ffmpeg's default), the gain is the
+ * one that brings the frame's peak to [Settings.peak], as ffmpeg's is. Before
+ * `M19.7` (`F9`) it aimed at an RMS of 0 and sank to [MIN_GAIN], −40 dB.
  */
 class TvExoDynamicNormalizer : TvExoNormalizer() {
     data class Settings(
@@ -147,7 +156,26 @@ class TvExoDynamicNormalizer : TvExoNormalizer() {
         val targetRms: Double,
         val peak: Double,
         val maxGain: Double,
-    )
+    ) {
+        companion object {
+            /**
+             * Settings from Dart's numbers, each in ffmpeg's range, and its
+             * default where it isn't a number (`M19.7`, `N18`). Dart checks
+             * them too; this keeps a bad value from failing the audio sink
+             * or overflowing a frame's length.
+             */
+            fun of(frameMs: Double, window: Double, targetRms: Double, peak: Double, maxGain: Double) = Settings(
+                frameMs = sane(frameMs, 500.0, 10.0, 8000.0).toInt(),
+                window = sane(window, 31.0, 3.0, 301.0).toInt(),
+                targetRms = sane(targetRms, 0.0, 0.0, 1.0),
+                peak = sane(peak, 0.95, 0.1, 1.0),
+                maxGain = sane(maxGain, 10.0, 1.0, 100.0),
+            )
+
+            private fun sane(value: Double, default: Double, min: Double, max: Double) =
+                if (value.isNaN()) default else value.coerceIn(min, max)
+        }
+    }
 
     @Volatile
     var current: Settings? = null
@@ -156,11 +184,13 @@ class TvExoDynamicNormalizer : TvExoNormalizer() {
 
     private var gain = 1.0
     private var sumSquares = 0.0
-    private var frames = 0
+    private var framePeak = 0.0
+    private var frames = 0L
 
     override fun resetState(settings: Any?) {
         gain = 1.0
         sumSquares = 0.0
+        framePeak = 0.0
         frames = 0
     }
 
@@ -168,19 +198,36 @@ class TvExoDynamicNormalizer : TvExoNormalizer() {
 
     override fun frameGain(settings: Any, frame: DoubleArray, channels: Int, sampleRate: Int): Double {
         val s = settings as Settings
-        for (c in 0 until channels) sumSquares += frame[c] * frame[c]
+        for (c in 0 until channels) {
+            sumSquares += frame[c] * frame[c]
+            framePeak = maxOf(framePeak, abs(frame[c]))
+        }
         frames++
-        if (frames >= maxOf(1, s.frameMs * sampleRate / 1000)) {
+        if (frames >= maxOf(1L, s.frameMs.toLong() * sampleRate / 1000)) {
             val rms = sqrt(sumSquares / (frames * channels))
-            val wanted = if (rms > 0) (s.targetRms / rms).coerceIn(MIN_GAIN, s.maxGain) else s.maxGain
-            gain += (wanted - gain) * (2.0 / (maxOf(1, s.window) + 1))
+            gain += (localGain(s, rms, framePeak) - gain) * (2.0 / (maxOf(1, s.window) + 1))
             sumSquares = 0.0
+            framePeak = 0.0
             frames = 0
         }
         return gain
     }
 
-    private companion object {
+    internal companion object {
         const val MIN_GAIN = 0.01
+
+        /**
+         * A frame's gain before smoothing: toward the target RMS when there
+         * is one, else toward the peak (ffmpeg's `r=0`), from [MIN_GAIN] to
+         * the most gain. A silent frame gets the most gain, as in ffmpeg.
+         */
+        fun localGain(s: Settings, rms: Double, peak: Double): Double {
+            val most = maxOf(MIN_GAIN, s.maxGain)
+            val wanted = when {
+                s.targetRms > 0 -> if (rms > 0) s.targetRms / rms else most
+                else -> if (peak > 0) s.peak / peak else most
+            }
+            return wanted.coerceIn(MIN_GAIN, most)
+        }
     }
 }

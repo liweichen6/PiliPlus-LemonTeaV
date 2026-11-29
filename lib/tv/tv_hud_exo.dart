@@ -367,7 +367,7 @@ extension _TvHudExo on _TvHudActionTable {
     final String selected = TvExoSettings.isCustom(stored)
         ? TvExoSettings.customRow
         : stored;
-    await _showTvDialog((dialogContext) {
+    final String? picked = await _showTvDialog<String>((dialogContext) {
       return _TvOptionListDialog(
         title: '音量均衡',
         items: [
@@ -381,33 +381,39 @@ extension _TvHudExo on _TvHudActionTable {
                   : title,
               subtitle: TvExoSettings.normalizationHelp(value),
               selected: value == selected,
-              onSelect: () async {
-                Navigator.of(dialogContext).pop();
-                var next = value;
-                if (value == TvExoSettings.customRow) {
-                  final String? typed = await TvExoSettings.customDialog(
-                    context,
-                    TvExoSettings.isCustom(stored)
-                        ? stored
-                        : TvExoNormalization.standard,
-                  );
-                  if (typed == null || typed.isEmpty) return;
-                  next = typed;
-                }
-                await GStorage.setting.put(
-                  SettingBoxKey.audioNormalization,
-                  next,
-                );
-                final TvExoNormalization? now = await exo.applyNormalization();
-                SmartDialog.showToast(
-                  '音量均衡：${TvExoSettings.normalizationTitle(next)}'
-                  '${now == null || now.mode != 'off' || next == TvExoSettings.off ? '' : '（本视频无响度数据，不调整）'}',
-                );
-              },
+              onSelect: () => Navigator.of(dialogContext).pop(value),
             ),
         ],
       );
     });
+    if (picked == null || !mounted) return;
+    var next = picked;
+    if (picked == TvExoSettings.customRow) {
+      // 自定义's text box opens after the list has closed, as the HUD's
+      // other dialogs do, so focus comes back to the player after it
+      // (`M19.7`, `N16`).
+      final String? typed = await _showTvDialog<String>(
+        (_) => TvExoSettings.customFilterDialog(
+          TvExoSettings.isCustom(stored) ? stored : TvExoNormalization.standard,
+        ),
+      );
+      if (typed == null || typed.isEmpty || !mounted) return;
+      next = typed;
+    }
+    await GStorage.setting.put(SettingBoxKey.audioNormalization, next);
+    final TvExoNormalization? now = await exo.applyNormalization();
+    final String? why = now == null
+        ? null
+        : TvExoNormalization.whyOff(
+            next,
+            now,
+            measured: exo.measuredLoudness,
+            live: exo.isLive,
+          );
+    SmartDialog.showToast(
+      '音量均衡：${TvExoSettings.normalizationTitle(next)}'
+      '${why == null ? '' : '（$why）'}',
+    );
   }
 
   // ---- 播放信息 ----

@@ -959,16 +959,19 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     return result;
   }
 
+  /// A dialog over the player, with the HUD hidden and focus put back on
+  /// the player after it closes. Returns what the dialog popped with.
   @override
-  Future<void> _showTvDialog(Widget Function(BuildContext) builder) async {
+  Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder) async {
     _hideHud(restoreFocus: false);
-    await showDialog<void>(
+    final T? result = await showDialog<T>(
       context: context,
       builder: builder,
     );
     if (mounted) {
       _syncFocusForMode(_isFullScreen, forceSplitScreenQuickFocus: true);
     }
+    return result;
   }
 
   @override

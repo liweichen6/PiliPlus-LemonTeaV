@@ -201,6 +201,41 @@ class TvExoRulesTest {
         assertEquals(Int.MAX_VALUE, TvExoRules.capBytes(4096L * 1024 * 1024))
         assertEquals(Long.MAX_VALUE, TvExoRules.capUs(0))
         assertEquals(180_000_000L, TvExoRules.capUs(180_000))
+        // Too long to count in microseconds: no cap, not a negative one
+        // (`M19.7`).
+        assertEquals(Long.MAX_VALUE, TvExoRules.capUs(Long.MAX_VALUE / 1000))
+        assertEquals(Long.MAX_VALUE, TvExoRules.capUs(Long.MAX_VALUE))
+    }
+
+    @Test
+    fun playbackStartsByTheTimeCapAtTheLatest() {
+        val unset = androidx.media3.common.C.TIME_UNSET
+        val noCap = TvExoRules.capUs(0)
+        // DefaultLoadControl's: 1 s, 2 s after a rebuffer, half a live offset.
+        assertEquals(1_000_000L, TvExoRules.startUs(false, unset, noCap))
+        assertEquals(2_000_000L, TvExoRules.startUs(true, unset, noCap))
+        assertEquals(500_000L, TvExoRules.startUs(true, 1_000_000L, noCap))
+        // 缓冲时长 or 直播缓冲时长 below 2 s: loading stops at the cap, so
+        // playback starts there, at 0.1 s too (`M19.7`, `F10`).
+        for (ms in listOf(100L, 500L, 1_500L)) {
+            val cap = TvExoRules.capUs(ms)
+            assertEquals(cap, TvExoRules.startUs(true, unset, cap))
+            assertTrue(TvExoRules.startUs(false, unset, cap) <= cap)
+        }
+        assertEquals(2_000_000L, TvExoRules.startUs(true, unset, TvExoRules.capUs(16_000)))
+    }
+
+    @Test
+    fun whileThePlayerWaitsItLoadsAtLeastTwoSeconds() {
+        // At 缓冲时长 0.1 s, the TV's AVC decoder held about 350 ms before its
+        // first frame, so loading to the cap alone left the player stuck
+        // until Media3 failed it (`M19.7`, on `<physical-tv>`).
+        val cap = TvExoRules.capUs(100)
+        assertEquals(100_000L, TvExoRules.loadUs(false, cap))
+        assertEquals(2_000_000L, TvExoRules.loadUs(true, cap))
+        // A cap above 2 s, or none, is the cap either way.
+        assertEquals(180_000_000L, TvExoRules.loadUs(true, TvExoRules.capUs(180_000)))
+        assertEquals(Long.MAX_VALUE, TvExoRules.loadUs(true, TvExoRules.capUs(0)))
     }
 
     @Test
