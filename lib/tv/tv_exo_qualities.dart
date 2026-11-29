@@ -88,8 +88,10 @@ abstract final class TvExoQualities {
     PlayUrlModel data, {
     int? preferQuality,
     List<VideoDecodeFormatType> preferCodecs = const [],
+    int? preferAudio,
   }) async {
     if (!TvPlatform.isTv) return;
+    await _onTvAudio(data, preferAudio);
     final videos = data.dash?.video;
     if (videos == null || videos.isEmpty) return;
     try {
@@ -137,6 +139,58 @@ abstract final class TvExoQualities {
       // No bridge (tests).
     }
   }
+
+  /// The audio half of [onTv]: the streams the TV can neither decode nor
+  /// pass through go before upstream picks one, with a toast when the saved
+  /// 音质 was one of them (`V10`, M19.14).
+  static Future<void> _onTvAudio(PlayUrlModel data, int? preferAudio) async {
+    final audio = data.dash?.audio;
+    if (audio == null || audio.isEmpty) return;
+    final support = await TvExoPlayer.audioSupport([
+      for (final a in audio) a.codecs,
+    ], fresh: true);
+    final served = preferAudio == null
+        ? null
+        : VideoUtils.findTargetAudio(audio, preferAudio);
+    final removed = applyAudio(data, support);
+    if (removed.isEmpty) return;
+    debugPrint(
+      '[TvExoQualities] audio not offered: '
+      '${[for (final a in removed) '${a.id} ${a.codecs}'].join(', ')}',
+    );
+    if (served != null && removed.any((a) => identical(a, served))) {
+      SmartDialog.showToast(
+        audioFallbackText(
+          served,
+          VideoUtils.findTargetAudio(audio, preferAudio!),
+        ),
+      );
+    }
+  }
+
+  /// No AAC fallback when E-AC-3 can't play (`V10`, M19.14): the user chose
+  /// one on 2026-11-29, against the risk `M17.2` had accepted. A stream the
+  /// bridge answers `no` for, which the TV can neither decode nor pass
+  /// through, is dropped from [data], so upstream picks one that plays
+  /// instead of 杜比全景声 playing silent. A stream with no answer stays,
+  /// and with none left the list stays as served. Returns the dropped ones.
+  @visibleForTesting
+  static List<AudioItem> applyAudio(PlayUrlModel data, List<String?> support) {
+    final audio = data.dash?.audio;
+    if (audio == null) return const [];
+    final drop = [
+      for (final (i, a) in audio.indexed)
+        if (support.elementAtOrNull(i) == 'no') a,
+    ];
+    if (drop.isEmpty || drop.length == audio.length) return const [];
+    audio.removeWhere((a) => drop.any((d) => identical(a, d)));
+    return drop;
+  }
+
+  /// The toast when the saved 音质 [served] can't play and [picked] plays.
+  @visibleForTesting
+  static String audioFallbackText(AudioItem served, AudioItem picked) =>
+      '${served.quality}：无法在当前音频输出上播放，本次使用 ${picked.quality}';
 
   /// What upstream's `findTargetVideo` picks from [data] as it stands.
   static VideoItem? _pick(

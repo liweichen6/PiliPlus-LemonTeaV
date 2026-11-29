@@ -814,13 +814,20 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   static final Map<String, String> _audioSupport = {};
 
+  @visibleForTesting
+  static void clearAudioSupportForTesting() => _audioSupport.clear();
+
   /// For each audio stream's `codecs` (音质, M17.10): `passthrough`,
   /// `decode` or `no`, from the bridge's `audioSupport`, cached for the run;
-  /// `null` for a stream it couldn't answer.
-  static Future<List<String?>> audioSupport(List<String?> codecs) async {
+  /// `null` for a stream it couldn't answer. [fresh] asks again, as the
+  /// audio output may have changed since (`V10`, M19.14).
+  static Future<List<String?>> audioSupport(
+    List<String?> codecs, {
+    bool fresh = false,
+  }) async {
     final ask = {
       for (final c in codecs)
-        if (c != null && !_audioSupport.containsKey(c)) c,
+        if (c != null && (fresh || !_audioSupport.containsKey(c))) c,
     }.toList();
     if (ask.isNotEmpty) {
       try {

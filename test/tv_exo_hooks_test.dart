@@ -108,6 +108,22 @@ PlayUrlModel _model() => PlayUrlModel.fromJson({
   },
 });
 
+/// Hi-Res (FLAC), 杜比全景声 (E-AC-3), 192K and 64K (AAC), as `Dash` lists
+/// them.
+List<AudioItem> _audio() => [
+  for (final (id, codecs) in const [
+    (30251, 'fLaC'),
+    (30250, 'ec-3'),
+    (30280, 'mp4a.40.2'),
+    (30216, 'mp4a.40.2'),
+  ])
+    AudioItem.fromJson({
+      'id': id,
+      'base_url': 'https://cdn/$id.m4s',
+      'codecs': codecs,
+    }),
+];
+
 const _allHdr = {
   TvExoQualities.displayDolbyVision,
   TvExoQualities.displayHdr10,
@@ -168,10 +184,11 @@ void main() {
           calls.add(call.method);
           return null;
         });
-        final model = _model();
-        await TvExoQualities.onTv(model);
+        final model = _model()..dash!.audio = _audio();
+        await TvExoQualities.onTv(model, preferAudio: 30250);
         expect(calls, isEmpty);
         expect(model.dash!.video, hasLength(7));
+        expect(model.dash!.audio, hasLength(4));
         expect(model.acceptQuality, [126, 125, 120, 116, 80]);
         expect(_desc(model, 126), '杜比视界');
       },
@@ -275,7 +292,11 @@ void main() {
       );
       expect(
         read('lib/pages/video/controller.dart'),
-        contains('await TvExoQualities.onTv(\n        data,'),
+        allOf(
+          contains('await TvExoQualities.onTv(\n        data,'),
+          // The saved 音质, for the AAC fallback's toast (V10, M19.14).
+          contains('preferAudio: plPlayerController.cacheAudioQa,'),
+        ),
       );
       // 解码能力 (M17.10): one inserted spread at the top of 音视频设置.
       expect(
@@ -914,6 +935,69 @@ void main() {
         expect(TvExoPlayer.tryAnywayNext, isFalse);
       });
 
+      test('audio the TV can neither decode nor pass through is dropped '
+          'before upstream picks (V10, M19.14)', () {
+        final model = _model()..dash!.audio = _audio();
+        final dolby = model.dash!.audio![1];
+        expect(VideoUtils.findTargetAudio(model.dash!.audio!, 30250), dolby);
+        final dropped = TvExoQualities.applyAudio(model, const [
+          'decode',
+          'no',
+          'decode',
+          'decode',
+        ]);
+        expect(dropped, [dolby]);
+        expect(model.dash!.audio!.map((a) => a.id), [30251, 30280, 30216]);
+        // A saved 杜比全景声 now gets the AAC one below it.
+        final picked = VideoUtils.findTargetAudio(model.dash!.audio!, 30250);
+        expect(picked.id, 30280);
+        expect(
+          TvExoQualities.audioFallbackText(dolby, picked),
+          '杜比全景声：无法在当前音频输出上播放，本次使用 192K',
+        );
+
+        // No answer keeps a stream, and with none left the list stays.
+        final unknown = _model()..dash!.audio = _audio();
+        expect(
+          TvExoQualities.applyAudio(unknown, const [null, null, 'no']),
+          hasLength(1),
+        );
+        expect(unknown.dash!.audio!.map((a) => a.id), [30251, 30250, 30216]);
+        final none = _model()..dash!.audio = _audio();
+        expect(TvExoQualities.applyAudio(none, List.filled(4, 'no')), isEmpty);
+        expect(none.dash!.audio, hasLength(4));
+      });
+
+      test(
+        'the hook asks the audio output afresh each time (V10, M19.14)',
+        () async {
+          TvExoPlayer.clearAudioSupportForTesting();
+          final asked = <List<Object?>>[];
+          var eac3 = 'no';
+          _mockBridge((call) async {
+            if (call.method != 'audioSupport') return null;
+            final codecs = call.arguments as List;
+            asked.add(codecs);
+            return [for (final c in codecs) c == 'ec-3' ? eac3 : 'decode'];
+          });
+          final model = _model()..dash!.audio = _audio();
+          await TvExoQualities.onTv(model, preferAudio: 30251);
+          expect(asked.single, ['fLaC', 'ec-3', 'mp4a.40.2']);
+          expect(model.dash!.audio!.map((a) => a.id), [30251, 30280, 30216]);
+          // A soundbar plugged in since: 杜比全景声 passes through now.
+          eac3 = 'passthrough';
+          final next = _model()..dash!.audio = _audio();
+          await TvExoQualities.onTv(next, preferAudio: 30251);
+          expect(asked, hasLength(2));
+          expect(next.dash!.audio, hasLength(4));
+          expect(
+            await TvExoPlayer.audioSupport(['ec-3']),
+            ['passthrough'],
+            reason: '音质 reads the last answer',
+          );
+        },
+      );
+
       test('the hook asks the bridge on TV', () async {
         final calls = <String>[];
         _mockBridge((call) async {
@@ -1208,6 +1292,7 @@ void main() {
       test(
         'audio tracks: the bridge\'s answer, asked once per codec',
         () async {
+          TvExoPlayer.clearAudioSupportForTesting();
           var asked = 0;
           _mockBridge((call) async {
             if (call.method != 'audioSupport') return null;
