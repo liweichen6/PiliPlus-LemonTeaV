@@ -29,7 +29,7 @@ jobs:
   tv-checks:
     name: TV analyze and tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout the commit being checked
         uses: actions/checkout@v7
@@ -49,8 +49,10 @@ jobs:
         shell: pwsh
         run: lib/scripts/patch.ps1 android
 
-      # The TV layer, the upstream files that hook into it (M17's ExoPlayer
-      # hooks among them), and the TV tests.
+      # The TV layer, every upstream Dart file the fork changes (the hooks
+      # into lib/tv, M17's ExoPlayer hooks among them, and the fork's identity
+      # and update URLs), and the TV tests. tv_exo_hooks_test.dart fails when
+      # a file that imports lib/tv is missing here (M19.15).
       # Infos are not fatal, so an upstream lint info in a hook file cannot
       # block a release; errors and warnings are.
       - name: Analyze TV code
@@ -59,6 +61,10 @@ jobs:
           flutter analyze --no-pub --no-fatal-infos \
             lib/tv \
             lib/main.dart \
+            lib/common/constants.dart \
+            lib/http/api.dart \
+            lib/pages/about/view.dart \
+            lib/pages/main/view.dart \
             lib/pages/main/controller.dart \
             lib/pages/video/widgets/player_focus.dart \
             lib/utils/connectivity_utils.dart \
@@ -95,3 +101,25 @@ jobs:
             test/tv_paths_test.dart \
             test/tv_exo_hooks_test.dart \
             test/tv_exo_player_test.dart
+
+      # The bridge's JVM tests (TvExoRulesTest, TvExoAudioTest; M17.11). The
+      # build compiles all of the app's Kotlin against Media3, which nothing
+      # else here does. `--config-only` writes the Gradle wrapper and
+      # local.properties, which the repository ignores; the Dart build is
+      # skipped, since the unit tests don't need it (M19.15, R34).
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle*
+            android/**/gradle-wrapper.properties
+
+      - name: Run TV Kotlin tests
+        shell: bash
+        run: |
+          flutter build apk --config-only --no-pub
+          cd android
+          ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug --no-daemon

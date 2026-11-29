@@ -254,6 +254,86 @@ void main() {
       expect(GStorage.setting.containsKey(SettingBoxKey.bufferSize), isFalse);
     });
 
+    test('CI analyzes every upstream file that calls into lib/tv, and runs '
+        'the Kotlin tests (M19.15, N23, R34)', () {
+      final workflow = File(
+        '.github/workflows/tv-checks.yml',
+      ).readAsStringSync();
+      final analyze = workflow.substring(
+        workflow.indexOf('flutter analyze --no-pub'),
+        workflow.indexOf('- name: Install Linux build dependencies'),
+      );
+      final listed = RegExp(r'lib/\S+\.dart').allMatches(analyze).map((m) {
+        return m[0]!;
+      }).toSet();
+      final hooks = [
+        for (final f in Directory('lib').listSync(recursive: true))
+          if (f is File &&
+              f.path.endsWith('.dart') &&
+              !f.path.startsWith('lib/tv/') &&
+              f.readAsStringSync().contains("import 'package:PiliPlus/tv/"))
+            f.path,
+      ];
+      expect(hooks, isNotEmpty);
+      expect(listed, containsAll(hooks));
+      // The fork's identity and update URLs, which import nothing from it.
+      expect(
+        listed,
+        containsAll(['lib/common/constants.dart', 'lib/http/api.dart']),
+      );
+      expect(
+        workflow,
+        contains(
+          './gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug',
+        ),
+      );
+    });
+
+    test('tv_patch.sh applies the patches CI applies for Android, to the '
+        'locked material_ui (M19.15, V28)', () {
+      final ps1 = File('lib/scripts/patch.ps1').readAsStringSync();
+      final paths = {
+        for (final m in RegExp(
+          r'^\$(\w+)\s*=\s*"(lib/scripts/[^"]+\.patch)"',
+          multiLine: true,
+        ).allMatches(ps1))
+          m[1]!: m[2]!,
+      };
+      // A list, then what the android branch of the switch after it adds.
+      Set<String> android(String list) {
+        final start = ps1.indexOf('\$$list = @(');
+        final names = ps1.substring(start, ps1.indexOf(')', start));
+        final branch = ps1.indexOf('"android" {', start);
+        final added = ps1.substring(branch, ps1.indexOf('}', branch));
+        return {
+          for (final m in RegExp(r'\$(\w+)').allMatches(names).skip(1))
+            paths[m[1]]!,
+          for (final m in RegExp(
+            '\\\$$list \\+= \\\$(\\w+)',
+          ).allMatches(added))
+            paths[m[1]]!,
+        };
+      }
+
+      final sh = File('tool/tv_patch.sh').readAsStringSync();
+      Set<String> listed(String array) {
+        final start = sh.indexOf('$array=(');
+        return RegExp(r'"(lib/scripts/[^"]+\.patch)"')
+            .allMatches(sh.substring(start, sh.indexOf('\n)', start)))
+            .map((m) => m[1]!)
+            .toSet();
+      }
+
+      final flutter = android('patches');
+      final material = android('patches_material');
+      expect(flutter, hasLength(29));
+      expect(material, hasLength(10));
+      expect(listed('FLUTTER_PATCHES'), flutter);
+      expect(listed('MATERIAL_PATCHES'), material);
+      expect(sh, contains('"\${REPO_ROOT}/pubspec.lock"'));
+      expect(sh, isNot(contains("-name 'material_ui-*'")));
+    });
+
     // The hooks in upstream's files are inserted blocks, each behind
     // `TvPlatform.isTv` or a helper above that answers null off TV, with
     // upstream's own lines after them unchanged (M17.6, decision 6).

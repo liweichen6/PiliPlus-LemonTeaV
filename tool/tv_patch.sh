@@ -30,12 +30,26 @@ if [[ -z "${FLUTTER_ROOT:-}" ]]; then
   FLUTTER_ROOT="$(cd "$(dirname "${FLUTTER_BIN_REAL}")/.." && pwd)"
 fi
 
-# 2. Resolve PUB_CACHE and material_ui directory
+# 2. Resolve PUB_CACHE and the material_ui that pubspec.lock locks. The cache
+# can hold other versions (another project's), which this app never builds
+# with (docs/tv/PLAN.md, M19.15, V28). patch.ps1 deletes every cached copy
+# before `flutter pub get`, so CI's only copy is the locked one.
 PUB_CACHE_DIR="${PUB_CACHE:-${HOME}/.pub-cache}"
-MATERIAL_UI_DIR="$(find "${PUB_CACHE_DIR}/hosted/pub.dev" -maxdepth 1 -type d -name 'material_ui-*' 2>/dev/null | sort -V | tail -n 1 || true)"
+MATERIAL_UI_VERSION="$(awk '
+  /^  material_ui:$/ { found = 1; next }
+  found && /^  [^ ]/ { exit }
+  found && /^    version:/ { gsub(/"/, "", $2); print $2; exit }
+' "${REPO_ROOT}/pubspec.lock" 2>/dev/null || true)"
 
-if [[ -z "${MATERIAL_UI_DIR}" || ! -d "${MATERIAL_UI_DIR}" ]]; then
-  echo "Error: material_ui-* not found under ${PUB_CACHE_DIR}/hosted/pub.dev. Run 'flutter pub get' first." >&2
+if [[ -z "${MATERIAL_UI_VERSION}" ]]; then
+  echo "Error: no material_ui version in pubspec.lock. Run 'flutter pub get' first." >&2
+  exit 1
+fi
+
+MATERIAL_UI_DIR="${PUB_CACHE_DIR}/hosted/pub.dev/material_ui-${MATERIAL_UI_VERSION}"
+
+if [[ ! -d "${MATERIAL_UI_DIR}" ]]; then
+  echo "Error: material_ui ${MATERIAL_UI_VERSION} (pubspec.lock) not found under ${PUB_CACHE_DIR}/hosted/pub.dev. Run 'flutter pub get' first." >&2
   exit 1
 fi
 

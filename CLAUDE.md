@@ -44,7 +44,7 @@ Run what CI runs: the `flutter analyze` and `flutter test` commands in `.github/
 * Analyze uses `--no-pub --no-fatal-infos`: errors and warnings fail, infos don't.
 * Add a new TV test file to both the analyze list and the test list in `tv-checks.yml`.
 * Upstream's `.gitignore` ignores `test*` outside `/test/`, so a new Kotlin test under `android/app/src/test/` needs `git add -f`.
-* The Kotlin tests (`TvExoRulesTest`, `TvExoAudioTest`) run locally only: `cd android && ./gradlew :app:testDebugUnitTest`.
+* The Kotlin tests (`TvExoRulesTest`, `TvExoAudioTest`): `cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug`, with a JDK no newer than 25. CI runs them too since `M19.15` (after `flutter build apk --config-only`, which writes the ignored Gradle wrapper), and that is the only place the app's Kotlin is compiled before a build.
 * Run single tests while fixing (`flutter test --no-pub test/tv_exo_player_test.dart --plain-name '<name>'`), and the whole TV list once before a commit.
 
 ## Building for the TV

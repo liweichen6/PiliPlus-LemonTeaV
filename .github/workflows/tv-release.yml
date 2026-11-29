@@ -62,6 +62,9 @@ jobs:
             exit 1
           fi
 
+          # Tagged now, while this commit is main's head: GITHUB_TOKEN may not
+          # tag a commit whose workflow files differ from main's. A run that
+          # doesn't publish removes the tag again (the untag job).
           git tag -f "$release_tag" "$commit"
           git push --force origin "refs/tags/$release_tag"
 
@@ -179,3 +182,24 @@ jobs:
             --target "$COMMIT_SHA" \
             --title "PiliPlus $RELEASE_VERSION" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
+
+  # A failed or cancelled run leaves no tag behind, so a release tag always
+  # names a published release (docs/tv/PLAN.md, M19.15, R34).
+  untag:
+    name: Remove the tag of an unpublished release
+    needs: [prepare, checks, android, release]
+    if: ${{ always() && needs.prepare.result == 'success' && needs.release.result != 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete the release tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" > /dev/null 2>&1; then
+            echo "Release $RELEASE_TAG exists, so its tag stays."
+            exit 0
+          fi
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}"
+          echo "Removed tag $RELEASE_TAG: nothing was published."

@@ -1,5 +1,8 @@
 # PiliPlus TV fork: syncs lemonteaau/PiliPlus into main and builds the Android
 # TV release, which waits for the TV checks (tv-checks.yml). Fork-only file.
+# The merge waits on a holding branch, tv-sync/pending, and reaches main only
+# with the release, after the checks and the build pass (docs/tv/PLAN.md,
+# M19.15, R34).
 # sync-upstream-build.yml is upstream's own sync workflow (it syncs
 # bggRGjQaUbCoE/PiliPlus and builds every platform); it is kept byte-identical
 # to upstream so merges never conflict, and it is disabled in this
@@ -31,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.sync.outputs.should_build }}
+      pending: ${{ steps.sync.outputs.pending }}
       commit_sha: ${{ steps.sync.outputs.commit_sha }}
       release_tag: ${{ steps.sync.outputs.release_tag }}
       release_version: ${{ steps.sync.outputs.release_version }}
@@ -55,9 +59,8 @@ jobs:
           git remote add upstream https://github.com/lemonteaau/PiliPlus.git
           git fetch upstream main
 
+          # For the release notes only; the version is pubspec.yaml's.
           upstream_release_tag="$(gh api repos/lemonteaau/PiliPlus/releases/latest --jq .tag_name 2>/dev/null || gh api repos/bggRGjQaUbCoE/PiliPlus/releases/latest --jq .tag_name)"
-          upstream_version="${upstream_release_tag#v}"
-          upstream_base_version="${upstream_version%%-*}"
           before="$(git rev-parse HEAD)"
           # The fork keeps its own README (.gitattributes: merge=ours).
           git config merge.ours.driver true
@@ -65,10 +68,16 @@ jobs:
           after="$(git rev-parse HEAD)"
           upstream_commit="$(git rev-parse upstream/main)"
 
-          # The fork build number is the commit count, the same number the app
-          # shows after "+" (lib/scripts/build.ps1 versionCode).
+          # The app's version after the merge: pubspec.yaml's, plus the commit
+          # count, the same number the app shows after "+" (lib/scripts/build.ps1
+          # versionCode). tv-release.yml reads it the same way.
+          base_version="$(sed -n -E 's/^version:[[:space:]]*([0-9.]+).*/\1/p' pubspec.yaml | head -n 1)"
+          if [ -z "$base_version" ]; then
+            echo "::error::No version in pubspec.yaml."
+            exit 1
+          fi
           version_code="$(git rev-list --count "$after")"
-          release_version="${upstream_base_version}-fork.${version_code}"
+          release_version="${base_version}-fork.${version_code}"
           release_tag="v${release_version}"
 
           echo "commit_sha=$after" >> "$GITHUB_OUTPUT"
@@ -77,29 +86,35 @@ jobs:
           echo "upstream_release_tag=$upstream_release_tag" >> "$GITHUB_OUTPUT"
           echo "upstream_commit=$upstream_commit" >> "$GITHUB_OUTPUT"
 
-          if [ "$before" != "$after" ]; then
-            git push origin HEAD:main
-          fi
-
           latest_release="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '[.[] | select(.draft == false and .prerelease == false)][0] // {} | [.tag_name // "", .target_commitish // ""] | @tsv')"
           read -r existing_tag existing_commit <<< "$latest_release"
-          # Skip when nothing but Markdown changed since the latest release of this upstream version.
+          # Skip when nothing but Markdown changed since the latest release of this version.
           changed=""
           if [ -n "$existing_commit" ] && git cat-file -e "${existing_commit}^{commit}" 2>/dev/null; then
             changed="$(git diff --name-only "$existing_commit" "$after" | grep -v '\.md$' || true)"
           else
             changed="unknown"
           fi
-          if [[ -z "$changed" && "$existing_tag" == "v${upstream_base_version}-fork."* ]]; then
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          if [[ -z "$changed" && "$existing_tag" == "v${base_version}-fork."* ]]; then
+            should_build=false
           else
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-            # Tag now, while this commit is still the head of main. GITHUB_TOKEN may
-            # not tag a commit whose workflow files differ from main's, so tagging at
-            # publish time fails when a workflow edit lands on main during the build.
-            git tag -f "$release_tag" "$after"
-            git push --force origin "refs/tags/$release_tag"
+            should_build=true
           fi
+          echo "should_build=$should_build" >> "$GITHUB_OUTPUT"
+
+          # A merge to build waits on the holding branch until the release job:
+          # main only moves once the checks and the build pass. A merge of
+          # Markdown alone needs neither and goes to main now.
+          pending=false
+          if [ "$before" != "$after" ]; then
+            if [ "$should_build" = "true" ]; then
+              git push --force origin HEAD:refs/heads/tv-sync/pending
+              pending=true
+            else
+              git push origin HEAD:main
+            fi
+          fi
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
 
   # TV analyze and tests on the commit being released; the build runs alongside.
   checks:
@@ -181,6 +196,35 @@ jobs:
     if: ${{ !cancelled() && needs.checks.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout fork main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      # The tested merge goes to main as it is, and only as a fast-forward: if
+      # main moved during the run, the push fails and nothing is published.
+      # Then the tag, with the same token, since GITHUB_TOKEN may not tag a
+      # commit whose workflow files differ from main's.
+      - name: Move main and tag the release
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ needs.sync.outputs.commit_sha }}
+          PENDING: ${{ needs.sync.outputs.pending }}
+          RELEASE_TAG: ${{ needs.sync.outputs.release_tag }}
+        run: |
+          if [ "$PENDING" = "true" ]; then
+            git fetch origin tv-sync/pending
+            if [ "$(git rev-parse FETCH_HEAD)" != "$COMMIT_SHA" ]; then
+              echo "::error::tv-sync/pending moved during the run."
+              exit 1
+            fi
+            git push origin "$COMMIT_SHA:refs/heads/main"
+          fi
+          git tag -f "$RELEASE_TAG" "$COMMIT_SHA"
+          git push --force origin "refs/tags/$RELEASE_TAG"
+
       - name: Download app artifacts
         uses: actions/download-artifact@v8
         with:
@@ -223,3 +267,25 @@ jobs:
             --target "$COMMIT_SHA" \
             --title "PiliPlus $RELEASE_VERSION" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
+
+  # Once the run ends, the holding branch goes, and so does a tag that names
+  # no published release (a publish that failed after tagging).
+  cleanup:
+    name: Remove the holding branch and an unpublished tag
+    needs: [sync, checks, android, release]
+    if: ${{ always() && needs.sync.outputs.should_build == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete tv-sync/pending and an unpublished tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PENDING: ${{ needs.sync.outputs.pending }}
+          RELEASE_TAG: ${{ needs.sync.outputs.release_tag }}
+        run: |
+          if [ "$PENDING" = "true" ]; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/tv-sync/pending" || true
+          fi
+          if ! gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" > /dev/null 2>&1; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" > /dev/null 2>&1 || true
+          fi
