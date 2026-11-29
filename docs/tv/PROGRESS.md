@@ -165,7 +165,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.11` | Player HUD | ✅ Done 2026-11-28 (from the 2026-11-23 review; checked on `<physical-tv>`; landed by PR 51) | `lib/tv/tv_player_hud.dart`, `tv_hud_actions.dart`, `tv_hud_menu.dart`, `tv_hud_exo.dart`; `lib/main.dart` (a hook) |
 | **M19: After M17: Fixes Before M18** | — | `M19.12` | Focus Engine and SDK Patches | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; in code with tests, the check on `<physical-tv>` held for the user) | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_layers.dart`, `lib/scripts/tv_gesture_detector.patch`, both `tv_ink_well.patch` files, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.13` | Live Rooms and Plain-HTTP Streams | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; `N2` and `V5` in code with tests, `V24` and `V29` and the check on `<physical-tv>` held for the user) | `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_exo_player.dart`, the WebView's composition on TV, `network_security_config.xml` |
-| **M19: After M17: Fixes Before M18** | — | `M19.14` | Quality Checks and Labels | ⏳ Planned (from the 2026-11-23 review; `R39`'s audio half) | `lib/tv/tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_support.dart`, `TvExoPlayer.kt` |
+| **M19: After M17: Fixes Before M18** | — | `M19.14` | Quality Checks and Labels | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; `R39`; all but `V10` in code with tests, `V10` waits for the user's decision, the check on `<physical-tv>` held for the user) | `lib/tv/tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_support.dart`, `TvExoPlayer.kt` |
 | **M19: After M17: Fixes Before M18** | — | `M19.15` | CI and Tooling | ⏳ Planned (from the 2026-11-23 review; `R34`) | `.github/workflows/tv-checks.yml`, `tv-release.yml`, `tool/tv_patch.sh`, `lib/scripts/patch.ps1`, `docs/tv/REVIEW.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.16` | Smaller Cleanups and the Review's Leads | ⏳ Planned (from the 2026-11-23 review) | `lib/tv/*`, `TvBridge.kt` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | ⏳ Planned (retargeted to `main` 2026-11-15; after M17 lands and M19) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
@@ -3324,3 +3324,28 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * 粉丝团 over a live room (`V24`): whether its page shows.
   * The `open` log lines over a session of videos and rooms (`V29`): the schemes and hosts.
   * A live end's five reconnects, if a room can be made to end (a temporary trigger, never committed).
+
+### [2026-11-29] Milestone M19 (Task `M19.14`): Quality Checks and Labels — In Progress
+* **Status**: 🔄 In Progress. `N3`, `V16` and the four label items (`V20`, `V22`, `N11`, `N22`) are in code with tests, and the TV checks pass. The AAC fallback (`V10`) changes a risk `M17.2` accepted, so it waits for the user's decision. The check on `<physical-tv>` waits for the user.
+* **Asked** (2026-11-29): the same request as `M19.12`'s ("Merge and continue"), with the device checks held. `M19.14` is the review's next after `M19.13`.
+* **Files Changed**: `lib/tv/tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_support.dart`, `tv_exo_test_page.dart`; `lib/pages/video/controller.dart` (one hook); `TvExoPlayer.kt`, `TvExoRules.kt` and `TvExoRulesTest.kt`; `test/tv_exo_hooks_test.dart`, `tv_exo_player_test.dart`; `docs/tv/PLAN.md`, `docs/tv/REVIEW.md` (`R39`).
+* **A frame rate sent as a ratio** (`N3`): `TvExoQualities.frameRate` reads `29.970` and `16000/672` alike, and gives `null` for anything else or a zero denominator. The pre-flight check, the quality list's report and 解码能力's test page use it. No sample here has a ratio yet.
+* **仍要尝试 survives a reopen** (`V16`):
+  * `restore` now also marks the stream as tried, per play link. A new hook in `playerInit`, before `setDataSource`, sets `TvExoPlayer.tryAnywayNext` again when the stream it opens is marked. So Back to the page, an 音质 change and 听视频 off reopen it as a try instead of refusing it with "无法播放".
+  * Each open is still one try with no automatic retry. A new play link (a fresh fetch) starts unmarked.
+  * The flag is now used up by the page's `open` only. The player's own reopens (a retry, a fresh link) leave it, so a pending retry can't take it. Select on a failed try reopens it as an ordinary open, as before.
+* **Labels**:
+  * The measured fps (`V20`): the bridge counts frames over a window at one speed and divides by it (`TvExoRules.contentFps`). A speed change starts a new window. At 2×, 播放信息 now reads the video's own rate, not 1080P120.
+  * A reused decoder (`V22`, and `R39`'s video half): Media3 keeps a running codec across opens when the next stream fits it, and then sends no decoder-initialized event. The bridge cleared both names at each open, so 播放信息 showed no decoder, decoded E-AC-3 read as passthrough (音量均衡 greyed out), and Dolby Vision read as HDR10 or HLG. Now a name lasts until Media3 releases that decoder (`onVideoDecoderReleased`, `onAudioDecoderReleased`, `TvExoRules.afterRelease`), and the release sends the format again. Dart takes the bridge's name as it comes, so a switch to passthrough, which releases the codec, reads as passthrough.
+  * Dolby Vision `8K30` (`N11`): the level table had no `8K30`, so 解码能力 called 1024 `8K60` and showed 2048 raw. `8K30` now comes before `8K60`, as in `CodecProfileLevel`.
+  * A bare quality code (`N22`): a quality with a 仍要尝试 suffix and no `new_description` showed its code. It now gets the same name as the report's.
+* **No AAC fallback when E-AC-3 can't play** (`V10`, plausible): not changed. `M17.2` decision 4 accepted the risk; dropping audio streams that `audioSupport` answers `no` before upstream picks is the user's call.
+* **Verification**:
+  * New Dart tests: the `N3` frame rate, the `N22` name, an `N11` assertion in `codec strings in words`, `V16` off TV and on TV in `the quality list`, a `V16` assertion in the hook places test, and in `tv_exo_player_test.dart` the `V16` flag past a retry, the `V22` names (with the bridge's release listeners read from the source) and the `V20` window (read from the source).
+  * New Kotlin tests in `TvExoRulesTest`: `aDecoderNameLastsUntilItsOwnRelease` and `theMeasuredFrameRateIsTheVideosAtAnySpeed`. They ran on the JVM against stand-ins for Media3's constants, 31 tests passing. The Gradle run (`./gradlew :app:testDebugUnitTest`) and a build that compiles the two new listener overrides are left for a machine with the Android SDK.
+  * Without the fix, the `V16` player test fails (the retry takes the flag).
+  * The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 416 tests pass (409 before, plus 7).
+* **Left for `<physical-tv>`** (1080p and below, or with the user's go-ahead above it):
+  * 仍要尝试 on a refused stream, then Back and into the page again, and an 音质 change: it plays as a try each time.
+  * 播放信息 at 2× (the fps label) and after a reopen that keeps the decoder (a second video in the same codec): the decoder names, passthrough or not, and a Dolby Vision video's HDR type.
+  * 解码能力 on a Dolby Vision decoder that declares `8K30`, if the TV has one.

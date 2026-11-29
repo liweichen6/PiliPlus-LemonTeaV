@@ -101,6 +101,24 @@ object TvExoRules {
     }
 
     /**
+     * The decoder name to keep once Media3 releases [released] (`R39`, `V22`,
+     * M19.14). Media3 keeps a running codec across opens when the next stream
+     * fits it, and no decoder-initialized event fires then, so a name lasts
+     * until its own decoder goes, not until the next open. With none, decoded
+     * E-AC-3 read as passthrough and Dolby Vision as HDR10 or HLG.
+     */
+    fun afterRelease(current: String?, released: String): String? =
+        current.takeUnless { it == released }
+
+    /**
+     * Frames per second of the video itself, from the [frames] the decoder
+     * put out over [ms] of wall clock at [speed] (`V20`, M19.14). At 2×, twice
+     * as many frames go by each second, and 播放信息 read 1080P120.
+     */
+    fun contentFps(frames: Int, ms: Long, speed: Float): Double =
+        frames * 1000.0 / ms / speed
+
+    /**
      * A small set of error kinds from Media3's error code, for Dart's retry
      * and messages. `recoverable` kinds are worth a bounded retry; a live
      * room reconnects on them.

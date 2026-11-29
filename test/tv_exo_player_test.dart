@@ -464,6 +464,68 @@ void main() {
       facts.dispose();
     });
 
+    test('the decoder is the one the bridge names, kept over a reused codec '
+        'and gone with a released one (V22, R39, M19.14)', () {
+      final facts = TvExoFacts()
+        ..setAudio({'mime': 'audio/eac3', 'decoder': 'c2.dolby.eac3.decoder'});
+      expect(facts.audioPassthrough, isFalse);
+      // The codec released for passthrough: no name, not the last one.
+      facts.setAudio({'mime': 'audio/eac3'});
+      expect(facts.audioPassthrough, isTrue);
+      facts
+        ..setVideo({'mime': 'video/hevc', 'decoder': 'c2.mtk.hevc.decoder'})
+        ..setVideo({'mime': 'video/hevc'});
+      expect(facts.videoDecoder, isNull);
+      facts.dispose();
+
+      // The bridge keeps a name across opens and clears it on its release:
+      // Media3 sends no decoder-initialized event for a reused codec.
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      final open = kotlin.substring(
+        kotlin.indexOf('gen = call.argument<Int>("gen")!!'),
+        kotlin.indexOf('// 听视频\'s switch lasts until the next open.'),
+      );
+      expect(open, isNot(contains('Decoder = null')));
+      for (final kind in ['Video', 'Audio']) {
+        final lower = kind.toLowerCase();
+        final released = kotlin.substring(
+          kotlin.indexOf('override fun on${kind}DecoderReleased('),
+        );
+        expect(
+          released.substring(0, released.indexOf('}')),
+          allOf(
+            contains(
+              '${lower}Decoder = TvExoRules.afterRelease(${lower}Decoder, '
+              'decoderName)',
+            ),
+            contains('send${kind}Format()'),
+          ),
+        );
+      }
+    });
+
+    test('the measured frame rate is counted at one speed and divided by it '
+        '(V20, M19.14)', () {
+      // At 2× the decoder puts out twice the frames each second. The rule is
+      // TvExoRulesTest's; this keeps the bridge using it.
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      final measure = kotlin.substring(
+        kotlin.indexOf('private fun measureFrameRate() {'),
+        kotlin.indexOf('private fun sendState() {'),
+      );
+      expect(measure, contains('speed != rateSpeed'));
+      expect(
+        measure,
+        contains(
+          'TvExoRules.contentFps(frames - rateFrames, now - rateAt, speed)',
+        ),
+      );
+    });
+
     test('Dolby Vision and HLG read as mpv would name them', () async {
       final bridge = _Bridge();
       final player = await TvExoPlayer.create(isLive: () => false);
@@ -763,6 +825,25 @@ void main() {
       // The retry from the failure screen isn't a 仍要尝试.
       await player.play();
       expect(bridge.lastOpen['tryAnyway'], isFalse);
+      await player.dispose();
+    });
+
+    testWidgets('a 仍要尝试 flag set for the page\'s open waits for it, '
+        'past a retry this player runs itself (V16, M19.14)', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await bridge.error('network', recoverable: true, status: 404);
+      // 仍要尝试 while the retry waits: the retry isn't the try.
+      TvExoPlayer.tryAnywayNext = true;
+      await tester.pump(const Duration(seconds: 30));
+      expect(bridge.opens, hasLength(2));
+      expect(bridge.lastOpen['tryAnyway'], isFalse);
+      expect(TvExoPlayer.tryAnywayNext, isTrue);
+      await player.open(const Media('https://cdn/try.m4s'));
+      expect(bridge.lastOpen['tryAnyway'], isTrue);
+      expect(TvExoPlayer.tryAnywayNext, isFalse);
       await player.dispose();
     });
 

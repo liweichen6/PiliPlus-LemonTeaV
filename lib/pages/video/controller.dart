@@ -769,6 +769,9 @@ class VideoDetailController extends GetxController
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
+    // TV: a 仍要尝试 stream reopens as one (docs/tv/PLAN.md, M19.14).
+    // Nothing off TV.
+    if (!isFileSource) TvExoQualities.beforeOpen(data, firstVideo);
     await plPlayerController.setDataSource(
       isFileSource
           ? FileSource(

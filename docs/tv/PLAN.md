@@ -1187,7 +1187,7 @@
 
 ### Milestone M19: After M17: Fixes Before M18
 * **Goal**: fix four issues that `M17.12`'s device pass found and two found after M17 landed (`M19.5`, `M19.6`), each as its own task, branch and device check, after M17 lands on `main` and before M18, as M16 ran between M12 and M13.
-* **Status** (2026-11-29): started with `M19.10`, the user's pick on 2026-11-28, which is done and checked on `<physical-tv>`. `M19.11` followed, the review's next, and is done and checked on `<physical-tv>` too. `M19.7`, the review's next, is checked on `<physical-tv>` and landed by PR 52; the user's listening is left. `M19.9` and then `M19.8` followed, fixed in code together and checked on `<physical-tv>` when the user was back (the user, 2026-11-28). `M19.12` and then `M19.13` came next, in code with their device checks held, as the user asked again on 2026-11-29 ("Merge and continue"). The rest of the order is still the user's. Recorded at the user's request on 2026-11-18; runs before M18 (the user, 2026-11-18).
+* **Status** (2026-11-29): started with `M19.10`, the user's pick on 2026-11-28, which is done and checked on `<physical-tv>`. `M19.11` followed, the review's next, and is done and checked on `<physical-tv>` too. `M19.7`, the review's next, is checked on `<physical-tv>` and landed by PR 52; the user's listening is left. `M19.9` and then `M19.8` followed, fixed in code together and checked on `<physical-tv>` when the user was back (the user, 2026-11-28). `M19.12`, `M19.13` and then `M19.14` came next, in code with their device checks held, as the user asked again on 2026-11-29 ("Merge and continue"); `M19.14`'s AAC fallback (`V10`) waits for the user's decision. The rest of the order is still the user's. Recorded at the user's request on 2026-11-18; runs before M18 (the user, 2026-11-18).
 * **The code review** (added 2026-11-23; how it ran is in `PROGRESS.md`, 2026-11-23): two reviews of everything the fork changed on top of upstream (`34980a145..f3c848ed2`) and two rounds of cross-checks found 63 issues: 25 important (20 confirmed, 5 plausible), 36 smaller and 2 of upstream's own, plus 20 leads nobody verified.
   * Tasks `M19.7`–`M19.16` hold them by area, and `M19.1`, `M19.3`, `M19.5` and `M19.6` take the ones in theirs.
   * Each issue keeps its review ID in brackets (`F`, `V` or `N`), which `PROGRESS.md` explains; untagged items are the second review's smaller notes.
@@ -1425,7 +1425,7 @@
       * 粉丝团 over a live room shows its page.
       * A live end gets its five reconnects.
       * The stream hosts seen are known to be https, or plain-HTTP ones play.
-  * **Task M19.14 (`⏳ Planned`) — Quality Checks and Labels**: from the review.
+  * **Task M19.14 (`🔄 In Progress` 2026-11-29; all but `V10` in code, `V10` waits for the user's decision, the device check held) — Quality Checks and Labels**: from the review.
     * **A frame rate sent as a ratio skips the pre-flight check** (`N3`, plausible; `tv_exo_qualities.dart:90`, `:235`, `tv_exo_test_page.dart:210`, read at `TvExoPlayer.kt:811`):
       * `double.tryParse("16000/672")` is `null`, which becomes `Format.NO_VALUE`. `supportsFormat` then tests the size only, so a stream over the decoder's declared frame rate can be offered, then fail or play past its limits.
       * Whether Bilibili still sends ratios is unknown: no sample here has one.

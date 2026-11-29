@@ -105,6 +105,7 @@ class TvExoPlayer private constructor(
     private var lastPosition = longArrayOf(-1, -1, -1)
     private var rateAt = 0L
     private var rateFrames = -1
+    private var rateSpeed = 1f
 
     /** Pixels a video may have; 0 for no limit. Read on the playback thread. */
     @Volatile
@@ -321,8 +322,9 @@ class TvExoPlayer private constructor(
 
         gen = call.argument<Int>("gen")!!
         openedAt = SystemClock.elapsedRealtime()
-        videoDecoder = null
-        audioDecoder = null
+        // The decoder names stay: Media3 may keep both codecs for this open,
+        // and then no decoder-initialized event names them (`R39`, `V22`).
+        // A release clears its own name.
         dropped = 0
         lastPosition = longArrayOf(-1, -1, -1)
         rateFrames = -1
@@ -578,6 +580,17 @@ class TvExoPlayer private constructor(
             sendAudioFormat()
         }
 
+        override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+            videoDecoder = TvExoRules.afterRelease(videoDecoder, decoderName)
+            sendVideoFormat()
+        }
+
+        override fun onAudioDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+            // A switch to passthrough releases the codec and starts none.
+            audioDecoder = TvExoRules.afterRelease(audioDecoder, decoderName)
+            sendAudioFormat()
+        }
+
         override fun onAudioInputFormatChanged(
             eventTime: AnalyticsListener.EventTime,
             format: Format,
@@ -645,8 +658,9 @@ class TvExoPlayer private constructor(
     }
 
     /**
-     * Frames per second, measured from the decoder's output every 2 s while
-     * playing. Live FLV and fMP4 carry no frame rate, so the format says -1.
+     * Frames per second of the video, measured from the decoder's output
+     * every 2 s while playing at one speed. Live FLV and fMP4 carry no frame
+     * rate, so the format says -1.
      */
     private fun measureFrameRate() {
         val p = player ?: return
@@ -654,13 +668,15 @@ class TvExoPlayer private constructor(
         c.ensureUpdated()
         val frames = c.renderedOutputBufferCount + c.droppedBufferCount + c.skippedOutputBufferCount
         val now = SystemClock.elapsedRealtime()
-        if (rateFrames < 0 || frames < rateFrames || !p.isPlaying) {
+        val speed = p.playbackParameters.speed
+        if (rateFrames < 0 || frames < rateFrames || !p.isPlaying || speed != rateSpeed) {
             rateAt = now
             rateFrames = frames
+            rateSpeed = speed
             return
         }
         if (now - rateAt < RATE_WINDOW_MS) return
-        send("frameRate", mapOf("fps" to (frames - rateFrames) * 1000.0 / (now - rateAt)))
+        send("frameRate", mapOf("fps" to TvExoRules.contentFps(frames - rateFrames, now - rateAt, speed)))
         rateAt = now
         rateFrames = frames
     }

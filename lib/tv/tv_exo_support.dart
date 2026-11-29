@@ -141,9 +141,11 @@ abstract final class TvExoCodec {
     '1', '1.1', '2', '2.1', '3', '3.1', '4', '4.1', '5', '5.1', '5.2', //
     '6', '6.1', '6.2',
   ];
+  // `CodecProfileLevel.DolbyVisionLevelHd24` (0x1) to `…Level8k60` (0x800),
+  // with `…Level8k30` (0x400) before it (`N11`, M19.14).
   static const _dolbyVisionLevels = [
     'HD24', 'HD30', 'FHD24', 'FHD30', 'FHD60', 'UHD24', 'UHD30', 'UHD48', //
-    'UHD60', 'UHD120', '8K60',
+    'UHD60', 'UHD120', '8K30', '8K60',
   ];
 
   /// A codecs prefix for a decoder's MIME type, so the names above apply.

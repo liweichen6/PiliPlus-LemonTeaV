@@ -55,7 +55,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   /// 仍要尝试 (M17.10): the next open tries a stream past what its decoder
   /// declares, once, with no automatic retry; a failure ends on the failure
-  /// screen. Cleared by that open.
+  /// screen. Cleared by that open, the page's [open] only: a retry this
+  /// player runs itself leaves it for the page (`V16`, M19.14).
   static bool tryAnywayNext = false;
 
   /// Whether [player] is this player, for the HUD's capabilities (M17.10)
@@ -688,6 +689,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     // own reopens (a retry, Select, a fresh link) keep it: the flag is
     // global, and a live room over a video page flips it (`V31`, M19.8).
     _live = _isLive();
+    _tryingAnyway = tryAnywayNext && !_live;
+    tryAnywayNext = false;
     // Upstream's setDataSource clears its spinner flag before each open
     // (`play: false`), and media_kit's streams drop repeats. So an open that
     // goes on buffering (a quality change in a stall, a fresh link's reopen)
@@ -713,8 +716,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     // This open's errors are its own: Select after a failure reads them, not
     // an earlier media's (`N10`, M19.8).
     _lastError = null;
-    _tryingAnyway = tryAnywayNext && !_live;
-    tryAnywayNext = false;
     // Media3 buffers once prepared. The earlier open's events are dropped
     // from here on, a pause among them, so the state is set here, as mpv's
     // properties change at once: a page that waits for "playing" (the live
@@ -900,6 +901,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         _refetches = 0;
         if (_canRefetch) return _refetch(error);
       }
+      // Select on a failed 仍要尝试 reopens it as an ordinary open.
+      _tryingAnyway = false;
       return _openMedia(current.last, play: true, at: state.position);
     }
     // media_kit's play restarts a video that has ended, and Media3 ignores
@@ -1321,7 +1324,9 @@ class TvExoFacts extends ChangeNotifier {
   void setVideo(Map args) {
     videoMime = args['mime'];
     videoCodecs = args['codecs'];
-    videoDecoder = args['decoder'] ?? videoDecoder;
+    // The bridge's name is the running decoder's, kept across a reused codec
+    // and gone with a released one (`R39`, `V22`, M19.14).
+    videoDecoder = args['decoder'];
     width = args['width'];
     height = args['height'];
     final rate = args['frameRate'];
@@ -1334,7 +1339,8 @@ class TvExoFacts extends ChangeNotifier {
   void setAudio(Map args) {
     audioMime = args['mime'];
     audioCodecs = args['codecs'];
-    audioDecoder = args['decoder'] ?? audioDecoder;
+    // None after a switch to passthrough, which releases the codec.
+    audioDecoder = args['decoder'];
     sampleRate = args['sampleRate'];
     channels = args['channels'];
     notifyListeners();

@@ -31,6 +31,7 @@ import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/data.dart';
 import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
+import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -207,7 +208,7 @@ class _TvExoTestPageState extends State<TvExoTestPage>
               'codecs': v.codecs,
               'width': v.width,
               'height': v.height,
-              'frameRate': double.tryParse(v.frameRate ?? ''),
+              'frameRate': TvExoQualities.frameRate(v.frameRate),
             },
         ]) ??
         const [];

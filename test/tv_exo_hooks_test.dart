@@ -177,6 +177,16 @@ void main() {
       },
     );
 
+    test('a 仍要尝试 stream marks no open (V16, M19.14)', () {
+      final model = _model();
+      final p5 = model.dash!.video![1];
+      TvPlatform.setTvModeForTesting(true);
+      TvExoQualities.restore(model, p5);
+      TvPlatform.setTvModeForTesting(false);
+      TvExoQualities.beforeOpen(model, p5);
+      expect(TvExoPlayer.tryAnywayNext, isFalse);
+    });
+
     test('the settings keep upstream\'s descriptions', () {
       expect(TvExoSettings.bufferSize, isNull);
       expect(TvExoSettings.bufferSec, isNull);
@@ -335,6 +345,14 @@ void main() {
       final playerInit = page.substring(
         page.indexOf('Future<void> playerInit({'),
         page.indexOf('bool isQuerying = false;'),
+      );
+      // 仍要尝试 (M19.14, V16): checked before each open of the page.
+      expect(
+        playerInit.indexOf(
+          '    if (!isFileSource) TvExoQualities.beforeOpen(data, firstVideo);\n'
+          '    await plPlayerController.setDataSource(\n',
+        ),
+        greaterThan(0),
       );
       expect(
         playerInit,
@@ -817,6 +835,85 @@ void main() {
         expect(model.dash!.video, hasLength(7));
       });
 
+      test('a frame rate sent as a ratio is read like a decimal (N3, '
+          'M19.14)', () async {
+        expect(TvExoQualities.frameRate('16000/672'), closeTo(23.81, 0.01));
+        expect(TvExoQualities.frameRate('30000/1001'), closeTo(29.97, 0.01));
+        expect(TvExoQualities.frameRate('29.970'), 29.97);
+        expect(TvExoQualities.frameRate('60'), 60);
+        for (final bad in [null, '', 'abc', '1/0', '/25', '25/']) {
+          expect(TvExoQualities.frameRate(bad), isNull, reason: '$bad');
+        }
+        final sent = <Object?>[];
+        _mockBridge((call) async {
+          if (call.method == 'supports') {
+            for (final s in call.arguments as List) {
+              sent.add((s as Map)['frameRate']);
+            }
+            return List.filled((call.arguments as List).length, 'yes');
+          }
+          return call.method == 'displayHdr' ? [1, 2, 3, 4] : null;
+        });
+        final model = _model();
+        model.dash!.video!.last.frameRate = '16000/672';
+        await TvExoQualities.onTv(model);
+        expect(sent.first, 60.0);
+        expect(sent.last, closeTo(23.81, 0.01));
+      });
+
+      test('a quality with no new_description keeps its name with a suffix '
+          '(N22, M19.14)', () {
+        final model = _model();
+        model.supportFormats!.firstWhere((f) => f.quality == 120).newDesc =
+            null;
+        TvExoQualities.apply(model, const [
+          'yes',
+          'yes',
+          'yes',
+          'yes',
+          'no',
+          'yes',
+          'yes',
+        ], _allHdr);
+        // From display_desc, as the report names it; not "120（仅 HEVC）".
+        expect(_desc(model, 120), '4K 超清（仅 HEVC）');
+      });
+
+      test('a 仍要尝试 stream opens as a try each time the page opens it, '
+          'and only for that play link (V16, M19.14)', () {
+        final model = _model();
+        TvExoQualities.apply(model, const [
+          'dolbyVision',
+          'no',
+          'yes',
+          'yes',
+          'yes',
+          'yes',
+          'yes',
+        ], _allHdr);
+        final p5 = _model().dash!.video![1];
+        expect(
+          model.dash!.video!.map((v) => v.codecs),
+          isNot(contains(p5.codecs)),
+        );
+        final p84 = model.dash!.video!.first;
+        expect(TvExoQualities.restore(model, p5), isTrue);
+        final restored = model.dash!.video!.firstWhere(
+          (v) => v.codecs == p5.codecs,
+        );
+        // Back to the page, an 音质 change, 听视频 off: each a new open.
+        for (var i = 0; i < 3; i++) {
+          TvExoQualities.beforeOpen(model, restored);
+          expect(TvExoPlayer.tryAnywayNext, isTrue, reason: 'open ${i + 1}');
+          TvExoPlayer.tryAnywayNext = false;
+        }
+        TvExoQualities.beforeOpen(model, p84);
+        expect(TvExoPlayer.tryAnywayNext, isFalse);
+        // A fresh play link starts unmarked.
+        TvExoQualities.beforeOpen(_model(), restored);
+        expect(TvExoPlayer.tryAnywayNext, isFalse);
+      });
+
       test('the hook asks the bridge on TV', () async {
         final calls = <String>[];
         _mockBridge((call) async {
@@ -864,6 +961,10 @@ void main() {
         expect(TvExoCodec.androidLevel('avc1', 0x8000), '5.1');
         expect(TvExoCodec.androidLevel('av01', 0x2000), '5.1');
         expect(TvExoCodec.androidLevel('av01', 3), isNull);
+        // Dolby Vision's, with 8K30 before 8K60 (N11, M19.14).
+        expect(TvExoCodec.androidLevel('dvhe', 0x200), 'UHD120');
+        expect(TvExoCodec.androidLevel('dvhe', 0x400), '8K30');
+        expect(TvExoCodec.androidLevel('dvhe', 0x800), '8K60');
       });
 
       test('each refusal has a short reason and a detail line', () {

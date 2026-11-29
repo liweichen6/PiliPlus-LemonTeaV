@@ -58,6 +58,19 @@ abstract final class TvExoQualities {
 
   static Set<int>? _displayHdr;
 
+  /// A DASH frame rate, sent as a decimal (`29.970`) or a ratio
+  /// (`16000/672`); `null` when it is neither, which the bridge reads as
+  /// unknown (`N3`, M19.14).
+  static double? frameRate(String? value) {
+    if (value == null) return null;
+    final slash = value.indexOf('/');
+    if (slash == -1) return double.tryParse(value);
+    final frames = double.tryParse(value.substring(0, slash));
+    final seconds = double.tryParse(value.substring(slash + 1));
+    if (frames == null || seconds == null || seconds == 0) return null;
+    return frames / seconds;
+  }
+
   static final Expando<TvExoQualityReport> _reports = Expando(
     'TvExoQualityReport',
   );
@@ -87,7 +100,7 @@ abstract final class TvExoQualities {
                 'codecs': v.codecs,
                 'width': v.width,
                 'height': v.height,
-                'frameRate': double.tryParse(v.frameRate ?? ''),
+                'frameRate': frameRate(v.frameRate),
               },
           ]) ??
           const [];
@@ -232,7 +245,7 @@ abstract final class TvExoQualities {
         codecs: v.codecs,
         width: v.width,
         height: v.height,
-        frameRate: double.tryParse(v.frameRate ?? ''),
+        frameRate: frameRate(v.frameRate),
       );
       var answer = TvExoSupport.parse(support[i], stream);
       if (displayRefusal(v.id, answer.support, displayHdr) case final need?) {
@@ -264,7 +277,8 @@ abstract final class TvExoQualities {
         (c) => drop.any((v) => v.id == q && v.codecs == c),
       );
       final suffix = report.suffixOf(q);
-      if (suffix.isNotEmpty) f.newDesc = '${f.newDesc ?? q}$suffix';
+      // The same name the report gives it, not a bare code (`N22`).
+      if (suffix.isNotEmpty) f.newDesc = '${names[q] ?? q}$suffix';
     }
     if (drop.isEmpty) return const [];
     videos
@@ -276,12 +290,29 @@ abstract final class TvExoQualities {
     return [for (final v in drop) '${v.id} ${v.codecs}'];
   }
 
-  /// 仍要尝试: puts a refused [stream] back into [data] for one try, so
-  /// upstream's `updatePlayer` can pick it; the caller sets
-  /// [TvExoPlayer.tryAnywayNext]. Returns whether it's there.
+  /// The streams 仍要尝试 put back, per play link (`V16`, M19.14).
+  static final Expando<Set<String>> _tried = Expando('TvExoQualities tried');
+
+  static String _streamKey(VideoItem v) => '${v.id} ${v.codecs}';
+
+  /// The hook in the video page's `playerInit`: a stream that 仍要尝试 put
+  /// back opens as a try each time, so Back to the page, an 音质 change or
+  /// 听视频 off reopen it instead of being refused (`V16`, M19.14). Each
+  /// open is still one try, with no automatic retry. Nothing off TV.
+  static void beforeOpen(PlayUrlModel data, VideoItem video) {
+    if (!TvPlatform.isTv) return;
+    if (_tried[data]?.contains(_streamKey(video)) ?? false) {
+      TvExoPlayer.tryAnywayNext = true;
+    }
+  }
+
+  /// 仍要尝试: puts a refused [stream] back into [data], so upstream's
+  /// `updatePlayer` can pick it, and marks it for [beforeOpen]; the caller
+  /// sets [TvExoPlayer.tryAnywayNext]. Returns whether it's there.
   static bool restore(PlayUrlModel data, VideoItem stream) {
     final videos = data.dash?.video;
     if (videos == null) return false;
+    (_tried[data] ??= <String>{}).add(_streamKey(stream));
     if (!videos.contains(stream)) {
       final at = videos.indexWhere((v) => v.id < stream.id);
       videos.insert(at == -1 ? videos.length : at, stream);
