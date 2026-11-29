@@ -39,14 +39,17 @@ import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
@@ -276,6 +279,31 @@ class TvExoPlayer private constructor(
                             .setEventHandler(eventHandler)
                             .setEventListener(eventListener)
                             .setMaxDroppedFramesToNotify(MAX_DROPPED_TO_NOTIFY),
+                    ),
+                )
+            }
+
+            // Media3's own audio renderer but for FLAC's input size; the
+            // extension renderers are off below, so it is the only one.
+            override fun buildAudioRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                audioSink: AudioSink,
+                eventHandler: Handler,
+                eventListener: AudioRendererEventListener,
+                out: ArrayList<Renderer>,
+            ) {
+                out.add(
+                    SizedAudioRenderer(
+                        context,
+                        getCodecAdapterFactory(),
+                        mediaCodecSelector,
+                        enableDecoderFallback,
+                        eventHandler,
+                        eventListener,
+                        audioSink,
                     ),
                 )
             }
@@ -1284,6 +1312,34 @@ class TvExoPlayer private constructor(
         }
     } catch (_: Throwable) {
         emptyList()
+    }
+
+    /**
+     * The audio renderer. A FLAC stream with no input size from its
+     * container (DASH's fragmented MP4) gets one from its STREAMINFO
+     * ([TvExoRules.flacMaxInputSize], `M19.16`). The decoder's default 32 KB
+     * failed a Hi-Res video at its first larger frame.
+     */
+    private class SizedAudioRenderer(
+        context: Context,
+        factory: MediaCodecAdapter.Factory,
+        selector: MediaCodecSelector,
+        fallback: Boolean,
+        handler: Handler,
+        listener: AudioRendererEventListener,
+        sink: AudioSink,
+    ) : MediaCodecAudioRenderer(context, factory, selector, fallback, handler, listener, sink) {
+        override fun getCodecMaxInputSize(
+            codecInfo: MediaCodecInfo,
+            format: Format,
+            streamFormats: Array<Format>,
+        ): Int {
+            val size = super.getCodecMaxInputSize(codecInfo, format, streamFormats)
+            if (size != Format.NO_VALUE || format.sampleMimeType != MimeTypes.AUDIO_FLAC) return size
+            return TvExoRules.flacMaxInputSize(format.initializationData.firstOrNull()).also {
+                Log.i(TAG, "flac maxInputSize=$it by ${codecInfo.name}")
+            }
+        }
     }
 
     /**

@@ -259,6 +259,63 @@ class TvExoRulesTest {
         assertEquals(Long.MAX_VALUE, TvExoRules.loadUs(true, TvExoRules.capUs(0)))
     }
 
+    /** `fLaC`, then a STREAMINFO block as an MP4's `dfLa` carries it. */
+    private fun flacInit(
+        maxBlock: Int,
+        maxFrame: Int,
+        channels: Int,
+        bits: Int,
+        prefix: Boolean = true,
+        before: ByteArray = ByteArray(0),
+    ): ByteArray {
+        val info = ByteArray(34)
+        info[0] = 0x10 // min block 4096
+        info[2] = (maxBlock shr 8).toByte()
+        info[3] = maxBlock.toByte()
+        info[7] = (maxFrame shr 16).toByte()
+        info[8] = (maxFrame shr 8).toByte()
+        info[9] = maxFrame.toByte()
+        // 96000 Hz in 20 bits, then channels - 1 in 3 and bits - 1 in 5.
+        val rate = 96_000
+        info[10] = (rate shr 12).toByte()
+        info[11] = (rate shr 4).toByte()
+        info[12] = ((rate and 0xF) shl 4 or ((channels - 1) shl 1) or ((bits - 1) shr 4)).toByte()
+        info[13] = (((bits - 1) and 0xF) shl 4).toByte()
+        val header = byteArrayOf(0x80.toByte(), 0, 0, 34)
+        return (if (prefix) "fLaC".toByteArray() else ByteArray(0)) + before + header + info
+    }
+
+    @Test
+    fun aFlacDecoderGetsAnInputBufferForTheStreamsLargestFrame() {
+        // Stereo 24-bit in 8192-sample blocks, no largest frame recorded (as
+        // an encoder writing a fragmented MP4 leaves it): the block stored
+        // uncompressed, with the side channel's extra bit, and the overhead.
+        val stored = (8192 * 2 * 25 + 7) / 8 + TvExoRules.FLAC_FRAME_OVERHEAD
+        assertEquals(stored, TvExoRules.flacMaxInputSize(flacInit(8192, 0, 2, 24)))
+        assertTrue(stored > 34_921) // the largest frame seen on `<physical-tv>`
+        // A recorded largest frame above that wins.
+        assertEquals(70_000, TvExoRules.flacMaxInputSize(flacInit(8192, 70_000, 2, 24)))
+        // 16-bit stereo at 4096: well under the old 32 KB, and still sized.
+        assertEquals((4096 * 2 * 17 + 7) / 8 + 64, TvExoRules.flacMaxInputSize(flacInit(4096, 0, 2, 16)))
+        // Without the `fLaC` marker, and after another metadata block.
+        assertEquals(stored, TvExoRules.flacMaxInputSize(flacInit(8192, 0, 2, 24, prefix = false)))
+        val padding = byteArrayOf(0x01, 0, 0, 2, 0, 0)
+        assertEquals(stored, TvExoRules.flacMaxInputSize(flacInit(8192, 0, 2, 24, before = padding)))
+    }
+
+    @Test
+    fun aFlacStreamWithoutStreamInfoGetsTheFallback() {
+        val fallback = TvExoRules.FLAC_INPUT_FALLBACK
+        assertEquals(fallback, TvExoRules.flacMaxInputSize(null))
+        assertEquals(fallback, TvExoRules.flacMaxInputSize(ByteArray(0)))
+        assertEquals(fallback, TvExoRules.flacMaxInputSize("fLaC".toByteArray()))
+        // A cut-off block, and one that records no sizes at all.
+        assertEquals(fallback, TvExoRules.flacMaxInputSize(flacInit(8192, 0, 2, 24).copyOf(20)))
+        assertEquals(fallback, TvExoRules.flacMaxInputSize(flacInit(0, 0, 2, 24)))
+        // A block claiming more than the cap is capped.
+        assertEquals(TvExoRules.FLAC_INPUT_CAP, TvExoRules.flacMaxInputSize(flacInit(65_535, 0xFFFFFF, 8, 32)))
+    }
+
     @Test
     fun liveStartTagIsDroppedSoPlaybackStartsAtTheEdge() {
         val playlist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-START:TIME-OFFSET=0\n" +

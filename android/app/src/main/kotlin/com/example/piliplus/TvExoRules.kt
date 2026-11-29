@@ -197,6 +197,61 @@ object TvExoRules {
     fun loadUs(buffering: Boolean, capUs: Long): Long =
         if (buffering) maxOf(capUs, AFTER_REBUFFER_US) else capUs
 
+    /**
+     * The input buffer a FLAC decoder needs, in bytes, from the STREAMINFO
+     * block in [initData] (`fLaC` and the metadata blocks, as Media3 reads
+     * them from an MP4's `dfLa`). Media3 sets no size for fragmented MP4, so
+     * the TV's decoder kept its default 32 KB, and a Hi-Res video whose
+     * frames reach 34 KB failed with `ERROR_CODE_FAILED_RUNTIME_CHECK`
+     * (`M19.16`'s device pass). The size is the larger of the stream's own
+     * largest frame and its largest block stored uncompressed, which an
+     * encoder never exceeds; [FLAC_INPUT_FALLBACK] with no STREAMINFO.
+     */
+    fun flacMaxInputSize(initData: ByteArray?): Int {
+        val d = initData ?: return FLAC_INPUT_FALLBACK
+        var at = if (d.size >= 4 && d[0] == 0x66.toByte() && d[1] == 0x4C.toByte() &&
+            d[2] == 0x61.toByte() && d[3] == 0x43.toByte()
+        ) {
+            4
+        } else {
+            0
+        }
+        while (at + 4 <= d.size) {
+            val header = d[at].toInt() and 0xFF
+            val length = u(d, at + 1, 3)
+            val body = at + 4
+            if (header and 0x7F == 0 && length >= 34 && body + 34 <= d.size) {
+                val maxBlock = u(d, body + 2, 2)
+                val maxFrame = u(d, body + 7, 3)
+                val b12 = d[body + 12].toInt() and 0xFF
+                val channels = (b12 shr 1 and 0x7) + 1
+                val bits = ((b12 and 1) shl 4 or ((d[body + 13].toInt() and 0xFF) shr 4)) + 1
+                // A stereo frame's side channel takes one bit more per sample.
+                val stored = if (maxBlock == 0) {
+                    0L
+                } else {
+                    (maxBlock.toLong() * channels * (bits + 1) + 7) / 8 + FLAC_FRAME_OVERHEAD
+                }
+                val size = maxOf(maxFrame.toLong(), stored)
+                return if (size <= 0) FLAC_INPUT_FALLBACK else size.coerceAtMost(FLAC_INPUT_CAP.toLong()).toInt()
+            }
+            if (header and 0x80 != 0) break
+            at = body + length
+        }
+        return FLAC_INPUT_FALLBACK
+    }
+
+    private fun u(d: ByteArray, at: Int, bytes: Int): Int {
+        var v = 0
+        for (i in 0 until bytes) v = v shl 8 or (d[at + i].toInt() and 0xFF)
+        return v
+    }
+
+    /** A frame's header, subframe headers and CRC, with room to spare. */
+    const val FLAC_FRAME_OVERHEAD = 64
+    const val FLAC_INPUT_FALLBACK = 256 * 1024
+    const val FLAC_INPUT_CAP = 4 * 1024 * 1024
+
     const val FOR_PLAYBACK_US = 1_000_000L
     const val AFTER_REBUFFER_US = 2_000_000L
 
