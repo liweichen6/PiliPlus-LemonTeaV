@@ -3648,3 +3648,10 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: 1 new test in `tv_player_hud_test.dart`: Right into the tail with the player reporting the end plays nothing, and a seek that doesn't end it plays as before. It fails on the old HUD. The TV checks as CI runs them: see the commit's run.
 * **Left for `<physical-tv>`**: Right into the Hi-Res FLAC video's last seconds ends it, and it stays ended.
 
+### [2026-11-30] Milestone M19 (Task `M19.2`): 直播加速 on the Media3 Test Page — In Progress
+* **Status**: 🔄 In Progress (the task). A dev-build tool for its device run.
+* **Why**: with 无痕模式 on, a live room's play URL is asked as the heartbeat account, which is signed out, so 原画 may not be offered; with it off, the run writes a live watch-history entry. The test page asks signed in with `signedIn=1` and never sends a heartbeat or a room entry, but it didn't turn on 直播加速.
+* **What changed**: the test page takes `accel=1` or `accel=0` for a live room, and otherwise follows the app's setting. `nocap=1` still lifts the 1080p cap.
+* **Files Changed**: `lib/tv/tv_exo_test_page.dart`.
+* **Verification**: analyze finds no issues. Only the dev build opens the page.
+

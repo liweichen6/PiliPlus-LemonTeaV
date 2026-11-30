@@ -13,7 +13,8 @@
 // av1), `ripper=1` (through the thread ripper) and `seek` (seconds, once, 8 s
 // after the first frame); or `live` (a room id) with `qn`, `proto`
 // (http_stream or http_hls), `fmt` (flv, ts or fmp4) and `codec` (avc or
-// hevc); or `url`, a file to play as it is, such as a test clip served
+// hevc), and `accel` (1 or 0: 直播加速 on or off; the app's setting
+// otherwise); or `url`, a file to play as it is, such as a test clip served
 // from a computer through `adb reverse` (`M19.1`'s aspect ratio clips:
 // `url=http://127.0.0.1:8000/4x3.mp4`). Every stream is capped at
 // 1920 × 1080 pixels unless `nocap=1`.
@@ -35,6 +36,7 @@ import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/data.dart';
 import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
+import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -326,6 +328,16 @@ class _TvExoTestPageState extends State<TvExoTestPage>
             'hls': s.protocolName == 'http_hls',
             'bufferBytes': (liveBytes * 0x100000).round(),
             'bufferMs': (Pref.liveBufferSec * 1000).round(),
+            // 直播加速 (`M19.2`), so it can be measured signed in without a
+            // heartbeat or a watch-history entry.
+            ...switch (spec['accel']) {
+              '1' => <String, Object?>{
+                'liveAccel': true,
+                'liveHosts': Pref.threadRipperCustomHosts,
+              },
+              '0' => const <String, Object?>{'liveAccel': false},
+              _ => TvExoSettings.liveAccelArgs(),
+            },
           };
         }
       }
