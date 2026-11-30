@@ -168,12 +168,37 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.14` | Quality Checks and Labels | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; `R39`; in code with tests, with the AAC fallback the user chose for `V10`; the check on `<physical-tv>` held for the user) | `lib/tv/tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_support.dart`, `TvExoPlayer.kt` |
 | **M19: After M17: Fixes Before M18** | — | `M19.15` | CI and Tooling | ✅ Done 2026-11-29 (from the 2026-11-23 review; `R34` partly resolved; CI compiles the app's Kotlin and runs its tests, green on its first run) | `.github/workflows/tv-checks.yml`, `tv-release.yml`, `tv-sync-build.yml`, `tool/tv_patch.sh`, `docs/tv/REVIEW.md`, `CLAUDE.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.16` | Smaller Cleanups and the Review's Leads | 🔄 In Progress 2026-11-29 (from the 2026-11-23 review; each cleanup and lead done, dropped with its reason or moved; `N27` by the user's decision; in code with tests, the device check held for the user) | `lib/tv/*`, `TvBridge.kt`, `TvExoPlayer.kt`, `TvExoAudio.kt`, `lib/utils/connectivity_utils.dart` (one hook) |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | ⏳ Planned (retargeted to `main` 2026-11-15; after M17 lands and M19) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | ⏳ Planned (retargeted to `main` 2026-11-15; after M17 lands and M19, and since 2026-11-30 after M20 and M21, the user's order) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ⏳ Planned | `<physical-tv>`, `docs/tv/PLAN.md` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Planned (only if `M18.2` says go) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⏳ Planned (only what `M18.1` found) | `lib/tv/*` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate) | ⏳ Planned (step 1 done in `M17.5a`; spike, then the user's go) | `lib/services/thread_ripper/` only by the user's decision |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.3 | `M18.6` | Device Pass, Soak and Docs | ⏳ Planned | `<physical-tv>`, `docs/tv/*`, `main` |
+
+---
+
+### Phase 6: Phones and Tablets, Player Rules and mpv Picture Quality (Milestones M20–M22) — Planned
+
+| Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | ⏳ Planned (added 2026-11-30; first after M19, the user's order) | `docs/tv/PLAN.md`, `<phone>`, `tool/tv_codecs.sh` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | ⏳ Planned (an uncommitted `-Pdev` build) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.3` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.4` | ExoPlayer by Choice, Not by TV | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_*.dart`, `lib/tv/tv_platform.dart`, hooks in `pl_player/controller.dart`, `header_control.dart`, `http/video.dart`, `video_settings.dart` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.5` | The Video Layer on a Phone's Pages | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.6` | HDR on a Phone's Display, and the Words for It | ⏳ Planned (only after `M20.3`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_qualities.dart` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.7` | What ExoPlayer Doesn't Do, on a Phone | ⏳ Planned (only after `M20.3`) | `header_control.dart`, `lib/tv/tv_exo_settings.dart` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.3 | `M20.8` | Tests, Device Pass and Docs | ⏳ Planned | `test/tv_exo_*_test.dart`, `.github/workflows/tv-checks.yml`, `<phone>`, `<physical-tv>`, `docs/tv/*` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ❓ Open (the user hasn't decided, 2026-11-30; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
+| **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ⏳ Planned (added 2026-11-30; after M20, before M18, the user's order) | `docs/tv/PLAN.md`, `lib/plugin/pl_player/controller.dart` (read) |
+| **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
+| **M21: Player Rules** | — | `M21.3` | The Swap | ⏳ Planned (only after `M21.2`) | `lib/tv/`, `pl_player/controller.dart` (a hook) |
+| **M21: Player Rules** | — | `M21.4` | Presets, Try Once and the Quality List | ⏳ Planned (only after `M21.2`) | `lib/tv/`, `lib/tv/tv_exo_qualities.dart`, `video_settings.dart`, `header_control.dart` |
+| **M21: Player Rules** | — | `M21.5` | Device Pass and Docs | ⏳ Planned | `<physical-tv>`, `<phone>`, `docs/tv/*` |
+| **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ⏳ Planned (added 2026-11-30; last, after M18, the user's order; waits on the user's research) | `<phone>`, media_kit (read), an uncommitted spike |
+| **M22: mpv Picture Quality** | — | `M22.2` | The User's Research and the Presets (Discussion Gate) | ⏳ Planned (the user's research and decisions) | `docs/tv/PLAN.md` |
+| **M22: mpv Picture Quality** | — | `M22.3` | Build | ⏳ Planned (only after `M22.2`) | `lib/scripts/` (a media_kit patch), `pl_player/controller.dart`, `assets/shaders/`, `video_settings.dart` |
+| **M22: mpv Picture Quality** | — | `M22.4` | The TV, and Docs | ⏳ Planned (only with an `M21` rule) | `<physical-tv>`, `docs/tv/*` |
 
 ---
 
@@ -3561,3 +3586,48 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Files Changed**: `TvExoPlayer.kt`, `TvExoRules.kt`, `TvExoRulesTest.kt`; `docs/tv/PLAN.md`.
 * **Verification**: 2 new tests in `TvExoRulesTest` (sizes from STREAMINFO, with and without the `fLaC` marker and after another metadata block; the fallback for a missing, cut-off or empty block; the cap). They pass here against stand-ins for Media3 (18 tests in the class). CI compiles the renderer against Media3 1.11.1, whose `getCodecMaxInputSize` this overrides.
 * **Left for `<physical-tv>`**: the same video plays past the point where it failed, and the open logs the size.
+
+---
+
+## Detailed Task Log (Phase 6: Phones and Tablets)
+
+### [2026-11-30] Milestone M20 Added: ExoPlayer on Phones and Tablets
+* **Status**: ⏳ Planned, not started. No code changed.
+* **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (a Phase 6 roadmap table and the M20 section), `docs/tv/PROGRESS.md` (the Phase 6 status table and this entry).
+* **Asked** (the user, 2026-11-30): whether the ExoPlayer build supports Android phones and tablets, since lemonteaau's PiliPlus on the user's phone has no HDR or 杜比视界; then a milestone for it. The user also said the app may need a new name or package name, since it would no longer be for TV only, and hasn't decided.
+* **Method**: read the code at `c10c09a`: where `PlPlayerController` picks its player, `TvPlatform`'s detection, every `TvPlatform.isTv` check in `lib/tv/tv_exo_*.dart` and the upstream hooks, the play-URL request, `TvExoView`'s layer, `TvExoPlayer.kt`'s surface and HDR code, the app's package and label, and the updater. Read M17's study and plan for what the Media3 forks found on phones. Nothing was built, installed or run, and no phone was used.
+* **Found**:
+  * ExoPlayer plays only on TV: `_initPlayer` makes a `TvExoPlayer` only when `TvPlatform.isTv`, so a phone plays on mpv, as upstream does (`C25`). The Kotlin player is in every APK and registered on every device; only Dart gates it.
+  * A phone is already offered HDR 真彩 and 杜比视界 with 大会员 (`fnval` 4048). mpv shows them in SDR through Flutter's texture, and Profile 5 can come out green or purple through mpv's hardware decoding.
+  * 22 checks read `TvPlatform.isTv` where they mean "ExoPlayer": 14 in `lib/tv/` and 8 in upstream hooks.
+  * Opening the gate alone would be wrong in three places: 适配电视的图像比例「自动」 defaults on for any MediaTek SoC, phones included; upstream's 4 MB buffer default is under 2 s of 4K HDR on Media3; and the failure screen asks for a remote's key.
+  * The transparent view never met the inline player, rotation, the back gesture, pinch zoom, 画中画 or split screen on the TV.
+  * The app is `com.lemontea.piliplus.tv` (`PiliPlus TV`). It installs beside lemonteaau's `com.lemontea.piliplus`. A new package would be a second app on every device, with the login and settings moved by 导入/导出.
+* **Proposed** (in `PLAN.md`, M20; the user decides in `M20.3`):
+  * **Order**: a study (`M20.1`) and a spike on the user's phone (`M20.2`), a decision gate (`M20.3`), then the build (`M20.4`–`M20.7`) and the close (`M20.8`). `M20.9`, the name, can be decided at any time.
+  * **Shape**: every video and live room on ExoPlayer while a new phone setting says so, mpv the default until the device pass; fail closed as on TV; ExoPlayer's buffer on keys of its own; what ExoPlayer lacks hidden, with no parity work.
+  * **Size**: about 6–10 working days, of which the build is about 4–7. Parity with mpv would be 1–2 weeks more and isn't proposed.
+* **Open input** (owner: user): where M20 goes in the order; the decisions in `M20.3`; the app's name and package (`M20.9`); the phone over wireless debugging for `M20.1`–`M20.2`, and whether there is a tablet.
+* **Next**: M19's held device checks, unless the user moves M20 ahead.
+
+### [2026-11-30] Milestones M21 and M22 Added: Player Rules, and mpv Picture Quality
+* **Status**: ⏳ Planned, not started. No code changed.
+* **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (the Phase 6 table and heading, the order in Phases 5 and 6, M18's status, two notes in M20, the new M21 and M22), `docs/tv/PROGRESS.md` (the status rows and this entry).
+* **Asked** (the user, 2026-11-30), as initial thoughts that need refining:
+  * The app may still need to switch players, "or even better, switch conditionally": mpv for some formats, resolutions or sources, and ExoPlayer for others.
+  * mpv could use other shaders and scripts besides Anime4K. On desktop the user used Anime4K, FSRCNNX, SSimSuperRes and SSimDownscaler, KrigBilateral and adaptive-sharpen. They are researching what's newer.
+  * Which milestones these fit in, and their order beside M19, M18 and M20.
+* **Method**: read where `PlPlayerController` makes its player, how upstream's 超分辨率 sets Anime4K, the shader files' conditions in `assets/shaders/`, and media_kit's Android video controller at the fork and ref upstream pins (`My-Responsitories/media-kit`, `native`). Nothing was built or run.
+* **Found**:
+  * A player is made once for a page and kept. Rules mean swapping players between opens, which is the hard part; PR 2145 needed fixes for crashes and a lost speed when it did that.
+  * media_kit sizes mpv's output on Android to the video's own size, and Flutter scales it. Anime4K's Upscale passes only run when the output is more than 1.2 times the source, so today's 超分辨率 likely runs only its Restore and Clamp passes. Any upscaler needs mpv to render at the size on screen first.
+  * Whether the bundled libmpv has libplacebo (`gpu-next`) or Lua isn't known.
+* **Decided** (the user, 2026-11-30):
+  * The order after M19 is M20, M21, M18, then M22. M18 moves after the phone work, from where the user put it on 2026-11-18.
+  * No hard limits in the rules: "I don't want to limit user's ability to use x player with y formats, even though it means the video might not play. And those freeze my specific tv may play fine on others." Trying once and catching the failure, as the app does today, is the way. The first draft's safety layer for the TV and its limits on mpv options there are dropped.
+* **Proposed** (in `PLAN.md`; the user decides in `M21.2` and `M22.2`):
+  * **M21**: swap players only when a video opens; presets first (播放器内核 自动 / ExoPlayer / mpv, and a one-off override), a rule editor only if needed; no hard limits, so the user's rules always win, a stream the player can't play is tried once and ends on the failure screen, and `M21.1` checks a stall watchdog for mpv's 4K hang on `<physical-tv>`; the quality list checked per player. About 5–8 working days.
+  * **M22**: the render size first, then `gpu-next` if it's there, then presets on phones (通用, 动画, 省电), frame blending, and the user's own shaders and options. The 自动 preset keeps ExoPlayer on the TV; the user's rules decide the rest, and their own options apply on every device. About 5–7 working days after the user's research.
+  * M20.4's rule takes the stream from the start, so M21 adds rules without redoing it.
+* **Open input** (owner: user): the user's research for `M22.2`; the decisions in `M20.3`, `M21.2` and `M22.2`; the app's name and package (`M20.9`).
+* **Next**: M19's held device checks and the FLAC fix (PR 56), then `M20.1`.
