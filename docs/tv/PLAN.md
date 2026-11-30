@@ -74,6 +74,14 @@
 
 ---
 
+### Phase 6: Phones and Tablets (Milestone M20)
+
+| Milestone | Focus Area | Scope | Dependencies | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **M20: ExoPlayer on Phones and Tablets** | HDR 真彩, HDR Vivid and 杜比视界 on Android phones and tablets, in their real mode where the device can show them, on the TV's ExoPlayer by the user's choice; mpv stays. Study and a spike on the user's phone, a decision gate, then the build. The app's name and package are an open question (`M20.9`) | `lib/tv/tv_exo_*.dart`, `TvExoPlayer.kt`, the ExoPlayer hooks in upstream files, a phone setting in 音视频设置 (`M20.1`–`M20.9`) | M17, M19 | ⏳ Planned (added 2026-11-30 at the user's request; not started; its place in the order, the decisions in `M20.3` and the app's name and package are the user's) |
+
+---
+
 ## Feature Inventory (Optimization Phase)
 
 | Feature | Description | Target Files | Milestone | Status |
@@ -1614,3 +1622,77 @@
     * **Task M18.6 (`⏳ Planned`) — Device Pass, Soak and Docs**: M17's device bar again on the final build, then the user's normal viewing for some days. Docs: `PLAYBACK_PARAMETERS.md` with the numbers before and after; `ARCHITECTURE.md` and `REVIEW.md` if the ripper moved; this plan's tables. **Done when**: the bar holds, or each part that doesn't is a cost the user accepted, and it's on `main`.
 * **Done when** (the milestone): the bar holds on the final build, or each part that doesn't is written down as a cost the user accepted; and M17's device bar still passes.
 * **Size**: about 3.5–4 working days for the measuring and the close (`M18.1`, `M18.2` and `M18.6`: 1, 1 and 1.5–2 days, with two device sessions). The candidates add 4–8 days if the numbers call for them: start-up and seeking 1–2, fewer frames 1–2, the isolate 2–4 (a day of it the spike). `M18.2` revises this.
+
+---
+
+## Detailed Milestone Breakdown (Phase 6: Phones and Tablets)
+
+### Milestone M20: ExoPlayer on Phones and Tablets
+* **Goal**: on Android phones and tablets, HDR 真彩, HDR Vivid and 杜比视界 play in their real mode where the device can show them, on the TV's ExoPlayer (M17), while mpv stays for what ExoPlayer doesn't do. The TV doesn't change.
+* **Status** (2026-11-30): ⏳ Planned at the user's request, not started. No code. Its place in the order is the user's: proposed after M19, before or after M18 as the user picks. `M20.1` and `M20.2` change nothing on `main`, so they could run earlier if the user wants.
+* **Asked** (the user, 2026-11-30): whether the ExoPlayer build supports Android phones and tablets, since lemonteaau's PiliPlus, which the user runs on their phone, has no HDR or 杜比视界; then a milestone for it. The user also said the app may need a new name or package name, since it would no longer be for TV only, and hasn't decided (`M20.9`).
+* **What the code does today** (read at `c10c09a` on 2026-11-30; nothing was built or run):
+  * The app installs and runs on a phone, and plays there as upstream does: on mpv. `PlPlayerController._initPlayer` makes a `TvExoPlayer` only when `TvPlatform.isTv` (`lib/plugin/pl_player/controller.dart`), which is true only with the leanback feature or the TV UI mode (`lib/tv/tv_platform.dart`, `TvBridge.kt`). `C25` is that rule: nothing changes off TV.
+  * The Kotlin player and Media3 are in every APK, and `TvBridge.register` registers the bridge on every device. Only Dart keeps it to the TV.
+  * The play-URL request asks for every format on phones too (`fnval` 4048 in `lib/http/video.dart`: DASH, HDR, 4K, Dolby audio, 杜比视界, 8K and AV1), so an account with 大会员 is offered HDR 真彩 and 杜比视界 there. The player is what stops them. mpv draws into a Flutter texture that Flutter composites in SDR, so HDR comes out as SDR. 杜比视界 Profile 5 through mpv's hardware decoding can come out green or purple (yifgu, [`M17_MEDIA3_STUDY.md`](./M17_MEDIA3_STUDY.md)). Upstream's own quality panel says 4k和杜比视界播放效果可能不佳.
+  * `PILI_FORCE_TV` turns on the whole TV mode: the D-pad UI, the soft-keyboard gate and the TV defaults. It is no way to get ExoPlayer on a phone.
+  * **The checks that mean "ExoPlayer" but read `TvPlatform.isTv`**: 22 at `c10c09a`. Fourteen are in `lib/tv/` (`tv_exo_settings.dart` 10, `tv_exo_qualities.dart` 2, `tv_exo_player.dart` 1, `tv_exo_live_source.dart` 1) and eight in upstream hooks (`pl_player/controller.dart` 3, `header_control.dart` 4, `http/video.dart` 1). `TvPlatform.initialize` also loads `TvExoSettings` (the heap limit and the SoC maker) only on TV.
+  * **What a phone would get wrong if the gate simply opened**:
+    * 适配电视的图像比例「自动」 (`M19.1`) is on by default on a MediaTek SoC, so a phone with a MediaTek SoC would get the TV's 4/3-wider layer and a stretched picture.
+    * Upstream's buffer defaults, 4 MB and 16 s, are sized for mpv's demuxer cache. Media3 reads the same keys as its byte and time caps, and 4 MB is under 2 s of a 4K HDR stream. The TV seeds 100 MB and 180 s (`C1`), on TV only.
+    * The failure screen says 按确认键重试, a remote's key. A phone has nothing to press.
+  * **What the transparent view (`M17.6`, decision 7) never met on the TV**, where the player is almost always fullscreen: the inline player in portrait, rotation into and out of fullscreen, route transitions and the predictive back gesture (kkren found seams there), pinch zoom (`enableShrinkVideoSize`), 画中画, split screen, and a tablet's layouts. The layer's rect goes over the method channel after each paint, so the layer follows Flutter's layout a frame or more behind.
+  * **What ExoPlayer doesn't do on any device** (M17's "Not on this path", hidden on TV by `M19.5`): 超分辨率, flips, 旋转 (`video-rotate`), screenshots and the WebP capture. Pinch zoom joins the list on a phone, since the TV has no touch.
+  * **HDR on a phone's display**: Android dims SDR layers while HDR is on screen, so danmaku and the controls can look dark beside HDR video (PR 2145's author, on a phone). kkren sets `COLOR_MODE_HDR` and the headroom for it. The TV makes no window calls (`M17.5`).
+  * **杜比视界 on a phone** needs a Dolby Vision decoder and a display that reports Dolby Vision, and which phones have both is per model. The TV's rules carry over as they are (`M17.9`): Profile 5 only through a Dolby Vision decoder, Profile 8.4 as its HLG base layer where there is none, and otherwise a greyed row with the reason. `M20.1` reads `<phone>`'s.
+* **Decisions** (the user's; `M20.3` asks them, with what `M20.1` and `M20.2` found beside them):
+  1. **Which videos play on ExoPlayer on a phone.** Proposed: every video and live room while a new phone setting, 播放器内核 (mpv / ExoPlayer), says ExoPlayer, read once for each player as kkren does. mpv stays the default until the device pass, and then the user picks the default. This reuses the TV's code as it is, with one player for a video's whole life, so a quality switch never changes players. The other ways: only the HDR qualities (125, 126 and 129) on ExoPlayer, as PR 2145 does, which switches players in the middle of a video and needed fixes there for crashes and a lost speed (AvalonUltra `70744ad8`, `984c75eb`); or ExoPlayer as the phone's default from the start.
+  2. **Live rooms**: proposed to follow the setting, as on TV, so one player serves a video and then a live room (`C25`). Or mpv always.
+  3. **A failure on a phone**: proposed to fail closed as on TV, with the failure screen's retry and 降低画质 on a tap. mpv is safe on a phone, as there is no TV kernel to protect, so a fallback to it is possible. But it needs a second player in the middle of a video (PR 2145's `已使用兼容播放`), which is more code in upstream's controller.
+  4. **The buffer under ExoPlayer on a phone**: proposed as keys of its own, so going back to mpv keeps upstream's 4 MB. Or the TV's values seeded when the setting turns on.
+  5. **What ExoPlayer lacks**: proposed hidden under ExoPlayer, as on TV, with no parity work in M20. Parity (screenshots by `PixelCopy`, zoom by a layer larger than the hole, flips) would be another 1–2 weeks, M17's estimate, and is not proposed.
+  6. **The bar** (proposed):
+     * HDR 真彩 plays as HDR on `<phone>`: the video layer's dataspace in `dumpsys SurfaceFlinger`, and the user's look.
+     * 杜比视界 plays where `<phone>` has the decoder and the display for it, and is greyed with its reason where it doesn't.
+     * The layer follows the inline player, fullscreen and rotation, the back gesture and route changes, with no gap or stale frame the user objects to.
+     * Danmaku and the controls are readable over HDR video, by the user's eye.
+     * 后台播放, 画中画, 听视频 and downloads work under ExoPlayer, or their entries are hidden.
+     * With the setting on mpv, a phone behaves as upstream does, and the TV doesn't change.
+* **The app's name and package** (open: the user hasn't decided, 2026-11-30; `M20.9`). Nothing is renamed until the user decides.
+  * **Today**: `com.lemontea.piliplus.tv`, labelled `PiliPlus TV` since `M5.4`; `-Pdev` builds are `.dev` (`PiliPlus TV dev`) and debug builds `.debug`. lemonteaau's app is `com.lemontea.piliplus` and upstream's `com.example.piliplus`, so this one installs beside both, on a phone too.
+  * **Keep both**: nothing to do. A phone shows `PiliPlus TV`.
+  * **A new name, the same package**: the label (`app_name` in `android/app/src/main/res/values/string.xml`, and the `-Pdev` and debug labels), the workflows' names and the release titles, and the READMEs. An update keeps the login, the settings and the downloads. Under half a day.
+  * **A new package**: Android treats it as another app. It installs beside the old one, and the old install's updater (`lib/utils/update.dart`) would install the new APK as a second app. The login moves by 关于 → 导入/导出登录信息 and the settings by 导入/导出设置; the downloads stay with the old app. On the TV the new app is installed and signed in, and the old one removed, by hand. The release key can stay. Besides `applicationId` in `android/app/build.gradle.kts`, the package is named in `tool/tv_m17/run.sh`, `tool/tv_m17/health.sh`, `lib/tv/tv_exo_test_page.dart`, `CLAUDE.md`, the READMEs and these docs. The Kotlin `namespace` (`com.example.piliplus`) and the method channels don't change. About a day, plus the TV's reinstall.
+  * If a new package is chosen, doing it before the user moves their phone onto this app (before `M20.8`'s soak) means the phone changes apps only once.
+* **Device rules**:
+  * `<phone>` is the user's phone, and `<tablet>` a tablet if the user has one. Their addresses go in `CLAUDE.local.md`, never in the repository, and `ANDROID_SERIAL` picks one.
+  * `-Pdev` release builds for arm64 (`--target-platform android-arm64`), installed beside the user's apps as `PiliPlus TV dev`. The user's lemonteaau app and any `PiliPlus TV` install aren't touched.
+  * `无痕模式` on while signed in. Logs and dumps go in `.scratch/`.
+  * The TV's rules on runs above 1080p and `tool/tv_m17/run.sh`'s guard are for `<physical-tv>`'s kernel and don't apply to a phone. Every M20 code change still gets a check on `<physical-tv>` before it merges, since a release reaches the TV too.
+* **Branches and releases**: this plan, the study and the gate change Markdown only. The spike is an uncommitted `-Pdev` build. The build goes on a branch from `main` and lands by pull request with the TV checks green, which publishes a release that the in-app updater offers the TV as well.
+* **Tasks**:
+  * **Epic M20.1: study, spike and decisions**
+    * **Task M20.1 (`⏳ Planned`) — What a Phone Needs, on Paper and on `<phone>`**:
+      1. Each of the 22 checks marked "TV" (the UI, the TV's picture logic, the remote) or "ExoPlayer", and the hooks listed in `ARCHITECTURE.md` §2.16 marked the same way.
+      2. Upstream's phone-only player features and what each does on `TvExoPlayer` today, from the code: 后台播放 and the media notification, 画中画 (with its entry on Home), 听视频, fullscreen and rotation (自动横屏, vertical videos), pinch zoom, the touch gestures (seek, volume, brightness, long-press speed), 超分辨率, flips, 旋转, screenshots and the WebP capture, downloads (`FileSource`), predictive back and split screen.
+      3. `<phone>`'s facts over adb, read only: model, SoC, Android version, the display's HDR types and `getHdrSdrRatio()`, and `tool/tv_codecs.sh all` (HEVC Main 10, AV1, Dolby Vision and its profiles, E-AC-3 and JOC, FLAC). The same for `<tablet>` if there is one.
+      * **Done when**: every check and feature has its mark and its state, and `<phone>`'s facts are in `PROGRESS.md`.
+    * **Task M20.2 (`⏳ Planned`) — Spike on `<phone>`**: an uncommitted `-Pdev` build where `_initPlayer` also picks ExoPlayer under a `--dart-define`, played on `<phone>`. 1080p SDR, HDR 真彩, 杜比视界 and HDR Vivid (where served), in the inline player and fullscreen; a live room; rotation, the back gesture and a route change; 后台播放 and 画中画. Read the video layer's dataspace and composition (`dumpsys SurfaceFlinger`) and the decoders (logcat). Compare the UI's brightness beside HDR with no window calls, with `COLOR_MODE_HDR`, and with the headroom too (API 35 and up), by the numbers and the user's look. **Done when**: each item of the bar has an answer, or a reason it can't have one, and the size below is revised.
+    * **Task M20.3 (`⏳ Planned`) — Decision Gate**: the decisions above with the user, from `M20.1` and `M20.2`. **Done when**: each is decided, and the build tasks below are corrected to match.
+  * **Epic M20.2: build** (each only after `M20.3`)
+    * **Task M20.4 (`⏳ Planned`) — ExoPlayer by Choice, Not by TV**:
+      * One rule in `lib/tv/` for "this player is ExoPlayer" (the TV, or the phone setting), and each of the 22 checks on the right side of it. ExoPlayer's checks move to the new rule; the TV's stay on `TvPlatform.isTv`.
+      * The phone setting in 音视频设置 (decision 1), read once for each player. `TvExoSettings.load` when it's on. ExoPlayer's buffer on a phone (decision 4), with the heap limit in its description.
+      * TV only, as now: the TV defaults (`C1`), 适配电视的图像比例「自动」, the HUD and the D-pad.
+      * `C25` reworded. Tests: with the setting off, a phone is upstream's (every hook returns upstream's value, as `tv_exo_hooks_test.dart` checks off TV today); with it on, a phone gets `TvExoPlayer` and the quality check; the TV is unchanged.
+      * Files: `lib/tv/tv_exo_*.dart`, `lib/tv/tv_platform.dart`, and the hooks in `pl_player/controller.dart`, `header_control.dart`, `http/video.dart` and `video_settings.dart`.
+      * **Done when**: the tests pass and analyze is clean, with no hook in an upstream file longer than a few lines.
+    * **Task M20.5 (`⏳ Planned`) — The Video Layer on a Phone's Pages**: the layer follows the inline player, fullscreen and rotation, vertical videos, route transitions and the back gesture, 画中画, split screen and a tablet's layouts, and comes back after 后台播放 and Home. `M20.2` decides how: for example, the layer hidden while a route animates, or its rect sent on every frame while one runs. Also the see-through Flutter surface beside a page with a WebView (`M19.13`). Files: `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt`. **Done when**: on `<phone>` (and `<tablet>`) none of these shows a gap, a stale frame or a misplaced picture the user objects to.
+    * **Task M20.6 (`⏳ Planned`) — HDR on a Phone's Display, and the Words for It**: the window calls `M20.2` picked for the SDR UI over HDR (none, `COLOR_MODE_HDR`, or the headroom too), set while an HDR format plays and reset after it; 杜比视界 and the display's HDR types through the TV's rules as they are; the reasons a quality can't play (`M17.10`) in upstream's touch quality panel and its toast; and the failure screen's retry and 降低画质 on a tap instead of 按确认键. Files: `TvExoPlayer.kt`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_qualities.dart`. **Done when**: the bar's HDR items hold on `<phone>`.
+    * **Task M20.7 (`⏳ Planned`) — What ExoPlayer Doesn't Do, on a Phone**: under ExoPlayer, 超分辨率, the flips, 旋转, the screenshot buttons and the WebP capture hidden as on TV (`M19.5`), and pinch zoom off. 后台播放 with its notification, 画中画, 听视频 and downloads checked, and each fixed or hidden. With the setting on mpv, every entry is there as upstream has it. **Done when**: no entry under ExoPlayer does nothing when tapped.
+  * **Epic M20.3: close**
+    * **Task M20.8 (`⏳ Planned`) — Tests, Device Pass and Docs**: the new tests in both lists of `tv-checks.yml`. The bar on `<phone>` (and `<tablet>`), then a check on `<physical-tv>` (1080p, HDR 真彩, 杜比视界, a live room) before the merge, then the user's normal use for some days and decision 1's default. Docs: `ARCHITECTURE.md` (§2.16, `C25`), `README.md` and `README.en.md`, `CLAUDE.md`'s opening ("Phones and tablets behave as upstream does"), this plan and `PROGRESS.md`. **Done when**: the bar holds, or each miss is a cost the user accepted, and it's on `main`.
+  * **Epic M20.4: the app's name** (any time)
+    * **Task M20.9 (`❓ Open`, the user's decision) — The App's Name and Package**: the options above. **Done when**: the user has decided, and what they chose is done, or "keep both" is written down.
+* **Done when** (the milestone): the bar holds on `<phone>`, or each part that doesn't is written down as a cost the user accepted; the TV's playback is unchanged; and the name question is decided.
+* **Size**: about 6–10 working days. The study and the spike take 1.5–2 (`M20.1` 0.5–1, `M20.2` 1), with the user's phone on adb. The build takes about 4–7 (`M20.4` 1–1.5, `M20.5` 1–3, `M20.6` 1–1.5, `M20.7` 0.5–1). The close takes 1–1.5. `M20.9` adds under half a day for a new name, or about a day for a new package. `M20.2` revises this.
