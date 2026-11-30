@@ -1011,6 +1011,139 @@ void main() {
     );
 
     testWidgets(
+      'a text box that a Select opens shows the keyboard at once; one reached '
+      'with the D-pad, or opened later, waits for its own Select (M19.3)',
+      (tester) async {
+        final replyBtn = FocusNode(debugLabel: 'reply_btn');
+        final otherBtn = FocusNode(debugLabel: 'other_btn');
+        final controller = RichTextEditingController();
+        final navKey = GlobalKey<NavigatorState>();
+        addTearDown(() {
+          replyBtn.dispose();
+          otherBtn.dispose();
+          controller.dispose();
+        });
+        final List<String> textInput = [];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.textInput,
+          (call) async {
+            textInput.add(call.method);
+            return null;
+          },
+        );
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('com.example.piliplus/tv'),
+          (call) async => true,
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger
+            ..setMockMethodCallHandler(SystemChannels.textInput, null)
+            ..setMockMethodCallHandler(
+              const MethodChannel('com.example.piliplus/tv'),
+              null,
+            );
+        });
+
+        // A box whose field takes focus as it opens, as upstream's reply box
+        // and 发弹幕's sheet do.
+        void openBox() => navKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              body: Column(
+                children: [
+                  SizedBox(
+                    width: 240,
+                    height: 56,
+                    child: ElevatedButton(
+                      onPressed: () {},
+                      child: const Text('发送'),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: 240,
+                    height: 56,
+                    child: RichTextField(
+                      controller: controller,
+                      autofocus: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: navKey,
+            builder: (context, child) => TvNavigation(child: child!),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  SizedBox(
+                    width: 240,
+                    height: 56,
+                    child: ElevatedButton(
+                      focusNode: replyBtn,
+                      autofocus: true,
+                      onPressed: openBox,
+                      child: const Text('回复'),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: 240,
+                    height: 56,
+                    child: ElevatedButton(
+                      focusNode: otherBtn,
+                      onPressed: () {},
+                      child: const Text('其他'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(replyBtn.hasPrimaryFocus, isTrue);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(TvPlatform.isFocusedOnEditableText(), isTrue);
+        expect(TvPlatform.isSoftKeyboardAllowed, isTrue);
+        expect(textInput, contains('TextInput.show'));
+
+        // Up to 发送 and back with the D-pad: locked until its own Select.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(TvPlatform.isFocusedOnEditableText(), isFalse);
+        expect(TvPlatform.isSoftKeyboardAllowed, isFalse);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(TvPlatform.isFocusedOnEditableText(), isTrue);
+        expect(TvPlatform.isSoftKeyboardAllowed, isFalse);
+
+        // A box that opens long after a Select isn't that Select's.
+        navKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        otherBtn.requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pump(
+          TvPlatform.selectOpensKeyboardWindow + const Duration(seconds: 1),
+        );
+        openBox();
+        await tester.pumpAndSettle();
+        expect(TvPlatform.isFocusedOnEditableText(), isTrue);
+        expect(TvPlatform.isSoftKeyboardAllowed, isFalse);
+      },
+    );
+
+    testWidgets(
       'exits scrollable list at bottom boundary to reach footer action buttons',
       (tester) async {
         final item0Node = FocusNode(debugLabel: 'item_0');

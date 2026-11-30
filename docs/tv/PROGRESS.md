@@ -3655,3 +3655,12 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Files Changed**: `lib/tv/tv_exo_test_page.dart`.
 * **Verification**: analyze finds no issues. Only the dev build opens the page.
 
+### [2026-11-30] Milestone M19 (Task `M19.3`): One Select Opens a Box's Keyboard — In Progress
+* **Status**: 🔄 In Progress (the task). From the device pass, fixed in code with a test. The Chinese input is the user's to try.
+* **What was found** (`<physical-tv>`, a dev build of `14e8a2c`, nothing sent): on 回复 under a comment and on a live room's 发弹幕 (HUD ⋮ → 弹幕 → 发弹幕), Select opened the box with its field focused and no keyboard (`mInputShown=false`, only hide requests). A second Select on the field showed Gboard, served through the proxy (`F1`'s fix works). The gate opens the keyboard only on a Select on the field itself, and the box's field took focus by itself. Also: 发评论's floating button can't be reached with the D-pad (Down and Right move from comment to comment), and a live room's 发送弹幕 bar is never a focus stop (Left and Right go from its 弹幕 button to 👍). Text typed over `adb` reached a field once Gboard was up.
+* **What changed**: the focus engine tells `TvPlatform` of each key that goes down. When a text field asks for the keyboard within 2 s of a Select, with no other key between, the Select opened it, and the gate shows the keyboard as a Select on the field does. A field reached with the D-pad, or one that opens later, still waits for its own Select.
+* **Files Changed**: `lib/tv/tv_platform.dart`, `lib/tv/tv_navigation.dart` (one line); `test/tv_navigation_test.dart`; `docs/tv/PLAN.md`.
+* **Verification**: 1 new test in `tv_navigation_test.dart`: a Select that pushes a box with an autofocused `RichTextField` shows the keyboard; Up to the box's button and back keeps the gate locked; a box opened 3 s after a Select keeps it locked. The file's 117 tests pass.
+* **Not fixed here**: the floating button and the 发送弹幕 bar are focus reachability in upstream's pages, outside text input. They're written down for the user to place.
+* **Left for `<physical-tv>`**: one Select on 回复 opens the keyboard; the user's Chinese typing in search and in a comment box.
+

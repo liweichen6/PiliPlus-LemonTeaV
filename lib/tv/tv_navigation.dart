@@ -1639,6 +1639,7 @@ class _TvNavigationState extends State<TvNavigation>
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.gameButtonA;
+    if (event is KeyDownEvent) TvPlatform.noteKeyDown(select: isSelect);
     if (!isSelect) return false;
     if (event is KeyDownEvent) {
       _layers.sheets.selectPressed(FocusManager.instance.primaryFocus);
