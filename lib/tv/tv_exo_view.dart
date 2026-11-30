@@ -90,10 +90,14 @@ class TvExoView extends StatelessWidget {
   /// Whether `<physical-tv>`'s picture logic calls a [video] of this size
   /// wide. It reads the decoded size, and on 图像比例 自动 draws a source it
   /// doesn't call wide as 4:3 (`CalcDisplayRatio … bIsWideRatio = 0`): 16:9
-  /// is wide, 9:16 isn't (`M17.12`). The line between them is assumed at
-  /// 4:3 until it's measured on the TV with 4:3 and 3:2 sources (`M19.1`).
+  /// is wide, 9:16 isn't (`M17.12`). Measured on the TV with ×1080 clips
+  /// (`M19.1`, 2026-11-30): 1660 wide and narrower is not wide, 1666 and
+  /// wider is. The line is taken as the geometric mean of 4:3 and 16:9,
+  /// √(64/27) ≈ 1.5396, which lies between them. So 3:2 and 14:9 are
+  /// not wide, and 16:10 is.
   @visibleForTesting
-  static bool tvCallsWide(Size video) => video.width * 3 > video.height * 4;
+  static bool tvCallsWide(Size video) =>
+      video.width * video.width * 27 > video.height * video.height * 64;
 
   /// Where the layer goes for a [hole] (`M19.1`, the user's option A). On
   /// 图像比例 自动 the TV draws a source it doesn't call wide in the middle

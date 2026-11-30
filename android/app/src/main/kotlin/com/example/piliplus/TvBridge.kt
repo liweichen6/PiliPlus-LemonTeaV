@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -301,8 +302,17 @@ private class ImeProxyView(context: Context) : View(context) {
 
     override fun onCheckIsTextEditor(): Boolean = target != null
 
-    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =
-        target?.onCreateInputConnection(outAttrs)
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        val connection = target?.onCreateInputConnection(outAttrs) ?: return null
+        // A field that took focus behind the gate gets TYPE_NULL from Flutter,
+        // and Gboard then sends English key events only (M19.3).
+        val type = TvImeRules.editorType(outAttrs.inputType, outAttrs.imeOptions)
+        if (type != outAttrs.inputType) {
+            Log.i("TvBridge", "keyboard: TYPE_NULL editor as text, inputType=0x${Integer.toHexString(type)}")
+            outAttrs.inputType = type
+        }
+        return connection
+    }
 
     override fun checkInputConnectionProxy(view: View?): Boolean =
         (view != null && view === target) || super.checkInputConnectionProxy(view)

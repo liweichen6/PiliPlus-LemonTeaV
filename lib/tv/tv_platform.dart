@@ -16,10 +16,15 @@ import 'package:hive_ce/hive.dart';
 class _TvTextInputGateControl with TextInputControl {
   @override
   void show() {
-    if (!TvPlatform.isSoftKeyboardAllowed) {
-      SystemChannels.textInput.invokeMethod<void>('TextInput.hide').ignore();
-      TvPlatform.hideSoftKeyboard().ignore();
+    if (TvPlatform.isSoftKeyboardAllowed) return;
+    if (TvPlatform._takeOpenedBySelect()) {
+      // As Select on the field does, once TextInput is done with its
+      // controls.
+      scheduleMicrotask(() => TvPlatform.requestSoftKeyboard().ignore());
+      return;
     }
+    SystemChannels.textInput.invokeMethod<void>('TextInput.hide').ignore();
+    TvPlatform.hideSoftKeyboard().ignore();
   }
 }
 
@@ -41,6 +46,15 @@ abstract final class TvPlatform {
   static bool _hasTouchscreen = true;
   static bool _gateInstalled = false;
   static FocusNode? _unlockedNode;
+
+  /// When the last Select went down, while no other key has gone down
+  /// since: see [noteKeyDown].
+  static DateTime? _selectDownAt;
+
+  /// How long after a Select a text field that takes focus counts as opened
+  /// by it.
+  @visibleForTesting
+  static const Duration selectOpensKeyboardWindow = Duration(seconds: 2);
 
   /// Default TV-friendly settings. Every TV launch seeds the ones whose key is
   /// not set yet; a value the user chose is never overwritten.
@@ -207,6 +221,7 @@ abstract final class TvPlatform {
     if (_gateInstalled) return;
     _gateInstalled = true;
     _unlockedNode = null;
+    _selectDownAt = null;
     TextInput.setInputControl(_gateControl);
     FocusManager.instance.addListener(_handlePrimaryFocusChanged);
   }
@@ -309,6 +324,27 @@ abstract final class TvPlatform {
   static bool isFocusedOnEditableText([FocusNode? node]) =>
       findEditable(node) != null;
 
+  /// The focus engine reports each key that goes down. A text field that
+  /// takes focus within [selectOpensKeyboardWindow] of a Select, with no
+  /// other key between, was opened by that Select (回复's box, 发弹幕's
+  /// sheet, a search page), so its keyboard shows without a second Select.
+  /// Before, the box opened with its field focused and no keyboard
+  /// (`M19.3`, the device pass on `<physical-tv>`). A field reached with
+  /// the D-pad still waits for its own Select.
+  static void noteKeyDown({required bool select}) {
+    _selectDownAt = select ? WidgetsBinding.instance.samplingClock.now() : null;
+  }
+
+  static bool _takeOpenedBySelect() {
+    final DateTime? at = _selectDownAt;
+    if (at == null) return false;
+    _selectDownAt = null;
+    final Duration since = WidgetsBinding.instance.samplingClock
+        .now()
+        .difference(at);
+    return since <= selectOpensKeyboardWindow && isFocusedOnEditableText();
+  }
+
   /// Explicitly opens the Android TV soft keyboard for the currently focused
   /// text field when the user presses `Select` / `Enter` on the remote.
   static Future<bool> requestSoftKeyboard([FocusNode? node]) async {
@@ -316,6 +352,7 @@ abstract final class TvPlatform {
     final FocusNode? targetNode =
         editable?.focusNode ?? node ?? FocusManager.instance.primaryFocus;
     _unlockedNode = targetNode;
+    _selectDownAt = null;
     TextInput.restorePlatformInputControl();
 
     if (editable != null) {

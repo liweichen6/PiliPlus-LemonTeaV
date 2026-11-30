@@ -78,6 +78,9 @@ class FakePlayerState extends Fake implements PlayerState {
 
   @override
   Duration duration = const Duration(seconds: 300);
+
+  @override
+  bool completed = false;
 }
 
 class FakePlayer extends Fake implements Player {
@@ -6073,6 +6076,28 @@ void _m1911Tests() {
     await tester.sendKeyEvent(dpadRight);
     await tester.pump();
     expect(scene.pl.seekTargets.last, const Duration(seconds: 40));
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('M19.16: Right into a Hi-Res FLAC video\'s tail ends it, and '
+      'nothing plays it again from 0:00', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    // The player ends the video during the seek, as `TvExoPlayer`'s tail
+    // guard does; a play after that would restart it.
+    scene.pl.fakePlayer.playerState.position = const Duration(seconds: 295);
+    scene.pl.fakePlayer.playerState.completed = true;
+    await tester.sendKeyEvent(dpadRight);
+    await tester.pump();
+    expect(scene.pl.seekTargets, [const Duration(seconds: 300)]);
+    expect(scene.pl.playCount, 0);
+    await tester.pump(const Duration(seconds: 2));
+
+    // A seek that doesn't end it plays, as before.
+    scene.pl.fakePlayer.playerState.completed = false;
+    await tester.sendKeyEvent(dpadLeft);
+    await tester.pump();
+    expect(scene.pl.playCount, 1);
     await tester.pump(const Duration(seconds: 2));
   });
 

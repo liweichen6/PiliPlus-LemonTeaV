@@ -636,7 +636,12 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     // Not upstream's `onForwardBackward`: it clamps to the player's length,
     // which a new media resets to 0, so a seek while a video opened went to
     // 0:00 and the resume point was lost (`F7`).
-    _pl.seekTo(target).whenComplete(_pl.play);
+    // It plays after the seek, unless the seek ended the video: one into a
+    // Hi-Res FLAC video's last seconds ends it at once (`M19.16`, lead 2),
+    // and play after the end starts it again from 0:00.
+    _pl.seekTo(target).whenComplete(() {
+      if (_pl.videoPlayerController?.state.completed != true) _pl.play();
+    });
 
     final posStr = DurationUtils.formatDuration(target.inSeconds);
     final durStr = DurationUtils.formatDuration(totalDuration.inSeconds);
