@@ -3631,3 +3631,12 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * M20.4's rule takes the stream from the start, so M21 adds rules without redoing it.
 * **Open input** (owner: user): the user's research for `M22.2`; the decisions in `M20.3`, `M21.2` and `M22.2`; the app's name and package (`M20.9`).
 * **Next**: M19's held device checks and the FLAC fix (PR 56), then `M20.1`.
+
+### [2026-11-30] Milestone M19 (Task `M19.1`): The TV's Wide Line, Measured — In Progress
+* **Status**: 🔄 In Progress (the task). The line is measured on `<physical-tv>` and set in code; the user's look is left.
+* **Measured** (2026-11-30, a dev build of `14e8a2c`, 图像比例 on 自动): clips of ×1080 served through `adb reverse` and opened by the test page's `url` key. Not wide (`bIsWideRatio 0`, `output region x:1250 w:7500`, `Aspect ratio: 4:3`): 1440, 1620, 1650 and 1660 wide, and 1080 × 1920. Wide (`bIsWideRatio 1`, `x:0 w:10000`, 16:9): 1666, 1674, 1700, 1728, 1800 and 1920 wide. So the TV's line lies between 1.537 and 1.543. The geometric mean of 4:3 and 16:9, √(64/27) ≈ 1.5396, lies there. The middle 3/4 for a source that isn't wide is confirmed.
+* **What changed**: `TvExoView.tvCallsWide` takes a source as wide when its width over height is above √(64/27) (27 w² > 64 h², with no rounding), not above 4:3. A 3:2 or 14:9 video is now widened like a 4:3 one. Before, the app took it as wide, kept the layer at the hole, and the TV drew it in the middle 3/4.
+* **Files Changed**: `lib/tv/tv_exo_view.dart`; `test/tv_exo_player_test.dart`; `docs/tv/PLAN.md`.
+* **Verification**: 1 new test in `tv_exo_player_test.dart` with each measured clip on its side of the line, and a 3:2 hole widened. It fails on the old line. The TV checks as CI runs them: see the commit's run.
+* **Left for the user**: a vertical and a 4:3 video on 自动, by eye.
+

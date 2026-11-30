@@ -1482,8 +1482,8 @@ void main() {
       for (final (video, widen) in <(Size?, bool)>[
         (const Size(1920, 1080), true),
         (const Size(1920, 800), true),
-        // The line is assumed just above 4:3 until it's measured.
-        (const Size(1620, 1080), true),
+        // 16:10 is past the line measured on the TV.
+        (const Size(1728, 1080), true),
         (null, true),
         (Size.zero, true),
         (const Size(1080, 1920), false),
@@ -1496,7 +1496,24 @@ void main() {
       }
       expect(TvExoView.tvCallsWide(const Size(1440, 1080)), isFalse);
       expect(TvExoView.tvCallsWide(const Size(1080, 1080)), isFalse);
-      expect(TvExoView.tvCallsWide(const Size(1441, 1080)), isTrue);
+    });
+
+    test('the wide line is where the TV drew it (M19.1, measured)', () {
+      // `<physical-tv>` on 2026-11-30, ×1080 clips: bIsWideRatio 0 up to
+      // 1660 wide, 1 from 1666 (and 1080 × 1920 is 0).
+      for (final w in [1440, 1620, 1650, 1660]) {
+        expect(TvExoView.tvCallsWide(Size(w.toDouble(), 1080)), isFalse, reason: '$w');
+      }
+      for (final w in [1666, 1674, 1700, 1728, 1800, 1920]) {
+        expect(TvExoView.tvCallsWide(Size(w.toDouble(), 1080)), isTrue, reason: '$w');
+      }
+      expect(TvExoView.tvCallsWide(const Size(1080, 1920)), isFalse);
+      // 3:2 is widened now, so it fills its hole instead of 3/4 of it.
+      const hole = Rect.fromLTWH(150, 0, 1620, 1080);
+      expect(
+        TvExoView.layerRect(hole, const Size(1620, 1080), widen: true).width,
+        closeTo(2160, 1e-9),
+      );
     });
 
     Future<(TvExoPlayer, _Bridge)> mount(WidgetTester tester) async {
