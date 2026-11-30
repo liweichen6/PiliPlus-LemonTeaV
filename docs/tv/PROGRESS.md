@@ -3640,3 +3640,11 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: 1 new test in `tv_exo_player_test.dart` with each measured clip on its side of the line, and a 3:2 hole widened. It fails on the old line. The TV checks as CI runs them: see the commit's run.
 * **Left for the user**: a vertical and a 4:3 video on 自动, by eye.
 
+### [2026-11-30] Milestone M19 (Task `M19.16`): Right Into a Hi-Res Video's Tail Restarted It — In Progress
+* **Status**: 🔄 In Progress (the task). Found in the device pass, fixed in code with a test.
+* **What was found** (`<physical-tv>`, 2026-11-29 and 11-30, on both the PR 54 build and the FLAC fix's): Right into a Hi-Res FLAC video's last 3 s ended it, as lead 2's fix does, and then it played again from 0:00. The HUD's seek (`_seekRelative`) calls play when its seek completes. Lead 2's seek ends the video at once, so that play came after the end, and play after the end restarts the video (`M19.9`). Other videos end later, inside Media3, so the play comes first and they end as they should.
+* **What changed**: the HUD plays after its seek unless the player reports the video completed by then. Play pressed after the end still restarts it.
+* **Files Changed**: `lib/tv/tv_player_hud.dart`; `test/tv_player_hud_test.dart`; `docs/tv/PLAN.md`.
+* **Verification**: 1 new test in `tv_player_hud_test.dart`: Right into the tail with the player reporting the end plays nothing, and a seek that doesn't end it plays as before. It fails on the old HUD. The TV checks as CI runs them: see the commit's run.
+* **Left for `<physical-tv>`**: Right into the Hi-Res FLAC video's last seconds ends it, and it stays ended.
+
