@@ -177,6 +177,22 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 ---
 
+### Phase 6: Phones and Tablets (Milestone M20) — Planned
+
+| Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | ⏳ Planned (added 2026-11-30; its place in the order is the user's) | `docs/tv/PLAN.md`, `<phone>`, `tool/tv_codecs.sh` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | ⏳ Planned (an uncommitted `-Pdev` build) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.3` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.4` | ExoPlayer by Choice, Not by TV | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_*.dart`, `lib/tv/tv_platform.dart`, hooks in `pl_player/controller.dart`, `header_control.dart`, `http/video.dart`, `video_settings.dart` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.5` | The Video Layer on a Phone's Pages | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.6` | HDR on a Phone's Display, and the Words for It | ⏳ Planned (only after `M20.3`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_qualities.dart` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.7` | What ExoPlayer Doesn't Do, on a Phone | ⏳ Planned (only after `M20.3`) | `header_control.dart`, `lib/tv/tv_exo_settings.dart` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.3 | `M20.8` | Tests, Device Pass and Docs | ⏳ Planned | `test/tv_exo_*_test.dart`, `.github/workflows/tv-checks.yml`, `<phone>`, `<physical-tv>`, `docs/tv/*` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ❓ Open (the user hasn't decided, 2026-11-30; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
+
+---
+
 ## Detailed Task Log (Phase 2 Optimization)
 
 ### [2026-10-22] Milestone M1: Spatial Navigation Traversal & Idle Frame Callback Optimization
@@ -3553,3 +3569,26 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Files Changed**: `lib/tv/tv_exo_player.dart`, `lib/tv/tv_hud_exo.dart`; `test/tv_exo_player_test.dart`; `docs/tv/PLAN.md`.
 * **Verification**: 1 new test in `tv_exo_player_test.dart`: after the reconnects spend their budget on the old link, Select fetches once and plays the fresh link; a fetch that opens nothing ends on the failure screen again. The TV checks as CI runs them, with all patches applied: analyze finds no issues, and 500 tests pass (499 before, plus 1).
 * **Left for `<physical-tv>`**: a live room's failure screen (for example the network off for half a minute), then Select: the logs show `refetch the play link` and the room plays.
+
+---
+
+## Detailed Task Log (Phase 6: Phones and Tablets)
+
+### [2026-11-30] Milestone M20 Added: ExoPlayer on Phones and Tablets
+* **Status**: ⏳ Planned, not started. No code changed.
+* **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (a Phase 6 roadmap table and the M20 section), `docs/tv/PROGRESS.md` (the Phase 6 status table and this entry).
+* **Asked** (the user, 2026-11-30): whether the ExoPlayer build supports Android phones and tablets, since lemonteaau's PiliPlus on the user's phone has no HDR or 杜比视界; then a milestone for it. The user also said the app may need a new name or package name, since it would no longer be for TV only, and hasn't decided.
+* **Method**: read the code at `c10c09a`: where `PlPlayerController` picks its player, `TvPlatform`'s detection, every `TvPlatform.isTv` check in `lib/tv/tv_exo_*.dart` and the upstream hooks, the play-URL request, `TvExoView`'s layer, `TvExoPlayer.kt`'s surface and HDR code, the app's package and label, and the updater. Read M17's study and plan for what the Media3 forks found on phones. Nothing was built, installed or run, and no phone was used.
+* **Found**:
+  * ExoPlayer plays only on TV: `_initPlayer` makes a `TvExoPlayer` only when `TvPlatform.isTv`, so a phone plays on mpv, as upstream does (`C25`). The Kotlin player is in every APK and registered on every device; only Dart gates it.
+  * A phone is already offered HDR 真彩 and 杜比视界 with 大会员 (`fnval` 4048). mpv shows them in SDR through Flutter's texture, and Profile 5 can come out green or purple through mpv's hardware decoding.
+  * 22 checks read `TvPlatform.isTv` where they mean "ExoPlayer": 14 in `lib/tv/` and 8 in upstream hooks.
+  * Opening the gate alone would be wrong in three places: 适配电视的图像比例「自动」 defaults on for any MediaTek SoC, phones included; upstream's 4 MB buffer default is under 2 s of 4K HDR on Media3; and the failure screen asks for a remote's key.
+  * The transparent view never met the inline player, rotation, the back gesture, pinch zoom, 画中画 or split screen on the TV.
+  * The app is `com.lemontea.piliplus.tv` (`PiliPlus TV`). It installs beside lemonteaau's `com.lemontea.piliplus`. A new package would be a second app on every device, with the login and settings moved by 导入/导出.
+* **Proposed** (in `PLAN.md`, M20; the user decides in `M20.3`):
+  * **Order**: a study (`M20.1`) and a spike on the user's phone (`M20.2`), a decision gate (`M20.3`), then the build (`M20.4`–`M20.7`) and the close (`M20.8`). `M20.9`, the name, can be decided at any time.
+  * **Shape**: every video and live room on ExoPlayer while a new phone setting says so, mpv the default until the device pass; fail closed as on TV; ExoPlayer's buffer on keys of its own; what ExoPlayer lacks hidden, with no parity work.
+  * **Size**: about 6–10 working days, of which the build is about 4–7. Parity with mpv would be 1–2 weeks more and isn't proposed.
+* **Open input** (owner: user): where M20 goes in the order; the decisions in `M20.3`; the app's name and package (`M20.9`); the phone over wireless debugging for `M20.1`–`M20.2`, and whether there is a tablet.
+* **Next**: M19's held device checks, unless the user moves M20 ahead.
