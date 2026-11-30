@@ -3580,12 +3580,12 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Left for `<physical-tv>`**: a live room's failure screen (for example the network off for half a minute), then Select: the logs show `refetch the play link` and the room plays.
 
 ### [2026-11-29] Milestone M19 (Task `M19.16`): A Hi-Res FLAC Video That Failed Partway — In Progress
-* **Status**: 🔄 In Progress (the task). Found in PR 54's device pass, fixed in code with tests.
+* **Status**: 🔄 In Progress (the task). Found in PR 54's device pass, fixed in code with tests, and checked on `<physical-tv>` on 2026-11-30.
 * **What was found**: on `<physical-tv>`, a Hi-Res FLAC video failed about a minute in, at the same point on each try and on 重试, with "ExoPlayer 播放失败（ERROR_CODE_FAILED_RUNTIME_CHECK）". Media3 logged `MediaCodecAudioRenderer` "Buffer too small (32768 < 33507)" six times, then an `IllegalArgumentException`. The video's FLAC frames there are 32,975 to 34,921 bytes. Media3 sets a decoder's input size from the container, and DASH's fragmented MP4 records none, so the TV's FLAC decoder kept its default 32 KB. Not caused by PR 54. It is probably the failure `M17.5` saw near a FLAC track's end, which the seek guard works around.
 * **What changed**: the bridge builds Media3's audio renderer itself, the same one but for FLAC's input size. A FLAC stream with no size from its container gets one from its STREAMINFO block, which Media3 keeps from the MP4's `dfLa`: the larger of the stream's own largest frame and its largest block stored uncompressed (with the stereo side channel's extra bit and 64 bytes for headers), which an encoder never exceeds. With no STREAMINFO it gets 256 KB, and nothing gets more than 4 MB. Other formats are unchanged. The open logs `flac maxInputSize=… by <decoder>`.
 * **Files Changed**: `TvExoPlayer.kt`, `TvExoRules.kt`, `TvExoRulesTest.kt`; `docs/tv/PLAN.md`.
 * **Verification**: 2 new tests in `TvExoRulesTest` (sizes from STREAMINFO, with and without the `fLaC` marker and after another metadata block; the fallback for a missing, cut-off or empty block; the cap). They pass here against stand-ins for Media3 (18 tests in the class). CI compiles the renderer against Media3 1.11.1, whose `getCodecMaxInputSize` this overrides.
-* **Left for `<physical-tv>`**: the same video plays past the point where it failed, and the open logs the size.
+* **Checked on `<physical-tv>`** (2026-11-30, a dev build of this change): the same video plays past the point where it failed, with no "Buffer too small", and the open logs `flac maxInputSize=51264 by c2.android.flac.decoder`. Other audio is unchanged: AAC plays as 48 kHz PCM on the mixer, and 杜比 on the E-AC-3 JOC offload output.
 
 ---
 
