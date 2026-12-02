@@ -3722,6 +3722,26 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
 * **For the user to place**: the raw download test on the TV; what the app should do with a room faster than the TV can receive (for example, start such a room one quality lower); and whether the hedge should wait longer or stop when the link is full.
 
+### [2026-12-02] Milestone M19 (Task `M19.2`): The TV's Own Download Limit
+* **Status**: ✅ Done (the task). A follow-up to the 原画 runs above, with the user's go-ahead (2026-12-02): about 5 Mbit/s is the TV's own limit, not the app's.
+* **How it ran**: a small Java tester (about 100 lines) using `java.net.HttpURLConnection`, the API Media3's `DefaultHttpDataSource` uses, run on `<physical-tv>` with `app_process` outside the app. The same class ran on the user's computer, on Wi-Fi on the same network, right after. It sent the app's User-Agent and Referer. The plan was a static `curl`, but pushing a downloaded binary to the TV was refused by that session's permission check, so nothing reached the TV. The tester was removed afterwards.
+* **What was fetched**: a live room's 原画 (HEVC 1440 × 2560 fMP4, about 12.5 Mbit/s): 30 consecutive segments from `d1--ov-gotcha207`, 0.9 to 1.85 MB each, 37.9 MB in all. And one 20 MB range of a video from `upos-sz-mirrorcosov`.
+* **Results** (Mbit/s):
+
+  | Test | `<physical-tv>` | The user's computer |
+  | :--- | ---: | ---: |
+  | 30 segments in turn, one connection | 4.31 (time to first byte 380 ms median, 2.2 s per segment) | 75.4 (35 ms, 0.12 s) |
+  | 4 at once, 30 s | 5.30, and 4.68 repeated | 353.6 |
+  | 8 at once, 20 s | 3.23, with 10 read timeouts | — |
+  | One 20 MB range | 5.08, and 5.54 repeated | 286.3 |
+  | Plain HTTP from the computer over the home network, no TLS | 4.06 and 4.69 | — |
+
+  * The TV's Wi-Fi receive counter read a median of 5.2 and a maximum of 5.9 Mbit/s throughout, the same ceiling as in the live runs.
+  * The TV's TCP buffers allow far more (`tcp_rmem` up to 2 MB, cubic, window scaling on), and its CPU was 60 % idle. It reports Wi-Fi 6 at 5 GHz, RSSI −39, and a 1201 Mbps transmit rate. Pings from the computer took 4 to 107 ms against 3.3 ms to the gateway.
+* **Reading**: the app, Media3, TLS, the CPU, the CDN and the internet path are ruled out. The same few Mbit/s show up with one connection or eight, on the CDN or the home network, and with or without TLS. What's left is the TV's own receive path: its Wi-Fi, a power-saving mode, or a limit on the network for this client. So no app change plays a 6 to 12 Mbit/s room on this TV until that limit goes. 直播加速 already plays rooms below it cleanly.
+* **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
+* **For the user**: the TV's network. Check for a rate limit or bandwidth profile on its client in the router, try Ethernet if the TV has a port, and look for a Wi-Fi power-saving option in its network settings.
+
 ---
 
 ## Detailed Task Log (Phase 6: Phones and Tablets)
