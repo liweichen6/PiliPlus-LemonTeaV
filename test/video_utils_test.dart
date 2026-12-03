@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
+import 'package:PiliPlus/tv/tv_exo_hosts.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,6 +11,66 @@ void main() {
 
   setUp(() => VideoUtils.disableAudioCDN = true);
   tearDown(() => VideoUtils.disableAudioCDN = false);
+
+  group('a host that refused a fresh link (TV, M19.4)', () {
+    const akamai =
+        'https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1/2/video.m4s?hdnts=x';
+    const cosov =
+        'https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1/2/video.m4s?foo=bar';
+
+    setUp(TvExoHosts.clear);
+    tearDown(TvExoHosts.clear);
+
+    test('the backup CDN skips it while another mirror is offered', () {
+      expect(
+        VideoUtils.getCdnUrl(
+          [akamai, cosov],
+          defaultCDNService: CDNService.backupUrl,
+        ),
+        akamai,
+      );
+      expect(TvExoHosts.refuse('upos-hz-mirrorakam.akamaized.net'), isTrue);
+      expect(TvExoHosts.refuse('upos-hz-mirrorakam.akamaized.net'), isFalse);
+      expect(
+        VideoUtils.getCdnUrl(
+          [akamai, cosov],
+          defaultCDNService: CDNService.backupUrl,
+        ),
+        cosov,
+      );
+      expect(
+        VideoUtils.getCdnUrl(
+          [akamai, cosov],
+          defaultCDNService: CDNService.backupUrl,
+          isAudio: true,
+        ),
+        cosov,
+      );
+    });
+
+    test('with only refused mirrors, or none known, the order stays', () {
+      TvExoHosts.refuse('upos-hz-mirrorakam.akamaized.net');
+      expect(
+        VideoUtils.getCdnUrl(
+          [akamai],
+          defaultCDNService: CDNService.backupUrl,
+        ),
+        akamai,
+      );
+      expect(TvExoHosts.preferWorking([mirrorUrl, cosov]), [mirrorUrl, cosov]);
+      expect(
+        TvExoHosts.preferWorking([akamai, mirrorUrl, akamai, cosov]),
+        [mirrorUrl, cosov, akamai, akamai],
+      );
+    });
+
+    test('a loopback or missing host is never recorded', () {
+      expect(TvExoHosts.refuse('127.0.0.1'), isFalse);
+      expect(TvExoHosts.refuse(null), isFalse);
+      expect(TvExoHosts.refuse(''), isFalse);
+      expect(TvExoHosts.refused, isEmpty);
+    });
+  });
 
   test('uses the original mirror URL for the backup CDN', () {
     expect(

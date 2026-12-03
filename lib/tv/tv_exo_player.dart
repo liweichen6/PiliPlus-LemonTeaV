@@ -18,6 +18,7 @@ import 'dart:ui' as ui;
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/tv/tv_exo_hosts.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
@@ -310,6 +311,13 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   int _refetches = 0;
   bool _refetching = false;
 
+  /// Fresh links a stream may fetch before it plays again when each was
+  /// refused by a host not seen refusing before (M19.4). On 备用URL the next
+  /// link puts such a host's URLs last ([TvExoHosts]), so it's worth
+  /// another; a host already known gets the usual one.
+  @visibleForTesting
+  static const int refusedRefetches = 3;
+
   /// While a refetch's query runs, whether its reopen plays: the play intent
   /// when the link failed, then each play or pause since. Upstream's
   /// re-query would play it regardless, over a pause or the launcher (`F4`,
@@ -535,10 +543,20 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     if (failed.value != null) return;
     _lastError = args;
     if (args['recoverable'] == true) {
+      final expiring = _linkExpiring;
+      // A fresh link's 403 is the host refusing this network, not an
+      // expired link: the next link puts that host last (M19.4).
+      final newlyRefused =
+          args['status'] == 403 &&
+          !expiring &&
+          TvExoHosts.refuse(args['host'] as String?);
       // A direct 403 is a link the CDN refuses, and any error past the
       // link's deadline is the dead link too (through the ripper, a
-      // timeout): the same link won't do (M19.4).
-      if ((args['status'] == 403 || _linkExpiring) && _canRefetch) {
+      // timeout): the same link won't do (M19.4). A host that hadn't
+      // refused before is worth another fresh link.
+      if ((args['status'] == 403 || expiring) &&
+          (_canRefetch ||
+              newlyRefused && _canRefetchWithin(refusedRefetches))) {
         unawaited(_refetch(args));
         return;
       }
@@ -595,11 +613,13 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// Whether a fresh play link may be fetched now: a video (a live room
   /// reconnects), not a 仍要尝试, none under way, once until the stream plays
   /// again, and only where the page on top can fetch one.
-  bool get _canRefetch =>
+  bool get _canRefetch => _canRefetchWithin(1);
+
+  bool _canRefetchWithin(int fetches) =>
       !_live &&
       !_tryingAnyway &&
       !_refetching &&
-      _refetches == 0 &&
+      _refetches < fetches &&
       hooks?.refetch() != null;
 
   /// Fetches a fresh play link through the page (重载视频's path, which
