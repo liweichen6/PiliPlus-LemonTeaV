@@ -3182,77 +3182,62 @@ void main() {
       await player.dispose();
     });
 
-    testWidgets('a paused video\'s error waits for Play, and Play past the '
-        'deadline fetches a fresh link', (tester) async {
+    testWidgets('a paused video woken past its deadline fetches a fresh link '
+        'at once, and another when a host refuses it; both open paused', (
+      tester,
+    ) async {
+      TvExoHosts.clear();
+      addTearDown(TvExoHosts.clear);
       final bridge = _Bridge();
       final player = await TvExoPlayer.create(isLive: () => false);
-      final errors = _errors(player);
+      var linkDeadline = deadline;
       var fetched = 0;
-      hooks(() async {
-        fetched++;
-        await player.open(
-          fresh,
-          play: TvExoPlayer.refetchAutoplay(player) ?? false,
-        );
-      });
+      final h = TvExoHudHooks(
+        lowerQuality: () => null,
+        refetch: () => () async {
+          fetched++;
+          linkDeadline = now.add(const Duration(hours: 2));
+          await player.open(
+            Media('${fresh.uri}&fresh=$fetched'),
+            play: TvExoPlayer.refetchAutoplay(player) ?? false,
+          );
+        },
+        linkDeadline: () => linkDeadline,
+      );
+      TvExoPlayer.addHooks(h);
+      addTearDown(() => TvExoPlayer.removeHooks(h));
       await player.open(const Media(_videoUrl));
       await bridge.state(_ready);
       await bridge.send('position', {'pos': 29600, 'buf': 90000, 'dur': 3e6});
       await player.pause();
       await bridge.state(_ready, play: false);
 
-      // The TV asleep: its network goes while Media3 fills the buffer.
-      await bridge.error('network', recoverable: true, code: 'IO_NETWORK');
-      await bridge.state(_idle, play: false);
-      await tester.pump(const Duration(minutes: 5));
-      expect(bridge.opens, hasLength(1));
-      expect(fetched, 0);
-      expect(player.failed.value, isNull);
-      expect(player.state.buffering, isFalse);
-      expect(errors.where(_upstreamRetries), isEmpty);
-
-      // Woken past the deadline: nothing until Play, then a fresh link.
+      // Woken past the deadline, the paused player loads again: 403.
       now = deadline.add(const Duration(minutes: 10));
-      await tester.pump(const Duration(seconds: 10));
-      expect(bridge.opens, hasLength(1));
-      await player.play();
+      await bridge.error(
+        'http',
+        recoverable: true,
+        status: 403,
+        extra: {'host': 'upos-sz-mirrorcos.bilivideo.com'},
+      );
       await tester.pump();
       expect(fetched, 1);
-      expect(bridge.lastOpen['video'], fresh.uri);
-      expect(bridge.lastOpen['play'], isTrue);
+      expect(TvExoHosts.refused, isEmpty);
+      expect(bridge.lastOpen['play'], isFalse);
+
+      // The fresh link's audio is on a host that refuses this network
+      // (2026-12-02's run B): one more link, still paused.
+      await bridge.error(
+        'http',
+        recoverable: true,
+        status: 403,
+        extra: {'host': 'upos-hz-mirrorakam.akamaized.net'},
+      );
+      await tester.pump();
+      expect(fetched, 2);
+      expect(TvExoHosts.refused, {'upos-hz-mirrorakam.akamaized.net'});
+      expect(bridge.lastOpen['play'], isFalse);
       expect(player.failed.value, isNull);
-      await player.dispose();
-    });
-
-    testWidgets('before the deadline, Play reopens the same link where a seek '
-        'left it, with the whole retry budget', (tester) async {
-      final bridge = _Bridge();
-      final player = await TvExoPlayer.create(isLive: () => false);
-      var fetched = 0;
-      hooks(() async => fetched++);
-      await player.open(const Media(_videoUrl));
-      await bridge.state(_ready);
-      await bridge.send('position', {'pos': 61000, 'buf': 90000, 'dur': 3e6});
-      await player.pause();
-      await bridge.state(_ready, play: false);
-      await bridge.error('network', recoverable: true, code: 'IO_TIMEOUT');
-      await tester.pump(const Duration(seconds: 30));
-      expect(bridge.opens, hasLength(1));
-
-      bridge.calls.clear();
-      await player.seek(const Duration(seconds: 90));
-      expect(bridge.methods, isNot(contains('seek')));
-      await player.play();
-      expect(fetched, 0);
-      expect(bridge.opens, hasLength(1));
-      expect(bridge.lastOpen['video'], _videoUrl);
-      expect(bridge.lastOpen['startMs'], 90000);
-      expect(bridge.lastOpen['play'], isTrue);
-
-      // A playing video's error still retries as before.
-      await bridge.error('network', recoverable: true, code: 'IO_TIMEOUT');
-      await tester.pump(const Duration(seconds: 10));
-      expect(bridge.opens, hasLength(2));
       await player.dispose();
     });
 

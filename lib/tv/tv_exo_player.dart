@@ -318,12 +318,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   @visibleForTesting
   static const int refusedRefetches = 3;
 
-  /// A network error that came while a video was paused, kept for Play
-  /// instead of retried (M19.4): with the TV asleep its network is gone, and
-  /// background retries tried the expired link at the wake and spent the
-  /// fresh link before Play.
-  bool _held = false;
-
   /// While a refetch's query runs, whether its reopen plays: the play intent
   /// when the link failed, then each play or pause since. Upstream's
   /// re-query would play it regardless, over a pause or the launcher (`F4`,
@@ -556,23 +550,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
           args['status'] == 403 &&
           !expiring &&
           TvExoHosts.refuse(args['host'] as String?);
-      // A paused video's network error (the TV asleep, its network gone)
-      // waits for Play, which reopens it, or fetches a fresh link if this
-      // one has expired by then (M19.4). A 403 fetches one at once, and it
-      // opens paused (`F4`, M19.9).
-      if (!_live &&
-          !_playWhenReady &&
-          !_tryingAnyway &&
-          args['status'] != 403) {
-        _held = true;
-        _cancelRetry();
-        _log(
-          'held for Play: ${args['kind']} ${args['code'] ?? ''} '
-          'status=${args['status']} at ${state.position.inMilliseconds} ms',
-        );
-        _emitState();
-        return;
-      }
       // A direct 403 is a link the CDN refuses, and any error past the
       // link's deadline is the dead link too (through the ripper, a
       // timeout): the same link won't do (M19.4). A host that hadn't
@@ -734,7 +711,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     if (_tryingAnyway) text = '仍要尝试失败：$text';
     _log('failed: $text');
     _cancelRetry();
-    _held = false;
     failed.value = text;
     _emitState();
     errorController.add(failureErrorText(text));
@@ -868,7 +844,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     // This open's errors are its own: Select after a failure reads them, not
     // an earlier media's (`N10`, M19.8).
     _lastError = null;
-    _held = false;
     // A new media starts where it opens, not ended at an old tail.
     _tailEnded = false;
     // Media3 buffers once prepared. The earlier open's events are dropped
@@ -1069,7 +1044,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// screen reaches here through upstream's play and pause toggle).
   @override
   Future<void> play({bool synchronized = true}) async {
-    if (_held) return _playHeld();
     if (failed.value != null || _retryTimer != null) {
       final error = failed.value != null ? _lastError : null;
       _attempts = 0;
@@ -1113,24 +1087,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     await _invoke('play');
   }
 
-  /// Play after a network error held while paused (M19.4): a fresh link if
-  /// the link has expired, else the same link reopened at the position, with
-  /// the whole retry budget.
-  Future<void> _playHeld() async {
-    final error = _lastError ?? _expired;
-    _held = false;
-    _attempts = 0;
-    _playWhenReady = true;
-    if (current.isEmpty) return;
-    if (_linkExpiring && _canRefetch) {
-      _log('play: the link is past its deadline');
-      _lastError = _expired;
-      return _refetch(_expired);
-    }
-    _log('play: reopen after ${error['kind']} held while paused');
-    return _openMedia(current.last, play: true, at: state.position);
-  }
-
   @override
   Future<void> pause({bool synchronized = true}) async {
     _playWhenReady = false;
@@ -1150,7 +1106,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _tailEnded = false;
     if (failed.value == null &&
         _retryTimer == null &&
-        !_held &&
         endsAtTail(
           duration,
           length: state.duration,
@@ -1172,8 +1127,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       state.completed = false;
       completedController.add(false);
     }
-    if (failed.value != null || _retryTimer != null || _held) {
-      // The retry, or Play after a held error, opens here.
+    if (failed.value != null || _retryTimer != null) {
+      // The retry opens here.
       state.position = to;
       positionController.add(to);
       return;
