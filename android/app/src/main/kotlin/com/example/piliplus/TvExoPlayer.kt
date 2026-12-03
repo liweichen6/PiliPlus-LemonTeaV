@@ -694,10 +694,14 @@ class TvExoPlayer private constructor(
         override fun onPlayerError(error: PlaybackException) {
             val kind = TvExoRules.errorKind(error.errorCode)
             val causes = generateSequence<Throwable>(error) { it.cause }
-            val status = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
-                .firstOrNull()?.responseCode
+            val http = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                .firstOrNull()
+            val status = http?.responseCode
+            // The host the link names, as the play API gave it: Dart puts a
+            // host that refuses a fresh link last in the next one (M19.4).
+            val host = http?.let { it.dataSpec.uri.host }
             val chain = causes.joinToString(" <- ") { "${it.javaClass.simpleName}: ${redact(it.message ?: "")}" }
-            Log.e(TAG, "error kind=$kind code=${error.errorCodeName} status=$status $chain")
+            Log.e(TAG, "error kind=$kind code=${error.errorCodeName} status=$status host=$host $chain")
             send(
                 "error",
                 mapOf(
@@ -705,6 +709,7 @@ class TvExoPlayer private constructor(
                     "recoverable" to TvExoRules.isRecoverable(kind),
                     "code" to error.errorCodeName,
                     "status" to status,
+                    "host" to host,
                     "renderer" to (error as? ExoPlaybackException)
                         ?.takeIf { it.type == ExoPlaybackException.TYPE_RENDERER }?.rendererName,
                     "message" to chain,
