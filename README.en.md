@@ -69,9 +69,8 @@ Located under **Settings → Audio & Video Settings** (changes take effect on th
 > - The TV default for videos is still **1080P 60 fps** (and **原画** for live rooms). Pick 4K in the player and it's saved as the new default.
 > - Only this one physical TV has been tested.
 
-- **Vertical videos look squeezed on some TVs.** On the TV tested, `设置 → 显示和声音 → 屏幕 → 图像比例` on `自动` (its default) treats any video narrower than 16:9 as 4:3 and squeezes it, with bars on both sides. Set it to `16:9` for now; a fix in the app is planned (`M19.1` in `docs/tv/PLAN.md`).
+- **On the TV's 图像比例 自动, narrow videos are at most 3/4 of the screen wide.** On the TV tested, `设置 → 显示和声音 → 屏幕 → 图像比例` on `自动` (its default) draws any video narrower than 16:9 in the middle 3/4 of the app's window. The app's `适配电视的图像比例「自动」` (in `音视频设置`, on by default on MediaTek TVs) makes up for it, so 自动, 限制 and 4:3 are right, but 拉伸 and 16:9 stop at that 4:3 area (`M19.1` in `docs/tv/PLAN.md`). To have them fill the screen, set the TV to `16:9` and turn the switch off.
 - **Live rooms don't go through BTR.** A high-bitrate live room (for example a 1440 × 2560 原画) can keep reloading on a slow overseas connection; pick a lower quality. Live acceleration is planned (`M19.2`).
-- **Chinese can't be typed with the TV's own keyboard** in the search bar yet; only English reaches the field (`M19.3`).
 ---
 
 ## Download & Installation

@@ -67,23 +67,38 @@ class TvExoView extends StatelessWidget {
   /// `SimpleVideo` places it: a ratio fit forces that aspect ratio and
   /// contains it; the others fit the decoded size. Before the size is known
   /// the video fills the box.
+  ///
+  /// With [widen], a source the TV doesn't call wide is fitted in the middle
+  /// 3/4 of the box's width instead (`M19.1`, the user's look on
+  /// 2026-12-03). On 图像比例 自动 the TV draws such a source in the middle
+  /// 3/4 of the part of the layer that is on screen, so the picture is
+  /// never wider than 3/4 of the screen, and a layer that [layerRect]
+  /// widened past the screen's edges came out squeezed: 拉伸 and 16:9 as a
+  /// 4:3 box, a 3:2 video on 自动 at 4:3. Fitted in that area, 拉伸 fills
+  /// it, 16:9 keeps its shape, a 3:2 video isn't squeezed, and the widened
+  /// layer is at most the box.
   @visibleForTesting
   static Rect fitRect({
     required Size box,
     required Size? video,
     required VideoFitType fit,
     required Alignment alignment,
+    bool widen = false,
   }) {
     if (box.isEmpty) return Offset.zero & box;
     final used = supportedFits.contains(fit) ? fit : VideoFitType.contain;
-    final size = video == null || video.isEmpty ? box : video;
+    final shown = video == null || video.isEmpty ? null : video;
+    final size = shown ?? box;
     final ratio = used.aspectRatio;
     final source = ratio == null
         ? size
         : Size(size.height * ratio, size.height);
+    final area = widen && shown != null && !tvCallsWide(shown)
+        ? Rect.fromLTWH(box.width / 8, 0, box.width * 3 / 4, box.height)
+        : Offset.zero & box;
     return alignment.inscribe(
-      applyBoxFit(used.boxFit, source, box).destination,
-      Offset.zero & box,
+      applyBoxFit(used.boxFit, source, area.size).destination,
+      area,
     );
   }
 
@@ -104,6 +119,8 @@ class TvExoView extends StatelessWidget {
   /// 3/4 of the layer's width (`output region x:1250 w:7500`), so with
   /// [widen] such a layer is made 4/3 as wide as the hole, centred on it,
   /// and that middle is the hole again. Otherwise the layer is the hole.
+  /// The TV only counts the part on screen, so [fitRect] keeps such a hole
+  /// in the middle 3/4 of the box.
   @visibleForTesting
   static Rect layerRect(Rect hole, Size? video, {required bool widen}) {
     if (!widen || video == null || video.isEmpty || tvCallsWide(video)) {
@@ -136,6 +153,7 @@ class TvExoView extends StatelessWidget {
                     video: video,
                     fit: videoFit,
                     alignment: alignment,
+                    widen: widen,
                   ),
                   // Rebuilt with the video's size, which places the layer.
                   child: _VideoHole(
