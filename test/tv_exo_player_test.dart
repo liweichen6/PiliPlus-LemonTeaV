@@ -1593,7 +1593,79 @@ void main() {
       );
     });
 
-    Future<(TvExoPlayer, _Bridge)> mount(WidgetTester tester) async {
+    test('with the layer widened, a non-wide video fits in the middle 3/4 '
+        'of the box, in every 画面比例 (the user\'s look, 2026-12-03)', () {
+      const box = Size(1920, 1080);
+      Rect fit(Size video, VideoFitType f, {bool widen = true}) =>
+          TvExoView.fitRect(
+            box: box,
+            video: video,
+            fit: f,
+            alignment: Alignment.center,
+            widen: widen,
+          );
+      void near(Rect actual, Rect expected) {
+        for (final (a, e) in [
+          (actual.left, expected.left),
+          (actual.top, expected.top),
+          (actual.width, expected.width),
+          (actual.height, expected.height),
+        ]) {
+          expect(a, closeTo(e, 1e-6), reason: '$actual vs $expected');
+        }
+      }
+
+      const v916 = Size(1080, 1920);
+      // 自动 and 限制 were already inside it, and 4:3 was it.
+      near(fit(v916, VideoFitType.contain), vertical);
+      near(fit(v916, VideoFitType.scaleDown), vertical);
+      const middle = Rect.fromLTWH(240, 0, 1440, 1080);
+      near(fit(v916, VideoFitType.ratio_4x3), middle);
+      near(fit(const Size(1440, 1080), VideoFitType.contain), middle);
+      // 拉伸 fills the middle 3/4, the widest the TV draws it, and 16:9 keeps
+      // its shape there. Before, both were 1920 wide, and the TV drew them as
+      // the 4:3 box.
+      near(fit(v916, VideoFitType.fill), middle);
+      near(
+        fit(v916, VideoFitType.ratio_16x9),
+        const Rect.fromLTWH(240, 135, 1440, 810),
+      );
+      // A 3:2 video on 自动 isn't squeezed to 4:3.
+      near(
+        fit(const Size(1620, 1080), VideoFitType.contain),
+        const Rect.fromLTWH(240, 60, 1440, 960),
+      );
+      // The widened layer stays on screen for every fit and source.
+      for (final video in const [
+        Size(1080, 1920),
+        Size(1440, 1080),
+        Size(1620, 1080),
+        Size(1544, 1080),
+        Size(1080, 1080),
+      ]) {
+        for (final f in TvExoView.supportedFits) {
+          final layer = TvExoView.layerRect(
+            fit(video, f),
+            video,
+            widen: true,
+          );
+          final why = '$video $f';
+          expect(layer.left, greaterThanOrEqualTo(-1e-9), reason: why);
+          expect(layer.right, lessThanOrEqualTo(1920 + 1e-9), reason: why);
+          expect(layer.width * 3 / 4, closeTo(fit(video, f).width, 1e-9));
+        }
+      }
+      // A wide source, or the switch off, fits the whole box as before.
+      near(fit(const Size(1920, 1080), VideoFitType.fill), screen);
+      near(fit(const Size(1920, 1080), VideoFitType.ratio_4x3), middle);
+      near(fit(v916, VideoFitType.fill, widen: false), screen);
+      near(fit(v916, VideoFitType.ratio_16x9, widen: false), screen);
+    });
+
+    Future<(TvExoPlayer, _Bridge)> mount(
+      WidgetTester tester, {
+      VideoFitType fit = VideoFitType.contain,
+    }) async {
       final bridge = _Bridge();
       final player = await TvExoPlayer.create(isLive: () => false);
       tester.view
@@ -1605,7 +1677,7 @@ void main() {
           textDirection: TextDirection.ltr,
           child: TvExoView(
             player: player,
-            videoFit: VideoFitType.contain,
+            videoFit: fit,
             alignment: Alignment.center,
           ),
         ),
@@ -1664,6 +1736,23 @@ void main() {
       await bridge.send('videoSize', {'w': 1080, 'h': 1920});
       await tester.pump();
       expect(rects(bridge).last, {'l': 656, 't': 0, 'w': 608, 'h': 1080});
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+
+    testWidgets('on a MediaTek SoC, 拉伸 on a vertical video keeps the '
+        'layer on screen (the user\'s look, 2026-12-03)', (tester) async {
+      TvExoSettings.socMaker = 'Mediatek';
+      addTearDown(() => TvExoSettings.socMaker = null);
+      final (player, bridge) = await mount(tester, fit: VideoFitType.fill);
+      await bridge.send('videoSize', {'w': 1080, 'h': 1920});
+      await tester.pump();
+      // The hole is the middle 3/4 and the layer the screen, where the TV
+      // draws the picture in that middle. Before, the layer was 2560 wide.
+      expect(rects(bridge).last, {'l': 0, 't': 0, 'w': 1920, 'h': 1080});
+      await bridge.send('videoSize', {'w': 1920, 'h': 1080});
+      await tester.pump();
+      expect(rects(bridge).last, {'l': 0, 't': 0, 'w': 1920, 'h': 1080});
       await tester.pumpWidget(const SizedBox());
       await player.dispose();
     });
