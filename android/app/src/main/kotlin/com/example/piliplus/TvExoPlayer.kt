@@ -32,6 +32,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
@@ -120,6 +121,9 @@ class TvExoPlayer private constructor(
     private var rateAt = 0L
     private var rateFrames = -1
 
+    /** Logs a picture that stands still while the video plays (`M19.4`). */
+    private val frameWatch = TvExoFrameWatch()
+
     /**
      * While an open sets up its media: Media3 reports each step at once, and
      * the first state, from the new media, still carries the last one's
@@ -167,6 +171,7 @@ class TvExoPlayer private constructor(
         override fun run() {
             sendPosition()
             measureFrameRate()
+            watchFrames()
             main.postDelayed(this, POSITION_MS)
         }
     }
@@ -408,6 +413,7 @@ class TvExoPlayer private constructor(
         dropped = 0
         lastPosition = longArrayOf(-1, -1, -1)
         rateFrames = -1
+        frameWatch.reset()
         // 听视频's switch lasts until the next open.
         setVideoEnabled(true)
         opening = true
@@ -467,6 +473,7 @@ class TvExoPlayer private constructor(
 
     private fun release() {
         main.removeCallbacks(ticker)
+        frameWatch.reset()
         liveAccel?.close()
         liveAccel = null
         player?.let {
@@ -614,7 +621,15 @@ class TvExoPlayer private constructor(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sendState()
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) = sendState()
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // The decoder's state at each start and stop (`M19.4`).
+            val p = player
+            if (p != null) {
+                val c = p.videoDecoderCounters?.also { it.ensureUpdated() }
+                Log.i(TAG, "isPlaying=$isPlaying at ${p.currentPosition}ms ${TvExoRules.counters(c)}")
+            }
+            sendState()
+        }
 
         // Dart's "caught up" signal for the thread ripper reads `loading`.
         override fun onIsLoadingChanged(isLoading: Boolean) = sendState()
@@ -726,6 +741,7 @@ class TvExoPlayer private constructor(
             initializedTimestampMs: Long,
             initializationDurationMs: Long,
         ) {
+            Log.i(TAG, "videoDecoder start $decoderName in ${initializationDurationMs}ms surface=${TvExoRules.surfaceId(bound)}")
             videoDecoder = decoderName
             sendVideoFormat()
         }
@@ -742,6 +758,7 @@ class TvExoPlayer private constructor(
             initializedTimestampMs: Long,
             initializationDurationMs: Long,
         ) {
+            Log.i(TAG, "audioDecoder start $decoderName in ${initializationDurationMs}ms")
             audioDecoder = decoderName
             sendAudioFormat()
         }
@@ -749,12 +766,62 @@ class TvExoPlayer private constructor(
         override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
             videoDecoder = TvExoRules.afterRelease(videoDecoder, decoderName)
             sendVideoFormat()
+            val c = player?.videoDecoderCounters
+            c?.ensureUpdated()
+            Log.i(TAG, "videoDecoder release $decoderName ${TvExoRules.counters(c)}")
         }
 
         override fun onAudioDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+            Log.i(TAG, "audioDecoder release $decoderName")
             // A switch to passthrough releases the codec and starts none.
             audioDecoder = TvExoRules.afterRelease(audioDecoder, decoderName)
             sendAudioFormat()
+        }
+
+        // The rest only log, for a picture that stands still (`M19.4`).
+
+        override fun onVideoEnabled(eventTime: AnalyticsListener.EventTime, counters: DecoderCounters) {
+            Log.i(TAG, "video enabled surface=${TvExoRules.surfaceId(bound)}")
+        }
+
+        override fun onVideoDisabled(eventTime: AnalyticsListener.EventTime, counters: DecoderCounters) {
+            Log.i(TAG, "video disabled ${TvExoRules.counters(counters)}")
+        }
+
+        override fun onRenderedFirstFrame(
+            eventTime: AnalyticsListener.EventTime,
+            output: Any,
+            renderTimeMs: Long,
+        ) {
+            Log.i(TAG, "renderedFirstFrame surface=${TvExoRules.surfaceId(output)} bound=${TvExoRules.surfaceId(bound)}")
+        }
+
+        override fun onAudioPositionAdvancing(
+            eventTime: AnalyticsListener.EventTime,
+            playoutStartSystemTimeMs: Long,
+        ) {
+            Log.i(TAG, "audioPlayout started ${SystemClock.elapsedRealtime() - openedAt}ms after the open")
+        }
+
+        override fun onAudioUnderrun(
+            eventTime: AnalyticsListener.EventTime,
+            bufferSize: Int,
+            bufferSizeMs: Long,
+            elapsedSinceLastFeedMs: Long,
+        ) {
+            Log.w(TAG, "audioUnderrun buffer=${bufferSizeMs}ms sinceFeed=${elapsedSinceLastFeedMs}ms")
+        }
+
+        override fun onVideoCodecError(eventTime: AnalyticsListener.EventTime, videoCodecError: Exception) {
+            Log.w(TAG, "videoCodecError ${videoCodecError.javaClass.simpleName}: ${redact(videoCodecError.message ?: "")}")
+        }
+
+        override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: Exception) {
+            Log.w(TAG, "audioCodecError ${audioCodecError.javaClass.simpleName}: ${redact(audioCodecError.message ?: "")}")
+        }
+
+        override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
+            Log.w(TAG, "audioSinkError ${audioSinkError.javaClass.simpleName}: ${redact(audioSinkError.message ?: "")}")
         }
 
         override fun onAudioInputFormatChanged(
@@ -769,6 +836,7 @@ class TvExoPlayer private constructor(
             elapsedMs: Long,
         ) {
             dropped += droppedFrames
+            Log.i(TAG, "dropped +$droppedFrames in ${elapsedMs}ms, $dropped since the open")
             send("dropped", mapOf("count" to dropped))
         }
 
@@ -845,6 +913,31 @@ class TvExoPlayer private constructor(
         send("frameRate", mapOf("fps" to TvExoRules.contentFps(frames - rateFrames, now - rateAt, speed)))
         rateAt = now
         rateFrames = frames
+    }
+
+    /**
+     * A picture that stands still while the video plays, in the log only
+     * (`M19.4`): the decoder's counters, surface and buffer when it's noticed,
+     * every 10 s while it lasts, and when frames come again. With no surface
+     * (the app behind the home screen) no frame is expected.
+     */
+    private fun watchFrames() {
+        val p = player ?: return
+        val c = p.videoDecoderCounters?.takeIf { bound != null }?.also { it.ensureUpdated() }
+        val now = SystemClock.elapsedRealtime()
+        when (val e = frameWatch.sample(now, p.isPlaying, p.currentPosition, c?.renderedOutputBufferCount)) {
+            is TvExoFrameWatch.Stalled -> Log.w(
+                TAG,
+                "noFrame for ${e.playingMs}ms of playing, position +${e.positionMs}ms at ${p.currentPosition}ms " +
+                    "buffered=${p.totalBufferedDuration}ms decoder=$videoDecoder " +
+                    "surface=${TvExoRules.surfaceId(bound)} ${TvExoRules.counters(c)}",
+            )
+            is TvExoFrameWatch.Moving -> Log.i(
+                TAG,
+                "frames again after ${e.playingMs}ms of playing ${TvExoRules.counters(c)}",
+            )
+            null -> {}
+        }
     }
 
     private fun sendState() {
@@ -1412,14 +1505,14 @@ class TvExoPlayer private constructor(
                 bound = null
                 surfaces.lastOrNull()?.let(::bind)
             }
-            Log.i(TAG, "surfaceDestroyed left=${surfaces.size}")
+            Log.i(TAG, "surfaceDestroyed left=${surfaces.size} surface=${TvExoRules.surfaceId(surface)}")
         }
     }
 
     private fun bind(surface: Surface) {
         bound = surface
         player?.setVideoSurface(surface)
-        Log.i(TAG, "surfaceBound player=${player != null}")
+        Log.i(TAG, "surfaceBound player=${player != null} surface=${TvExoRules.surfaceId(surface)}")
     }
 
     /**
