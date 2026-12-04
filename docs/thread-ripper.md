@@ -1,7 +1,7 @@
 # 线程撕裂者下载层
 
-参考 Bilibili-thread-ripper **2026.10.8.1** 正式版（上游提交
-`c283962cc`）移植共享下载核心：
+参考 Bilibili-thread-ripper **2026.12.1.1** 正式版（上游提交
+`8e7e7e6`，2026-12-04 核对）移植共享下载核心：
 https://github.com/MrTangLuyao/Bilibili-thread-ripper
 
 0.9.4.2 之后上游下载核心只改了自动线程数（2026.9.29.1 起播加速，2026.10.7.1 上限提到 64），已同步；`range-core.js`、`cdn-resolver.js`
@@ -11,6 +11,8 @@ https://github.com/MrTangLuyao/Bilibili-thread-ripper
 2026.10.8.1 的剧集页兼容模式接管、直播加速改为默认关闭）都是网页端的，不适用于原生播放器。直播加速只在 TV 版移植（见文末）。
 2026.11.15.1 的中继地址规则和大陆节点 mirrorcoso1 已同步（见下）；到这一版为止的其余更新（全接管播放器、国际版、按网速自动清晰度、
 音频加速开关、统计面板等）也是网页端的，下载核心 `idm-downloader.js` 的对冲和自动线程数只改了注释。
+2026.12.1.1 的 `cdn-resolver.js`、`idm-downloader.js` 没有变化，`range-core.js` 只多了兼容模式用的内存缓存，没有移植（见下方 2026-12-04 记录）；
+兼容模式不让 B 站内核用 NC/P2P、Safari Userscripts 注入修复、直播回放剪辑页（web-cut）加速都是网页端的。直播模块的两处修复已在 TV 版同步（见文末）。
 
 参考 `src/range-core.js`、`src/cdn-resolver.js`、`src/idm-downloader.js`。
 MIT 版权声明见 [许可证](licenses/bilibili-thread-ripper.txt)。
@@ -144,6 +146,11 @@ mpv 日志先报 `Audio device underrun` 再进入缓冲，与 issue 描述一�
 只有大陆模式多出 mirrorcoso1 带来的差异，任务分配和自动线程数的对照数据逐字节不变；新增中继用例的期望值取自上游 `representationUrls()`。
 `flutter test test/thread_ripper_test.dart test/thread_ripper_auto_test.dart` 41 项全部通过。
 
+2026-12-04：核对上游 2026.12.1.1（`8e7e7e6`）。对照数据由它重新生成，三个文件与之前逐字节相同，Dart 代理不用改。
+上游新增的内存缓存（`range-core.js` 的 `createRangeCache`，兼容模式和桌面版把交付过的音视频留在内存里，每个视频最多 256 MB）
+是为 B 站网页播放器写的：它拖到没缓冲的位置会清空整个缓冲，再把同样的字节要一遍。上游的全接管模式不用它。
+这里由 mpv 或 TV 上的 ExoPlayer 决定缓冲，TV 版又是 32 位应用，代理里多留 256 MB 要先在真机上看内存，所以没有移植。
+
 以下是 0.9.1.4 移植时期的历史测量，不代表当前版本性能：
 2026-09-20 在本机对 BV1WHe364EC2 的公开 DASH 流进行前 2 MiB 下载交叉测试，
 海外、8 并发、同一签名地址及 HTTP Range，顺序为旧/新/新/旧：
@@ -164,13 +171,14 @@ mpv 日志先报 `Audio device underrun` 再进入缓冲，与 issue 描述一�
 
 ## TV 版的直播加速（`M19.2`）
 
-TV 版（`PiliPlus TV`）用 ExoPlayer 播放直播，2026-11-29 起移植了上游 2026.11.15.1 的直播模块（`src/live-core.js`、`src/live-hook.js`，MIT），
+TV 版（`PiliPlus TV`）用 ExoPlayer 播放直播，2026-11-29 起移植了上游 2026.11.15.1 的直播模块（`src/live-core.js`、`src/live-hook.js`，MIT；2026-12-04 同步到 2026.12.1.1），
 在 `android/app/src/main/kotlin/com/example/piliplus/TvLiveAccel.kt`，不经过本页的 Dart 代理：
 
 - 只处理 HLS fMP4 直播（播放列表有 `#EXT-X-MAP`、分片都是 `.m4s`，在 `bilivideo.com/cn/net` 节点的 `/live-bvc/` 下）；FLV、TS 照旧直连。
+  已结束的录播（播放列表有 `#EXT-X-ENDLIST` 或 `#EXT-X-PLAYLIST-TYPE:VOD`）不是直播窗口，也照旧直连（上游 2026.12.1.1，否则会把几小时的分片排进预取）。
 - 节点：播放列表的来源节点（P2P/PCDN 节点不算），加上「线程撕裂者：自定义节点」，没有自定义节点时用上游探测过的四个 fMP4 节点。换节点只换主机名，路径和查询串不变。
 - 每个分片最多两份：首选节点 400 ms（播放器在等时 150 ms，预取下一个未公布的分片时 1200 ms）还没完成，或首选失败，就在第二个节点再下一份，先完整下完的用，另一份取消。首字节 2.5 s、整片 8 s 超时。
 - 节点排序与上游一致：先看是否答过，再看首字节时间、速度（各取 0.6/0.4 平滑）。失败封禁 3、6、12 s；两次一个字节都没拿到就在这一路流里不再用。404 和被取消的副本不算节点的错。
-- 每读到一次播放列表，就预取新公布的分片，同时最多 3 个（播放器在等时 1 个），队列 16 个；没有新分片时先取下一个编号（最多连续 6 次没取到）。与上游不同：一路流的第一份播放列表只预取最后 4 个分片，因为 ExoPlayer 从接近直播边缘开始播放。
+- 每读到一次播放列表，就预取新公布的分片，同时最多 3 个（播放器在等时 1 个），队列 16 个；没有新分片时先取下一个编号（最多连续 6 次没取到；分片地址带查询串时不猜，签名可能每个编号都不同，上游 2026.12.1.1）。与上游不同：一路流的第一份播放列表只预取最后 4 个分片，因为 ExoPlayer 从接近直播边缘开始播放。
 - 缓存最多 32 个分片、45 s、32 MB；分片交给播放器后就丢掉，初始化分片一直保留。取不到时请求照原样发出。
 - 开关在 TV 的「音视频设置」：「线程撕裂者：直播加速」，默认开启，需要同时开启「线程撕裂者」。

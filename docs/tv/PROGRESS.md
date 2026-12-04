@@ -3923,6 +3923,17 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
 * **For the user to place**: by its done-when, counted from Play, `M19.4` now passes both ways: through the ripper Play plays at once after the paused picture is back, and with the ripper off Play shows a picture 3.5 s later. What's left is the black screen for about 10 s after a wake through the ripper, and whether that closes the task.
 
+### [2026-12-04] After M19: Both Upstreams Synced
+* **Status**: ✅ Done. The user asked for both upstreams to be synced once M19 was done, so the next milestone starts from current versions.
+* **PiliPlus**: `bggRGjQaUbCoE/PiliPlus`'s `main` is still `217fb54f5` (Release 2.2.1, 2026-11-14), already in the fork's `main` since PR 44. Nothing to merge. Its `dev` branch (`15eed2d`, 2026-11-02) is older work that never reached its `main`. lemonteaau's `main` has one commit more than on 2026-11-29 (`769e1d6`, its own release notes); like the other three, it stays out unless the user picks it (`M19.2`).
+* **The thread ripper**: MrTangLuyao/Bilibili-thread-ripper went from 2026.11.15.1 to 2026.12.1.1 (`8e7e7e6`, 2026-12-01).
+  * The download core the Dart proxy follows didn't change: `cdn-resolver.js` and `idm-downloader.js` are the same, and the fixtures generated again from `8e7e7e6` are byte-for-byte the same.
+  * `range-core.js` gained `createRangeCache`, which keeps up to 256 MB of delivered bytes per video for the compatibility mode, because Bilibili's web player empties its whole buffer on a seek it hasn't buffered. Not ported: upstream's full takeover doesn't use it either, mpv or ExoPlayer keeps the buffer here, and the TV app is 32-bit, so 256 MB more in the proxy would need a memory check on `<physical-tv>` first.
+  * The live module had two fixes, now in `TvLiveAccel.kt`: a finished recording (`#EXT-X-ENDLIST` or `#EXT-X-PLAYLIST-TYPE:VOD`) is left to Media3, and the next segment isn't guessed when the last one's URL has a query, since a signed segment can carry its own signature for each number. Segment numbers were already read from the path, which upstream fixed in the same release.
+  * The rest is for the web page only: NC/P2P turned off in the compatibility mode, the Safari Userscripts injection, and replay acceleration on the clip pages (`web-cut`).
+* **How it was checked**: `TvLiveAccelTest` on the JVM (kotlinc 2.4.0 and JUnit 4.13.2, without the Android SDK): 21 tests pass, and the 4 new ones fail without the port. CI's **TV analyze and tests** runs the Kotlin tests against Media3 and the Dart checks. No Dart changed.
+* **Files Changed**: `TvLiveAccel.kt`, `TvLiveAccelTest.kt`; `docs/thread-ripper.md`, `docs/tv/PROGRESS.md`.
+
 ## Detailed Task Log (Phase 6: Phones and Tablets)
 
 ### [2026-11-30] Milestone M20 Added: ExoPlayer on Phones and Tablets

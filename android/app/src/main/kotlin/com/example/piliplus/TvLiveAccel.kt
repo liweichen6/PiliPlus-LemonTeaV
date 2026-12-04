@@ -19,7 +19,7 @@ import kotlin.math.pow
 /*
  * Live acceleration for ExoPlayer's live rooms (docs/tv/PLAN.md, M19.2): a
  * port of the live module of MrTangLuyao/Bilibili-thread-ripper
- * (`src/live-core.js` and `src/live-hook.js`, version 2026.11.15.1, MIT;
+ * (`src/live-core.js` and `src/live-hook.js`, version 2026.12.1.1, MIT;
  * docs/licenses/bilibili-thread-ripper.txt). A room on HLS fMP4 whose stream
  * is faster than one connection from here falls out of Bilibili's
  * seven-second window, since Media3 loads one segment at a time. Here every
@@ -45,6 +45,8 @@ object TvLiveRules {
         RegexOption.IGNORE_CASE,
     )
     private val SEGMENT_NUMBER = Regex("""(\d+)\.m4s$""", RegexOption.IGNORE_CASE)
+    private val END_LIST = Regex("""^#EXT-X-ENDLIST\b""", RegexOption.MULTILINE)
+    private val VOD_TYPE = Regex("""^#EXT-X-PLAYLIST-TYPE:\s*VOD\b""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
 
     /**
      * Bilibili's own nodes that serve fMP4 live segments for any room, which
@@ -107,6 +109,13 @@ object TvLiveRules {
         return "${u.host}${path.substringBeforeLast('/')}/"
     }
 
+    /**
+     * A finished recording rather than a live window: the playlist says it
+     * ends, or calls itself VOD (BTR 2026.12.1.1). Prefetching "the announced
+     * window" of one would queue hours of segments, so it is left alone.
+     */
+    fun isVodPlaylist(text: String): Boolean = END_LIST.containsMatchIn(text) || VOD_TYPE.containsMatchIn(text)
+
     /** One segment of a playlist, with the number its name ends in. */
     data class Segment(val url: String, val num: Long)
 
@@ -146,9 +155,11 @@ object TvLiveRules {
 
     /**
      * The segment after [last], named by the next number: fetched before the
-     * playlist announces it.
+     * playlist announces it. None when [last] has a query: a signed segment
+     * can have a different one for every number (BTR 2026.12.1.1).
      */
     fun nextSegment(last: Segment): String? {
+        if (!uri(last.url)?.rawQuery.isNullOrEmpty()) return null
         val name = "${last.num}.m4s"
         val at = last.url.lastIndexOf(name)
         if (at < 0) return null
@@ -444,6 +455,10 @@ class TvLiveAccel(
         if (closed) return
         val playlistUrl = TvLiveRules.unwrap(url)
         if (!TvLiveRules.isPlaylist(playlistUrl)) return
+        if (TvLiveRules.isVodPlaylist(text)) {
+            count("vod")
+            return
+        }
         val parsed = TvLiveRules.parsePlaylist(text, playlistUrl) ?: run {
             count("notFmp4")
             return
