@@ -2,8 +2,10 @@ package com.example.piliplus
 
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.DecoderCounters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -158,6 +160,37 @@ class TvExoRulesTest {
         assertEquals(eac3, TvExoRules.afterRelease(eac3, "c2.android.aac.decoder"))
         assertNull(TvExoRules.afterRelease(eac3, eac3))
         assertNull(TvExoRules.afterRelease(null, eac3))
+    }
+
+    @Test
+    fun theDecoderCountersReadInOneLine() {
+        // M19.4: the still-picture log's counters.
+        val c = DecoderCounters().apply {
+            queuedInputBufferCount = 120
+            renderedOutputBufferCount = 7
+            droppedBufferCount = 2
+            droppedInputBufferCount = 1
+            skippedOutputBufferCount = 3
+            maxConsecutiveDroppedBufferCount = 2
+            droppedToKeyframeCount = 0
+            decoderInitCount = 1
+            decoderReleaseCount = 0
+        }
+        assertEquals(
+            "in=120 rendered=7 dropped=2 droppedIn=1 skipped=3 maxDroppedRun=2 toKeyframe=0 inits=1 releases=0",
+            TvExoRules.counters(c),
+        )
+        assertEquals("counters=none", TvExoRules.counters(null))
+    }
+
+    @Test
+    fun aSurfaceKeepsItsIdInTheLog() {
+        val a = Any()
+        val b = Any()
+        assertEquals(TvExoRules.surfaceId(a), TvExoRules.surfaceId(a))
+        assertNotEquals(TvExoRules.surfaceId(a), TvExoRules.surfaceId(b))
+        assertTrue(TvExoRules.surfaceId(a).startsWith("#"))
+        assertEquals("none", TvExoRules.surfaceId(null))
     }
 
     @Test

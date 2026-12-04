@@ -2,6 +2,7 @@ package com.example.piliplus
 
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.DecoderCounters
 
 /**
  * The pure parts of the TV's Media3 bridge (docs/tv/PLAN.md, M17.7), kept
@@ -109,6 +110,27 @@ object TvExoRules {
      */
     fun afterRelease(current: String?, released: String): String? =
         current.takeUnless { it == released }
+
+    /**
+     * A video decoder's counters for the log (`M19.4`): buffers queued in,
+     * frames sent to the screen, dropped and skipped, the longest run of
+     * drops, and decoder starts and releases.
+     */
+    fun counters(c: DecoderCounters?): String = if (c == null) {
+        "counters=none"
+    } else {
+        "in=${c.queuedInputBufferCount} rendered=${c.renderedOutputBufferCount} " +
+            "dropped=${c.droppedBufferCount} droppedIn=${c.droppedInputBufferCount} " +
+            "skipped=${c.skippedOutputBufferCount} maxDroppedRun=${c.maxConsecutiveDroppedBufferCount} " +
+            "toKeyframe=${c.droppedToKeyframeCount} inits=${c.decoderInitCount} releases=${c.decoderReleaseCount}"
+    }
+
+    /**
+     * A surface's identity for the log (`M19.4`), so a decoder's start, its
+     * first frame and the layer's surfaces can be matched up. `none` for null.
+     */
+    fun surfaceId(surface: Any?): String =
+        surface?.let { "#" + Integer.toHexString(System.identityHashCode(it)) } ?: "none"
 
     /**
      * Frames per second of the video itself, from the [frames] the decoder
