@@ -1,8 +1,8 @@
 # M20 Study: What a Phone Needs
 
-**Status**: 🔄 `M20.1` in progress. Parts 1 and 2, from the code, were done on 2026-12-04 at `dcf38c2` (`main` after PR #73, the upstream sync). Part 3, `<phone>`'s facts, waits for the user's phone over wireless debugging; `tool/tv_m20/phone_facts.sh` reads them.
+**Status**: ✅ `M20.1` done on 2026-12-04. Parts 1 and 2 come from the code at `dcf38c2` (`main` after PR #73, the upstream sync); part 3 from `<phone>` over USB the same day, through the user's Mac. `M20.2`'s first run, signed out, is at the end.
 
-This file is `M20.1` of [`PLAN.md`](./PLAN.md) (Milestone M20). The plan read the code at `c10c09a` on 2026-11-30. This file reads it again at `dcf38c2`, marks each check, and says what each of upstream's phone features does on `TvExoPlayer` today. Everything here comes from reading. Nothing was built, installed or run, and no device was used.
+This file is `M20.1` of [`PLAN.md`](./PLAN.md) (Milestone M20). The plan read the code at `c10c09a` on 2026-11-30. This file reads it again at `dcf38c2`, marks each check, and says what each of upstream's phone features does on `TvExoPlayer` today; parts 1 and 2 come from reading only. Part 3 and the last section come from `<phone>`, read over adb and played on in a `-Pdev` spike build.
 
 ## What Changed Since the Plan
 
@@ -96,14 +96,36 @@ What each does today if a phone's player were `TvExoPlayer`, from the code.
 
 ## Part 3: `<phone>`'s Facts
 
-Waiting for the user's phone over wireless debugging. On the Mac, with the phone paired:
+Read on 2026-12-04 over USB with `tool/tv_m20/phone_facts.sh` (read only), from the user's Mac. Raw output in the Mac clone's `.scratch/m20/`.
 
-```bash
-mkdir -p .scratch/m20
-ANDROID_SERIAL=<phone> ./tool/tv_m20/phone_facts.sh > .scratch/m20/phone_facts.txt
-```
+* **The phone**: Xiaomi `25010PN30G`, Qualcomm SM8750 (Snapdragon 8 Elite), HyperOS on Android 17 (SDK 37). `arm64-v8a` only, so the builds are `--target-platform android-arm64`. Java heap: growth limit 256 MB, 512 MB with a large heap. The TV's 100 MB buffer (`C1`) fits.
+* **The screen**: 1440×3200 at density 600 (1080×2400 modes too), 24 to 120 Hz.
+* **HDR on the display**: Dolby Vision, HDR10, HLG and HDR10+ (types 1–4). Peak 3,200 nits, minimum 0.323. Wide colour: native, sRGB and Display P3 (P3 now).
+* **The HDR/SDR ratio is available** (`isHdrSdrRatioAvailable` true), unlike on `<physical-tv>`. It read 1.0 while SDR played; the brightness config allows up to 8.0, and SurfaceFlinger's history shows other apps' HDR layers at about 5.0. So Android does dim the SDR UI beside HDR here, and `M20.2`'s comparison of the window's HDR calls matters on this phone.
+* **Dolby properties**: Dolby Vision support set on, and the vendor's Dolby media C2 HAL running.
+* **Decoders** (hardware ones are `c2.qti.*`, each also with `.low_latency` and `.secure`):
 
-It reads only: the model, the SoC, the Android version and ABIs, the display's HDR types and HDR/SDR ratio, and every decoder (`tool/tv_codecs.sh all`). Nothing is installed except `tv_codecs.sh`'s dex in `/data/local/tmp`, which it removes. The results go into `PROGRESS.md`, without the serial or address.
+  | Format | Decoder | What it declares |
+  | :--- | :--- | :--- |
+  | HEVC | `c2.qti.hevc.decoder` | Main, Main 10, Main 10 HDR10 and HDR10+, High tier level 6.2; up to 8192×8192, 4K at 240 fps, 8K60 |
+  | 杜比视界 | `c2.qti.dv.decoder` | Profile 5 (`dvhe.stn`) and Profile 8 (`dvhe.st`), level 8K60. No Profile 7 or 10 |
+  | AV1 | `c2.qti.av1.decoder` | Main 8 and Main 10, HDR10 and HDR10+, level 6.1, 4K240 (the software ones stop at 1080p30) |
+  | AVC | `c2.qti.avc.decoder` | Up to High, level 6.2, 4K240 |
+  | VP9 | `c2.qti.vp9.decoder` | Profiles 0 and 2 (HDR, HDR10+), 4K68 |
+  | Audio | `c2.dolby.*`, `c2.android.*`, `c2.qti.*` | E-AC-3 (8 ch), E-AC-3 JOC (16 ch), AC-3, AC-4, FLAC to 192 kHz, AAC |
+
+* **So on `<phone>`**: HDR 真彩 has its decoder and its display, and 杜比视界 Profile 5 and 8.4 have a Dolby Vision decoder and a Dolby Vision display, so by the TV's rules (`M17.9`) both play in their real mode, with nothing greyed. Dolby audio is decoded on the phone (no passthrough). 4K and 8K are within the decoders' ranges.
+* The app's own 解码能力 page lists the same 14 video and 10 audio decoders, but says 电视 in places (全部在电视上解码): words for `M20.6`.
+
+## `M20.2`'s First Run: Signed Out
+
+On 2026-12-04, the spike build (`--dart-define=PILI_EXO_PHONE=true`, `-Pdev`, arm64, debug-signed) on `<phone>`, signed out, with the window's HDR calls off (`tv_exo_hdr=none`). The spike's Kotlin compiled the first time. HyperOS needed 开发者选项 → USB 安装 to install over adb and USB 调试（安全设置） to take taps (both turned on by the user); the build also seeded 自动播放 on for this run.
+
+* **It plays.** A 1080p AVC video (免登录1080P) opened on ExoPlayer in the inline player: `c2.qti.avc.decoder` started in 61 ms, the first frame at 652 ms, and no frame dropped in about 60 s.
+* **The layer sits right.** In portrait, the picture filled the inline player's box with no gap. SurfaceFlinger: the video layer at 1440×810 right under the status bar, composed by the hardware (`DEVICE`, an overlay), BT.709; Flutter's surface full screen above it, also `DEVICE`.
+* **After Home, the picture is late** (`M20.5`). On Home the surface went, the decoder was released and the video paused. Back after 10 s, sound came at once (0.23 s) and the decoder started in 38 ms, but the picture stayed black, with only the danmaku over it, for 4.4 s. The new decoder seems to wait for the next keyframe. A seek to the current position when a surface binds again, so it decodes from the keyframe before, is the first thing to try.
+* **A stale frame between pages** (`M20.5`). Back from that video to an earlier video page left the first video's last frame in the layer, under 加载中, for 3.1 s, until the new video's first frame.
+* **Not yet done**: rotation (`settings put` wasn't allowed in the Mac session's permission mode), HDR 真彩, 杜比视界 and HDR Vivid and the three HDR modes (they need the user signed in, with 大会员), a live room, 画中画, a download and pinch zoom.
 
 ## What This Changes in the Plan
 

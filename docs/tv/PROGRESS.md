@@ -181,8 +181,8 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | 🔄 In Progress (2026-12-04; parts 1 and 2, from the code, done; part 3 waits for `<phone>`) | `docs/tv/M20_PHONE_STUDY.md`, `tool/tv_m20/phone_facts.sh`, `<phone>`, `tool/tv_codecs.sh` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | ⏳ Planned (an uncommitted `-Pdev` build) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | ✅ Done (2026-12-04) | `docs/tv/M20_PHONE_STUDY.md`, `tool/tv_m20/phone_facts.sh`, `<phone>`, `tool/tv_codecs.sh` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | 🔄 In Progress (2026-12-04; an uncommitted `-Pdev` build; signed-out run done, the HDR part waits for the user signed in) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.3` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.4` | ExoPlayer by Choice, Not by TV | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_*.dart`, `lib/tv/tv_platform.dart`, hooks in `pl_player/controller.dart`, `header_control.dart`, `http/video.dart`, `video_settings.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.5` | The Video Layer on a Phone's Pages | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt` |
@@ -4003,3 +4003,18 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: reading only. `bash -n` on the new script. No Dart or Kotlin changed, so the TV checks are left to CI on the pull request.
 * **Next**: part 3 on `<phone>` (`ANDROID_SERIAL=<phone> ./tool/tv_m20/phone_facts.sh`), then `M20.2`'s spike: a `-Pdev` arm64 build with `--dart-define=PILI_EXO_PHONE=true`, which moves the 20 checks and the split parts to ExoPlayer and tries the window's HDR modes by a launch extra. Its patch is prepared and kept outside the repository, as the plan says.
 * **Open input** (owner: user): the phone over wireless debugging, and whether there is a tablet; the app's name and package (`M20.9`).
+
+### [2026-12-04] Milestone M20 (Tasks `M20.1`, `M20.2`): `<phone>`'s Facts, and ExoPlayer Plays There Signed Out — `M20.1` Done, `M20.2` In Progress
+* **Status**: `M20.1` ✅ done; `M20.2` 🔄 in progress, on `claude/project-thread-5t2s8z`. Run on `<phone>` over USB, through the user's Mac (Remote Control). `<physical-tv>` wasn't used.
+* **Files Changed**: `[MODIFY] docs/tv/M20_PHONE_STUDY.md` (part 3 and the first run), `docs/tv/PLAN.md` (M20's row and status, `M20.1`, `M20.2`), `docs/tv/PROGRESS.md` (the two rows and this entry). The spike stays outside the repository.
+* **`<phone>`'s facts** (`tool/tv_m20/phone_facts.sh`; details in the study): Xiaomi `25010PN30G`, Snapdragon 8 Elite (SM8750), HyperOS on Android 17 (SDK 37), arm64 only, a 256 MB heap. 1440×3200, up to 120 Hz. The display reports Dolby Vision, HDR10, HLG and HDR10+, peaks at 3,200 nits, and has an HDR/SDR ratio (1.0 on SDR, up to 8.0). `c2.qti.hevc.decoder` (Main 10, HDR10, HDR10+, level 6.2), `c2.qti.dv.decoder` (Profiles 5 and 8, 8K60), `c2.qti.av1.decoder` (10-bit), and Dolby's E-AC-3, JOC and AC-4 decoders. By the TV's rules, HDR 真彩 and 杜比视界 should play in their real mode here.
+* **The spike** (`M20.2`): `--dart-define=PILI_EXO_PHONE=true` gives `TvPlatform.isExo`, which the 20 ExoPlayer checks read, with the split parts as `M20.1` marked them; the bridge takes a launch extra `tv_exo_hdr` (`none`, `mode`, `headroom`) for the window's HDR calls and logs the HDR/SDR ratio. Built `-Pdev` for arm64 on the Mac, debug-signed; its Kotlin compiled the first time. For this run it also seeded 自动播放 on. HyperOS needed 开发者选项 → USB 安装 to install over adb and USB 调试（安全设置） for taps, both turned on by the user; taps only worked about 8 minutes after.
+* **The signed-out run** (`tv_exo_hdr=none`):
+  * A 1080p AVC video (免登录1080P) played on ExoPlayer in the inline player: `c2.qti.avc.decoder`, first frame at 652 ms, no dropped frames in about 60 s. `hdrSdrRatio=1.0`.
+  * The layer filled the portrait inline box with no gap, at 1440×810 under the status bar, as a hardware overlay (`DEVICE`), BT.709.
+  * After Home and back (10 s away): sound at 0.23 s, the decoder in 38 ms, but the picture black for 4.4 s, likely until the next keyframe. For `M20.5`: try a seek to the current position when a surface binds again.
+  * Back to an earlier video page showed the first video's last frame under 加载中 for 3.1 s, until the new first frame. For `M20.5`.
+  * Errors: only the ripper proxy's at a handover, from a video that opened by mistake and was replaced, and one timeout that didn't stop playback.
+* **Verification**: the run above; logs, screenshots and SurfaceFlinger dumps in the Mac clone's `.scratch/m20/`. In the cloud, the spike's Dart passes CI's analyze list; the TV tests pass but three that check the TV-only guard and the MediaTek default, which the spike changes on purpose.
+* **Next**: `M20.2`'s HDR part with the user signed in on the dev app (无痕模式 on): HDR 真彩, 杜比视界 and HDR Vivid in each of the three HDR modes, with SurfaceFlinger's dataspace and the user's look at danmaku and the controls; then rotation, a live room, 画中画, a download and pinch zoom.
+* **Open input** (owner: user): a time for the signed-in HDR run; whether there's a tablet; the app's name and package (`M20.9`).
