@@ -177,11 +177,11 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 ---
 
-### Phase 6: Phones and Tablets, Player Rules and mpv Picture Quality (Milestones M20–M22) — Planned
+### Phase 6: Phones and Tablets, Player Rules and mpv Picture Quality (Milestones M20–M22) — In Progress
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | ⏳ Planned (added 2026-11-30; first after M19, the user's order) | `docs/tv/PLAN.md`, `<phone>`, `tool/tv_codecs.sh` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | 🔄 In Progress (2026-12-04; parts 1 and 2, from the code, done; part 3 waits for `<phone>`) | `docs/tv/M20_PHONE_STUDY.md`, `tool/tv_m20/phone_facts.sh`, `<phone>`, `tool/tv_codecs.sh` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | ⏳ Planned (an uncommitted `-Pdev` build) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.3` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.4` | ExoPlayer by Choice, Not by TV | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_*.dart`, `lib/tv/tv_platform.dart`, hooks in `pl_player/controller.dart`, `header_control.dart`, `http/video.dart`, `video_settings.dart` |
@@ -3982,3 +3982,17 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * M20.4's rule takes the stream from the start, so M21 adds rules without redoing it.
 * **Open input** (owner: user): the user's research for `M22.2`; the decisions in `M20.3`, `M21.2` and `M22.2`; the app's name and package (`M20.9`).
 * **Next**: M19's held device checks and the FLAC fix (PR 56), then `M20.1`.
+
+### [2026-12-04] Milestone M20 (Task `M20.1`): The Code Read Again, and Each Check Marked — In Progress
+* **Status**: 🔄 In progress, on `claude/project-thread-5t2s8z`. Parts 1 and 2 are done from the code at `dcf38c2`; part 3 waits for `<phone>` over wireless debugging. No device was used.
+* **Files Changed**: `[NEW] docs/tv/M20_PHONE_STUDY.md` (the study), `[NEW] tool/tv_m20/phone_facts.sh` (part 3, read only), `[MODIFY] docs/tv/PLAN.md` (M20's row and status, what the code does today, `M20.1`, `M20.4`, `M20.7`, decision 5 and the note on predictive back), `docs/tv/PROGRESS.md` (the Phase 6 heading, `M20.1`'s row and this entry).
+* **Asked** (the user, 2026-12-04): after M19 and the sync of both upstreams (PR #73), wait for the usage reset, then start preparing the next milestone. That is M20, by the user's order of 2026-11-30.
+* **Method**: compared `c10c09a`, which the plan read, with `dcf38c2`; read every `TvPlatform.isTv` and every hook in an upstream file; followed each of upstream's phone features from its entry to the player's call. Checked `bggRGjQaUbCoE/PiliPlus` (`main` and `dev`), `lemonteaau/PiliPlus` and the thread ripper with `git ls-remote` and shallow fetches.
+* **Found** (details and tables in [`M20_PHONE_STUDY.md`](./M20_PHONE_STUDY.md)):
+  * **Upstream**: nothing new. `bggRGjQaUbCoE/PiliPlus` is still at 2.2.1 (`217fb54`), lemonteaau still at `769e1d6`, PR 2145 still closed, and the ripper's sync changed `TvLiveAccel.kt` only.
+  * **The checks**: 39 lines read `TvPlatform.isTv`. 22 are ExoPlayer's business, as the plan counted: 20 move to M20.4's rule as they are, and two, `TvExoSettings.shown` and `entries`, split. `shown` hides mpv's entries (the TV's, since mpv never plays a video there; on a phone they stay) and adds 直播加速 (ExoPlayer's). `entries` holds 解码能力 (ExoPlayer's) and 适配电视的图像比例「自动」 (the TV's). The other 17 are the focus engine, the HUD and the TV's own entries.
+  * **适配电视的图像比例「自动」 has no TV check of its own.** Its default comes from the SoC's maker, read only by `TvExoSettings.load`, which only the TV calls. Once `load` runs on a phone, a MediaTek phone would get the TV's narrow fit and wider layer. M20.4 adds the check.
+  * **Features on `TvExoPlayer`**: 听视频, the touch gestures (seek, the system's volume, brightness, long-press speed) and the WebP capture work as they are; the WebP capture makes its own mpv from the stream's URL. 后台播放, 画中画 and downloads likely work, to be seen in `M20.2`. The screenshot's tap toasts 截图中 and then does nothing. Pinch zoom misplaces the layer, since the hole sends its origin through the zoom but not its size; transforming the whole rect is a few lines. 超分辨率 and the flips do nothing and are hidden by the checks. 旋转 is offered on desktop only. The manifest turns the predictive back gesture off, as upstream's does.
+* **Verification**: reading only. `bash -n` on the new script. No Dart or Kotlin changed, so the TV checks are left to CI on the pull request.
+* **Next**: part 3 on `<phone>` (`ANDROID_SERIAL=<phone> ./tool/tv_m20/phone_facts.sh`), then `M20.2`'s spike: a `-Pdev` arm64 build with `--dart-define=PILI_EXO_PHONE=true`, which moves the 20 checks and the split parts to ExoPlayer and tries the window's HDR modes by a launch extra. Its patch is prepared and kept outside the repository, as the plan says.
+* **Open input** (owner: user): the phone over wireless debugging, and whether there is a tablet; the app's name and package (`M20.9`).
