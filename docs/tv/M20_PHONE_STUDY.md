@@ -1,6 +1,6 @@
 # M20 Study: What a Phone Needs
 
-**Status**: ✅ `M20.1` done on 2026-12-04. Parts 1 and 2 come from the code at `dcf38c2` (`main` after PR #73, the upstream sync); part 3 from `<phone>` over USB the same day, through the user's Mac. `M20.2`'s first run, signed out, is at the end.
+**Status**: ✅ `M20.1` done on 2026-12-04. Parts 1 and 2 come from the code at `dcf38c2` (`main` after PR #73, the upstream sync); part 3 from `<phone>` over USB the same day, through the user's Mac. `M20.2`'s runs on `<phone>`, signed out and then signed in with HDR, are at the end.
 
 This file is `M20.1` of [`PLAN.md`](./PLAN.md) (Milestone M20). The plan read the code at `c10c09a` on 2026-11-30. This file reads it again at `dcf38c2`, marks each check, and says what each of upstream's phone features does on `TvExoPlayer` today; parts 1 and 2 come from reading only. Part 3 and the last section come from `<phone>`, read over adb and played on in a `-Pdev` spike build.
 
@@ -125,10 +125,38 @@ On 2026-12-04, the spike build (`--dart-define=PILI_EXO_PHONE=true`, `-Pdev`, ar
 * **The layer sits right.** In portrait, the picture filled the inline player's box with no gap. SurfaceFlinger: the video layer at 1440×810 right under the status bar, composed by the hardware (`DEVICE`, an overlay), BT.709; Flutter's surface full screen above it, also `DEVICE`.
 * **After Home, the picture is late** (`M20.5`). On Home the surface went, the decoder was released and the video paused. Back after 10 s, sound came at once (0.23 s) and the decoder started in 38 ms, but the picture stayed black, with only the danmaku over it, for 4.4 s. The new decoder seems to wait for the next keyframe. A seek to the current position when a surface binds again, so it decodes from the keyframe before, is the first thing to try.
 * **A stale frame between pages** (`M20.5`). Back from that video to an earlier video page left the first video's last frame in the layer, under 加载中, for 3.1 s, until the new video's first frame.
-* **Not yet done**: rotation (`settings put` wasn't allowed in the Mac session's permission mode), HDR 真彩, 杜比视界 and HDR Vivid and the three HDR modes (they need the user signed in, with 大会员), a live room, 画中画, a download and pinch zoom.
+* **Not done in this run**: rotation by adb (`settings put` wasn't allowed in the Mac session's permission mode), a live room, 画中画, a download and pinch zoom.
+
+## `M20.2`'s HDR Run: Signed In
+
+On 2026-12-04, the same build on `<phone>`, signed in with the user's 大会员 account, 永久无痕模式 on (checked after each restart), 自动全屏 on, danmaku on. Each of the window's three HDR modes (`tv_exo_hdr`) after a fresh start of the app. Numbers from `dumpsys SurfaceFlinger` and `dumpsys display`; the spike's own ratio log was read before the first HDR frame, so it isn't used. The screen's brightness was low throughout (0.029).
+
+* **What played, the same in every mode** (every layer composed by the hardware, `DEVICE`; no dropped frames but 2 in one whole HDR 真彩 play):
+
+  | Video | Quality | Stream and decoder | Video layer |
+  | :--- | :--- | :--- | :--- |
+  | `BV1uV4y1d7K2` | HDR 真彩 | HEVC `hvc1.2.4.L153` 3840×2160, `hdr10`, `c2.qti.hevc.decoder`; first frame 5.3–6.7 s (it resumed at 0:51) | `BT2020_ITU_PQ` |
+  | `BV1kX4y197P4` p1 | 杜比视界 | Profile 5 (`dvhe.05.07`, 3996×2160) on `c2.qti.dv.decoder`: real Dolby Vision; first frame 3.1–4.7 s | `BT2020_PQ`, the 1.85:1 frame placed right |
+  | `BV1NGZtBwELa` | 杜比视界, 杜比全景声 | Profile 8 (`dvhe.08.07`) on `c2.qti.dv.decoder`; E-AC-3 JOC on `c2.dolby.eac3.decoder.eac3-joc` | `BT2020_ITU_HLG`: the decoder gives its HLG base |
+
+* **Nothing greyed**, in the quality panel or 解码能力. No video met offered HDR Vivid.
+* **Fullscreen**: 自动全屏 turned the player to landscape, and the layer sat right (16:9, pillarboxed). At a video's end it went back to the inline box with its last frame, as it should.
+* **The three modes** (Flutter draws danmaku and the controls in its own `SurfaceView`, sRGB):
+
+  | Mode | Display HDR/SDR ratio | Video white | Flutter's layer | The user's look |
+  | :--- | :--- | :--- | :--- | :--- |
+  | `none` (no window calls) | 8.0, high brightness mode on | 557 nits | 69.7 nits (dimmed to 1/8) | HDR 真彩: "HDR active, danmaku and controls okay" |
+  | `mode` (`COLOR_MODE_HDR`) | 8.0 | 557 nits | 69.7 nits | 杜比视界: video, audio and danmaku fine, no drops seen; on mostly bright frames danmaku and the controls are visibly not HDR, slightly dimmer, "but acceptable"; the mode changes nothing to the eye |
+  | `headroom` (window 1.0, layer 4.0) | 4.0 | 279 nits | 69.7 nits (dimmed to 1/4) | HDR 真彩: no difference seen; on the bright `BV1NGZtBwELa` the danmaku look closer to the video |
+
+* `COLOR_MODE_HDR` changes only the window's own surface, which is empty behind Flutter, so it can't change what's seen. The headroom caps the video's highlights at half, and leaves the UI as it was: it brings the two closer by dimming the video.
+* **Decided** (the user, 2026-12-04): the headroom is out. "Limiting the capability is a terrible solution." Keep no window calls, or let the user boost the UI's brightness beside HDR, with a setting to turn it on and off and pick the boost.
+* An earlier tap of the run's, meant for a menu while the controls were hidden, opened a danmaku's 点赞/复制/举报 popup; it was closed with nothing pressed.
+
 
 ## What This Changes in the Plan
 
 * `M20.4` also gives `widenNonWide`, its entry and the SoC read a TV check of their own, splits checks 5 and 8, keeps mpv's entries on a phone, reads the current player or the setting in the header, and is Android only.
 * `M20.5` loses the predictive back gesture: the app turns it off, as upstream does.
 * `M20.7`: 旋转 is desktop only, so it's off the list; the WebP capture works under ExoPlayer, so only the screenshot's tap needs a change; pinch zoom may be fixed instead of hidden (a question for `M20.3`).
+* `M20.6` (from `M20.2`): no window HDR calls, by the user's call; a boost for the UI beside HDR is the user's idea to look into (an option with its own ratio, off by default), not the headroom.
