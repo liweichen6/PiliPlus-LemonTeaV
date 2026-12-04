@@ -518,6 +518,17 @@ void main() {
           ),
         );
       }
+      // A released player's decoders go with it: their released events
+      // don't reach the listener it takes off first, so the next player
+      // would show the last one's names (V22, 2026-12-04).
+      final release = kotlin.substring(
+        kotlin.indexOf('private fun release() {'),
+        kotlin.indexOf('class RangeZeroDataSource('),
+      );
+      expect(
+        release,
+        allOf(contains('videoDecoder = null'), contains('audioDecoder = null')),
+      );
     });
 
     test('the measured frame rate is counted at one speed and divided by it '
