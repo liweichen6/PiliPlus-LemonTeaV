@@ -82,6 +82,28 @@ class TvLiveAccelTest {
         assertNull(TvLiveRules.parsePlaylist("#EXTM3U\n#EXT-X-MAP:URI=\"h.m4s\"\n#EXTINF:1,\n1000.ts\n", playlistUrl))
     }
 
+    @Test
+    fun aFinishedRecordingIsNoLiveWindow() {
+        // BTR 2026.12.1.1: a playlist that ends, or calls itself VOD.
+        assertFalse(TvLiveRules.isVodPlaylist(playlist(1000, 1006)))
+        assertTrue(TvLiveRules.isVodPlaylist(playlist(1000, 1006) + "#EXT-X-ENDLIST\n"))
+        assertTrue(TvLiveRules.isVodPlaylist("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:vod\n" + playlist(1000, 1001)))
+        assertFalse(TvLiveRules.isVodPlaylist("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n" + playlist(1000, 1001)))
+        assertFalse(TvLiveRules.isVodPlaylist("#EXTM3U\n# not #EXT-X-ENDLIST\n"))
+    }
+
+    @Test
+    fun aSignedSegmentHasNoGuessedNext() {
+        // BTR 2026.12.1.1: each number can have its own signature.
+        val parsed = TvLiveRules.parsePlaylist(
+            "#EXTM3U\n#EXT-X-MAP:URI=\"h100.m4s\"\n#EXTINF:1,\n1006.m4s?sign=a\n",
+            playlistUrl,
+        )!!
+        assertEquals(1006L, parsed.lastNum)
+        assertEquals("$dir/1006.m4s?sign=a", parsed.segments.last().url)
+        assertNull(TvLiveRules.nextSegment(parsed.segments.last()))
+    }
+
     // ---- The nodes ----
 
     @Test
@@ -222,6 +244,30 @@ class TvLiveAccelTest {
         // Nothing new announced: the next segment is fetched before it is.
         accel.onPlaylist(playlistUrl, playlist(1001, 1007))
         waitFor { nodes.requestsFor("1008").isNotEmpty() }
+    }
+
+    @Test
+    fun aFinishedRecordingIsLeftAlone() {
+        val nodes = FakeNodes()
+        val accel = accel(nodes)
+        accel.onPlaylist(playlistUrl, playlist(1000, 1006) + "#EXT-X-ENDLIST\n")
+        Thread.sleep(100)
+        assertTrue(nodes.requests.isEmpty())
+        assertFalse(accel.handles("$dir/1006.m4s"))
+        assertEquals(1, accel.stats()["vod"])
+    }
+
+    @Test
+    fun signedSegmentsAreNotFetchedBeforeTheyAreAnnounced() {
+        val nodes = FakeNodes()
+        val accel = accel(nodes)
+        val signed = "#EXTM3U\n#EXT-X-MAP:URI=\"h100.m4s\"\n#EXTINF:1,\n1000.m4s?sign=a\n#EXTINF:1,\n1001.m4s?sign=b\n"
+        accel.onPlaylist(playlistUrl, signed)
+        waitFor { nodes.requestsFor("1001").isNotEmpty() }
+        // Nothing new announced, and no guess at 1002's signature.
+        accel.onPlaylist(playlistUrl, signed)
+        Thread.sleep(200)
+        assertTrue(nodes.requestsFor("1002").isEmpty())
     }
 
     @Test
