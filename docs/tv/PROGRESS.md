@@ -189,7 +189,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.6` | HDR on a Phone's Display, and the Words for It | ⏳ Planned (only after `M20.3`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_qualities.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.7` | What ExoPlayer Doesn't Do, on a Phone | ⏳ Planned (only after `M20.3`) | `header_control.dart`, `lib/tv/tv_exo_settings.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.3 | `M20.8` | Tests, Device Pass and Docs | ⏳ Planned | `test/tv_exo_*_test.dart`, `.github/workflows/tv-checks.yml`, `<phone>`, `<physical-tv>`, `docs/tv/*` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ❓ Open (the user hasn't decided, 2026-11-30; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ✅ Done (2026-12-05; the user's pick: keep `PiliPlus TV` and `com.lemontea.piliplus.tv`; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
 | **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ⏳ Planned (added 2026-11-30; after M20, before M18, the user's order) | `docs/tv/PLAN.md`, `lib/plugin/pl_player/controller.dart` (read) |
 | **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
 | **M21: Player Rules** | — | `M21.3` | The Swap | ⏳ Planned (only after `M21.2`) | `lib/tv/`, `pl_player/controller.dart` (a hook) |
@@ -4032,3 +4032,9 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: the run's logs, SurfaceFlinger and display dumps and screenshots are in the Mac clone's `.scratch/m20/hdr/`. A tap meant for a menu opened a danmaku's 点赞/复制/举报 popup once; it was closed with nothing pressed.
 * **Next**: the rest of `M20.2` (rotation by hand, a live room, 画中画, 后台播放, a download, pinch zoom, split screen), then the size, then `M20.3`.
 * **Open input** (owner: user): when to run the rest of `M20.2`; whether there's a tablet; the app's name and package (`M20.9`).
+
+### [2026-12-05] Milestone M20 (Task `M20.9`): The App Keeps Its Name and Package — Done
+* **Status**: ✅ Done. Decided by the user on 2026-12-05. No code changed and no device was used.
+* **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (M20's row, the name and package, `M20.9`), `docs/tv/PROGRESS.md` (`M20.9`'s row and this entry).
+* **Decided** (the user, 2026-12-05), from the four options (keep both; a new name with the same package; a new name and package; decide before the phone soak): keep both. The app stays `PiliPlus TV`, `com.lemontea.piliplus.tv`, on phones as on the TV, and the dev build stays `PiliPlus TV dev`, `.dev`. Every install keeps updating in place, and it installs beside lemonteaau's `com.lemontea.piliplus` and upstream's `com.example.piliplus`.
+* **Next**: the rest of `M20.2`.
