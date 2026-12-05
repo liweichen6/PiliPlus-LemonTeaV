@@ -23,7 +23,7 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart';
 
 List<SettingsModel> get videoSettings => TvExoSettings.shown([
-  // TV: 解码能力 and 图像比例 (docs/tv/PLAN.md, M17.10, M19.1).
+  // ExoPlayer's entries (docs/tv/PLAN.md, M17.10, M19.1, M20.4).
   ...TvExoSettings.entries,
   const SwitchModel(
     title: '开启硬解',
@@ -661,6 +661,8 @@ void _showDecimalDialog(
   required String title,
   required String? suffix,
 }) {
+  // ExoPlayer's own buffer on a phone (docs/tv/PLAN.md, M20.4).
+  (key, defVal) = TvExoSettings.decimalKey(key, defVal);
   String value = (GStorage.setting.get(key) ?? defVal).toString();
   showDialog(
     context: context,

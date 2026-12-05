@@ -19,9 +19,9 @@
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/video_decode_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
-import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -80,8 +80,8 @@ abstract final class TvExoQualities {
       data == null ? null : _reports[data];
 
   /// The hook in the video page's `_queryVideoUrl`, after the response and
-  /// its supplement are in: [apply] with the bridge's answers on TV, where
-  /// every player is ExoPlayer; nothing elsewhere. With [preferQuality] and
+  /// its supplement are in: [apply] with the bridge's answers where the
+  /// player is ExoPlayer (`TvExoChoice.active`); nothing elsewhere. With [preferQuality] and
   /// [preferCodecs] (the saved quality and codec order), a toast says so
   /// when what they'd pick can't play here and the app picks another.
   static Future<void> onTv(
@@ -90,7 +90,7 @@ abstract final class TvExoQualities {
     List<VideoDecodeFormatType> preferCodecs = const [],
     int? preferAudio,
   }) async {
-    if (!TvPlatform.isTv) return;
+    if (!TvExoChoice.active) return;
     await _onTvAudio(data, preferAudio);
     final videos = data.dash?.video;
     if (videos == null || videos.isEmpty) return;
@@ -352,9 +352,9 @@ abstract final class TvExoQualities {
   /// The hook in the video page's `playerInit`: a stream that 仍要尝试 put
   /// back opens as a try each time, so Back to the page, an 音质 change or
   /// 听视频 off reopen it instead of being refused (`V16`, M19.14). Each
-  /// open is still one try, with no automatic retry. Nothing off TV.
+  /// open is still one try, with no automatic retry. Nothing on mpv.
   static void beforeOpen(PlayUrlModel data, VideoItem video) {
-    if (!TvPlatform.isTv) return;
+    if (!TvExoChoice.active) return;
     if (_tried[data]?.contains(_streamKey(video)) ?? false) {
       TvExoPlayer.tryAnywayNext = true;
     }

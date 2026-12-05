@@ -7,7 +7,7 @@
 // `initLiveUrl` calls [TvExoLiveSource.onTv] before the URL is built.
 import 'package:PiliPlus/models_new/live/live_room_play_info/codec.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/stream.dart';
-import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 
 /// Indices into a live room's `stream` list: protocol, format and codec, as
 /// upstream's `initLiveUrl` takes them.
@@ -19,12 +19,13 @@ abstract final class TvExoLiveSource {
   static const String hls = 'http_hls';
   static const String hevc = 'hevc';
 
-  /// The hook in `initLiveUrl`: [resolve] on TV, where every player is
-  /// ExoPlayer; `null` elsewhere, so mpv keeps upstream's choice.
+  /// The hook in `initLiveUrl`: [resolve] where the player is ExoPlayer
+  /// (`TvExoChoice.active`); `null` elsewhere, so mpv keeps upstream's
+  /// choice.
   static TvExoLiveChoice? onTv(
     List<Stream> streams,
     TvExoLiveChoice choice,
-  ) => TvPlatform.isTv ? resolve(streams, choice) : null;
+  ) => TvExoChoice.active ? resolve(streams, choice) : null;
 
   /// Whether Media3 can't read this stream: FLV with HEVC.
   static bool unreadable(String? formatName, String? codecName) =>

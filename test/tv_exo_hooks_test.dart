@@ -20,6 +20,7 @@ import 'package:PiliPlus/pages/setting/models/video_settings.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/tv/tv_exo_capabilities.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
 import 'package:PiliPlus/tv/tv_exo_live_source.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
@@ -30,6 +31,7 @@ import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -361,8 +363,9 @@ void main() {
     });
 
     // The hooks in upstream's files are inserted blocks, each behind
-    // `TvPlatform.isTv` or a helper above that answers null off TV, with
-    // upstream's own lines after them unchanged (M17.6, decision 6).
+    // `TvPlatform.isTv`, `TvExoChoice` (M20.4) or a helper above that answers
+    // null under mpv, with upstream's own lines after them unchanged (M17.6,
+    // decision 6).
     test('each hook in upstream\'s files is an inserted, guarded block', () {
       String read(String path) => File(path).readAsStringSync();
 
@@ -371,7 +374,7 @@ void main() {
         ctl.indexOf('Future<Player> _initPlayer() async {'),
       );
       final block = initPlayer.substring(
-        initPlayer.indexOf('if (TvPlatform.isTv) {'),
+        initPlayer.indexOf('if (TvExoChoice.forOpening('),
         initPlayer.indexOf('final opt = {'),
       );
       expect(block, contains('TvExoPlayer.create()'));
@@ -409,8 +412,19 @@ void main() {
         read('lib/pages/setting/models/video_settings.dart'),
         contains(
           'List<SettingsModel> get videoSettings => TvExoSettings.shown([\n'
-          '  // TV: 解码能力 and 图像比例 (docs/tv/PLAN.md, M17.10, M19.1).\n'
+          '  // ExoPlayer\'s entries (docs/tv/PLAN.md, M17.10, M19.1, M20.4).\n'
           '  ...TvExoSettings.entries,\n',
+        ),
+      );
+      // ExoPlayer's own buffer keys on a phone (M20.4, decision 4): one line
+      // at the top of upstream's decimal dialog.
+      expect(
+        read('lib/pages/setting/models/video_settings.dart'),
+        contains(
+          '}) {\n'
+          '  // ExoPlayer\'s own buffer on a phone (docs/tv/PLAN.md, M20.4).\n'
+          '  (key, defVal) = TvExoSettings.decimalKey(key, defVal);\n'
+          '  String value = (GStorage.setting.get(key) ?? defVal).toString();\n',
         ),
       );
 
@@ -418,7 +432,7 @@ void main() {
       // handed to ExoPlayer on TV.
       expect(
         read('lib/http/video.dart'),
-        contains('    if (TvPlatform.isTv) voiceBalance = true;\n'),
+        contains('    if (TvExoChoice.active) voiceBalance = true;\n'),
       );
       final source = read('lib/plugin/pl_player/controller.dart');
       expect(
@@ -435,7 +449,7 @@ void main() {
       expect(
         source,
         contains(
-          '      if (!TvPlatform.isTv) audioFilterExtras(volume, map: extras);\n',
+          '      if (!TvExoChoice.active) audioFilterExtras(volume, map: extras);\n',
         ),
       );
 
@@ -528,9 +542,10 @@ void main() {
       expect(failedQuery, greaterThan(stale));
 
       // 完整设置 (M17.10): one inserted `if` before each of mpv's entries,
-      // on TV whether or not a player exists yet (M19.5, N12).
+      // under ExoPlayer whether or not a player exists yet (M19.5, N12;
+      // M20.4).
       final header = read('lib/pages/video/widgets/header_control.dart');
-      const guard = 'if (!TvPlatform.isTv)';
+      const guard = 'if (!TvExoChoice.active)';
       expect(guard.allMatches(header), hasLength(4));
       for (final next in const [
         'PopupListTile<SuperResolutionType>(',
@@ -586,7 +601,7 @@ void main() {
       // (M19.5, N21).
       expect(
         read('lib/plugin/pl_player/controller.dart'),
-        contains('(isAnim && !TvPlatform.isTv\n'),
+        contains('(isAnim && !TvExoChoice.active\n'),
       );
     });
   });
@@ -709,6 +724,194 @@ void main() {
       // 直播加速 (M19.2) follows an entry that exists, and only on TV.
       expect(all, contains(TvExoSettings.liveAccelAfter));
       expect(all, isNot(contains(TvExoSettings.liveAccelTitle)));
+    });
+  });
+
+  group('ExoPlayer by choice on a phone (M20.4)', () {
+    List<String?> titles(List<SettingsModel> models) => [
+      for (final m in models) m.title,
+    ];
+    final volume = Volume.fromJson(const {'measured_i': -19.4});
+    const phoneKeys = [
+      TvExoChoice.key,
+      'tvExoBufferSize',
+      'tvExoBufferSec',
+      'tvExoLiveBufferSize',
+      'tvExoLiveBufferSec',
+    ];
+
+    setUp(() {
+      TvPlatform.setTvModeForTesting(false);
+      TvExoChoice.androidForTesting = true;
+    });
+
+    tearDown(() async {
+      TvExoChoice.androidForTesting = null;
+      await GStorage.setting.deleteAll(phoneKeys);
+    });
+
+    test('off Android there is no choice, and every player is mpv', () {
+      TvExoChoice.androidForTesting = false;
+      expect(TvExoChoice.offered, isFalse);
+      expect(TvExoChoice.setting, isFalse);
+      expect(TvExoChoice.active, isFalse);
+      expect(TvExoChoice.forOpening(const TvExoOpening()), isFalse);
+      expect(TvExoSettings.entries, isEmpty);
+    });
+
+    test('ExoPlayer is the default (the user, 2026-12-05)', () {
+      expect(GStorage.setting.containsKey(TvExoChoice.key), isFalse);
+      expect(TvExoChoice.offered, isTrue);
+      expect(TvExoChoice.setting, isTrue);
+      expect(TvExoChoice.forOpening(const TvExoOpening()), isTrue);
+      expect(TvExoChoice.forOpening(const TvExoOpening(live: true)), isTrue);
+      expect(TvExoChoice.forOpening(const TvExoOpening(file: true)), isTrue);
+      // No player yet: the setting answers for the next one (M20.1).
+      expect(TvExoChoice.active, isTrue);
+    });
+
+    test('under ExoPlayer the hooks are ExoPlayer\'s, and mpv\'s entries '
+        'stay', () {
+      expect(titles(TvExoSettings.entries), [TvExoChoice.title, '解码能力']);
+      // The TV's 图像比例 entry and its widening aren't a phone's.
+      expect(TvExoSettings.widenNonWide, isFalse);
+      final video = titles(videoSettings);
+      expect(video.take(2), [TvExoChoice.title, '解码能力']);
+      expect(
+        video,
+        containsAll(['开启硬解', '硬解模式', '自动同步', '视频同步']),
+      );
+      expect(
+        video.indexOf(TvExoSettings.liveAccelTitle),
+        video.indexOf(TvExoSettings.liveAccelAfter) + 1,
+      );
+      expect(titles(playSettings), containsAll(['超分辨率', '全屏显示截图按钮']));
+      expect(TvExoSettings.bufferSize, startsWith('当前：100MB。'));
+      expect(TvExoSettings.bufferSec, startsWith('当前：180s。'));
+      expect(TvExoSettings.liveBufferSize, startsWith('当前：64MB。'));
+      expect(TvExoSettings.liveBufferSec, startsWith('当前：不限制。'));
+      expect(TvExoSettings.audioOutput, endsWith('跟随系统的音频输出'));
+      expect(TvExoSettings.playerVolume, contains('视频和直播最高 100%'));
+      expect(TvExoSettings.normalizationSubtitle, startsWith('当前:「'));
+      expect(TvExoNormalization.loudnessExtras(volume), {
+        TvExoNormalization.loudnessKey: '-19.4',
+      });
+      expect(
+        TvExoLiveSource.onTv(_room(), (stream: 0, format: 0, codec: 1)),
+        isNotNull,
+      );
+    });
+
+    test('ExoPlayer\'s buffer has keys of its own, so mpv keeps upstream\'s '
+        '(decision 4)', () async {
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.bufferSize, 4.0),
+        ('tvExoBufferSize', 100.0),
+      );
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.bufferSec, 16.0),
+        ('tvExoBufferSec', 180.0),
+      );
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.liveBufferSize, 0.0),
+        ('tvExoLiveBufferSize', 64.0),
+      );
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.liveBufferSec, 0.0),
+        ('tvExoLiveBufferSec', 0.0),
+      );
+      // Any other decimal entry keeps its own.
+      expect(TvExoSettings.decimalKey('other', 1.5), ('other', 1.5));
+
+      await GStorage.setting.put('tvExoBufferSize', 50.0);
+      expect(TvExoSettings.exoBufferSize, 50.0);
+      expect(TvExoSettings.bufferSize, startsWith('当前：50MB。'));
+      expect(GStorage.setting.containsKey(SettingBoxKey.bufferSize), isFalse);
+      expect(Pref.bufferSize, 4.0);
+
+      // On mpv the dialog edits upstream's key again, and ExoPlayer's value
+      // waits for it to be picked again.
+      await GStorage.setting.put(TvExoChoice.key, TvExoChoice.mpv);
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.bufferSize, 4.0),
+        (SettingBoxKey.bufferSize, 4.0),
+      );
+      expect(TvExoSettings.exoBufferSize, 50.0);
+    });
+
+    test('with 播放器内核 on mpv a phone is upstream\'s, but for the entry '
+        'itself', () async {
+      TvExoChoice.androidForTesting = false;
+      final upstreamVideo = titles(videoSettings);
+      final upstreamPlay = titles(playSettings);
+      TvExoChoice.androidForTesting = true;
+
+      await GStorage.setting.put(TvExoChoice.key, TvExoChoice.mpv);
+      expect(TvExoChoice.offered, isTrue);
+      expect(TvExoChoice.setting, isFalse);
+      expect(TvExoChoice.active, isFalse);
+      expect(TvExoChoice.forOpening(const TvExoOpening()), isFalse);
+      expect(titles(videoSettings), [TvExoChoice.title, ...upstreamVideo]);
+      expect(titles(playSettings), upstreamPlay);
+      expect(TvExoSettings.bufferSize, isNull);
+      expect(TvExoSettings.bufferSec, isNull);
+      expect(TvExoSettings.liveBufferSize, isNull);
+      expect(TvExoSettings.liveBufferSec, isNull);
+      expect(TvExoSettings.audioOutput, isNull);
+      expect(TvExoSettings.playerVolume, isNull);
+      expect(TvExoSettings.normalizationSubtitle, isNull);
+      expect(
+        TvExoSettings.normalizationDialog(_NoContext(), () {}),
+        isNull,
+      );
+      expect(TvExoNormalization.loudnessExtras(volume), isEmpty);
+      expect(
+        TvExoLiveSource.onTv(_room(), (stream: 0, format: 0, codec: 1)),
+        isNull,
+      );
+    });
+
+    test('the TV has no choice, and keeps upstream\'s buffer keys', () {
+      TvPlatform.setTvModeForTesting(true);
+      expect(TvExoChoice.offered, isFalse);
+      expect(TvExoChoice.setting, isTrue);
+      expect(TvExoChoice.active, isTrue);
+      expect(TvExoChoice.forOpening(const TvExoOpening()), isTrue);
+      expect(titles(TvExoSettings.entries), [
+        '解码能力',
+        TvExoSettings.widenTitle,
+      ]);
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.bufferSize, 4.0),
+        (SettingBoxKey.bufferSize, 4.0),
+      );
+      expect(TvExoSettings.exoBufferSize, Pref.bufferSize);
+      expect(TvExoSettings.audioOutput, endsWith('跟随电视的音频输出'));
+    });
+
+    testWidgets('播放器内核\'s dialog stores the choice', (tester) async {
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) {
+              context = c;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      final entry = TvExoSettings.playerCoreEntry as NormalModel;
+      expect(entry.getSubtitle!(), startsWith('当前：ExoPlayer。'));
+      var changed = 0;
+      entry.onTap!(context, () => changed++);
+      await tester.pumpAndSettle();
+      expect(find.text('ExoPlayer'), findsOneWidget);
+      await tester.tap(find.text('mpv'));
+      await tester.pumpAndSettle();
+      expect(GStorage.setting.get(TvExoChoice.key), TvExoChoice.mpv);
+      expect(changed, 1);
+      expect(entry.getSubtitle!(), startsWith('当前：mpv。'));
     });
   });
 

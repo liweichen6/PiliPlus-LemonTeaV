@@ -18,11 +18,11 @@ import 'dart:ui' as ui;
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hosts.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
-import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -864,10 +864,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     facts.setSource(video, live: _live, hls: _isHls(video));
     final buffer = TvExoBuffer.resolve(
       live: _live,
-      bufferSizeMb: Pref.bufferSize,
-      bufferSec: Pref.bufferSec,
-      liveBufferSizeMb: Pref.liveBufferSize,
-      liveBufferSec: Pref.liveBufferSec,
+      bufferSizeMb: TvExoSettings.exoBufferSize,
+      bufferSec: TvExoSettings.exoBufferSec,
+      liveBufferSizeMb: TvExoSettings.exoLiveBufferSize,
+      liveBufferSec: TvExoSettings.exoLiveBufferSec,
       speed: state.rate,
     );
     final normalization = _normalization(media);
@@ -1716,11 +1716,11 @@ class TvExoNormalization {
   static const String loudnessKey = 'tv-loudness';
 
   /// The hook beside upstream's `audioFilterExtras` in `setDataSource`: on
-  /// TV, the video's measured loudness (Bilibili's `measured_i`), also while
-  /// 音量均衡 is off, so the HUD can switch it on during playback (M17.10).
-  /// Nothing off TV, or without a measurement.
+  /// ExoPlayer, the video's measured loudness (Bilibili's `measured_i`), also
+  /// while 音量均衡 is off, so the HUD can switch it on during playback
+  /// (M17.10). Nothing on mpv, or without a measurement.
   static Map<String, String> loudnessExtras(Volume? volume) =>
-      TvPlatform.isTv && volume != null
+      TvExoChoice.active && volume != null
       ? {loudnessKey: '${volume.measuredI}'}
       : const {};
 
