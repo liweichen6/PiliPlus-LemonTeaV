@@ -183,7 +183,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | ✅ Done (2026-12-04) | `docs/tv/M20_PHONE_STUDY.md`, `tool/tv_m20/phone_facts.sh`, `<phone>`, `tool/tv_codecs.sh` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | ✅ Done (2026-12-05; an uncommitted `-Pdev` build; HDR 真彩 and 杜比视界 play in HDR; no window HDR calls, the user's call; pages, 画中画, 后台播放 and split screen work with stale-frame flaws; pinch zoom lags) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.3` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.3` | Decision Gate | ✅ Done (2026-12-05; ExoPlayer the default on phones; the rest as proposed; pinch zoom fixed per frame) | `docs/tv/PLAN.md` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.4` | ExoPlayer by Choice, Not by TV | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_*.dart`, `lib/tv/tv_platform.dart`, hooks in `pl_player/controller.dart`, `header_control.dart`, `http/video.dart`, `video_settings.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.5` | The Video Layer on a Phone's Pages | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.6` | HDR on a Phone's Display, and the Words for It | ⏳ Planned (only after `M20.3`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_qualities.dart` |
@@ -4078,3 +4078,17 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: the Mac's recordings, about 45 SurfaceFlinger samples during the pinch and the logs, in the Mac clone's `.scratch/m20/rest/`; the player's log for the pinch minutes had rolled out of the phone's buffer. The pinch's cause was read in `lib/tv/tv_exo_view.dart` (`_send`, `_HoleBox`) and `lib/plugin/pl_player/view/view.dart` (the `RepaintBoundary` under `MouseInteractiveViewer`).
 * **Next**: `M20.3`, the user's decisions, with pinch zoom's way in decision 5.
 * **Open input** (owner: user): the decisions in `M20.3`; whether there's a tablet.
+
+### [2026-12-05] Milestone M20 (Task `M20.3`): ExoPlayer Is the Phone's Default; Pinch Zoom Gets the Per-Frame Fix — Done
+* **Status**: ✅ Done. Decided by the user on 2026-12-05, in this order: pinch zoom on a card, then the rest in a message. No code changed and no device was used.
+* **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (M20's row and status, the decisions, `M20.3`, `M20.4`, `M20.7`, `M20.8`), `docs/tv/PROGRESS.md` (`M20.3`'s row and this entry).
+* **Decided** (the user, 2026-12-05):
+  1. **Which videos play on ExoPlayer**: the phone setting 播放器内核, with ExoPlayer as the default on Android phones and tablets from the start ("use exo as default"), not mpv until the device pass as proposed. mpv stays a choice in it. `M20.4`'s tests change to match, and `M20.8` no longer picks a default.
+  2. **Live rooms** follow the setting, as proposed.
+  3. **A failure** fails closed, with the failure screen's retry and 降低画质 on a tap, as proposed.
+  4. **ExoPlayer's buffer** on a phone has keys of its own, as proposed.
+  5. **What ExoPlayer lacks** is hidden under ExoPlayer, as proposed, but pinch zoom is fixed: the hole sends its transformed rect after every frame Flutter draws, and the layer is moved and scaled without a relayout or a new surface size, so the picture zooms with the box about a frame behind (`M20.7`; a `<physical-tv>` check before it merges). Not taken: the same with the surface resized each frame, or pinch zoom off.
+  6. **The bar**, as proposed.
+* **The screenshot, explained** (the user asked why ExoPlayer can't take one): upstream's tap asks mpv for the frame it just drew, since mpv draws every frame in the app. ExoPlayer's decoder writes straight to the video layer, which the display composes in hardware, so the app never holds the pixels, and `TvExoPlayer.screenshot` returns nothing. `PixelCopy` could copy the layer's frame (about half a day), but an HDR frame may come out flat or off in color as 8-bit. Not taken unless the user asks. The long press (动态截图) works, since it opens its own mpv.
+* **Next**: `M20.4`, ExoPlayer by choice, not by TV.
+* **Open input** (owner: user): whether there's a tablet; whether the screenshot's tap should use `PixelCopy`.
