@@ -484,6 +484,12 @@ class TvExoPlayer private constructor(
         }
         player = null
         loadControl = null
+        // The decoders go with the player, and their released events don't
+        // reach the listener taken off above. A name kept here would be the
+        // next player's until it starts a decoder of that kind, so a track it
+        // passes through read as the last video's AAC decoder (`V22`, M19.14).
+        videoDecoder = null
+        audioDecoder = null
     }
 
     /**
