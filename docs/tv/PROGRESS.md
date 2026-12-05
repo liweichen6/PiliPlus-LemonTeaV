@@ -182,7 +182,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | ✅ Done (2026-12-04) | `docs/tv/M20_PHONE_STUDY.md`, `tool/tv_m20/phone_facts.sh`, `<phone>`, `tool/tv_codecs.sh` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | 🔄 In Progress (2026-12-04; an uncommitted `-Pdev` build; signed-out and HDR runs done; no window HDR calls, the user's call; a live room, 画中画, 后台播放, a download, pinch zoom, rotation and split screen left) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | ✅ Done (2026-12-05; an uncommitted `-Pdev` build; HDR 真彩 and 杜比视界 play in HDR; no window HDR calls, the user's call; pages, 画中画, 后台播放 and split screen work with stale-frame flaws; pinch zoom lags) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.3` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.4` | ExoPlayer by Choice, Not by TV | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_*.dart`, `lib/tv/tv_platform.dart`, hooks in `pl_player/controller.dart`, `header_control.dart`, `http/video.dart`, `video_settings.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.5` | The Video Layer on a Phone's Pages | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt` |
@@ -4057,3 +4057,24 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (M20's row, the name and package, `M20.9`), `docs/tv/PROGRESS.md` (`M20.9`'s row and this entry).
 * **Decided** (the user, 2026-12-05), from the four options (keep both; a new name with the same package; a new name and package; decide before the phone soak): keep both. The app stays `PiliPlus TV`, `com.lemontea.piliplus.tv`, on phones as on the TV, and the dev build stays `PiliPlus TV dev`, `.dev`. Every install keeps updating in place, and it installs beside lemonteaau's `com.lemontea.piliplus` and upstream's `com.example.piliplus`.
 * **Next**: the rest of `M20.2`.
+
+### [2026-12-05] Milestone M20 (Task `M20.2`): Pages, 画中画, 后台播放 and Split Screen Work on `<phone>`; Pinch Zoom Lags — Done
+* **Status**: ✅ Done. `<phone>` over USB through the user's Mac, signed in, 无痕模式 on for the whole run (one process), `tv_exo_hdr=none`. The Mac ran items 1–6 by adb, with screen recordings and `dumpsys SurfaceFlinger` samples; the user did pinch zoom and split screen. 后台播放 and 听视频 were turned back off after, and the downloaded video deleted. `<physical-tv>` wasn't used. No app code changed on `main`.
+* **Files Changed**: `[MODIFY] docs/tv/M20_PHONE_STUDY.md` (the last run, what it changes, the size), `docs/tv/PLAN.md` (M20's row and status, `M20.2`'s result, decision 5, `M20.5`, `M20.7`, the size), `docs/tv/PROGRESS.md` (`M20.2`'s row and this entry).
+* **What works**:
+  * Fullscreen in and out with a 4K AVC 16:9 video: the layer goes from 1440×810 to 2560×1440; during the system's 0.3 s rotation the picture sits in the new box, then every frame is in place, with no new surface.
+  * A vertical video (1080×1920): inline, portrait fullscreen and landscape with bars, all placed right.
+  * A live room (720p AVC, HLS, 直播加速 on): first frame at 679 ms, about 3 s behind live, 4910 of 4938 frames drawn and none dropped in 2 min 44 s.
+  * 画中画: a 819×461 window filled at 16:9, with danmaku; its play button replays at the end.
+  * 后台播放 (38 s at Home): the sound plays on with a media notification; the first frame comes 253 ms after the surface returns.
+  * 听视频 and a 离线缓存 video (360P, first frame at 64 ms). Split screen, by the user: "playing in split screen works".
+* **The flaws** (`M20.5` unless named):
+  * A stale frame, or no new one: Back from a vertical video to a 16:9 page showed the vertical frame squeezed into the box for 3.3 s and 7.4 s; Back from the live room, its last frame for 3.0 s; on entering split screen, no new picture for 4.9 s with 43.9 s buffered.
+  * 听视频: the last frame stays frozen under moving danmaku. Turned off a minute later, the picture took 7.8 s, the sound was silent about 9.5 s, then 333 frames were dropped in 0.4 s (`M20.7`).
+  * 画中画 returns to the portrait page, not the fullscreen it came from. Once, a Back from portrait fullscreen closed the page; not seen again in two tries.
+  * Not M20's: a download's first try came from the Akamai mirror, which refuses the user's network with 403 (`M19.4`); the retry used another host. mpv's downloads take the same path.
+* **Pinch zoom** (`M20.7`): the user found it "not so intuitive": the box zooms with the fingers but the video window lags badly. The recording and SurfaceFlinger show why. The layer stays at 2560×1440, its 1× size, because the hole sends the zoomed corner with its layout size; and it moves only on an exact 500 ms grid, up to 800–2000 px a step, because the hole is under a `RepaintBoundary` and a pinch's `Transform` doesn't repaint it, so only the 500 ms timer sends. With mpv, upstream's video is a Flutter texture, scaled by Flutter in the same frame, which is why it never drifts; a texture can't carry HDR. Three ways, the user's pick at `M20.3`: send the transformed rect every frame and move the view without a relayout (half a day to a day, about one frame behind; a `<physical-tv>` check); the same with the surface resized (a few hours, may hitch); or pinch zoom off under ExoPlayer (minutes).
+* **Size**: revised to about 7–10 working days in all, 5–8 left after the gate (`M20.5` down to 1–2, `M20.6` up to 1–2, `M20.7` 0.5–1.5).
+* **Verification**: the Mac's recordings, about 45 SurfaceFlinger samples during the pinch and the logs, in the Mac clone's `.scratch/m20/rest/`; the player's log for the pinch minutes had rolled out of the phone's buffer. The pinch's cause was read in `lib/tv/tv_exo_view.dart` (`_send`, `_HoleBox`) and `lib/plugin/pl_player/view/view.dart` (the `RepaintBoundary` under `MouseInteractiveViewer`).
+* **Next**: `M20.3`, the user's decisions, with pinch zoom's way in decision 5.
+* **Open input** (owner: user): the decisions in `M20.3`; whether there's a tablet.
