@@ -177,19 +177,19 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 ---
 
-### Phase 6: Phones and Tablets, Player Rules and mpv Picture Quality (Milestones M20–M22) — Planned
+### Phase 6: Phones and Tablets, Player Rules and mpv Picture Quality (Milestones M20–M22) — In Progress
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | ⏳ Planned (added 2026-11-30; first after M19, the user's order) | `docs/tv/PLAN.md`, `<phone>`, `tool/tv_codecs.sh` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | ⏳ Planned (an uncommitted `-Pdev` build) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.1` | What a Phone Needs, on Paper and on `<phone>` | ✅ Done (2026-12-04) | `docs/tv/M20_PHONE_STUDY.md`, `tool/tv_m20/phone_facts.sh`, `<phone>`, `tool/tv_codecs.sh` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.2` | Spike on `<phone>` | 🔄 In Progress (2026-12-04; an uncommitted `-Pdev` build; signed-out and HDR runs done; no window HDR calls, the user's call; a live room, 画中画, 后台播放, a download, pinch zoom, rotation and split screen left) | `<phone>`, `lib/plugin/pl_player/controller.dart` (uncommitted) |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.1 | `M20.3` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.4` | ExoPlayer by Choice, Not by TV | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_*.dart`, `lib/tv/tv_platform.dart`, hooks in `pl_player/controller.dart`, `header_control.dart`, `http/video.dart`, `video_settings.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.5` | The Video Layer on a Phone's Pages | ⏳ Planned (only after `M20.3`) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.6` | HDR on a Phone's Display, and the Words for It | ⏳ Planned (only after `M20.3`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_qualities.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.7` | What ExoPlayer Doesn't Do, on a Phone | ⏳ Planned (only after `M20.3`) | `header_control.dart`, `lib/tv/tv_exo_settings.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.3 | `M20.8` | Tests, Device Pass and Docs | ⏳ Planned | `test/tv_exo_*_test.dart`, `.github/workflows/tv-checks.yml`, `<phone>`, `<physical-tv>`, `docs/tv/*` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ❓ Open (the user hasn't decided, 2026-11-30; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ✅ Done (2026-12-05; the user's pick: keep `PiliPlus TV` and `com.lemontea.piliplus.tv`; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
 | **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ⏳ Planned (added 2026-11-30; after M20, before M18, the user's order) | `docs/tv/PLAN.md`, `lib/plugin/pl_player/controller.dart` (read) |
 | **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
 | **M21: Player Rules** | — | `M21.3` | The Swap | ⏳ Planned (only after `M21.2`) | `lib/tv/`, `pl_player/controller.dart` (a hook) |
@@ -4008,3 +4008,52 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * M20.4's rule takes the stream from the start, so M21 adds rules without redoing it.
 * **Open input** (owner: user): the user's research for `M22.2`; the decisions in `M20.3`, `M21.2` and `M22.2`; the app's name and package (`M20.9`).
 * **Next**: M19's held device checks and the FLAC fix (PR 56), then `M20.1`.
+
+### [2026-12-04] Milestone M20 (Task `M20.1`): The Code Read Again, and Each Check Marked — In Progress
+* **Status**: 🔄 In progress, on `claude/project-thread-5t2s8z`. Parts 1 and 2 are done from the code at `dcf38c2`; part 3 waits for `<phone>` over wireless debugging. No device was used.
+* **Files Changed**: `[NEW] docs/tv/M20_PHONE_STUDY.md` (the study), `[NEW] tool/tv_m20/phone_facts.sh` (part 3, read only), `[MODIFY] docs/tv/PLAN.md` (M20's row and status, what the code does today, `M20.1`, `M20.4`, `M20.7`, decision 5 and the note on predictive back), `docs/tv/PROGRESS.md` (the Phase 6 heading, `M20.1`'s row and this entry).
+* **Asked** (the user, 2026-12-04): after M19 and the sync of both upstreams (PR #73), wait for the usage reset, then start preparing the next milestone. That is M20, by the user's order of 2026-11-30.
+* **Method**: compared `c10c09a`, which the plan read, with `dcf38c2`; read every `TvPlatform.isTv` and every hook in an upstream file; followed each of upstream's phone features from its entry to the player's call. Checked `bggRGjQaUbCoE/PiliPlus` (`main` and `dev`), `lemonteaau/PiliPlus` and the thread ripper with `git ls-remote` and shallow fetches.
+* **Found** (details and tables in [`M20_PHONE_STUDY.md`](./M20_PHONE_STUDY.md)):
+  * **Upstream**: nothing new. `bggRGjQaUbCoE/PiliPlus` is still at 2.2.1 (`217fb54`), lemonteaau still at `769e1d6`, PR 2145 still closed, and the ripper's sync changed `TvLiveAccel.kt` only.
+  * **The checks**: 39 lines read `TvPlatform.isTv`. 22 are ExoPlayer's business, as the plan counted: 20 move to M20.4's rule as they are, and two, `TvExoSettings.shown` and `entries`, split. `shown` hides mpv's entries (the TV's, since mpv never plays a video there; on a phone they stay) and adds 直播加速 (ExoPlayer's). `entries` holds 解码能力 (ExoPlayer's) and 适配电视的图像比例「自动」 (the TV's). The other 17 are the focus engine, the HUD and the TV's own entries.
+  * **适配电视的图像比例「自动」 has no TV check of its own.** Its default comes from the SoC's maker, read only by `TvExoSettings.load`, which only the TV calls. Once `load` runs on a phone, a MediaTek phone would get the TV's narrow fit and wider layer. M20.4 adds the check.
+  * **Features on `TvExoPlayer`**: 听视频, the touch gestures (seek, the system's volume, brightness, long-press speed) and the WebP capture work as they are; the WebP capture makes its own mpv from the stream's URL. 后台播放, 画中画 and downloads likely work, to be seen in `M20.2`. The screenshot's tap toasts 截图中 and then does nothing. Pinch zoom misplaces the layer, since the hole sends its origin through the zoom but not its size; transforming the whole rect is a few lines. 超分辨率 and the flips do nothing and are hidden by the checks. 旋转 is offered on desktop only. The manifest turns the predictive back gesture off, as upstream's does.
+* **Verification**: reading only. `bash -n` on the new script. No Dart or Kotlin changed, so the TV checks are left to CI on the pull request.
+* **Next**: part 3 on `<phone>` (`ANDROID_SERIAL=<phone> ./tool/tv_m20/phone_facts.sh`), then `M20.2`'s spike: a `-Pdev` arm64 build with `--dart-define=PILI_EXO_PHONE=true`, which moves the 20 checks and the split parts to ExoPlayer and tries the window's HDR modes by a launch extra. Its patch is prepared and kept outside the repository, as the plan says.
+* **Open input** (owner: user): the phone over wireless debugging, and whether there is a tablet; the app's name and package (`M20.9`).
+
+### [2026-12-04] Milestone M20 (Tasks `M20.1`, `M20.2`): `<phone>`'s Facts, and ExoPlayer Plays There Signed Out — `M20.1` Done, `M20.2` In Progress
+* **Status**: `M20.1` ✅ done; `M20.2` 🔄 in progress, on `claude/project-thread-5t2s8z`. Run on `<phone>` over USB, through the user's Mac (Remote Control). `<physical-tv>` wasn't used.
+* **Files Changed**: `[MODIFY] docs/tv/M20_PHONE_STUDY.md` (part 3 and the first run), `docs/tv/PLAN.md` (M20's row and status, `M20.1`, `M20.2`), `docs/tv/PROGRESS.md` (the two rows and this entry). The spike stays outside the repository.
+* **`<phone>`'s facts** (`tool/tv_m20/phone_facts.sh`; details in the study): Xiaomi `25010PN30G`, Snapdragon 8 Elite (SM8750), HyperOS on Android 17 (SDK 37), arm64 only, a 256 MB heap. 1440×3200, up to 120 Hz. The display reports Dolby Vision, HDR10, HLG and HDR10+, peaks at 3,200 nits, and has an HDR/SDR ratio (1.0 on SDR, up to 8.0). `c2.qti.hevc.decoder` (Main 10, HDR10, HDR10+, level 6.2), `c2.qti.dv.decoder` (Profiles 5 and 8, 8K60), `c2.qti.av1.decoder` (10-bit), and Dolby's E-AC-3, JOC and AC-4 decoders. By the TV's rules, HDR 真彩 and 杜比视界 should play in their real mode here.
+* **The spike** (`M20.2`): `--dart-define=PILI_EXO_PHONE=true` gives `TvPlatform.isExo`, which the 20 ExoPlayer checks read, with the split parts as `M20.1` marked them; the bridge takes a launch extra `tv_exo_hdr` (`none`, `mode`, `headroom`) for the window's HDR calls and logs the HDR/SDR ratio. Built `-Pdev` for arm64 on the Mac, debug-signed; its Kotlin compiled the first time. For this run it also seeded 自动播放 on. HyperOS needed 开发者选项 → USB 安装 to install over adb and USB 调试（安全设置） for taps, both turned on by the user; taps only worked about 8 minutes after.
+* **The signed-out run** (`tv_exo_hdr=none`):
+  * A 1080p AVC video (免登录1080P) played on ExoPlayer in the inline player: `c2.qti.avc.decoder`, first frame at 652 ms, no dropped frames in about 60 s. `hdrSdrRatio=1.0`.
+  * The layer filled the portrait inline box with no gap, at 1440×810 under the status bar, as a hardware overlay (`DEVICE`), BT.709.
+  * After Home and back (10 s away): sound at 0.23 s, the decoder in 38 ms, but the picture black for 4.4 s, likely until the next keyframe. For `M20.5`: try a seek to the current position when a surface binds again.
+  * Back to an earlier video page showed the first video's last frame under 加载中 for 3.1 s, until the new first frame. For `M20.5`.
+  * Errors: only the ripper proxy's at a handover, from a video that opened by mistake and was replaced, and one timeout that didn't stop playback.
+* **Verification**: the run above; logs, screenshots and SurfaceFlinger dumps in the Mac clone's `.scratch/m20/`. In the cloud, the spike's Dart passes CI's analyze list; the TV tests pass but three that check the TV-only guard and the MediaTek default, which the spike changes on purpose.
+* **Next**: `M20.2`'s HDR part with the user signed in on the dev app (无痕模式 on): HDR 真彩, 杜比视界 and HDR Vivid in each of the three HDR modes, with SurfaceFlinger's dataspace and the user's look at danmaku and the controls; then rotation, a live room, 画中画, a download and pinch zoom.
+* **Open input** (owner: user): a time for the signed-in HDR run; whether there's a tablet; the app's name and package (`M20.9`).
+
+### [2026-12-04] Milestone M20 (Task `M20.2`): HDR 真彩 and 杜比视界 Play in HDR on `<phone>`; No Window HDR Calls — In Progress
+* **Status**: 🔄 in progress, on `claude/project-thread-5t2s8z`. `<phone>` over USB through the user's Mac, signed in with the user's 大会员 account, 永久无痕模式 on (checked after each restart), 自动全屏 on. `<physical-tv>` wasn't used. The Mac's session stopped at its usage limit after its report.
+* **Files Changed**: `[MODIFY] docs/tv/M20_PHONE_STUDY.md` (the HDR run), `docs/tv/PLAN.md` (M20's row and status, `M20.2`, `M20.6`), `docs/tv/PROGRESS.md` (`M20.2`'s row and this entry).
+* **What played** (the spike, each of the three `tv_exo_hdr` modes after a fresh start; every layer a hardware overlay; no dropped frames but 2 in one whole play):
+  * HDR 真彩 (`BV1uV4y1d7K2`): HEVC 3840×2160 HDR10 on `c2.qti.hevc.decoder`, layer `BT2020_ITU_PQ`; the display in its high brightness mode at an HDR/SDR ratio of 8.0, the video's white at 557 nits.
+  * 杜比视界 (`BV1kX4y197P4` p1): Profile 5 (`dvhe.05.07`, 3996×2160) on `c2.qti.dv.decoder`, real Dolby Vision, the 1.85:1 frame placed right. `BV1NGZtBwELa`: Profile 8 (`dvhe.08.07`) through the same decoder as its HLG base (`BT2020_ITU_HLG`), and 杜比全景声 on Dolby's E-AC-3 JOC decoder.
+  * Nothing greyed in the quality panel or 解码能力; no video offered HDR Vivid. 自动全屏 turned the player to landscape with the layer in place.
+* **The window's HDR calls**: Flutter's surface (danmaku, controls) stays sRGB at about 70 nits, dimmed to 1/8 beside HDR, in every mode. `COLOR_MODE_HDR` only changes the window's own surface, which is empty behind Flutter. The headroom (1.0 on the window, 4.0 on the layer) caps the display at 4.0 and halves the video's white to 279 nits, so the UI looks closer to the video only because the video is dimmer.
+* **The user's look**: "HDR active, danmaku and controls okay" (HDR 真彩, no calls). 杜比视界: video, audio and danmaku fine, no drops seen; on mostly bright frames danmaku and the controls are visibly not HDR, slightly dimmer, "but acceptable"; `COLOR_MODE_HDR` changes nothing. With the headroom the danmaku look closer to the video.
+* **Decided** (the user, 2026-12-04): "limiting the capability is a terrible solution." No headroom. Keep no window calls, or let the user boost the UI's brightness beside HDR, with a setting to turn it on and off and change the ratio. `M20.6` now says so; whether Android lets an app brighten Flutter's SDR surface without capping the video is to be found out first.
+* **Verification**: the run's logs, SurfaceFlinger and display dumps and screenshots are in the Mac clone's `.scratch/m20/hdr/`. A tap meant for a menu opened a danmaku's 点赞/复制/举报 popup once; it was closed with nothing pressed.
+* **Next**: the rest of `M20.2` (rotation by hand, a live room, 画中画, 后台播放, a download, pinch zoom, split screen), then the size, then `M20.3`.
+* **Open input** (owner: user): when to run the rest of `M20.2`; whether there's a tablet; the app's name and package (`M20.9`).
+
+### [2026-12-05] Milestone M20 (Task `M20.9`): The App Keeps Its Name and Package — Done
+* **Status**: ✅ Done. Decided by the user on 2026-12-05. No code changed and no device was used.
+* **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (M20's row, the name and package, `M20.9`), `docs/tv/PROGRESS.md` (`M20.9`'s row and this entry).
+* **Decided** (the user, 2026-12-05), from the four options (keep both; a new name with the same package; a new name and package; decide before the phone soak): keep both. The app stays `PiliPlus TV`, `com.lemontea.piliplus.tv`, on phones as on the TV, and the dev build stays `PiliPlus TV dev`, `.dev`. Every install keeps updating in place, and it installs beside lemonteaau's `com.lemontea.piliplus` and upstream's `com.example.piliplus`.
+* **Next**: the rest of `M20.2`.
