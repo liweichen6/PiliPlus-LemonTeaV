@@ -1660,6 +1660,7 @@
 ## Detailed Milestone Breakdown (Phase 6: Phones and Tablets, Player Rules and mpv Picture Quality)
 
 * **Order** (the user, 2026-11-30): after M19, M20, then M21, then M18 (Phase 5), then M22. M20 and M21 change the same code, how a player is chosen and made, so they run back to back. M22 waits on the user's research into shaders, super-resolution and frame interpolation.
+* **Architecture review** (2026-12-05, the user asked): [`TV_PHONE_REVIEW.md`](./TV_PHONE_REVIEW.md) reads how the TV and phone paths, the two players, the Kotlin bridge, focus, settings and the hooks in upstream files fit together now, ranks the risks, and suggests 20 changes, each named with the task it would join (`M20.4`–`M20.8`, `M21`, `M18`, `M22`, or any time), and the architecture to grow into (§7: one app on upstream, with a device profile, a playback plan per open and settings by owner, built inside `M21` and `M18.5`). None is decided; each is the user's to take.
 
 ### Milestone M20: ExoPlayer on Phones and Tablets
 * **Goal**: on Android phones and tablets, HDR 真彩, HDR Vivid and 杜比视界 play in their real mode where the device can show them, on the TV's ExoPlayer (M17), while mpv stays for what ExoPlayer doesn't do. The TV doesn't change.
