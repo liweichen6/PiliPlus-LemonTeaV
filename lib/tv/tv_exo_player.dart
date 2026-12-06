@@ -1351,6 +1351,22 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   @override
   Future<ui.Image?> screenshot({bool synchronized = true}) async => null;
 
+  /// What the player's 截图 button says on a tap (`M20.7`): the decoder
+  /// draws into its own layer, which Flutter can't read, so instead of
+  /// 截图中 and then 截图失败 it says so at once. A long press still makes
+  /// a 动态截图 with its own mpv. `false` on mpv, which takes the shot.
+  static bool refuseScreenshot(Player? player) {
+    if (player is! TvExoPlayer) return false;
+    screenshotToast(screenshotRefused);
+    return true;
+  }
+
+  static const String screenshotRefused = 'ExoPlayer 的画面无法截图，长按截图按钮可动态截图';
+
+  /// The toast for [refuseScreenshot]; tests swap it.
+  @visibleForTesting
+  static void Function(String text) screenshotToast = SmartDialog.showToast;
+
   // ---- Subtitles: cues from the VTT text the app already has ----
 
   /// `no`, `auto`, `memory://` and the VTT text, a file path, or a URL.

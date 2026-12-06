@@ -750,6 +750,37 @@ void main() {
       await GStorage.setting.deleteAll(phoneKeys);
     });
 
+    test('under ExoPlayer, mpv\'s entries say they\'re mpv\'s; under mpv '
+        'they\'re as upstream has them (M20.7)', () async {
+      String? subtitle(List<SettingsModel> models, String title) =>
+          models.firstWhere((m) => m.title == title).effectiveSubtitle;
+      final video = videoSettings;
+      final play = playSettings;
+      for (final t in ['开启硬解', '硬解模式', '自动同步', '视频同步']) {
+        expect(subtitle(video, t), endsWith(TvExoSettings.mpvNote), reason: t);
+      }
+      expect(subtitle(video, '开启硬解'), '以较低功耗播放视频，若异常卡死请关闭（仅 mpv 内核生效）');
+      expect(subtitle(play, '超分辨率'), endsWith(TvExoSettings.mpvNote));
+      // Its long press makes a 动态截图 under ExoPlayer too.
+      expect(
+        subtitle(play, '全屏显示截图按钮'),
+        isNot(contains(TvExoSettings.mpvNote)),
+      );
+      // The noted entries keep what they do.
+      final hw = video.firstWhere((m) => m.title == '开启硬解') as SwitchModel;
+      expect(hw.setKey, SettingBoxKey.enableHA);
+      expect(hw.defaultVal, isTrue);
+      final sync = video.firstWhere((m) => m.title == '自动同步') as NormalModel;
+      expect(sync.onTap, isNotNull);
+
+      await GStorage.setting.put(TvExoChoice.key, TvExoChoice.mpv);
+      expect(subtitle(videoSettings, '开启硬解'), '以较低功耗播放视频，若异常卡死请关闭');
+      expect(
+        subtitle(videoSettings, '硬解模式'),
+        isNot(contains(TvExoSettings.mpvNote)),
+      );
+    });
+
     test('off Android there is no choice, and every player is mpv', () {
       TvExoChoice.androidForTesting = false;
       expect(TvExoChoice.offered, isFalse);
@@ -897,8 +928,9 @@ void main() {
       const allowed = {
         'lib/tv/tv_exo_choice.dart': null, // The rule itself.
         'lib/tv/tv_exo_settings.dart': [
-          // mpv's entries hide on the TV only; a phone can go back to mpv.
-          'if (!TvPlatform.isTv || !mpvOnly.contains(m.title)) m,',
+          // mpv's entries hide on the TV only; a phone can go back to mpv,
+          // so they stay there, noted as mpv's (M20.7).
+          'else if (!TvPlatform.isTv)',
           // 音频输出设备's words.
           "'跟随\${TvPlatform.isTv ? '电视' : '系统'}的音频输出'",
           // 适配电视的图像比例「自动」.

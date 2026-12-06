@@ -1547,7 +1547,15 @@ class TvExoPlayer private constructor(
         return if (maker.isNullOrBlank() || maker == Build.UNKNOWN) Build.HARDWARE else maker
     }
 
-    /** The `SurfaceView` under Flutter's view, at the rect in pixels; null lets it go. */
+    /**
+     * The `SurfaceView` under Flutter's view, at the rect in pixels; null lets
+     * it go. `lw` and `lh`, when sent, are the hole's own size before a
+     * transform such as a pinch zoom (`M20.7`): the view keeps that layout
+     * size, so its surface isn't resized, and a scale and a translation put
+     * it at the rect. A view's transform moves a `SurfaceView`'s surface in
+     * step with the frame since Android 7, with no layout pass. A move alone
+     * is a translation too, so a route's slide doesn't lay out each frame.
+     */
     private fun layerRect(rect: Map<*, *>?) {
         main.removeCallbacks(hideLayer)
         lastRect = rect
@@ -1565,12 +1573,30 @@ class TvExoPlayer private constructor(
             layer = it
             content.addView(it, 0, FrameLayout.LayoutParams(1, 1))
         }
-        view.layoutParams = FrameLayout.LayoutParams(
-            (rect["w"] as Number).toInt(),
-            (rect["h"] as Number).toInt(),
-        ).apply {
-            leftMargin = (rect["l"] as Number).toInt()
-            topMargin = (rect["t"] as Number).toInt()
+        val left = (rect["l"] as Number).toInt()
+        val top = (rect["t"] as Number).toInt()
+        val width = (rect["w"] as Number).toInt()
+        val height = (rect["h"] as Number).toInt()
+        val layoutWidth = (rect["lw"] as? Number)?.toInt() ?: width
+        val layoutHeight = (rect["lh"] as? Number)?.toInt() ?: height
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || layoutWidth <= 0 || layoutHeight <= 0) {
+            view.layoutParams = FrameLayout.LayoutParams(width, height).apply {
+                leftMargin = left
+                topMargin = top
+            }
+        } else {
+            val params = view.layoutParams as? FrameLayout.LayoutParams
+            if (params == null || params.width != layoutWidth || params.height != layoutHeight ||
+                params.leftMargin != 0 || params.topMargin != 0
+            ) {
+                view.layoutParams = FrameLayout.LayoutParams(layoutWidth, layoutHeight)
+            }
+            view.pivotX = 0f
+            view.pivotY = 0f
+            view.translationX = left.toFloat()
+            view.translationY = top.toFloat()
+            view.scaleX = width.toFloat() / layoutWidth
+            view.scaleY = height.toFloat() / layoutHeight
         }
         view.visibility = View.VISIBLE
     }

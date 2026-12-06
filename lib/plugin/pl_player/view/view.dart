@@ -591,14 +591,18 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       /// 画面比例
       BottomControlType.fit => Obx(
         () {
-          final fit = plPlayerController.videoFit.value;
+          // TV: ExoPlayer's fits only (M20.7). The stored one otherwise.
+          final fit = TvExoView.fitShown(
+            plPlayerController.videoPlayerController,
+            plPlayerController.videoFit.value,
+          );
           return PopupMenuButton<VideoFitType>(
             tooltip: '画面比例',
             requestFocus: false,
             initialValue: fit,
             color: Colors.black.withValues(alpha: 0.8),
             itemBuilder: (context) {
-              return VideoFitType.values
+              return TvExoView.fitsFor(plPlayerController.videoPlayerController)
                   .map(
                     (boxFit) => PopupMenuItem<VideoFitType>(
                       height: 35,

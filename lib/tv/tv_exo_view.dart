@@ -48,6 +48,19 @@ class TvExoView extends StatelessWidget {
         )
       : null;
 
+  /// 画面比例's touch menus (the player's bottom bar, a live room's): the
+  /// fits [player] can show. Under ExoPlayer, [supportedFits], as the TV's
+  /// HUD offers (`M17.10`; `S22`, M20.7); upstream's whole list on mpv.
+  static List<VideoFitType> fitsFor(Player? player) =>
+      player is TvExoPlayer ? supportedFits : VideoFitType.values;
+
+  /// The fit [player] shows for a stored [fit]: under ExoPlayer one it
+  /// can't show is drawn, and named, as 自动 (see [fitRect]).
+  static VideoFitType fitShown(Player? player, VideoFitType fit) =>
+      player is! TvExoPlayer || supportedFits.contains(fit)
+      ? fit
+      : VideoFitType.contain;
+
   /// 降低画质 on the failure screen (M17.10, item 6): the next quality that
   /// can play and how to play it, from the HUD of the page on top, which
   /// also takes Down for it. `null` when there's none.
@@ -339,8 +352,9 @@ class _VideoHoleState extends State<_VideoHole> {
   /// The hole that places the layer: the newest on stage, `null` for none.
   static _VideoHoleState? _top;
 
-  /// The rect the layer was last placed at, by whichever hole.
-  static Rect? _sent;
+  /// The rect the layer was last placed at, and its size before a zoom, by
+  /// whichever hole.
+  static (Rect, Size)? _sent;
 
   static MethodChannel get _channel => TvExoPlayer.channel;
 
@@ -358,8 +372,24 @@ class _VideoHoleState extends State<_VideoHole> {
   void initState() {
     super.initState();
     _holes.add(this);
-    // An ancestor can move this box without repainting it.
+    _followFrames();
+    // An ancestor can move this box without repainting it, and no frame may
+    // follow (the layer's first rect, before the first frame).
     _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _send());
+  }
+
+  static bool _following = false;
+
+  /// After every frame Flutter draws, the top hole sends its rect if it
+  /// moved (`M20.7`). A pinch zoom moves the hole through a `Transform`
+  /// above a `RepaintBoundary`, which repaints nothing, so a send after
+  /// each paint alone left the layer on the 500 ms timer, a step behind
+  /// the fingers (`M20.2`). The send is cheap when nothing moved: one
+  /// transform and a compare.
+  static void _followFrames() {
+    if (_following) return;
+    _following = true;
+    WidgetsBinding.instance.addPersistentFrameCallback((_) => _top?._send());
   }
 
   @override
@@ -437,26 +467,46 @@ class _VideoHoleState extends State<_VideoHole> {
     });
   }
 
+  /// Places the layer at the hole as it's shown: through every transform
+  /// above it, such as a pinch zoom's (`M20.7`), in physical pixels. A
+  /// transformed hole also sends its own size as `lw` and `lh`: the bridge
+  /// keeps the layer's surface at that size and scales the view, so a zoom
+  /// doesn't lay out or resize the surface each frame.
   void _send() {
     if (!mounted || !identical(_top, this)) return;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) return;
-    final origin = box.localToGlobal(Offset.zero) * widget.pixelRatio;
-    final hole = origin & (box.size * widget.pixelRatio);
+    final ratio = widget.pixelRatio;
+    final shown = MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+    final hole = Rect.fromLTRB(
+      shown.left * ratio,
+      shown.top * ratio,
+      shown.right * ratio,
+      shown.bottom * ratio,
+    );
     if (hole.isEmpty) return;
-    final rect = TvExoView.layerRect(
-      hole,
+    final rect = TvExoView.layerRect(hole, widget.video, widen: widget.widen);
+    final layout = TvExoView.layerRect(
+      Offset.zero & (box.size * ratio),
       widget.video,
       widen: widget.widen,
-    );
-    if (rect == _sent) return;
-    _sent = rect;
+    ).size;
+    if ((rect, layout) == _sent) return;
+    _sent = (rect, layout);
+    final w = rect.width.round();
+    final h = rect.height.round();
+    final lw = layout.width.round();
+    final lh = layout.height.round();
     unawaited(
       _call('layerRect', <String, int>{
         'l': rect.left.round(),
         't': rect.top.round(),
-        'w': rect.width.round(),
-        'h': rect.height.round(),
+        'w': w,
+        'h': h,
+        if (lw != w || lh != h) ...{'lw': lw, 'lh': lh},
       }),
     );
   }

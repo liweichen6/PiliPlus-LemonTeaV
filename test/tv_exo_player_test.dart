@@ -1888,6 +1888,221 @@ void main() {
     });
   });
 
+  group('pinch zoom and what ExoPlayer doesn\'t do on a phone (M20.7)', () {
+    List<Object?> layerRects() {
+      final rects = <Object?>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, (call) async {
+            if (call.method == 'layerRect') rects.add(call.arguments);
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(_channel, null),
+      );
+      return rects;
+    }
+
+    testWidgets('a zoom above the hole\'s repaint boundary moves the layer '
+        'on the next frame, scaled from its own size (S8)', (tester) async {
+      final rects = layerRects();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // As upstream's MouseInteractiveViewer: a Transform the pinch
+      // changes, over a RepaintBoundary around the video.
+      final zoom = ValueNotifier<Matrix4>(Matrix4.identity());
+      addTearDown(zoom.dispose);
+      var holePaints = 0;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 960,
+              height: 540,
+              child: ValueListenableBuilder<Matrix4>(
+                valueListenable: zoom,
+                builder: (_, m, child) => Transform(transform: m, child: child),
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _CountPaints(() => holePaints++),
+                    child: TvExoView(
+                      player: player,
+                      videoFit: VideoFitType.contain,
+                      alignment: Alignment.center,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(rects.last, {'l': 0, 't': 0, 'w': 960, 'h': 540});
+      final paints = holePaints;
+      final sent = rects.length;
+
+      // 2× about the box's middle, as a pinch there does.
+      zoom.value = Matrix4.identity()
+        ..translateByDouble(-480, -270, 0, 1)
+        ..scaleByDouble(2, 2, 1, 1);
+      await tester.pump();
+      expect(holePaints, paints, reason: 'the zoom repaints nothing below');
+      expect(rects.length, sent + 1);
+      expect(rects.last, {
+        'l': -480,
+        't': -270,
+        'w': 1920,
+        'h': 1080,
+        'lw': 960,
+        'lh': 540,
+      });
+      // Each frame of the pinch, once.
+      zoom.value = Matrix4.identity()
+        ..translateByDouble(-240, -135, 0, 1)
+        ..scaleByDouble(1.5, 1.5, 1, 1);
+      await tester.pump();
+      expect(rects.length, sent + 2);
+      expect(rects.last, {
+        'l': -240,
+        't': -135,
+        'w': 1440,
+        'h': 810,
+        'lw': 960,
+        'lh': 540,
+      });
+      // Frames that move nothing send nothing.
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(seconds: 1));
+      expect(rects.length, sent + 2);
+      // 还原屏幕: back to the box, with no layout size of its own.
+      zoom.value = Matrix4.identity();
+      await tester.pump();
+      expect(rects.last, {'l': 0, 't': 0, 'w': 960, 'h': 540});
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('the inline player in portrait on a phone places the layer '
+        'in physical pixels (S8)', (tester) async {
+      final rects = layerRects();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      // `<phone>`: 1440×3200 at 3.5.
+      tester.view
+        ..physicalSize = const Size(1440, 3200)
+        ..devicePixelRatio = 3.5;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Padding(
+            // Under the status bar.
+            padding: const EdgeInsets.only(top: 40),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: TvExoView(
+                  player: player,
+                  videoFit: VideoFitType.contain,
+                  alignment: Alignment.center,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(rects.last, {'l': 0, 't': 140, 'w': 1440, 'h': 810});
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    test('画面比例\'s touch menus offer ExoPlayer\'s fits, and name a stored '
+        'one it can\'t show as 自动 (S22)', () async {
+      _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      expect(TvExoView.fitsFor(player), TvExoView.supportedFits);
+      expect(TvExoView.fitsFor(null), VideoFitType.values);
+      expect(
+        TvExoView.fitShown(player, VideoFitType.cover),
+        VideoFitType.contain,
+      );
+      expect(
+        TvExoView.fitShown(player, VideoFitType.ratio_4x3),
+        VideoFitType.ratio_4x3,
+      );
+      expect(
+        TvExoView.fitShown(null, VideoFitType.cover),
+        VideoFitType.cover,
+      );
+    });
+
+    test('the 截图 button\'s tap says ExoPlayer can\'t take one, at once',
+        () async {
+      final toasts = <String>[];
+      TvExoPlayer.screenshotToast = toasts.add;
+      addTearDown(() => TvExoPlayer.screenshotToast = (_) {});
+      _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      expect(TvExoPlayer.refuseScreenshot(player), isTrue);
+      expect(toasts, ['ExoPlayer 的画面无法截图，长按截图按钮可动态截图']);
+      expect(TvExoPlayer.refuseScreenshot(null), isFalse);
+      expect(toasts, hasLength(1));
+    });
+
+    test('the hooks in upstream\'s files', () {
+      String read(String path) => File(path).readAsStringSync();
+      expect(
+        read('lib/plugin/pl_player/controller.dart'),
+        contains(
+          '  Future<void> takeScreenshot() async {\n'
+          '    // TV: no screenshot of ExoPlayer\'s video layer (M20.7).\n'
+          '    if (TvExoPlayer.refuseScreenshot(videoPlayerController)) return;',
+        ),
+      );
+      expect(
+        read('lib/plugin/pl_player/view/view.dart'),
+        contains(
+          'return TvExoView.fitsFor(plPlayerController.videoPlayerController)',
+        ),
+      );
+      expect(
+        read('lib/pages/live_room/widgets/bottom_control.dart'),
+        contains('return TvExoView.fitsFor('),
+      );
+    });
+
+    test('the bridge moves and scales the layer for a zoom, keeping its '
+        'surface\'s size', () {
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      final layer = kotlin.substring(
+        kotlin.indexOf('private fun layerRect(rect: Map<*, *>?) {'),
+        kotlin.indexOf('private fun setTransparent(on: Boolean)'),
+      );
+      for (final line in [
+        'val layoutWidth = (rect["lw"] as? Number)?.toInt() ?: width',
+        'view.layoutParams = FrameLayout.LayoutParams(layoutWidth, layoutHeight)',
+        'view.translationX = left.toFloat()',
+        'view.scaleX = width.toFloat() / layoutWidth',
+        'view.scaleY = height.toFloat() / layoutHeight',
+      ]) {
+        expect(layer, contains(line));
+      }
+    });
+  });
+
   group('non-wide video on the TV\'s 图像比例 自动 (M19.1)', () {
     const screen = Rect.fromLTWH(0, 0, 1920, 1080);
     // A 9:16 video contained in a 1920 × 1080 box.
@@ -3822,3 +4037,16 @@ class _NotExo extends Fake implements Player {}
 
 /// Real HTTP for the subtitle test, past the test binding's stand-in client.
 class _RealHttp extends HttpOverrides {}
+
+/// Counts the paints of the box it wraps.
+class _CountPaints extends CustomPainter {
+  _CountPaints(this.onPaint);
+
+  final VoidCallback onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) => onPaint();
+
+  @override
+  bool shouldRepaint(_CountPaints oldDelegate) => false;
+}

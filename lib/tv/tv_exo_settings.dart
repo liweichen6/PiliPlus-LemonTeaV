@@ -168,16 +168,52 @@ abstract final class TvExoSettings {
   /// settings search): under ExoPlayer, [all] with [liveAccelTitle] after the
   /// thread ripper's last entry, and on the TV without [mpvOnly]; [all]
   /// under mpv. A phone keeps mpv's entries, since 播放器内核 can go back to
-  /// mpv (`M20.1`).
+  /// mpv (`M20.1`), and each says it's mpv's ([mpvNote], `M20.7`).
   static List<SettingsModel> shown(List<SettingsModel> all) =>
       TvExoChoice.setting
       ? [
           for (final m in all) ...[
-            if (!TvPlatform.isTv || !mpvOnly.contains(m.title)) m,
+            if (!mpvOnly.contains(m.title))
+              m
+            else if (!TvPlatform.isTv)
+              _noted(m),
             if (m.title == liveAccelAfter) liveAccelEntry,
           ],
         ]
       : all;
+
+  /// Added to the subtitle of mpv's entries on a phone under ExoPlayer,
+  /// where they change nothing until 播放器内核 is mpv (`M20.4`'s check on
+  /// `<phone-2>`). 全屏显示截图按钮 isn't noted: its long press makes a
+  /// 动态截图 under ExoPlayer too.
+  static const String mpvNote = '（仅 mpv 内核生效）';
+
+  static SettingsModel _noted(SettingsModel m) => switch (m) {
+    _ when m.title == '全屏显示截图按钮' => m,
+    final NormalModel n => NormalModel(
+      title: n.title,
+      getTitle: n.getTitle,
+      getSubtitle: () => '${n.effectiveSubtitle ?? ''}$mpvNote',
+      leading: n.leading,
+      contentPadding: n.contentPadding,
+      titleStyle: n.titleStyle,
+      getTrailing: n.getTrailing,
+      onTap: n.onTap,
+    ),
+    final SwitchModel w => SwitchModel(
+      title: w.title!,
+      subtitle: '${w.subtitle ?? ''}$mpvNote',
+      leading: w.leading,
+      contentPadding: w.contentPadding,
+      titleStyle: w.titleStyle,
+      setKey: w.setKey,
+      defaultVal: w.defaultVal,
+      onChanged: w.onChanged,
+      needReboot: w.needReboot,
+      onTap: w.onTap,
+    ),
+    _ => m,
+  };
 
   // ---- 直播加速 on TV (M19.2) ----
 
