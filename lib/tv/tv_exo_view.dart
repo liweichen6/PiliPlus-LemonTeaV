@@ -1,11 +1,16 @@
 // The view for ExoPlayer on TV (docs/tv/PLAN.md, M17.8; M17.6, decision 7):
 // the transparent view. Media3 draws into a `SurfaceView` under Flutter's
-// view, Flutter's surface is see-through while a player view is mounted, and
-// this widget clears a hole where the video goes and sends the hole's place
-// on screen to the bridge. Danmaku, subtitles and the HUD draw over it as
-// they do over mpv's texture. Adapted from Hunter-Clipper/OpenIPTV
+// view, Flutter's surface is see-through while a player view is on stage,
+// and this widget clears a hole where the video goes and sends the hole's
+// place on screen to the bridge. Danmaku, subtitles and the HUD draw over it
+// as they do over mpv's texture. Adapted from Hunter-Clipper/OpenIPTV
 // (GPL-3.0), commit 73ee38a, as `M17.4`'s spike and `M17.7`'s test page use
 // it.
+//
+// Since `M20.5` (the review's `S7` and `S23`): the hole stays painted, in
+// the view's black, until the first frame of what the page opened, and a
+// view that a page covers (another route on top, opaque) lets the layer go
+// and Flutter's surface turn opaque until it's back on stage.
 import 'dart:async';
 
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
@@ -145,6 +150,7 @@ class TvExoView extends StatelessWidget {
           builder: (context, _) {
             final video = player.videoSize.value;
             final failed = player.failed.value;
+            final covered = player.covered.value;
             return Stack(
               children: [
                 Positioned.fromRect(
@@ -160,6 +166,7 @@ class TvExoView extends StatelessWidget {
                     pixelRatio: pixelRatio,
                     video: video,
                     widen: widen,
+                    covered: covered,
                   ),
                 ),
                 if (failed != null)
@@ -227,6 +234,7 @@ class _VideoHole extends StatefulWidget {
     required this.pixelRatio,
     required this.video,
     required this.widen,
+    required this.covered,
   });
 
   final double pixelRatio;
@@ -237,22 +245,36 @@ class _VideoHole extends StatefulWidget {
   /// [TvExoSettings.widenNonWide], read once per build of the view.
   final bool widen;
 
+  /// [TvExoPlayer.covered]: the hole is left in the view's black.
+  final bool covered;
+
   @override
   State<_VideoHole> createState() => _VideoHoleState();
 }
 
 class _VideoHoleState extends State<_VideoHole> {
   /// Holes mounted, oldest first. A new page's hole can mount before the old
-  /// one goes, so Flutter's surface turns see-through with the first and
-  /// opaque again only when the last one goes. The bridge has one layer, and
-  /// the newest hole places it: a live room over a video page keeps the
-  /// video page's hole mounted, off screen.
+  /// one goes, so Flutter's surface turns see-through with the first on
+  /// stage and opaque again only when the last one goes. The bridge has one
+  /// layer, and the newest hole on stage places it: a live room over a video
+  /// page keeps the video page's hole mounted, off screen.
   static final List<_VideoHoleState> _holes = [];
+
+  /// The hole that places the layer: the newest on stage, `null` for none.
+  static _VideoHoleState? _top;
 
   /// The rect the layer was last placed at, by whichever hole.
   static Rect? _sent;
 
   static MethodChannel get _channel => TvExoPlayer.channel;
+
+  /// Whether this hole is on stage: not under a page that covers it. The
+  /// navigator stops painting a route under an opaque one, and turns its
+  /// tickers off, once that route's push is done; a dialog or a sheet
+  /// leaves it on stage. Off stage, the hole lets the layer go and Flutter's
+  /// surface turn opaque, so the page on top is Flutter's alone, a WebView
+  /// beside it among the rest (`S23`, `M19.13`'s `V24`).
+  bool _onstage = false;
 
   Timer? _timer;
 
@@ -260,32 +282,56 @@ class _VideoHoleState extends State<_VideoHole> {
   void initState() {
     super.initState();
     _holes.add(this);
-    if (_holes.length == 1) unawaited(_setTransparent(true));
     // An ancestor can move this box without repainting it.
     _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _send());
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final onstage = TickerMode.valuesOf(context).enabled;
+    if (onstage != _onstage) {
+      _onstage = onstage;
+      _restack();
+    }
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
-    final wasTop = identical(_holes.lastOrNull, this);
     _holes.remove(this);
-    if (_holes.isEmpty) {
+    _onstage = false;
+    _restack();
+    super.dispose();
+  }
+
+  /// Finds the hole that places the layer after one came, went, or left or
+  /// came back on stage.
+  static void _restack() {
+    _VideoHoleState? top;
+    for (final hole in _holes.reversed) {
+      if (hole._onstage) {
+        top = hole;
+        break;
+      }
+    }
+    if (identical(top, _top)) return;
+    final had = _top != null;
+    _top = top;
+    _sent = null;
+    if (top == null) {
       // The bridge waits a moment before it lets the layer go, so a route
       // change that sends a new rect right after keeps it.
-      _sent = null;
       unawaited(_call('layerRect'));
       unawaited(_setTransparent(false));
-    } else if (wasTop) {
-      // Back from a live room over a video page: the video page's hole
-      // places the layer again (M17.11 review).
-      _sent = null;
-      final top = _holes.last;
-      WidgetsBinding.instance
-        ..addPostFrameCallback((_) => top._send())
-        ..scheduleFrame();
+      return;
     }
-    super.dispose();
+    if (!had) unawaited(_setTransparent(true));
+    // Back from a live room over a video page: the video page's hole
+    // places the layer again (M17.11 review).
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => top!._send())
+      ..scheduleFrame();
   }
 
   static Future<void> _setTransparent(bool on) => _call('setTransparent', on);
@@ -316,7 +362,7 @@ class _VideoHoleState extends State<_VideoHole> {
   }
 
   void _send() {
-    if (!mounted || !identical(_holes.lastOrNull, this)) return;
+    if (!mounted || !identical(_top, this)) return;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) return;
     final origin = box.localToGlobal(Offset.zero) * widget.pixelRatio;
@@ -342,30 +388,44 @@ class _VideoHoleState extends State<_VideoHole> {
   @override
   Widget build(BuildContext context) {
     _queueSend();
-    return _HoleBox(onPainted: _queueSend);
+    return _HoleBox(clear: !widget.covered, onPainted: _queueSend);
   }
 }
 
-/// The hole itself, which tells its state each time it's painted.
+/// The hole itself, which tells its state each time it's painted. While
+/// [clear] is false it paints nothing, so the view's black shows over the
+/// layer; the layer is still placed.
 class _HoleBox extends LeafRenderObjectWidget {
-  const _HoleBox({required this.onPainted});
+  const _HoleBox({required this.clear, required this.onPainted});
 
+  final bool clear;
   final VoidCallback onPainted;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderHole(onPainted);
+      _RenderHole(onPainted, clear);
 
   @override
   void updateRenderObject(BuildContext context, _RenderHole renderObject) {
-    renderObject.onPainted = onPainted;
+    renderObject
+      ..onPainted = onPainted
+      ..clear = clear;
   }
 }
 
 class _RenderHole extends RenderBox {
-  _RenderHole(this.onPainted);
+  _RenderHole(this.onPainted, this._clear);
 
   VoidCallback onPainted;
+
+  /// Whether the hole is cut, showing the layer under Flutter's surface.
+  bool get clear => _clear;
+  bool _clear;
+  set clear(bool value) {
+    if (value == _clear) return;
+    _clear = value;
+    markNeedsPaint();
+  }
 
   @override
   bool get sizedByParent => true;
@@ -379,10 +439,12 @@ class _RenderHole extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    context.canvas.drawRect(
-      offset & size,
-      Paint()..blendMode = BlendMode.clear,
-    );
+    if (_clear) {
+      context.canvas.drawRect(
+        offset & size,
+        Paint()..blendMode = BlendMode.clear,
+      );
+    }
     onPainted();
   }
 }

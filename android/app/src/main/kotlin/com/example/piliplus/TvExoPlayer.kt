@@ -145,6 +145,16 @@ class TvExoPlayer private constructor(
     @Volatile
     private var tryAnyway = false
 
+    /**
+     * Phones and tablets (`M20.5`, the review's `S7`): a lost surface keeps
+     * the decoder on Media3's detached surface where the codec can (API 35
+     * and up), so the picture is back at once after Home or split screen.
+     * Off on the TV, where a lost surface releases the decoder (`M17.6`
+     * decision 3). Set by Dart with each `create`.
+     */
+    @Volatile
+    private var keepDecoder = false
+
     // Every live surface, newest last. Two exist for a moment on a route change.
     private val surfaces = ArrayList<Surface>()
     private var bound: Surface? = null
@@ -180,6 +190,7 @@ class TvExoPlayer private constructor(
         try {
             when (call.method) {
                 "create" -> {
+                    keepDecoder = call.argument<Boolean>("keepDecoder") ?: false
                     create()
                     result.success(null)
                 }
@@ -1455,10 +1466,11 @@ class TvExoPlayer private constructor(
     ) : MediaCodecVideoRenderer(builder) {
         override fun shouldUsePlaceholderSurface(codecInfo: MediaCodecInfo): Boolean = false
 
-        // A lost surface releases the decoder (`M17.6` decision 3). On API 35
-        // and up, Media3 would keep it running on a detached surface instead
-        // (`V27`, M19.8).
-        override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean = false
+        // On the TV a lost surface releases the decoder (`M17.6` decision 3).
+        // On API 35 and up, Media3 would keep it running on a detached surface
+        // instead (`V27`, M19.8), which phones and tablets take (`M20.5`).
+        override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean =
+            keepDecoder && super.shouldUseDetachedSurface(codecInfo)
 
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int {
             val support = super.supportsFormat(mediaCodecSelector, format)

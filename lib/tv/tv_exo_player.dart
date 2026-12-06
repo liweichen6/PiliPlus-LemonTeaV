@@ -34,7 +34,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:synchronized/synchronized.dart';
 
 class TvExoPlayer extends PlatformPlayer implements NativePlayer {
-  TvExoPlayer._(this._isLive)
+  TvExoPlayer._(this._isLive, this._content)
     : super(configuration: const PlayerConfiguration()) {
     completer.complete();
   }
@@ -247,9 +247,13 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// Makes the player. It never throws and never hands back mpv: if the
   /// bridge can't make its Media3 player, each open tries again and ends on
   /// the failure screen until it can (fail closed, M17.9).
-  static Future<TvExoPlayer> create({bool Function()? isLive}) async {
+  static Future<TvExoPlayer> create({
+    bool Function()? isLive,
+    Object? Function()? content,
+  }) async {
     final player = TvExoPlayer._(
       isLive ?? () => PlPlayerController.instance?.isLive ?? false,
+      content ?? () => PlPlayerController.instance?.cid,
     );
     _owner = player;
     channel.setMethodCallHandler(player._onEvent);
@@ -260,9 +264,18 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// Whether the bridge holds a Media3 player for this one.
   bool _bridgeReady = false;
 
+  /// Whether the decoder may keep running while the layer has no surface,
+  /// on Media3's detached surface (API 35 and up), so the picture is back at
+  /// once after Home or on entering split screen (`M20.5`, the review's
+  /// `S7`). Phones and tablets only: on the TV a lost surface releases the
+  /// decoder (`M17.6`, decision 3; `V27`).
+  static bool get keepDecoder => TvExoChoice.offered;
+
   Future<bool> _createBridge() async {
     try {
-      await channel.invokeMethod<void>('create');
+      await channel.invokeMethod<void>('create', <String, Object?>{
+        'keepDecoder': keepDecoder,
+      });
       _bridgeReady = true;
     } on PlatformException catch (e) {
       _log('create failed: ${e.message}');
@@ -279,6 +292,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   final bool Function() _isLive;
 
+  /// What the page plays, read at each open: the video's `cid`. An open of
+  /// other content (another video, or a live room after a video) covers the
+  /// layer until its first frame ([covered]); a quality change or a fresh
+  /// link for the same video doesn't.
+  final Object? Function() _content;
+
   late final TvExoVideoController videoController = TvExoVideoController(
     this,
   );
@@ -293,10 +312,30 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// The pixel aspect ratio of the decoded video, 1 for square pixels.
   double _pixelRatio = 1;
 
-  /// [videoSize] and [failed], merged once for the view. A merge made in each
-  /// build subscribed again on every rebuild, which asserted once [dispose]
-  /// had run under a view still mounted (`M19.16`, lead 9).
-  late final Listenable viewState = Listenable.merge([videoSize, failed]);
+  /// Whether the view covers the layer with its own black (`M20.5`, the
+  /// review's `S7`): from an open of other content, and from 听视频's end,
+  /// until the decoder's first frame. Till then the layer still shows the
+  /// last frame it had, of the earlier video or live room, or of a minute
+  /// before (`M20.2`: 3.0–7.4 s after Back to an earlier page, squeezed if
+  /// its shape differs). The layer and its decoder stay; only Flutter's
+  /// hole is painted over.
+  final ValueNotifier<bool> covered = ValueNotifier<bool>(true);
+
+  /// 听视频's switch: the video track is off until the next open.
+  bool _videoOff = false;
+
+  /// What the last open played, by [_content]; `_unknown` before one.
+  Object? _openedContent = _unknown;
+  static const Object _unknown = Object();
+
+  /// [videoSize], [failed] and [covered], merged once for the view. A merge
+  /// made in each build subscribed again on every rebuild, which asserted
+  /// once [dispose] had run under a view still mounted (`M19.16`, lead 9).
+  late final Listenable viewState = Listenable.merge([
+    videoSize,
+    failed,
+    covered,
+  ]);
 
   /// What Media3 reports about the playing streams, for 播放信息 and the
   /// quality label (`M17.10`).
@@ -423,6 +462,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       case 'firstFrame':
         facts.setFirstFrame(args['ms']);
         videoController.markFirstFrame();
+        covered.value = false;
       case 'dropped':
         facts.setDropped(args['count']);
       case 'frameRate':
@@ -826,6 +866,9 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     // own reopens (a retry, Select, a fresh link) keep it: the flag is
     // global, and a live room over a video page flips it (`V31`, M19.8).
     _live = _isLive();
+    final content = _live ? 'live' : _content();
+    if (content != _openedContent) covered.value = true;
+    _openedContent = content;
     _tryingAnyway = tryAnywayNext && !_live;
     tryAnywayNext = false;
     // Upstream's setDataSource clears its spinner flag before each open
@@ -855,6 +898,9 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _lastError = null;
     // A new media starts where it opens, not ended at an old tail.
     _tailEnded = false;
+    // The bridge turns the video track back on at each open (听视频).
+    if (_videoOff) covered.value = true;
+    _videoOff = false;
     // Media3 buffers once prepared. The earlier open's events are dropped
     // from here on, a pause among them, so the state is set here, as mpv's
     // properties change at once: a page that waits for "playing" (the live
@@ -1237,6 +1283,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     }
     failed.dispose();
     videoSize.dispose();
+    covered.dispose();
     facts.dispose();
     await super.dispose();
   }
@@ -1280,7 +1327,13 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   @override
   void setProperty(String property, String value) {
     if (property == 'file-local-options/vid') {
-      unawaited(_invoke('setVideoEnabled', value != 'no'));
+      final on = value != 'no';
+      // Back from 听视频, the layer's frame is as old as the switch. Only
+      // then: Media3 draws a first frame again only when the video track
+      // comes back.
+      if (on && _videoOff) covered.value = true;
+      _videoOff = !on;
+      unawaited(_invoke('setVideoEnabled', on));
     }
   }
 

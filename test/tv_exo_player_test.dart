@@ -1575,6 +1575,245 @@ void main() {
     });
   });
 
+  group('the stale frame and covered pages (M20.5)', () {
+    test(
+      'an open of other content covers the layer until its first frame; '
+      'a quality change or a fresh link for the same video doesn\'t',
+      () async {
+        final bridge = _Bridge();
+        Object? cid = 1;
+        var live = false;
+        final player = await TvExoPlayer.create(
+          isLive: () => live,
+          content: () => cid,
+        );
+        expect(player.covered.value, isTrue);
+        await player.open(const Media(_videoUrl));
+        expect(player.covered.value, isTrue);
+        await bridge.send('firstFrame', {'ms': 500});
+        expect(player.covered.value, isFalse);
+        // Another quality of the same video, then a fresh link: the layer's
+        // frame is this video's, at this place.
+        await player.open(const Media('https://cdn/v-720.m4s?e=2'));
+        expect(player.covered.value, isFalse);
+        await player.open(const Media('https://cdn/v-720.m4s?e=3'));
+        expect(player.covered.value, isFalse);
+        // Back to an earlier page, which opens its own video.
+        cid = 2;
+        await player.open(const Media('https://cdn/other.m4s?e=1'));
+        expect(player.covered.value, isTrue);
+        // The earlier open's first frame, late, doesn't uncover it.
+        await bridge.send('firstFrame', {
+          'ms': 900,
+        }, gen: bridge.opens[2]['gen']);
+        expect(player.covered.value, isTrue);
+        await bridge.send('firstFrame', {'ms': 700});
+        expect(player.covered.value, isFalse);
+        // A live room, then the video page again.
+        live = true;
+        await player.open(const Media('https://live/room.m3u8?k=1'));
+        expect(player.covered.value, isTrue);
+        await bridge.send('firstFrame', {'ms': 600});
+        // Its own reconnect keeps the picture.
+        await player.open(const Media('https://live/room.m3u8?k=2'));
+        expect(player.covered.value, isFalse);
+        live = false;
+        await player.open(const Media('https://cdn/other.m4s?e=2'));
+        expect(player.covered.value, isTrue);
+        await player.dispose();
+      },
+    );
+
+    test('听视频\'s end covers the layer until the picture is back, and only '
+        'its end', () async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(
+        isLive: () => false,
+        content: () => 1,
+      );
+      await player.open(const Media(_videoUrl));
+      await bridge.send('firstFrame', {'ms': 500});
+      // Video already on: Media3 draws no new first frame, so no cover.
+      player.setProperty('file-local-options/vid', 'auto');
+      expect(player.covered.value, isFalse);
+      player.setProperty('file-local-options/vid', 'no');
+      expect(player.covered.value, isFalse);
+      player.setProperty('file-local-options/vid', 'auto');
+      expect(player.covered.value, isTrue);
+      await bridge.send('firstFrame', {'ms': 60000});
+      expect(player.covered.value, isFalse);
+      // A reopen turns the track back on too (the bridge's open does).
+      player.setProperty('file-local-options/vid', 'no');
+      await player.open(const Media(_videoUrl));
+      expect(player.covered.value, isTrue);
+      await player.dispose();
+    });
+
+    test(
+      'the decoder outlives a lost surface on a phone, not on the TV',
+      () async {
+        addTearDown(() => TvExoChoice.androidForTesting = null);
+        final bridge = _Bridge();
+        final off = await TvExoPlayer.create(isLive: () => false);
+        expect(bridge.argsOf('create'), {'keepDecoder': false});
+        await off.dispose();
+        TvExoChoice.androidForTesting = true;
+        final phone = await TvExoPlayer.create(isLive: () => false);
+        expect(bridge.argsOf('create'), {'keepDecoder': true});
+        await phone.dispose();
+        TvPlatform.setTvModeForTesting(true);
+        final tv = await TvExoPlayer.create(isLive: () => false);
+        expect(bridge.argsOf('create'), {'keepDecoder': false});
+        await tv.dispose();
+      },
+    );
+
+    /// The hole under the view: cut (`BlendMode.clear`) to show the layer,
+    /// or left unpainted, in the view's black.
+    Object cut(bool cut) => cut
+        ? (paints..something(
+            (method, arguments) =>
+                method == #drawRect &&
+                (arguments[1] as Paint).blendMode == BlendMode.clear,
+          ))
+        : paintsNothing;
+
+    RenderObject hole(WidgetTester tester) => tester.renderObject(
+      find.descendant(
+        of: find.byType(TvExoView),
+        matching: find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_HoleBox',
+        ),
+      ),
+    );
+
+    testWidgets('the view leaves the hole in its black while covered, and '
+        'still places the layer', (tester) async {
+      final rects = <Object?>[];
+      final bridge = _Bridge()
+        ..hold = (call) async {
+          if (call.method == 'layerRect') rects.add(call.arguments);
+        };
+      final player = await TvExoPlayer.create(
+        isLive: () => false,
+        content: () => 1,
+      );
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 1600,
+              height: 900,
+              child: TvExoView(
+                player: player,
+                videoFit: VideoFitType.contain,
+                alignment: Alignment.center,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(rects.last, {'l': 0, 't': 0, 'w': 1600, 'h': 900});
+      expect(hole(tester), cut(false));
+      await player.open(const Media(_videoUrl));
+      await bridge.send('firstFrame', {'ms': 500});
+      await tester.pump();
+      expect(hole(tester), cut(true));
+      await player.open(const Media('https://cdn/next.m4s?e=1'));
+      await tester.pump();
+      expect(hole(tester), cut(true), reason: 'the same video, another link');
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+
+    testWidgets('a page over the player lets the layer go and turns '
+        'Flutter\'s surface opaque; a dialog doesn\'t; Back brings both back '
+        '(S23)', (tester) async {
+      final calls = <String>[];
+      _Bridge().hold = (call) async {
+        if (call.method == 'layerRect' || call.method == 'setTransparent') {
+          calls.add('${call.method} ${call.arguments}');
+        }
+      };
+      final player = await TvExoPlayer.create(isLive: () => false);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final navigator = GlobalKey<NavigatorState>();
+      Route<void> page(Widget child) => PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => child,
+        transitionDuration: const Duration(milliseconds: 300),
+        reverseTransitionDuration: const Duration(milliseconds: 300),
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Navigator(
+            key: navigator,
+            onGenerateRoute: (_) => page(
+              TvExoView(
+                player: player,
+                videoFit: VideoFitType.contain,
+                alignment: Alignment.center,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      const screen = 'layerRect {l: 0, t: 0, w: 1920, h: 1080}';
+      expect(calls, ['setTransparent true', screen]);
+      calls.clear();
+
+      // A dialog leaves the player on stage.
+      unawaited(
+        navigator.currentState!.push(
+          RawDialogRoute<void>(
+            pageBuilder: (_, _, _) => const SizedBox(width: 100, height: 100),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+
+      // A page: on stage while it slides in, off stage once it's there.
+      unawaited(
+        navigator.currentState!.push(
+          page(const ColoredBox(color: Color(0xFF123456))),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(calls, isEmpty);
+      await tester.pumpAndSettle();
+      expect(calls, ['layerRect null', 'setTransparent false']);
+      calls.clear();
+      // The 500 ms tick sends nothing while off stage.
+      await tester.pump(const Duration(seconds: 1));
+      expect(calls, isEmpty);
+
+      // Back: on stage as the page starts to leave.
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump();
+      expect(calls, ['setTransparent true', screen]);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+  });
+
   group('non-wide video on the TV\'s 图像比例 自动 (M19.1)', () {
     const screen = Rect.fromLTWH(0, 0, 1920, 1080);
     // A 9:16 video contained in a 1920 × 1080 box.
@@ -2300,8 +2539,9 @@ void main() {
       },
     );
 
-    test('the bridge keeps no decoder on a detached surface and gives each '
-        'player its own audio processors (V27, V25)', () {
+    test('the bridge keeps no decoder on a detached surface unless Dart '
+        'asks (a phone, M20.5), and gives each player its own audio '
+        'processors (V27, V25)', () {
       // Media3's renderer and player need Android; the device check is the
       // record. This keeps the two overrides from going missing.
       final kotlin = File(
@@ -2314,7 +2554,16 @@ void main() {
         renderer.substring(0, renderer.indexOf('override fun supportsFormat')),
         contains(
           'override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): '
-          'Boolean = false',
+          'Boolean =\n            keepDecoder && '
+          'super.shouldUseDetachedSurface(codecInfo)',
+        ),
+      );
+      expect(kotlin, contains('private var keepDecoder = false'));
+      expect(
+        kotlin,
+        contains(
+          'keepDecoder = call.argument<Boolean>("keepDecoder") ?: false\n'
+          '                    create()',
         ),
       );
       final create = kotlin.substring(
