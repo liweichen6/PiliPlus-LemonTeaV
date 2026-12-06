@@ -14,8 +14,10 @@ import 'dart:io';
 
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/video/play/url.dart' show Volume;
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hosts.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
+import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
@@ -1025,6 +1027,54 @@ void main() {
       await tester.pump();
       expect(fetched, 2);
       await player.dispose();
+    });
+
+    testWidgets('on a phone, with no HUD, a direct 403 fetches a fresh link '
+        'through the page (M20.4, S21)', (tester) async {
+      final saved = TvExoPlayer.pageHooks;
+      TvExoChoice.androidForTesting = true;
+      addTearDown(() {
+        TvExoChoice.androidForTesting = null;
+        TvExoPlayer.pageHooks = saved;
+      });
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      TvExoPlayer.pageHooks = TvExoHudHooks(
+        lowerQuality: () => null,
+        refetch: () => () async {
+          fetched++;
+          await player.open(fresh);
+        },
+      );
+      expect(TvExoPlayer.hooks, same(TvExoPlayer.pageHooks));
+      await player.open(const Media(_videoUrl));
+      await bridge.error('http', recoverable: true, status: 403);
+      await tester.pump();
+      expect(fetched, 1);
+      expect(bridge.opens, hasLength(2));
+      expect(bridge.lastOpen['video'], fresh.uri);
+      expect(player.failed.value, isNull);
+      await player.dispose();
+    });
+
+    test('only a phone falls back to the page; the TV\'s come from its HUD, '
+        'and with no page there is nothing to offer', () {
+      addTearDown(() {
+        TvExoChoice.androidForTesting = null;
+        TvPlatform.setTvModeForTesting(false);
+      });
+      expect(TvExoPlayer.hooks, isNull);
+      TvExoChoice.androidForTesting = true;
+      expect(TvExoPlayer.hooks, isNotNull);
+      TvPlatform.setTvModeForTesting(true);
+      expect(TvExoPlayer.hooks, isNull);
+
+      // No player and no page yet.
+      final page = TvExoRecovery.page();
+      expect(page.refetch(), isNull);
+      expect(page.linkDeadline(), isNull);
+      expect(page.lowerQuality(), isNull);
     });
 
     testWidgets('a fresh link refused by a host not seen refusing before '

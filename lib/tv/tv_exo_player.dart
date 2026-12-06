@@ -18,11 +18,12 @@ import 'dart:ui' as ui;
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hosts.dart';
+import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
-import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -167,7 +168,15 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// the newest HUD's hooks apply, and the one below takes over when it goes.
   static final List<TvExoHudHooks> _hooks = [];
 
-  static TvExoHudHooks? get hooks => _hooks.lastOrNull;
+  /// The HUD's hooks on the TV; on a phone or tablet, where no HUD mounts,
+  /// the page's own (M20.4, `S21`).
+  static TvExoHudHooks? get hooks =>
+      _hooks.lastOrNull ?? (TvExoChoice.offered ? pageHooks : null);
+
+  /// What a phone's page offers: `TvExoRecovery.page`, which finds the page
+  /// that plays now each time it's asked.
+  @visibleForTesting
+  static TvExoHudHooks pageHooks = TvExoRecovery.page().hooks;
 
   static void addHooks(TvExoHudHooks h) => _hooks.add(h);
 
@@ -864,10 +873,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     facts.setSource(video, live: _live, hls: _isHls(video));
     final buffer = TvExoBuffer.resolve(
       live: _live,
-      bufferSizeMb: Pref.bufferSize,
-      bufferSec: Pref.bufferSec,
-      liveBufferSizeMb: Pref.liveBufferSize,
-      liveBufferSec: Pref.liveBufferSec,
+      bufferSizeMb: TvExoSettings.exoBufferSize,
+      bufferSec: TvExoSettings.exoBufferSec,
+      liveBufferSizeMb: TvExoSettings.exoLiveBufferSize,
+      liveBufferSec: TvExoSettings.exoLiveBufferSec,
       speed: state.rate,
     );
     final normalization = _normalization(media);
@@ -1716,11 +1725,11 @@ class TvExoNormalization {
   static const String loudnessKey = 'tv-loudness';
 
   /// The hook beside upstream's `audioFilterExtras` in `setDataSource`: on
-  /// TV, the video's measured loudness (Bilibili's `measured_i`), also while
-  /// 音量均衡 is off, so the HUD can switch it on during playback (M17.10).
-  /// Nothing off TV, or without a measurement.
+  /// ExoPlayer, the video's measured loudness (Bilibili's `measured_i`), also
+  /// while 音量均衡 is off, so the HUD can switch it on during playback
+  /// (M17.10). Nothing on mpv, or without a measurement.
   static Map<String, String> loudnessExtras(Volume? volume) =>
-      TvPlatform.isTv && volume != null
+      TvExoChoice.active && volume != null
       ? {loudnessKey: '${volume.measuredI}'}
       : const {};
 

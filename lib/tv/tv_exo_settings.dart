@@ -1,11 +1,13 @@
-// The settings' descriptions on TV, where ExoPlayer plays every video and
-// live room (docs/tv/PLAN.md, M17.9; M17.6, decisions 10 and 13). Upstream's
-// describe mpv's options, which don't apply there. Each getter is `null`
-// (or empty) off TV, so upstream's text stands.
+// The settings' descriptions where ExoPlayer plays videos and live rooms:
+// always on the TV (docs/tv/PLAN.md, M17.9; M17.6, decisions 10 and 13), and
+// on an Android phone or tablet while 播放器内核 says ExoPlayer (M20.4).
+// Upstream's describe mpv's options, which don't apply there. Each getter is
+// `null` (or empty) under mpv, so upstream's text stands.
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/tv/tv_exo_capabilities.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -25,8 +27,8 @@ abstract final class TvExoSettings {
   @visibleForTesting
   static String? socMaker;
 
-  /// Reads [heapLimit] and [socMaker] from the bridge. Called once on TV at
-  /// start-up.
+  /// Reads [heapLimit] and [socMaker] from the bridge. Called once at
+  /// start-up on the TV and on an Android phone or tablet.
   static Future<void> load() async {
     for (final (method, set) in <(String, void Function(Object?))>[
       ('heapLimit', (v) => heapLimit = v as int?),
@@ -54,35 +56,89 @@ abstract final class TvExoSettings {
   static String _mb(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
 
-  /// 缓冲大小 on TV.
-  static String? get bufferSize => TvPlatform.isTv
-      ? '当前：${_mb(Pref.bufferSize)}MB。点播视频的前向缓冲上限，不保留后向缓冲；'
+  // ---- ExoPlayer's buffer (M17.6, decision 10; M20.3, decision 4) ----
+  //
+  // On the TV, ExoPlayer reads upstream's four keys, which the TV's defaults
+  // seed (C1) and mpv never reads there. On a phone it has keys of its own,
+  // with the TV's values as their defaults, so going back to mpv keeps
+  // upstream's 4 MB.
+
+  static final Map<String, (String, double)> _phoneBuffer = {
+    SettingBoxKey.bufferSize: (
+      'tvExoBufferSize',
+      TvPlatform.defaultTvSettings[SettingBoxKey.bufferSize] as double,
+    ),
+    SettingBoxKey.bufferSec: (
+      'tvExoBufferSec',
+      TvPlatform.defaultTvSettings[SettingBoxKey.bufferSec] as double,
+    ),
+    SettingBoxKey.liveBufferSize: (
+      'tvExoLiveBufferSize',
+      TvPlatform.defaultTvSettings[SettingBoxKey.liveBufferSize] as double,
+    ),
+    SettingBoxKey.liveBufferSec: ('tvExoLiveBufferSec', 0.0),
+  };
+
+  /// The hook in upstream's decimal dialog: the key it writes for [key] and
+  /// the value it shows when that's unset. ExoPlayer's own on a phone while
+  /// 播放器内核 says ExoPlayer; [key] and [defVal] otherwise.
+  static (String, double) decimalKey(String key, double defVal) {
+    if (!TvExoChoice.offered || !TvExoChoice.setting) return (key, defVal);
+    return _phoneBuffer[key] ?? (key, defVal);
+  }
+
+  static double _buffer(String key, double Function() upstream) {
+    if (!TvExoChoice.offered) return upstream();
+    final (phoneKey, defVal) = _phoneBuffer[key]!;
+    try {
+      return (GStorage.setting.get(phoneKey, defaultValue: defVal) as num)
+          .toDouble();
+    } catch (_) {
+      // GStorage.setting may not be initialized in isolated widget tests.
+      return defVal;
+    }
+  }
+
+  /// What ExoPlayer reads for 缓冲大小 (MB), 缓冲时长 (s), 直播缓冲大小 and
+  /// 直播缓冲时长.
+  static double get exoBufferSize =>
+      _buffer(SettingBoxKey.bufferSize, () => Pref.bufferSize);
+  static double get exoBufferSec =>
+      _buffer(SettingBoxKey.bufferSec, () => Pref.bufferSec);
+  static double get exoLiveBufferSize =>
+      _buffer(SettingBoxKey.liveBufferSize, () => Pref.liveBufferSize);
+  static double get exoLiveBufferSec =>
+      _buffer(SettingBoxKey.liveBufferSec, () => Pref.liveBufferSec);
+
+  /// 缓冲大小 under ExoPlayer.
+  static String? get bufferSize => TvExoChoice.setting
+      ? '当前：${_mb(exoBufferSize)}MB。点播视频的前向缓冲上限，不保留后向缓冲；'
             '实际缓冲为大小与时长二者的最小值。${heapNote(heapLimit)}。'
             '直播流请设置下方的直播缓冲大小'
       : null;
 
-  /// 缓冲时长 on TV.
-  static String? get bufferSec => TvPlatform.isTv
-      ? '当前：${_mb(Pref.bufferSec)}s。点播视频的前向缓冲时长上限（按播放倍速放大），'
+  /// 缓冲时长 under ExoPlayer.
+  static String? get bufferSec => TvExoChoice.setting
+      ? '当前：${_mb(exoBufferSec)}s。点播视频的前向缓冲时长上限（按播放倍速放大），'
             '实际缓冲为大小与时长二者的最小值。${heapNote(heapLimit)}。'
             '直播流请设置下方的直播缓冲时长'
       : null;
 
-  /// 直播缓冲大小 on TV.
+  /// 直播缓冲大小 under ExoPlayer.
   static String? get liveBufferSize {
-    if (!TvPlatform.isTv) return null;
-    final size = Pref.liveBufferSize;
+    if (!TvExoChoice.setting) return null;
+    final size = exoLiveBufferSize;
     final current = size > 0
         ? '${_mb(size)}MB'
-        : '跟随缓冲大小（${_mb(Pref.bufferSize * 2)}MB）';
+        : '跟随缓冲大小（${_mb(exoBufferSize * 2)}MB）';
     return '当前：$current。仅对直播流生效，小于等于0时使用缓冲大小的2倍。'
         '${heapNote(heapLimit)}';
   }
 
-  /// 直播缓冲时长 on TV.
+  /// 直播缓冲时长 under ExoPlayer.
   static String? get liveBufferSec {
-    if (!TvPlatform.isTv) return null;
-    final sec = Pref.liveBufferSec;
+    if (!TvExoChoice.setting) return null;
+    final sec = exoLiveBufferSec;
     final current = sec > 0 ? '${_mb(sec)}s' : '不限制';
     return '当前：$current。仅对直播流生效，大于0时限制直播缓冲时长以降低延迟。'
         '${heapNote(heapLimit)}';
@@ -109,12 +165,15 @@ abstract final class TvExoSettings {
   };
 
   /// The hook around 音视频设置's and 播放器设置's lists (and so the
-  /// settings search): on TV, [all] without [mpvOnly], and with
-  /// [liveAccelTitle] after the thread ripper's last entry; [all] elsewhere.
-  static List<SettingsModel> shown(List<SettingsModel> all) => TvPlatform.isTv
+  /// settings search): under ExoPlayer, [all] with [liveAccelTitle] after the
+  /// thread ripper's last entry, and on the TV without [mpvOnly]; [all]
+  /// under mpv. A phone keeps mpv's entries, since 播放器内核 can go back to
+  /// mpv (`M20.1`).
+  static List<SettingsModel> shown(List<SettingsModel> all) =>
+      TvExoChoice.setting
       ? [
           for (final m in all) ...[
-            if (!mpvOnly.contains(m.title)) m,
+            if (!TvPlatform.isTv || !mpvOnly.contains(m.title)) m,
             if (m.title == liveAccelAfter) liveAccelEntry,
           ],
         ]
@@ -156,39 +215,78 @@ abstract final class TvExoSettings {
     }
   }
 
-  /// 音频输出设备 on TV, where only the 音频 page reads it.
-  static String? get audioOutput => TvPlatform.isTv
+  /// 音频输出设备 under ExoPlayer, where only the 音频 page reads it.
+  static String? get audioOutput => TvExoChoice.setting
       ? '当前：${Pref.audioOutput}。仅对音频页生效；视频和直播由 ExoPlayer 播放，'
-            '跟随电视的音频输出'
+            '跟随${TvPlatform.isTv ? '电视' : '系统'}的音频输出'
       : null;
 
-  /// 播放器音量 on TV, where ExoPlayer stops at 100 %.
-  static String? get playerVolume => TvPlatform.isTv
+  /// 播放器音量 under ExoPlayer, which stops at 100 %.
+  static String? get playerVolume => TvExoChoice.setting
       ? '当前:「${Pref.playerVolume.toStringAsFixed(0)}%」。视频和直播最高 100%，'
             '高于 100% 仅对音频页生效'
       : null;
 
-  /// The TV's own entries, the hook at the top of 音视频设置; nothing off
-  /// TV: 解码能力 (M17.10) and 适配电视的图像比例「自动」(M19.1).
-  static List<SettingsModel> get entries => TvPlatform.isTv
-      ? [
-          NormalModel(
-            title: '解码能力',
-            subtitle: '本机的视频、音频解码器，显示器 HDR 和音频直通，ExoPlayer 按这些判断能否播放',
-            leading: const Icon(Icons.memory_rounded),
-            onTap: (_, _) => Get.to(() => const TvExoCapabilitiesPage()),
-          ),
-          SwitchModel(
-            title: widenTitle,
-            subtitle:
-                '电视的图像比例为「自动」（默认）时，竖屏和 4:3 视频不再被压窄；'
-                '电视设为 16:9 或放大时请关闭',
-            leading: const Icon(Icons.aspect_ratio_rounded),
-            setKey: widenKey,
-            defaultVal: widenDefault,
-          ),
-        ]
-      : const [];
+  /// The hook at the top of 音视频设置: 播放器内核 on an Android phone or
+  /// tablet (M20.4); 解码能力 under ExoPlayer (M17.10); and
+  /// 适配电视的图像比例「自动」 on the TV (M19.1). Nothing elsewhere.
+  static List<SettingsModel> get entries => [
+    if (TvExoChoice.offered) playerCoreEntry,
+    if (TvExoChoice.setting)
+      NormalModel(
+        title: '解码能力',
+        subtitle: '本机的视频、音频解码器，显示器 HDR 和音频直通，ExoPlayer 按这些判断能否播放',
+        leading: const Icon(Icons.memory_rounded),
+        onTap: (_, _) => Get.to(() => const TvExoCapabilitiesPage()),
+      ),
+    if (TvPlatform.isTv)
+      SwitchModel(
+        title: widenTitle,
+        subtitle:
+            '电视的图像比例为「自动」（默认）时，竖屏和 4:3 视频不再被压窄；'
+            '电视设为 16:9 或放大时请关闭',
+        leading: const Icon(Icons.aspect_ratio_rounded),
+        setKey: widenKey,
+        defaultVal: widenDefault,
+      ),
+  ];
+
+  // ---- 播放器内核 on a phone or tablet (M20.4) ----
+
+  /// What 播放器内核 says, for its subtitle and dialog.
+  static String get playerCoreTitle =>
+      TvExoChoice.setting ? 'ExoPlayer' : 'mpv';
+
+  /// 播放器内核: ExoPlayer, the default (the user, 2026-12-05), or mpv. Each
+  /// player reads it once as it's made, and the player is kept while any
+  /// video or live page is open, so a change takes effect with the next
+  /// one opened after they're all closed (`S4`).
+  static SettingsModel get playerCoreEntry => NormalModel(
+    title: TvExoChoice.title,
+    leading: const Icon(Icons.play_circle_outline_rounded),
+    getSubtitle: () =>
+        '当前：$playerCoreTitle。ExoPlayer 按本机能力播放 HDR 真彩和杜比视界；'
+        'mpv 支持超分辨率、画面翻转和截图。关闭所有视频和直播页后，'
+        '下次打开时生效',
+    onTap: _playerCoreDialog,
+  );
+
+  static Future<void> _playerCoreDialog(
+    BuildContext context,
+    VoidCallback setState,
+  ) async {
+    final res = await showDialog<String>(
+      context: context,
+      builder: (context) => SelectDialog<String>(
+        title: TvExoChoice.title,
+        value: TvExoChoice.setting ? TvExoChoice.exo : TvExoChoice.mpv,
+        values: TvExoChoice.values,
+      ),
+    );
+    if (res == null) return;
+    await GStorage.setting.put(TvExoChoice.key, res);
+    setState();
+  }
 
   // ---- 图像比例 自动 on the TV (M19.1, the user's option A) ----
 
@@ -206,6 +304,8 @@ abstract final class TvExoSettings {
   /// Whether the video's layer is made wider for a source the TV doesn't
   /// call wide, so its 图像比例 自动 draws it in the hole (`TvExoView`).
   static bool get widenNonWide {
+    // Never on a phone, which is all 播放器内核 is offered on (M20.4).
+    if (TvExoChoice.offered) return false;
     try {
       return GStorage.setting.get(widenKey, defaultValue: widenDefault) as bool;
     } catch (_) {
@@ -265,9 +365,10 @@ abstract final class TvExoSettings {
     return AudioNormalization.getTitleFromConfig(value);
   }
 
-  /// 音量均衡's description on TV; `null` elsewhere, so upstream's stands.
+  /// 音量均衡's description under ExoPlayer; `null` under mpv, so
+  /// upstream's stands.
   static String? get normalizationSubtitle {
-    if (!TvPlatform.isTv) return null;
+    if (!TvExoChoice.setting) return null;
     return normalizationSubtitleFor(Pref.audioNormalization);
   }
 
@@ -306,13 +407,14 @@ abstract final class TvExoSettings {
 
   /// 音量均衡's dialog on TV: the four options, each with what it does, and
   /// no fallback to choose (标准 and 高动态 do nothing without data, as on
-  /// Bilibili's web player). `null` off TV, or for upstream's fallback dialog.
+  /// Bilibili's web player). `null` under mpv, or for upstream's fallback
+  /// dialog.
   static Future<void>? normalizationDialog(
     BuildContext context,
     VoidCallback setState, {
     bool fallback = false,
   }) {
-    if (!TvPlatform.isTv || fallback) return null;
+    if (!TvExoChoice.setting || fallback) return null;
     return _normalizationDialog(context, setState);
   }
 

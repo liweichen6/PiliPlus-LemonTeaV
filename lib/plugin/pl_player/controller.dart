@@ -33,7 +33,7 @@ import 'package:PiliPlus/services/thread_ripper/auto_concurrency.dart';
 import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
-import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
@@ -815,8 +815,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   late final isAnim = _pgcType == 1 || _pgcType == 4;
   late final Rx<SuperResolutionType> superResolutionType =
-      // TV: no mpv shaders on ExoPlayer, whatever is stored (M19.5, N21).
-      (isAnim && !TvPlatform.isTv
+      // No mpv shaders on ExoPlayer, whatever is stored (M19.5, N21).
+      (isAnim && !TvExoChoice.active
               ? Pref.superResolutionType
               : SuperResolutionType.disable)
           .obs;
@@ -858,9 +858,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   Future<Player> _initPlayer() async {
     assert(_videoPlayerController == null);
-    // TV: every player is ExoPlayer, for videos and live rooms, and a
-    // failure never falls back to mpv (docs/tv/PLAN.md, M17.9).
-    if (TvPlatform.isTv) {
+    // ExoPlayer on the TV, or by 播放器内核 on a phone, for videos and live
+    // rooms; a failure never falls back to mpv (docs/tv/PLAN.md, M17.9,
+    // M20.4).
+    if (TvExoChoice.forOpening(
+      TvExoOpening(live: isLive, file: isFileSource),
+    )) {
       final player = await TvExoPlayer.create();
       await setVolumeCapped(player, Pref.playerVolume / 100);
       _videoController = player.videoController;
@@ -1012,12 +1015,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             // '!delay_open,media_type=audio;'
             '%${isFileSource ? utf8.encode(audio).length : audio.length}%$audio');
       }
-      // TV: the measured loudness for ExoPlayer's 音量均衡, also while it's
+      // ExoPlayer: the measured loudness for its 音量均衡, also while it's
       // off (docs/tv/PLAN.md, M17.10), and not mpv's filter, whose parse
-      // throws on a loudnorm option that isn't a number (M19.7). Nothing
-      // off TV.
+      // throws on a loudnorm option that isn't a number (M19.7).
       extras.addAll(TvExoNormalization.loudnessExtras(volume));
-      if (!TvPlatform.isTv) audioFilterExtras(volume, map: extras);
+      if (!TvExoChoice.active) audioFilterExtras(volume, map: extras);
     }
 
     assert(!isLive || seekTo == null);

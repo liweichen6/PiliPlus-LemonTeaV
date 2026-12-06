@@ -121,6 +121,7 @@ Ranked by what they could cost and how soon.
 * **What**: `TvExoPlayer` asks the page for three things through `TvExoHudHooks`: a fresh play link (`refetch`: after a direct 403, an expired link or the retries running out), when the link expires (`linkDeadline`, the long pause of `M19.4`), and 降低画质 for the failure screen. The only caller of `TvExoPlayer.addHooks` is `_TvPlayerHudState.initState`, and `TvPlayerHud` mounts only on TV (`player_focus.dart`). The three functions live in `tv_hud_exo.dart` and read the page's controllers.
 * **On a phone under ExoPlayer**: `hooks` is `null`, so `_canRefetch` is false. A 403, a link that expired during a pause or 后台播放, or a retry that runs out ends on the failure screen with no fresh link, and 降低画质 is never offered. `TvExoHosts` still marks a refused host, but nothing fetches the link that would skip it. `M20.2`'s spike didn't meet this: its runs were short, and nothing expired.
 * **When**: as soon as `M20.4` merges, since it makes ExoPlayer the phone's default. `M20.4`'s held code doesn't touch the hooks.
+* **Fixed** in `M20.4` (PR #78, 2026-12-06): the three functions moved to `lib/tv/tv_exo_recovery.dart`; the TV's HUD builds its hooks from it, and on a phone `TvExoPlayer.hooks` falls back to `TvExoRecovery.page`.
 
 ### 4.2 Flutter's Move Off Skia on Android
 
@@ -290,7 +291,7 @@ The user asked for the plan to be adjusted on the reviewer's call. M20's tasks w
 
 | # | Where it went |
 | :--- | :--- |
-| S21 | `M20.4`, the user's pick on 2026-12-06. Built there: the three functions moved to `lib/tv/tv_exo_recovery.dart`, and a phone falls back to the page's own; a stand-in phone test fetches a fresh link after a 403. Fixed once `M20.4` merges |
+| S21 | `M20.4`, the user's pick on 2026-12-06. Built there: the three functions moved to `lib/tv/tv_exo_recovery.dart`, and a phone falls back to the page's own; a stand-in phone test fetches a fresh link after a 403. Fixed with `M20.4` (PR #78) |
 | S1 | `M20.4`: a release of `main` as it is before it merges, started by the user |
 | S2 | Moved to M21 (`M21.3`): nothing needs it before the TV can play mpv, and the TV's migration costs the same then. This replaces §5.1's first proposal |
 | S3, S4 | `M20.4` |

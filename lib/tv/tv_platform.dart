@@ -148,6 +148,10 @@ abstract final class TvPlatform {
       TvExoTestPage.openIfAsked();
       // The Java heap limit for the buffer settings' descriptions (M17.9).
       unawaited(TvExoSettings.load());
+    } else if (!kIsWeb && Platform.isAndroid) {
+      // The same on a phone or tablet, where 播放器内核 can pick ExoPlayer
+      // (M20.4).
+      unawaited(TvExoSettings.load());
     }
   }
 
