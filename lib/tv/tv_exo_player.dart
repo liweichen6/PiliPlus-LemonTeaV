@@ -24,6 +24,7 @@ import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
+import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -116,7 +117,9 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   /// What a hung media service shows: on the failure screen, in a toast and
   /// on 解码能力.
-  static const String mediaServiceHungText = '电视的媒体服务没有响应，重启电视后才能播放视频';
+  static String get mediaServiceHungText =>
+      '${TvPlatform.deviceWord}的媒体服务没有响应，'
+      '重启${TvPlatform.deviceWord}后才能播放视频';
 
   /// The bridge's error code when its decoder query thread is still waiting.
   @visibleForTesting

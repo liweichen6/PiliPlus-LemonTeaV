@@ -3,6 +3,7 @@
 // and 切换路线's rows and headings.
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
+import 'package:PiliPlus/tv/tv_platform.dart';
 
 abstract final class TvExoHudText {
   /// "原画 · 1080P60": the server's quality name, then the decoded size and
@@ -27,8 +28,8 @@ abstract final class TvExoHudText {
       'ac-4',
     }.contains(codecs?.split('.').first.toLowerCase());
     return switch (support ?? (encoded ? 'passthrough' : 'decode')) {
-      'passthrough' => '直通电视音频输出，不解码，不做音量均衡',
-      'decode' => '电视解码，做音量均衡',
+      'passthrough' => '直通${TvPlatform.deviceWord}音频输出，不解码，不做音量均衡',
+      'decode' => '${TvPlatform.deviceWord}解码，做音量均衡',
       _ => '此设备无法播放',
     };
   }
@@ -77,7 +78,9 @@ abstract final class TvExoHudText {
       ),
       (
         '音频解码',
-        facts.audioPassthrough ? '直通电视音频输出（不解码）' : or(facts.audioDecoder),
+        facts.audioPassthrough
+            ? '直通${TvPlatform.deviceWord}音频输出（不解码）'
+            : or(facts.audioDecoder),
       ),
       ('音量均衡', facts.live ? '直播不做均衡' : normalization),
       ('首帧', facts.firstFrameMs == null ? '—' : '${facts.firstFrameMs} ms'),

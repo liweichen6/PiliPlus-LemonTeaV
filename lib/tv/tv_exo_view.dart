@@ -16,7 +16,9 @@ import 'dart:async';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
+import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show Player;
@@ -173,7 +175,8 @@ class TvExoView extends StatelessWidget {
                   Positioned.fill(
                     child: _FailureScreen(
                       text: failed,
-                      lower: lowerQuality?.call()?.label,
+                      lower: lowerQuality?.call(),
+                      retry: () => unawaited(player.play()),
                     ),
                   ),
               ],
@@ -188,17 +191,28 @@ class TvExoView extends StatelessWidget {
 /// The adapter's failure screen (M17.6, decision 4). Upstream's spinner
 /// doesn't draw over it, since the player reads as neither playing nor
 /// buffering once it fails. Select retries on ExoPlayer: upstream's play and
-/// pause toggle reaches `TvExoPlayer.play`, which reopens the media.
+/// pause toggle reaches `TvExoPlayer.play`, which reopens the media. On a
+/// touch screen (`M20.6`) 重试 and 降低画质 are taps on the screen itself.
 class _FailureScreen extends StatelessWidget {
-  const _FailureScreen({required this.text, this.lower});
+  const _FailureScreen({
+    required this.text,
+    required this.retry,
+    this.lower,
+  });
 
   final String text;
 
-  /// The quality 降低画质 would play, if any.
-  final String? lower;
+  /// `TvExoPlayer.play`, which retries after a failure.
+  final VoidCallback retry;
+
+  /// 降低画质: the quality it would play and how, if any.
+  final ({String label, VoidCallback run})? lower;
 
   @override
   Widget build(BuildContext context) {
+    // The remote's keys on the TV; taps on a phone or tablet.
+    final bool remote = TvPlatform.isTv;
+    final lower = this.lower;
     return ColoredBox(
       color: Colors.black,
       child: Center(
@@ -213,12 +227,74 @@ class _FailureScreen extends StatelessWidget {
                 style: const TextStyle(color: Colors.white, fontSize: 18),
               ),
               const SizedBox(height: 12),
-              Text(
-                lower == null ? '按确认键重试' : '按确认键重试　·　按下键降低画质（$lower）',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70, fontSize: 14),
-              ),
+              if (remote)
+                Text(
+                  lower == null
+                      ? '按确认键重试'
+                      : '按确认键重试　·　按下键降低画质（${lower.label}）',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 14),
+                )
+              else
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    _Tap(label: '重试', onTap: retry),
+                    if (lower != null)
+                      _Tap(label: '降低画质（${lower.label}）', onTap: lower.run),
+                  ],
+                ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A tap on the failure screen. Upstream's player puts its own tap and
+/// double-tap recognizers around this view, which a `GestureDetector` here
+/// would compete with, so this reads the pointer itself: a press that ends
+/// near where it began, as a tap does.
+class _Tap extends StatefulWidget {
+  const _Tap({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_Tap> createState() => _TapState();
+}
+
+class _TapState extends State<_Tap> {
+  Offset? _down;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) => setState(() => _down = e.position),
+      onPointerCancel: (_) => setState(() => _down = null),
+      onPointerUp: (e) {
+        final down = _down;
+        setState(() => _down = null);
+        if (down != null && (e.position - down).distance < kTouchSlop) {
+          widget.onTap();
+        }
+      },
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: _down == null ? Colors.white12 : Colors.white24,
+          border: Border.all(color: Colors.white54),
+          borderRadius: const BorderRadius.all(Radius.circular(20)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text(
+            widget.label,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
           ),
         ),
       ),

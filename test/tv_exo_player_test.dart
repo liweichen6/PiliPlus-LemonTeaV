@@ -1814,6 +1814,80 @@ void main() {
     });
   });
 
+  group('phone words and the failure screen on touch (M20.6)', () {
+    test('the hung media service names the device', () {
+      expect(
+        TvExoPlayer.mediaServiceHungText,
+        '本机的媒体服务没有响应，重启本机后才能播放视频',
+      );
+      TvPlatform.setTvModeForTesting(true);
+      addTearDown(() => TvPlatform.setTvModeForTesting(false));
+      expect(
+        TvExoPlayer.mediaServiceHungText,
+        '电视的媒体服务没有响应，重启电视后才能播放视频',
+      );
+    });
+
+    testWidgets('off the TV, 重试 and 降低画质 are taps on the failure screen; '
+        'on the TV it names the keys', (tester) async {
+      final bridge = _Bridge(failOpen: true);
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      var lowered = 0;
+      final hooks = TvExoHudHooks(
+        lowerQuality: () => (label: '1080P 高清', run: () => lowered++),
+        refetch: () => null,
+      );
+      TvExoPlayer.addHooks(hooks);
+      addTearDown(() => TvExoPlayer.removeHooks(hooks));
+      await player.open(const Media(_videoUrl));
+      expect(player.failed.value, isNotNull);
+      tester.view
+        ..physicalSize = const Size(1280, 720)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Widget view() => Directionality(
+        textDirection: TextDirection.ltr,
+        child: TvExoView(
+          player: player,
+          videoFit: VideoFitType.contain,
+          alignment: Alignment.center,
+        ),
+      );
+      await tester.pumpWidget(view());
+      expect(find.text('重试'), findsOneWidget);
+      expect(find.text('降低画质（1080P 高清）'), findsOneWidget);
+      expect(find.textContaining('按确认键'), findsNothing);
+
+      await tester.tap(find.text('降低画质（1080P 高清）'));
+      expect(lowered, 1);
+      // A swipe that starts on a button isn't a tap.
+      final opens = bridge.opens.length;
+      await tester.drag(find.text('重试'), const Offset(0, 60));
+      await tester.pump();
+      expect(bridge.opens, hasLength(opens));
+      // 重试 is the player's play, which reopens after a failure.
+      bridge.failOpen = false;
+      await tester.tap(find.text('重试'));
+      await tester.pump();
+      expect(bridge.opens, hasLength(opens + 1));
+      expect(player.failed.value, isNull);
+      expect(find.text('重试'), findsNothing);
+
+      // The TV's remote.
+      TvPlatform.setTvModeForTesting(true);
+      addTearDown(() => TvPlatform.setTvModeForTesting(false));
+      bridge.failOpen = true;
+      await player.open(const Media(_videoUrl));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(view());
+      expect(find.text('按确认键重试　·　按下键降低画质（1080P 高清）'), findsOneWidget);
+      expect(find.text('重试'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  });
+
   group('non-wide video on the TV\'s 图像比例 自动 (M19.1)', () {
     const screen = Rect.fromLTWH(0, 0, 1920, 1080);
     // A 9:16 video contained in a 1920 × 1080 box.

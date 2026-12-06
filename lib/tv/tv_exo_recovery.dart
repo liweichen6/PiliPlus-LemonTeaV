@@ -115,6 +115,19 @@ class TvExoRecovery {
     }
   }
 
+  /// The CDN host of the video being played, as the play-URL API gave it,
+  /// for 播放信息 (the thread ripper's proxy hides it); `null` in a live
+  /// room or before the page has a stream.
+  String? originHost() {
+    if (!_isVideo) return null;
+    try {
+      final String? url = video()?.firstVideo.baseUrl;
+      return url == null ? null : Uri.tryParse(url)?.host;
+    } catch (_) {
+      return null; // `firstVideo` isn't set yet.
+    }
+  }
+
   // ---- 降低画质 on the failure screen (M17.10, item 6) ----
 
   /// The page's play URL, or `null` until the first one arrives: its

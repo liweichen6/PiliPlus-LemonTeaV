@@ -349,7 +349,8 @@ abstract final class TvExoSettings {
   static String normalizationHelp(String value) => switch (value) {
     off => '不调整音量',
     TvExoNormalization.standard => '按 B 站测得的响度，把整段视频调到 -14 LUFS，带限幅',
-    TvExoNormalization.highDynamic => '调到 -24 LUFS：整体更安静，需调高电视音量；很少触发限幅，保留更多动态',
+    TvExoNormalization.highDynamic =>
+      '调到 -24 LUFS：整体更安静，需调高${TvPlatform.deviceWord}音量；很少触发限幅，保留更多动态',
     compress => '随播放持续调整，小声处放大、大声处压低；不需要响度数据',
     customRow => 'loudnorm 的 I、TP，或 dynaudnorm 的 f、g、r、p、m',
     _ => '',
@@ -387,7 +388,8 @@ abstract final class TvExoSettings {
     };
     final passthrough = value == off
         ? ''
-        : '\n杜比全景声和 E-AC-3 直通到电视的音频输出，不做均衡；直播不做均衡';
+        : '\n杜比全景声和 E-AC-3 直通到${TvPlatform.deviceWord}的音频输出，不做均衡；'
+              '直播不做均衡';
     return '当前:「$title」$help$passthrough';
   }
 

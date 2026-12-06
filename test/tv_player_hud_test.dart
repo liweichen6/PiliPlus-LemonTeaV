@@ -52,6 +52,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
+import 'package:PiliPlus/tv/tv_exo_touch.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/tv/tv_navigation.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
@@ -5323,6 +5324,28 @@ play_url.PlayUrlModel _exoData() {
   return data;
 }
 
+/// Upstream's bottom sheet as `HeaderMixin.showBottomSheet` opens it: a
+/// route on `Get.key` that builds [builder].
+TvExoSheet _touchSheet() => (builder) {
+  Get.key.currentState!.push(
+    PageRouteBuilder<void>(
+      opaque: false,
+      pageBuilder: (_, _, _) => Align(
+        alignment: Alignment.bottomCenter,
+        child: SizedBox(height: 600, child: StatefulBuilder(builder: builder)),
+      ),
+    ),
+  );
+  return null;
+};
+
+/// Whether a touch row's title [text] is greyed.
+bool _touchGrey(WidgetTester tester, String text) {
+  final Text t = tester.widget<Text>(find.text(text));
+  final BuildContext context = tester.element(find.text(text));
+  return t.style?.color == ColorScheme.of(context).outline;
+}
+
 /// Whether the option list's row at [index] is built and wholly inside the
 /// list's viewport.
 bool _rowInView(WidgetTester tester, int index) {
@@ -5712,6 +5735,142 @@ void _exoTests() {
     expect(_rowTexts(tester, 5), ['丢帧', '3']);
     Navigator.of(tester.element(_optionList)).pop();
     await tester.pumpAndSettle();
+    await exo.dispose();
+  });
+
+  // ---- Upstream's touch panels on a phone (M20.6) ----
+
+  testWidgets('touch 选择画质 under ExoPlayer greys a quality with its reason, '
+      'and a tap on it asks before 仍要尝试 over the sheet (M20.6)', (
+    tester,
+  ) async {
+    _mockExoBridge();
+    final _ActionScene scene = _ActionScene();
+    scene.vdc
+      ..data = _exoData()
+      ..currentVideoQa.value = VideoQuality.high108060;
+    scene.pl.tempPlayerConf = true;
+    await scene.pump(tester);
+    TvPlatform.setTvModeForTesting(false);
+    final TvExoSheet sheet = _touchSheet();
+    // On mpv, upstream's own sheet opens.
+    expect(TvExoTouch.videoQa(scene.vdc, sheet), isFalse);
+    expect(TvExoTouch.decodeFormats(scene.vdc, sheet), isFalse);
+    expect(find.text('选择画质'), findsNothing);
+
+    final TvExoPlayer exo = await _exoOn(scene);
+    expect(TvExoTouch.videoQa(scene.vdc, sheet), isTrue);
+    await tester.pumpAndSettle();
+    const String eightK = '8K 超高清（解码器最高 4096×2304）';
+    expect(find.text('选择画质'), findsOneWidget);
+    expect(_touchGrey(tester, eightK), isTrue);
+    expect(
+      find.text('7680×4320@60 · HEVC Main 10 6.1 · c2.mtk.hevc 最高 4096×2304'),
+      findsOneWidget,
+    );
+    expect(_touchGrey(tester, '4K 超高清（仅 AVC）'), isFalse);
+    expect(_touchGrey(tester, '1080P 高清'), isFalse);
+    // The playing one has upstream's tick instead of its format.
+    expect(find.byIcon(Icons.done), findsOneWidget);
+    expect(find.text('q116'), findsNothing);
+    expect(find.text('q80'), findsOneWidget);
+
+    // A tap on the greyed row asks; 取消 leaves the sheet open.
+    await tester.tap(find.text(eightK));
+    await tester.pumpAndSettle();
+    expect(find.text('仍要尝试？解码器最高 4096×2304'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('仍要尝试？解码器最高 4096×2304'), findsNothing);
+    expect(find.text('选择画质'), findsOneWidget);
+    expect(scene.vdc.updatePlayerCount, 0);
+    // 仍要尝试一次 closes both and tries once.
+    await tester.tap(find.text(eightK));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('仍要尝试一次'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择画质'), findsNothing);
+    expect(TvExoPlayer.tryAnywayNext, isTrue);
+    expect(scene.vdc.currentVideoQa.value, VideoQuality.super8k);
+    expect(scene.vdc.updatePlayerCount, 1);
+    TvExoPlayer.tryAnywayNext = false;
+    await tester.pump(const Duration(seconds: 3));
+
+    // 4K plays as AVC: a tap picks it.
+    scene.vdc.currentVideoQa.value = VideoQuality.high108060;
+    expect(TvExoTouch.videoQa(scene.vdc, sheet), isTrue);
+    await tester.pumpAndSettle();
+    expect(_touchGrey(tester, eightK), isTrue, reason: 'still greyed');
+    await tester.tap(find.text('4K 超高清（仅 AVC）'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择画质'), findsNothing);
+    expect(scene.vdc.currentVideoQa.value, VideoQuality.super4K);
+    expect(scene.vdc.updatePlayerCount, 2);
+    await tester.pump(const Duration(seconds: 3));
+    await exo.dispose();
+  });
+
+  testWidgets('touch 选择解码格式 under ExoPlayer greys a codec past its '
+      'decoder with why, and the touch 播放信息 shows Media3\'s facts '
+      '(M20.6)', (tester) async {
+    _mockExoBridge();
+    final _ActionScene scene = _ActionScene();
+    final play_url.PlayUrlModel data = _exoData();
+    scene.vdc
+      ..data = data
+      ..currentVideoQa.value = VideoQuality.super4K
+      ..firstVideo = data.dash!.video!.firstWhere(
+        (v) => v.id == 120 && v.codecs!.startsWith('avc'),
+      );
+    await scene.pump(tester);
+    TvPlatform.setTvModeForTesting(false);
+    final TvExoSheet sheet = _touchSheet();
+    final TvExoPlayer exo = await _exoOn(scene);
+    expect(TvExoTouch.decodeFormats(scene.vdc, sheet), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('选择解码格式'), findsOneWidget);
+    expect(_touchGrey(tester, 'HEVC Main 5.2'), isTrue);
+    expect(
+      find.text('3840×2160@60 · HEVC Main 5.2 · c2.mtk.hevc 最高 5.1'),
+      findsOneWidget,
+    );
+    expect(_touchGrey(tester, 'AVC High 5.1'), isFalse);
+    expect(find.text('3840×2160@60 · c2.mtk.avc'), findsOneWidget);
+    expect(find.byIcon(Icons.done), findsOneWidget);
+    // The playing codec: nothing to do, the sheet stays.
+    await tester.tap(find.text('AVC High 5.1'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择解码格式'), findsOneWidget);
+    await tester.tap(find.text('HEVC Main 5.2'));
+    await tester.pumpAndSettle();
+    expect(find.text('仍要尝试？HEVC 5.2 超出解码器 5.1'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('选择解码格式'))).pop();
+    await tester.pumpAndSettle();
+    expect(scene.vdc.updatePlayerCount, 0);
+
+    // 播放信息: mpv's dialog stays upstream's.
+    final BuildContext context = tester.element(find.byType(TvPlayerHud));
+    expect(TvExoTouch.playerInfo(context, scene.pl.fakePlayer), isFalse);
+    exo.facts
+      ..setVideo({
+        'mime': 'video/avc',
+        'codecs': 'avc1.640033',
+        'decoder': 'c2.mtk.avc.decoder',
+        'width': 3840,
+        'height': 2160,
+      })
+      ..setAudio({'mime': 'audio/eac3', 'codecs': 'ec-3'});
+    expect(TvExoTouch.playerInfo(context, exo), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('播放信息 · ExoPlayer'), findsOneWidget);
+    expect(find.text('c2.mtk.avc.decoder'), findsOneWidget);
+    expect(find.text('3840×2160'), findsOneWidget);
+    expect(find.text('直通本机音频输出（不解码）'), findsOneWidget);
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('播放信息 · ExoPlayer'), findsNothing);
     await exo.dispose();
   });
 

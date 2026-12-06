@@ -98,6 +98,11 @@ abstract final class TvPlatform {
   /// forced via `--dart-define=PILI_FORCE_TV=true`.
   static bool get isTv => _isTv || _forceTvFromEnv;
 
+  /// The device in ExoPlayer's words: 电视 on the TV, 本机 on a phone or
+  /// tablet, where the same texts show since `M20.4` (`M20.6`, the
+  /// architecture review's `S22`).
+  static String get deviceWord => isTv ? '电视' : '本机';
+
   /// Returns `true` when the device reports a physical touchscreen.
   static bool get hasTouchscreen => _hasTouchscreen;
 

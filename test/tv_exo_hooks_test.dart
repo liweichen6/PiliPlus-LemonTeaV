@@ -904,6 +904,10 @@ void main() {
           // 适配电视的图像比例「自动」.
           'if (TvPlatform.isTv)',
         ],
+        'lib/tv/tv_exo_view.dart': [
+          // The failure screen: the remote's keys, or taps (M20.6).
+          'final bool remote = TvPlatform.isTv;',
+        ],
       };
       final found = <String, List<String>>{};
       for (final f in Directory('lib/tv').listSync()) {
@@ -1809,7 +1813,15 @@ void main() {
             TvExoHudText.audioPlays('ec-3', null),
             '直通电视音频输出，不解码，不做音量均衡',
           );
+          expect(TvExoHudText.audioPlays('fLaC', null), '电视解码，做音量均衡');
           expect(TvExoHudText.audioPlays('mp4a.40.2', 'no'), '此设备无法播放');
+          // A phone's words (M20.6).
+          TvPlatform.setTvModeForTesting(false);
+          expect(
+            TvExoHudText.audioPlays('ec-3', null),
+            '直通本机音频输出，不解码，不做音量均衡',
+          );
+          expect(TvExoHudText.audioPlays('fLaC', null), '本机解码，做音量均衡');
         },
       );
 
@@ -1877,6 +1889,8 @@ void main() {
         );
         expect(const TvExoCapabilities().hdrText, '未报告 HDR');
         expect(const TvExoCapabilities().passthroughText, '无（全部在电视上解码）');
+        TvPlatform.setTvModeForTesting(false);
+        expect(const TvExoCapabilities().passthroughText, '无（全部在本机上解码）');
       });
 
       testWidgets('the 解码能力 page lists every row, focusable', (
