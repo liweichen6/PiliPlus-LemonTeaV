@@ -258,14 +258,16 @@ abstract final class TvExoSettings {
       TvExoChoice.setting ? 'ExoPlayer' : 'mpv';
 
   /// 播放器内核: ExoPlayer, the default (the user, 2026-12-05), or mpv. Each
-  /// player reads it once as it's made, so a change takes effect with the
-  /// next video or live room opened.
+  /// player reads it once as it's made, and the player is kept while any
+  /// video or live page is open, so a change takes effect with the next
+  /// one opened after they're all closed (`S4`).
   static SettingsModel get playerCoreEntry => NormalModel(
     title: TvExoChoice.title,
     leading: const Icon(Icons.play_circle_outline_rounded),
     getSubtitle: () =>
         '当前：$playerCoreTitle。ExoPlayer 按本机能力播放 HDR 真彩和杜比视界；'
-        'mpv 支持超分辨率、画面翻转和截图。下次打开视频或直播时生效',
+        'mpv 支持超分辨率、画面翻转和截图。关闭所有视频和直播页后，'
+        '下次打开时生效',
     onTap: _playerCoreDialog,
   );
 

@@ -889,6 +889,51 @@ void main() {
       expect(TvExoSettings.audioOutput, endsWith('跟随电视的音频输出'));
     });
 
+    test('ExoPlayer\'s files ask TvExoChoice, and TvPlatform.isTv only for '
+        'what is the TV\'s own (S3)', () {
+      // Each use left, by file. A new one here is a check that a phone
+      // under ExoPlayer would skip: put it on TvExoChoice instead, or add
+      // it here if it really is the TV's alone.
+      const allowed = {
+        'lib/tv/tv_exo_choice.dart': null, // The rule itself.
+        'lib/tv/tv_exo_settings.dart': [
+          // mpv's entries hide on the TV only; a phone can go back to mpv.
+          'if (!TvPlatform.isTv || !mpvOnly.contains(m.title)) m,',
+          // 音频输出设备's words.
+          "'跟随\${TvPlatform.isTv ? '电视' : '系统'}的音频输出'",
+          // 适配电视的图像比例「自动」.
+          'if (TvPlatform.isTv)',
+        ],
+      };
+      final found = <String, List<String>>{};
+      for (final f in Directory('lib/tv').listSync()) {
+        final name = f.path.split('/').last;
+        if (f is! File || !RegExp(r'^tv_exo_\w+\.dart$').hasMatch(name)) {
+          continue;
+        }
+        for (final line in f.readAsLinesSync()) {
+          if (line.contains('TvPlatform.isTv')) {
+            (found['lib/tv/$name'] ??= []).add(line.trim());
+          }
+        }
+      }
+      expect(found.keys, containsAll(allowed.keys));
+      for (final MapEntry(:key, :value) in found.entries) {
+        expect(allowed.containsKey(key), isTrue, reason: '$key: $value');
+        if (allowed[key] case final lines?) {
+          expect(value, lines, reason: key);
+        }
+      }
+      // The TV entry's guard is the one before 图像比例's switch.
+      expect(
+        File('lib/tv/tv_exo_settings.dart').readAsStringSync(),
+        contains(
+          '    if (TvPlatform.isTv)\n      SwitchModel(\n'
+          '        title: widenTitle,',
+        ),
+      );
+    });
+
     testWidgets('播放器内核\'s dialog stores the choice', (tester) async {
       late BuildContext context;
       await tester.pumpWidget(
@@ -903,6 +948,8 @@ void main() {
       );
       final entry = TvExoSettings.playerCoreEntry as NormalModel;
       expect(entry.getSubtitle!(), startsWith('当前：ExoPlayer。'));
+      // The player is kept while a video page is open (S4).
+      expect(entry.getSubtitle!(), endsWith('关闭所有视频和直播页后，下次打开时生效'));
       var changed = 0;
       entry.onTap!(context, () => changed++);
       await tester.pumpAndSettle();
