@@ -2,7 +2,10 @@ package com.example.piliplus
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -145,6 +148,16 @@ class TvExoPlayer private constructor(
     @Volatile
     private var tryAnyway = false
 
+    /**
+     * Phones and tablets (`M20.5`, the review's `S7`): a lost surface keeps
+     * the decoder on Media3's detached surface where the codec can (API 35
+     * and up), so the picture is back at once after Home or split screen.
+     * Off on the TV, where a lost surface releases the decoder (`M17.6`
+     * decision 3). Set by Dart with each `create`.
+     */
+    @Volatile
+    private var keepDecoder = false
+
     // Every live surface, newest last. Two exist for a moment on a route change.
     private val surfaces = ArrayList<Surface>()
     private var bound: Surface? = null
@@ -180,6 +193,7 @@ class TvExoPlayer private constructor(
         try {
             when (call.method) {
                 "create" -> {
+                    keepDecoder = call.argument<Boolean>("keepDecoder") ?: false
                     create()
                     result.success(null)
                 }
@@ -1455,10 +1469,11 @@ class TvExoPlayer private constructor(
     ) : MediaCodecVideoRenderer(builder) {
         override fun shouldUsePlaceholderSurface(codecInfo: MediaCodecInfo): Boolean = false
 
-        // A lost surface releases the decoder (`M17.6` decision 3). On API 35
-        // and up, Media3 would keep it running on a detached surface instead
-        // (`V27`, M19.8).
-        override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean = false
+        // On the TV a lost surface releases the decoder (`M17.6` decision 3).
+        // On API 35 and up, Media3 would keep it running on a detached surface
+        // instead (`V27`, M19.8), which phones and tablets take (`M20.5`).
+        override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean =
+            keepDecoder && super.shouldUseDetachedSurface(codecInfo)
 
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int {
             val support = super.supportsFormat(mediaCodecSelector, format)
@@ -1535,7 +1550,15 @@ class TvExoPlayer private constructor(
         return if (maker.isNullOrBlank() || maker == Build.UNKNOWN) Build.HARDWARE else maker
     }
 
-    /** The `SurfaceView` under Flutter's view, at the rect in pixels; null lets it go. */
+    /**
+     * The `SurfaceView` under Flutter's view, at the rect in pixels; null lets
+     * it go. `lw` and `lh`, when sent, are the hole's own size before a
+     * transform such as a pinch zoom (`M20.7`): the view keeps that layout
+     * size, so its surface isn't resized, and a scale and a translation put
+     * it at the rect. A view's transform moves a `SurfaceView`'s surface in
+     * step with the frame since Android 7, with no layout pass. A move alone
+     * is a translation too, so a route's slide doesn't lay out each frame.
+     */
     private fun layerRect(rect: Map<*, *>?) {
         main.removeCallbacks(hideLayer)
         lastRect = rect
@@ -1553,12 +1576,30 @@ class TvExoPlayer private constructor(
             layer = it
             content.addView(it, 0, FrameLayout.LayoutParams(1, 1))
         }
-        view.layoutParams = FrameLayout.LayoutParams(
-            (rect["w"] as Number).toInt(),
-            (rect["h"] as Number).toInt(),
-        ).apply {
-            leftMargin = (rect["l"] as Number).toInt()
-            topMargin = (rect["t"] as Number).toInt()
+        val left = (rect["l"] as Number).toInt()
+        val top = (rect["t"] as Number).toInt()
+        val width = (rect["w"] as Number).toInt()
+        val height = (rect["h"] as Number).toInt()
+        val layoutWidth = (rect["lw"] as? Number)?.toInt() ?: width
+        val layoutHeight = (rect["lh"] as? Number)?.toInt() ?: height
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || layoutWidth <= 0 || layoutHeight <= 0) {
+            view.layoutParams = FrameLayout.LayoutParams(width, height).apply {
+                leftMargin = left
+                topMargin = top
+            }
+        } else {
+            val params = view.layoutParams as? FrameLayout.LayoutParams
+            if (params == null || params.width != layoutWidth || params.height != layoutHeight ||
+                params.leftMargin != 0 || params.topMargin != 0
+            ) {
+                view.layoutParams = FrameLayout.LayoutParams(layoutWidth, layoutHeight)
+            }
+            view.pivotX = 0f
+            view.pivotY = 0f
+            view.translationX = left.toFloat()
+            view.translationY = top.toFloat()
+            view.scaleX = width.toFloat() / layoutWidth
+            view.scaleY = height.toFloat() / layoutHeight
         }
         view.visibility = View.VISIBLE
     }
@@ -1586,7 +1627,33 @@ class TvExoPlayer private constructor(
         val flutter = findFlutterSurface(content) ?: return false
         flutter.holder.setFormat(if (on) PixelFormat.TRANSPARENT else PixelFormat.OPAQUE)
         flutter.setZOrderOnTop(on)
+        behindHole(content, on)
         return true
+    }
+
+    /** The content view's own background, kept while [behindHole] is black. */
+    private var contentBackground: Drawable? = null
+    private var blackBehind = false
+
+    /**
+     * Black behind Flutter's see-through surface while a player view is
+     * mounted (`M20.8`). Where the hole is but the layer isn't yet, as when
+     * a pinch zoom or a route's slide moves the hole a frame ahead of the
+     * layer, the window shows through: the theme's background, white on a
+     * phone in light mode (the user, 2026-12-06). Black there reads as the
+     * video's own edge. Flutter's UI covers everything outside the hole, so
+     * nothing else changes.
+     */
+    private fun behindHole(content: ViewGroup, on: Boolean) {
+        if (on == blackBehind) return
+        if (on) {
+            contentBackground = content.background
+            content.background = ColorDrawable(Color.BLACK)
+        } else {
+            content.background = contentBackground
+            contentBackground = null
+        }
+        blackBehind = on
     }
 
     private fun findFlutterSurface(view: View): FlutterSurfaceView? {
@@ -1621,6 +1688,9 @@ class TvExoPlayer private constructor(
         bound = null
         surfaces.clear()
         opaquePending = false
+        // The new activity's content view has its own background.
+        blackBehind = false
+        contentBackground = null
         activity = newActivity
         main.post {
             if (activity !== newActivity) return@post

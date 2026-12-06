@@ -1870,6 +1870,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   int _screenshotState = 0;
   Future<void> takeScreenshot() async {
+    // TV: no screenshot of ExoPlayer's video layer (M20.7).
+    if (TvExoPlayer.refuseScreenshot(videoPlayerController)) return;
     if (_screenshotState > 0) return;
     _screenshotState = 1;
     SmartDialog.showToast('截图中');

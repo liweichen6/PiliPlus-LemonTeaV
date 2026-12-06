@@ -296,11 +296,11 @@ The user asked for the plan to be adjusted on the reviewer's call. M20's tasks w
 | S2 | Moved to M21 (`M21.3`): nothing needs it before the TV can play mpv, and the TV's migration costs the same then. This replaces §5.1's first proposal |
 | S3, S4 | `M20.4` |
 | S5 | Not planned: done if `M20.5` or `M20.7` finds the layer code hard to change in place |
-| S6 | Already `M20.7`'s way (decision 5); the dirty check is part of its build |
-| S7, S23 | `M20.5` |
-| S22 | `M20.6` (仍要尝试 and 播放信息 on touch, the texts) and `M20.7` (画面比例) |
-| S8, S24 | `M20.7` (S24 optional) |
-| S9, S10, S19 | `M20.8` |
+| S6 | Already `M20.7`'s way (decision 5); the dirty check is part of its build. Built in `M20.7` (PR #80): the rect goes after each drawn frame, only when it changed |
+| S7, S23 | `M20.5`. Built (PR #80): the cover until the first frame, and the layer let go under an opaque page; the seek on rebind left for the device pass |
+| S22 | `M20.6` (仍要尝试 and 播放信息 on touch, the texts) and `M20.7` (画面比例). Built in both (PR #80) |
+| S8, S24 | `M20.7` (S24 optional). S8 built (PR #80); S24 not taken |
+| S9, S10, S19 | `M20.8`. S9 and S10 built (PR #80): CI analyzes all 26 changed upstream files and `tool/tv_upstream_hooks.sh` fails one left off; the docs say what phones do. S19 waits for the device pass |
 | S11, S12, S13, and the device profile of §7 | M21: in its notes, `M21.1` (sized), `M21.2` (decided), `M21.3` and `M21.4`. M21 is now about 6.5–11 days |
 | S14, S15 | M18: `M18.1` and `M18.5` |
 | S16, S25 | M22: `M22.1` and `M22.3` |

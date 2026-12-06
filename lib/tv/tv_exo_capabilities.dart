@@ -5,6 +5,7 @@
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
+import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -207,7 +208,9 @@ class TvExoCapabilities {
       for (final MapEntry(:key, :value) in passthrough.entries)
         if (value) passthroughNames[key] ?? key,
     ];
-    return yes.isEmpty ? '无（全部在电视上解码）' : yes.join(' · ');
+    return yes.isEmpty
+        ? '无（全部在${TvPlatform.deviceWord}上解码）'
+        : yes.join(' · ');
   }
 
   static String audioName(String mime) => switch (mime) {

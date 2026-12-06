@@ -1575,6 +1575,555 @@ void main() {
     });
   });
 
+  group('the stale frame and covered pages (M20.5)', () {
+    test(
+      'an open of other content covers the layer until its first frame; '
+      'a quality change or a fresh link for the same video doesn\'t',
+      () async {
+        final bridge = _Bridge();
+        Object? cid = 1;
+        var live = false;
+        final player = await TvExoPlayer.create(
+          isLive: () => live,
+          content: () => cid,
+        );
+        expect(player.covered.value, isTrue);
+        await player.open(const Media(_videoUrl));
+        expect(player.covered.value, isTrue);
+        await bridge.send('firstFrame', {'ms': 500});
+        expect(player.covered.value, isFalse);
+        // Another quality of the same video, then a fresh link: the layer's
+        // frame is this video's, at this place.
+        await player.open(const Media('https://cdn/v-720.m4s?e=2'));
+        expect(player.covered.value, isFalse);
+        await player.open(const Media('https://cdn/v-720.m4s?e=3'));
+        expect(player.covered.value, isFalse);
+        // Back to an earlier page, which opens its own video.
+        cid = 2;
+        await player.open(const Media('https://cdn/other.m4s?e=1'));
+        expect(player.covered.value, isTrue);
+        // The earlier open's first frame, late, doesn't uncover it.
+        await bridge.send('firstFrame', {
+          'ms': 900,
+        }, gen: bridge.opens[2]['gen']);
+        expect(player.covered.value, isTrue);
+        await bridge.send('firstFrame', {'ms': 700});
+        expect(player.covered.value, isFalse);
+        // A live room, then the video page again.
+        live = true;
+        await player.open(const Media('https://live/room.m3u8?k=1'));
+        expect(player.covered.value, isTrue);
+        await bridge.send('firstFrame', {'ms': 600});
+        // Its own reconnect keeps the picture.
+        await player.open(const Media('https://live/room.m3u8?k=2'));
+        expect(player.covered.value, isFalse);
+        live = false;
+        await player.open(const Media('https://cdn/other.m4s?e=2'));
+        expect(player.covered.value, isTrue);
+        await player.dispose();
+      },
+    );
+
+    test('听视频\'s end covers the layer until the picture is back, and only '
+        'its end', () async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(
+        isLive: () => false,
+        content: () => 1,
+      );
+      await player.open(const Media(_videoUrl));
+      await bridge.send('firstFrame', {'ms': 500});
+      // Video already on: Media3 draws no new first frame, so no cover.
+      player.setProperty('file-local-options/vid', 'auto');
+      expect(player.covered.value, isFalse);
+      player.setProperty('file-local-options/vid', 'no');
+      expect(player.covered.value, isFalse);
+      player.setProperty('file-local-options/vid', 'auto');
+      expect(player.covered.value, isTrue);
+      await bridge.send('firstFrame', {'ms': 60000});
+      expect(player.covered.value, isFalse);
+      // A reopen turns the track back on too (the bridge's open does).
+      player.setProperty('file-local-options/vid', 'no');
+      await player.open(const Media(_videoUrl));
+      expect(player.covered.value, isTrue);
+      await player.dispose();
+    });
+
+    test(
+      'the decoder outlives a lost surface on a phone, not on the TV',
+      () async {
+        addTearDown(() => TvExoChoice.androidForTesting = null);
+        final bridge = _Bridge();
+        final off = await TvExoPlayer.create(isLive: () => false);
+        expect(bridge.argsOf('create'), {'keepDecoder': false});
+        await off.dispose();
+        TvExoChoice.androidForTesting = true;
+        final phone = await TvExoPlayer.create(isLive: () => false);
+        expect(bridge.argsOf('create'), {'keepDecoder': true});
+        await phone.dispose();
+        TvPlatform.setTvModeForTesting(true);
+        final tv = await TvExoPlayer.create(isLive: () => false);
+        expect(bridge.argsOf('create'), {'keepDecoder': false});
+        await tv.dispose();
+      },
+    );
+
+    /// The hole under the view: cut (`BlendMode.clear`) to show the layer,
+    /// or left unpainted, in the view's black.
+    Object cut(bool cut) => cut
+        ? (paints..something(
+            (method, arguments) =>
+                method == #drawRect &&
+                (arguments[1] as Paint).blendMode == BlendMode.clear,
+          ))
+        : paintsNothing;
+
+    RenderObject hole(WidgetTester tester) => tester.renderObject(
+      find.descendant(
+        of: find.byType(TvExoView),
+        matching: find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_HoleBox',
+        ),
+      ),
+    );
+
+    testWidgets('the view leaves the hole in its black while covered, and '
+        'still places the layer', (tester) async {
+      final rects = <Object?>[];
+      final bridge = _Bridge()
+        ..hold = (call) async {
+          if (call.method == 'layerRect') rects.add(call.arguments);
+        };
+      final player = await TvExoPlayer.create(
+        isLive: () => false,
+        content: () => 1,
+      );
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 1600,
+              height: 900,
+              child: TvExoView(
+                player: player,
+                videoFit: VideoFitType.contain,
+                alignment: Alignment.center,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(rects.last, {'l': 0, 't': 0, 'w': 1600, 'h': 900});
+      expect(hole(tester), cut(false));
+      await player.open(const Media(_videoUrl));
+      await bridge.send('firstFrame', {'ms': 500});
+      await tester.pump();
+      expect(hole(tester), cut(true));
+      await player.open(const Media('https://cdn/next.m4s?e=1'));
+      await tester.pump();
+      expect(hole(tester), cut(true), reason: 'the same video, another link');
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+
+    testWidgets('a page over the player lets the layer go and turns '
+        'Flutter\'s surface opaque; a dialog doesn\'t; Back brings both back '
+        '(S23)', (tester) async {
+      final calls = <String>[];
+      _Bridge().hold = (call) async {
+        if (call.method == 'layerRect' || call.method == 'setTransparent') {
+          calls.add('${call.method} ${call.arguments}');
+        }
+      };
+      final player = await TvExoPlayer.create(isLive: () => false);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final navigator = GlobalKey<NavigatorState>();
+      Route<void> page(Widget child) => PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => child,
+        transitionDuration: const Duration(milliseconds: 300),
+        reverseTransitionDuration: const Duration(milliseconds: 300),
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Navigator(
+            key: navigator,
+            onGenerateRoute: (_) => page(
+              TvExoView(
+                player: player,
+                videoFit: VideoFitType.contain,
+                alignment: Alignment.center,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      const screen = 'layerRect {l: 0, t: 0, w: 1920, h: 1080}';
+      expect(calls, ['setTransparent true', screen]);
+      calls.clear();
+
+      // A dialog leaves the player on stage.
+      unawaited(
+        navigator.currentState!.push(
+          RawDialogRoute<void>(
+            pageBuilder: (_, _, _) => const SizedBox(width: 100, height: 100),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+
+      // A page: on stage while it slides in, off stage once it's there.
+      unawaited(
+        navigator.currentState!.push(
+          page(const ColoredBox(color: Color(0xFF123456))),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(calls, isEmpty);
+      await tester.pumpAndSettle();
+      expect(calls, ['layerRect null', 'setTransparent false']);
+      calls.clear();
+      // The 500 ms tick sends nothing while off stage.
+      await tester.pump(const Duration(seconds: 1));
+      expect(calls, isEmpty);
+
+      // Back: on stage as the page starts to leave.
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump();
+      expect(calls, ['setTransparent true', screen]);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      await player.dispose();
+    });
+  });
+
+  group('phone words and the failure screen on touch (M20.6)', () {
+    test('the hung media service names the device', () {
+      expect(
+        TvExoPlayer.mediaServiceHungText,
+        '本机的媒体服务没有响应，重启本机后才能播放视频',
+      );
+      TvPlatform.setTvModeForTesting(true);
+      addTearDown(() => TvPlatform.setTvModeForTesting(false));
+      expect(
+        TvExoPlayer.mediaServiceHungText,
+        '电视的媒体服务没有响应，重启电视后才能播放视频',
+      );
+    });
+
+    testWidgets('off the TV, 重试 and 降低画质 are taps on the failure screen; '
+        'on the TV it names the keys', (tester) async {
+      final bridge = _Bridge(failOpen: true);
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      var lowered = 0;
+      final hooks = TvExoHudHooks(
+        lowerQuality: () => (label: '1080P 高清', run: () => lowered++),
+        refetch: () => null,
+      );
+      TvExoPlayer.addHooks(hooks);
+      addTearDown(() => TvExoPlayer.removeHooks(hooks));
+      await player.open(const Media(_videoUrl));
+      expect(player.failed.value, isNotNull);
+      tester.view
+        ..physicalSize = const Size(1280, 720)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Widget view() => Directionality(
+        textDirection: TextDirection.ltr,
+        child: TvExoView(
+          player: player,
+          videoFit: VideoFitType.contain,
+          alignment: Alignment.center,
+        ),
+      );
+      await tester.pumpWidget(view());
+      expect(find.text('重试'), findsOneWidget);
+      expect(find.text('降低画质（1080P 高清）'), findsOneWidget);
+      expect(find.textContaining('按确认键'), findsNothing);
+
+      await tester.tap(find.text('降低画质（1080P 高清）'));
+      expect(lowered, 1);
+      // A swipe that starts on a button isn't a tap.
+      final opens = bridge.opens.length;
+      await tester.drag(find.text('重试'), const Offset(0, 60));
+      await tester.pump();
+      expect(bridge.opens, hasLength(opens));
+      // 重试 is the player's play, which reopens after a failure.
+      bridge.failOpen = false;
+      await tester.tap(find.text('重试'));
+      await tester.pump();
+      expect(bridge.opens, hasLength(opens + 1));
+      expect(player.failed.value, isNull);
+      expect(find.text('重试'), findsNothing);
+
+      // The TV's remote.
+      TvPlatform.setTvModeForTesting(true);
+      addTearDown(() => TvPlatform.setTvModeForTesting(false));
+      bridge.failOpen = true;
+      await player.open(const Media(_videoUrl));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(view());
+      expect(find.text('按确认键重试　·　按下键降低画质（1080P 高清）'), findsOneWidget);
+      expect(find.text('重试'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  });
+
+  group('pinch zoom and what ExoPlayer doesn\'t do on a phone (M20.7)', () {
+    List<Object?> layerRects() {
+      final rects = <Object?>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, (call) async {
+            if (call.method == 'layerRect') rects.add(call.arguments);
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(_channel, null),
+      );
+      return rects;
+    }
+
+    testWidgets('a zoom above the hole\'s repaint boundary moves the layer '
+        'on the next frame, scaled from its own size (S8)', (tester) async {
+      final rects = layerRects();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // As upstream's MouseInteractiveViewer: a Transform the pinch
+      // changes, over a RepaintBoundary around the video.
+      final zoom = ValueNotifier<Matrix4>(Matrix4.identity());
+      addTearDown(zoom.dispose);
+      var holePaints = 0;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 960,
+              height: 540,
+              child: ValueListenableBuilder<Matrix4>(
+                valueListenable: zoom,
+                builder: (_, m, child) => Transform(transform: m, child: child),
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _CountPaints(() => holePaints++),
+                    child: TvExoView(
+                      player: player,
+                      videoFit: VideoFitType.contain,
+                      alignment: Alignment.center,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(rects.last, {'l': 0, 't': 0, 'w': 960, 'h': 540});
+      final paints = holePaints;
+      final sent = rects.length;
+
+      // 2× about the box's middle, as a pinch there does.
+      zoom.value = Matrix4.identity()
+        ..translateByDouble(-480, -270, 0, 1)
+        ..scaleByDouble(2, 2, 1, 1);
+      await tester.pump();
+      expect(holePaints, paints, reason: 'the zoom repaints nothing below');
+      expect(rects.length, sent + 1);
+      expect(rects.last, {
+        'l': -480,
+        't': -270,
+        'w': 1920,
+        'h': 1080,
+        'lw': 960,
+        'lh': 540,
+      });
+      // Each frame of the pinch, once.
+      zoom.value = Matrix4.identity()
+        ..translateByDouble(-240, -135, 0, 1)
+        ..scaleByDouble(1.5, 1.5, 1, 1);
+      await tester.pump();
+      expect(rects.length, sent + 2);
+      expect(rects.last, {
+        'l': -240,
+        't': -135,
+        'w': 1440,
+        'h': 810,
+        'lw': 960,
+        'lh': 540,
+      });
+      // Frames that move nothing send nothing.
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(seconds: 1));
+      expect(rects.length, sent + 2);
+      // 还原屏幕: back to the box, with no layout size of its own.
+      zoom.value = Matrix4.identity();
+      await tester.pump();
+      expect(rects.last, {'l': 0, 't': 0, 'w': 960, 'h': 540});
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('the inline player in portrait on a phone places the layer '
+        'in physical pixels (S8)', (tester) async {
+      final rects = layerRects();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      // `<phone>`: 1440×3200 at 3.5.
+      tester.view
+        ..physicalSize = const Size(1440, 3200)
+        ..devicePixelRatio = 3.5;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Padding(
+            // Under the status bar.
+            padding: const EdgeInsets.only(top: 40),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: TvExoView(
+                  player: player,
+                  videoFit: VideoFitType.contain,
+                  alignment: Alignment.center,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(rects.last, {'l': 0, 't': 140, 'w': 1440, 'h': 810});
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    test('画面比例\'s touch menus offer ExoPlayer\'s fits, and name a stored '
+        'one it can\'t show as 自动 (S22)', () async {
+      _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      expect(TvExoView.fitsFor(player), TvExoView.supportedFits);
+      expect(TvExoView.fitsFor(null), VideoFitType.values);
+      expect(
+        TvExoView.fitShown(player, VideoFitType.cover),
+        VideoFitType.contain,
+      );
+      expect(
+        TvExoView.fitShown(player, VideoFitType.ratio_4x3),
+        VideoFitType.ratio_4x3,
+      );
+      expect(
+        TvExoView.fitShown(null, VideoFitType.cover),
+        VideoFitType.cover,
+      );
+    });
+
+    test('the 截图 button\'s tap says ExoPlayer can\'t take one, at once',
+        () async {
+      final toasts = <String>[];
+      TvExoPlayer.screenshotToast = toasts.add;
+      addTearDown(() => TvExoPlayer.screenshotToast = (_) {});
+      _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(player.dispose);
+      expect(TvExoPlayer.refuseScreenshot(player), isTrue);
+      expect(toasts, ['ExoPlayer 的画面无法截图，长按截图按钮可动态截图']);
+      expect(TvExoPlayer.refuseScreenshot(null), isFalse);
+      expect(toasts, hasLength(1));
+    });
+
+    test('the hooks in upstream\'s files', () {
+      String read(String path) => File(path).readAsStringSync();
+      expect(
+        read('lib/plugin/pl_player/controller.dart'),
+        contains(
+          '  Future<void> takeScreenshot() async {\n'
+          '    // TV: no screenshot of ExoPlayer\'s video layer (M20.7).\n'
+          '    if (TvExoPlayer.refuseScreenshot(videoPlayerController)) return;',
+        ),
+      );
+      expect(
+        read('lib/plugin/pl_player/view/view.dart'),
+        contains(
+          'return TvExoView.fitsFor(plPlayerController.videoPlayerController)',
+        ),
+      );
+      expect(
+        read('lib/pages/live_room/widgets/bottom_control.dart'),
+        contains('return TvExoView.fitsFor('),
+      );
+    });
+
+    test('the bridge moves and scales the layer for a zoom, keeping its '
+        'surface\'s size', () {
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      final layer = kotlin.substring(
+        kotlin.indexOf('private fun layerRect(rect: Map<*, *>?) {'),
+        kotlin.indexOf('private fun setTransparent(on: Boolean)'),
+      );
+      for (final line in [
+        'val layoutWidth = (rect["lw"] as? Number)?.toInt() ?: width',
+        'view.layoutParams = FrameLayout.LayoutParams(layoutWidth, layoutHeight)',
+        'view.translationX = left.toFloat()',
+        'view.scaleX = width.toFloat() / layoutWidth',
+        'view.scaleY = height.toFloat() / layoutHeight',
+      ]) {
+        expect(layer, contains(line));
+      }
+    });
+
+    test('the window is black behind the hole while a player view is up, '
+        'so a zoom\'s trailing edge isn\'t the theme\'s white (M20.8)', () {
+      // Views need Android; the user's look on <phone-2> is the record.
+      // This keeps the black from going missing.
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      final apply = kotlin.substring(
+        kotlin.indexOf('private fun applyTransparent(on: Boolean): Boolean {'),
+        kotlin.indexOf('private fun findFlutterSurface('),
+      );
+      expect(apply, contains('behindHole(content, on)'));
+      expect(apply, contains('content.background = ColorDrawable(Color.BLACK)'));
+      expect(apply, contains('content.background = contentBackground'));
+      final attach = kotlin.substring(
+        kotlin.indexOf('private fun attach(newActivity: Activity) {'),
+        kotlin.indexOf('private fun takeTestRequest()'),
+      );
+      expect(attach, contains('blackBehind = false'));
+    });
+  });
+
   group('non-wide video on the TV\'s 图像比例 自动 (M19.1)', () {
     const screen = Rect.fromLTWH(0, 0, 1920, 1080);
     // A 9:16 video contained in a 1920 × 1080 box.
@@ -2300,8 +2849,9 @@ void main() {
       },
     );
 
-    test('the bridge keeps no decoder on a detached surface and gives each '
-        'player its own audio processors (V27, V25)', () {
+    test('the bridge keeps no decoder on a detached surface unless Dart '
+        'asks (a phone, M20.5), and gives each player its own audio '
+        'processors (V27, V25)', () {
       // Media3's renderer and player need Android; the device check is the
       // record. This keeps the two overrides from going missing.
       final kotlin = File(
@@ -2314,7 +2864,16 @@ void main() {
         renderer.substring(0, renderer.indexOf('override fun supportsFormat')),
         contains(
           'override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): '
-          'Boolean = false',
+          'Boolean =\n            keepDecoder && '
+          'super.shouldUseDetachedSurface(codecInfo)',
+        ),
+      );
+      expect(kotlin, contains('private var keepDecoder = false'));
+      expect(
+        kotlin,
+        contains(
+          'keepDecoder = call.argument<Boolean>("keepDecoder") ?: false\n'
+          '                    create()',
         ),
       );
       final create = kotlin.substring(
@@ -3499,3 +4058,16 @@ class _NotExo extends Fake implements Player {}
 
 /// Real HTTP for the subtitle test, past the test binding's stand-in client.
 class _RealHttp extends HttpOverrides {}
+
+/// Counts the paints of the box it wraps.
+class _CountPaints extends CustomPainter {
+  _CountPaints(this.onPaint);
+
+  final VoidCallback onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) => onPaint();
+
+  @override
+  bool shouldRepaint(_CountPaints oldDelegate) => false;
+}

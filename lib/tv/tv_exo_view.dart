@@ -1,17 +1,24 @@
 // The view for ExoPlayer on TV (docs/tv/PLAN.md, M17.8; M17.6, decision 7):
 // the transparent view. Media3 draws into a `SurfaceView` under Flutter's
-// view, Flutter's surface is see-through while a player view is mounted, and
-// this widget clears a hole where the video goes and sends the hole's place
-// on screen to the bridge. Danmaku, subtitles and the HUD draw over it as
-// they do over mpv's texture. Adapted from Hunter-Clipper/OpenIPTV
+// view, Flutter's surface is see-through while a player view is on stage,
+// and this widget clears a hole where the video goes and sends the hole's
+// place on screen to the bridge. Danmaku, subtitles and the HUD draw over it
+// as they do over mpv's texture. Adapted from Hunter-Clipper/OpenIPTV
 // (GPL-3.0), commit 73ee38a, as `M17.4`'s spike and `M17.7`'s test page use
 // it.
+//
+// Since `M20.5` (the review's `S7` and `S23`): the hole stays painted, in
+// the view's black, until the first frame of what the page opened, and a
+// view that a page covers (another route on top, opaque) lets the layer go
+// and Flutter's surface turn opaque until it's back on stage.
 import 'dart:async';
 
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
+import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show Player;
@@ -40,6 +47,19 @@ class TvExoView extends StatelessWidget {
           fill: fill,
         )
       : null;
+
+  /// 画面比例's touch menus (the player's bottom bar, a live room's): the
+  /// fits [player] can show. Under ExoPlayer, [supportedFits], as the TV's
+  /// HUD offers (`M17.10`; `S22`, M20.7); upstream's whole list on mpv.
+  static List<VideoFitType> fitsFor(Player? player) =>
+      player is TvExoPlayer ? supportedFits : VideoFitType.values;
+
+  /// The fit [player] shows for a stored [fit]: under ExoPlayer one it
+  /// can't show is drawn, and named, as 自动 (see [fitRect]).
+  static VideoFitType fitShown(Player? player, VideoFitType fit) =>
+      player is! TvExoPlayer || supportedFits.contains(fit)
+      ? fit
+      : VideoFitType.contain;
 
   /// 降低画质 on the failure screen (M17.10, item 6): the next quality that
   /// can play and how to play it, from the HUD of the page on top, which
@@ -145,6 +165,7 @@ class TvExoView extends StatelessWidget {
           builder: (context, _) {
             final video = player.videoSize.value;
             final failed = player.failed.value;
+            final covered = player.covered.value;
             return Stack(
               children: [
                 Positioned.fromRect(
@@ -160,13 +181,15 @@ class TvExoView extends StatelessWidget {
                     pixelRatio: pixelRatio,
                     video: video,
                     widen: widen,
+                    covered: covered,
                   ),
                 ),
                 if (failed != null)
                   Positioned.fill(
                     child: _FailureScreen(
                       text: failed,
-                      lower: lowerQuality?.call()?.label,
+                      lower: lowerQuality?.call(),
+                      retry: () => unawaited(player.play()),
                     ),
                   ),
               ],
@@ -181,17 +204,28 @@ class TvExoView extends StatelessWidget {
 /// The adapter's failure screen (M17.6, decision 4). Upstream's spinner
 /// doesn't draw over it, since the player reads as neither playing nor
 /// buffering once it fails. Select retries on ExoPlayer: upstream's play and
-/// pause toggle reaches `TvExoPlayer.play`, which reopens the media.
+/// pause toggle reaches `TvExoPlayer.play`, which reopens the media. On a
+/// touch screen (`M20.6`) 重试 and 降低画质 are taps on the screen itself.
 class _FailureScreen extends StatelessWidget {
-  const _FailureScreen({required this.text, this.lower});
+  const _FailureScreen({
+    required this.text,
+    required this.retry,
+    this.lower,
+  });
 
   final String text;
 
-  /// The quality 降低画质 would play, if any.
-  final String? lower;
+  /// `TvExoPlayer.play`, which retries after a failure.
+  final VoidCallback retry;
+
+  /// 降低画质: the quality it would play and how, if any.
+  final ({String label, VoidCallback run})? lower;
 
   @override
   Widget build(BuildContext context) {
+    // The remote's keys on the TV; taps on a phone or tablet.
+    final bool remote = TvPlatform.isTv;
+    final lower = this.lower;
     return ColoredBox(
       color: Colors.black,
       child: Center(
@@ -206,12 +240,74 @@ class _FailureScreen extends StatelessWidget {
                 style: const TextStyle(color: Colors.white, fontSize: 18),
               ),
               const SizedBox(height: 12),
-              Text(
-                lower == null ? '按确认键重试' : '按确认键重试　·　按下键降低画质（$lower）',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70, fontSize: 14),
-              ),
+              if (remote)
+                Text(
+                  lower == null
+                      ? '按确认键重试'
+                      : '按确认键重试　·　按下键降低画质（${lower.label}）',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 14),
+                )
+              else
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    _Tap(label: '重试', onTap: retry),
+                    if (lower != null)
+                      _Tap(label: '降低画质（${lower.label}）', onTap: lower.run),
+                  ],
+                ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A tap on the failure screen. Upstream's player puts its own tap and
+/// double-tap recognizers around this view, which a `GestureDetector` here
+/// would compete with, so this reads the pointer itself: a press that ends
+/// near where it began, as a tap does.
+class _Tap extends StatefulWidget {
+  const _Tap({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_Tap> createState() => _TapState();
+}
+
+class _TapState extends State<_Tap> {
+  Offset? _down;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) => setState(() => _down = e.position),
+      onPointerCancel: (_) => setState(() => _down = null),
+      onPointerUp: (e) {
+        final down = _down;
+        setState(() => _down = null);
+        if (down != null && (e.position - down).distance < kTouchSlop) {
+          widget.onTap();
+        }
+      },
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: _down == null ? Colors.white12 : Colors.white24,
+          border: Border.all(color: Colors.white54),
+          borderRadius: const BorderRadius.all(Radius.circular(20)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text(
+            widget.label,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
           ),
         ),
       ),
@@ -227,6 +323,7 @@ class _VideoHole extends StatefulWidget {
     required this.pixelRatio,
     required this.video,
     required this.widen,
+    required this.covered,
   });
 
   final double pixelRatio;
@@ -237,22 +334,37 @@ class _VideoHole extends StatefulWidget {
   /// [TvExoSettings.widenNonWide], read once per build of the view.
   final bool widen;
 
+  /// [TvExoPlayer.covered]: the hole is left in the view's black.
+  final bool covered;
+
   @override
   State<_VideoHole> createState() => _VideoHoleState();
 }
 
 class _VideoHoleState extends State<_VideoHole> {
   /// Holes mounted, oldest first. A new page's hole can mount before the old
-  /// one goes, so Flutter's surface turns see-through with the first and
-  /// opaque again only when the last one goes. The bridge has one layer, and
-  /// the newest hole places it: a live room over a video page keeps the
-  /// video page's hole mounted, off screen.
+  /// one goes, so Flutter's surface turns see-through with the first on
+  /// stage and opaque again only when the last one goes. The bridge has one
+  /// layer, and the newest hole on stage places it: a live room over a video
+  /// page keeps the video page's hole mounted, off screen.
   static final List<_VideoHoleState> _holes = [];
 
-  /// The rect the layer was last placed at, by whichever hole.
-  static Rect? _sent;
+  /// The hole that places the layer: the newest on stage, `null` for none.
+  static _VideoHoleState? _top;
+
+  /// The rect the layer was last placed at, and its size before a zoom, by
+  /// whichever hole.
+  static (Rect, Size)? _sent;
 
   static MethodChannel get _channel => TvExoPlayer.channel;
+
+  /// Whether this hole is on stage: not under a page that covers it. The
+  /// navigator stops painting a route under an opaque one, and turns its
+  /// tickers off, once that route's push is done; a dialog or a sheet
+  /// leaves it on stage. Off stage, the hole lets the layer go and Flutter's
+  /// surface turn opaque, so the page on top is Flutter's alone, a WebView
+  /// beside it among the rest (`S23`, `M19.13`'s `V24`).
+  bool _onstage = false;
 
   Timer? _timer;
 
@@ -260,32 +372,72 @@ class _VideoHoleState extends State<_VideoHole> {
   void initState() {
     super.initState();
     _holes.add(this);
-    if (_holes.length == 1) unawaited(_setTransparent(true));
-    // An ancestor can move this box without repainting it.
+    _followFrames();
+    // An ancestor can move this box without repainting it, and no frame may
+    // follow (the layer's first rect, before the first frame).
     _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _send());
+  }
+
+  static bool _following = false;
+
+  /// After every frame Flutter draws, the top hole sends its rect if it
+  /// moved (`M20.7`). A pinch zoom moves the hole through a `Transform`
+  /// above a `RepaintBoundary`, which repaints nothing, so a send after
+  /// each paint alone left the layer on the 500 ms timer, a step behind
+  /// the fingers (`M20.2`). The send is cheap when nothing moved: one
+  /// transform and a compare.
+  static void _followFrames() {
+    if (_following) return;
+    _following = true;
+    WidgetsBinding.instance.addPersistentFrameCallback((_) => _top?._send());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final onstage = TickerMode.valuesOf(context).enabled;
+    if (onstage != _onstage) {
+      _onstage = onstage;
+      _restack();
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
-    final wasTop = identical(_holes.lastOrNull, this);
     _holes.remove(this);
-    if (_holes.isEmpty) {
+    _onstage = false;
+    _restack();
+    super.dispose();
+  }
+
+  /// Finds the hole that places the layer after one came, went, or left or
+  /// came back on stage.
+  static void _restack() {
+    _VideoHoleState? top;
+    for (final hole in _holes.reversed) {
+      if (hole._onstage) {
+        top = hole;
+        break;
+      }
+    }
+    if (identical(top, _top)) return;
+    final had = _top != null;
+    _top = top;
+    _sent = null;
+    if (top == null) {
       // The bridge waits a moment before it lets the layer go, so a route
       // change that sends a new rect right after keeps it.
-      _sent = null;
       unawaited(_call('layerRect'));
       unawaited(_setTransparent(false));
-    } else if (wasTop) {
-      // Back from a live room over a video page: the video page's hole
-      // places the layer again (M17.11 review).
-      _sent = null;
-      final top = _holes.last;
-      WidgetsBinding.instance
-        ..addPostFrameCallback((_) => top._send())
-        ..scheduleFrame();
+      return;
     }
-    super.dispose();
+    if (!had) unawaited(_setTransparent(true));
+    // Back from a live room over a video page: the video page's hole
+    // places the layer again (M17.11 review).
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => top!._send())
+      ..scheduleFrame();
   }
 
   static Future<void> _setTransparent(bool on) => _call('setTransparent', on);
@@ -315,26 +467,46 @@ class _VideoHoleState extends State<_VideoHole> {
     });
   }
 
+  /// Places the layer at the hole as it's shown: through every transform
+  /// above it, such as a pinch zoom's (`M20.7`), in physical pixels. A
+  /// transformed hole also sends its own size as `lw` and `lh`: the bridge
+  /// keeps the layer's surface at that size and scales the view, so a zoom
+  /// doesn't lay out or resize the surface each frame.
   void _send() {
-    if (!mounted || !identical(_holes.lastOrNull, this)) return;
+    if (!mounted || !identical(_top, this)) return;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) return;
-    final origin = box.localToGlobal(Offset.zero) * widget.pixelRatio;
-    final hole = origin & (box.size * widget.pixelRatio);
+    final ratio = widget.pixelRatio;
+    final shown = MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+    final hole = Rect.fromLTRB(
+      shown.left * ratio,
+      shown.top * ratio,
+      shown.right * ratio,
+      shown.bottom * ratio,
+    );
     if (hole.isEmpty) return;
-    final rect = TvExoView.layerRect(
-      hole,
+    final rect = TvExoView.layerRect(hole, widget.video, widen: widget.widen);
+    final layout = TvExoView.layerRect(
+      Offset.zero & (box.size * ratio),
       widget.video,
       widen: widget.widen,
-    );
-    if (rect == _sent) return;
-    _sent = rect;
+    ).size;
+    if ((rect, layout) == _sent) return;
+    _sent = (rect, layout);
+    final w = rect.width.round();
+    final h = rect.height.round();
+    final lw = layout.width.round();
+    final lh = layout.height.round();
     unawaited(
       _call('layerRect', <String, int>{
         'l': rect.left.round(),
         't': rect.top.round(),
-        'w': rect.width.round(),
-        'h': rect.height.round(),
+        'w': w,
+        'h': h,
+        if (lw != w || lh != h) ...{'lw': lw, 'lh': lh},
       }),
     );
   }
@@ -342,30 +514,44 @@ class _VideoHoleState extends State<_VideoHole> {
   @override
   Widget build(BuildContext context) {
     _queueSend();
-    return _HoleBox(onPainted: _queueSend);
+    return _HoleBox(clear: !widget.covered, onPainted: _queueSend);
   }
 }
 
-/// The hole itself, which tells its state each time it's painted.
+/// The hole itself, which tells its state each time it's painted. While
+/// [clear] is false it paints nothing, so the view's black shows over the
+/// layer; the layer is still placed.
 class _HoleBox extends LeafRenderObjectWidget {
-  const _HoleBox({required this.onPainted});
+  const _HoleBox({required this.clear, required this.onPainted});
 
+  final bool clear;
   final VoidCallback onPainted;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderHole(onPainted);
+      _RenderHole(onPainted, clear);
 
   @override
   void updateRenderObject(BuildContext context, _RenderHole renderObject) {
-    renderObject.onPainted = onPainted;
+    renderObject
+      ..onPainted = onPainted
+      ..clear = clear;
   }
 }
 
 class _RenderHole extends RenderBox {
-  _RenderHole(this.onPainted);
+  _RenderHole(this.onPainted, this._clear);
 
   VoidCallback onPainted;
+
+  /// Whether the hole is cut, showing the layer under Flutter's surface.
+  bool get clear => _clear;
+  bool _clear;
+  set clear(bool value) {
+    if (value == _clear) return;
+    _clear = value;
+    markNeedsPaint();
+  }
 
   @override
   bool get sizedByParent => true;
@@ -379,10 +565,12 @@ class _RenderHole extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    context.canvas.drawRect(
-      offset & size,
-      Paint()..blendMode = BlendMode.clear,
-    );
+    if (_clear) {
+      context.canvas.drawRect(
+        offset & size,
+        Paint()..blendMode = BlendMode.clear,
+      );
+    }
     onPainted();
   }
 }

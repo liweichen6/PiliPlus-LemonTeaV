@@ -37,6 +37,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
+import 'package:PiliPlus/tv/tv_exo_touch.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService, ShutdownPanel;
 import 'package:PiliPlus/utils/accounts.dart';
@@ -782,6 +783,7 @@ class HeaderControlState extends State<HeaderControl>
     BuildContext context, {
     required NativePlayer player,
   }) {
+    if (TvExoTouch.playerInfo(context, player)) return;
     final hwdec = player.getProperty('hwdec-current');
     final volume = player.getProperty('volume');
     showDialog(
@@ -880,6 +882,7 @@ class HeaderControlState extends State<HeaderControl>
 
   /// 选择画质
   void showSetVideoQa() {
+    if (TvExoTouch.videoQa(videoDetailCtr, showBottomSheet)) return;
     if (videoInfo.dash == null) {
       SmartDialog.showToast('当前视频不支持选择画质');
       return;
@@ -1061,6 +1064,7 @@ class HeaderControlState extends State<HeaderControl>
 
   // 选择解码格式
   void showSetDecodeFormats() {
+    if (TvExoTouch.decodeFormats(videoDetailCtr, showBottomSheet)) return;
     final firstCode = videoDetailCtr.firstVideo.quality.code;
     // 当前视频可用的解码格式
     final videoFormat = videoInfo.supportFormats!;
