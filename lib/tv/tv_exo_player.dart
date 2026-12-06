@@ -20,6 +20,7 @@ import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hosts.dart';
+import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
@@ -167,7 +168,15 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// the newest HUD's hooks apply, and the one below takes over when it goes.
   static final List<TvExoHudHooks> _hooks = [];
 
-  static TvExoHudHooks? get hooks => _hooks.lastOrNull;
+  /// The HUD's hooks on the TV; on a phone or tablet, where no HUD mounts,
+  /// the page's own (M20.4, `S21`).
+  static TvExoHudHooks? get hooks =>
+      _hooks.lastOrNull ?? (TvExoChoice.offered ? pageHooks : null);
+
+  /// What a phone's page offers: `TvExoRecovery.page`, which finds the page
+  /// that plays now each time it's asked.
+  @visibleForTesting
+  static TvExoHudHooks pageHooks = TvExoRecovery.page().hooks;
 
   static void addHooks(TvExoHudHooks h) => _hooks.add(h);
 

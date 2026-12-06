@@ -38,6 +38,7 @@ import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
 import 'package:PiliPlus/tv/tv_exo_live_source.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
+import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
@@ -330,12 +331,14 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   }
 
   /// 降低画质 on ExoPlayer's failure screen (M17.10, item 6) and a fresh play
-  /// link, for the player while this HUD's page is on top.
-  late final TvExoHudHooks _exoHooks = TvExoHudHooks(
-    lowerQuality: _lowerQuality,
-    refetch: _refetchLink,
-    linkDeadline: _linkDeadline,
-  );
+  /// link, for the player while this HUD's page is on top. A phone gets the
+  /// same from `TvExoRecovery.page` (M20.4).
+  late final TvExoHudHooks _exoHooks = TvExoRecovery(
+    player: () => _pl,
+    video: () => _videoDetailCtr,
+    live: () => _liveRoomCtr,
+    lowerHere: () => _isFullScreen,
+  ).hooks;
 
   @override
   void initState() {
@@ -811,7 +814,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       // ExoPlayer's failure screen: Down plays the next quality that can
       // (M17.10); Select retries, as above.
       if (key == LogicalKeyboardKey.arrowDown) {
-        if (_lowerQuality() case final lower?) {
+        if (_exoHooks.lowerQuality() case final lower?) {
           lower.run();
           return KeyEventResult.handled;
         }
