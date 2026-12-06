@@ -6,6 +6,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
+import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
@@ -133,7 +134,10 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
                 initialValue: plPlayerController.videoFit.value,
                 color: Colors.black.withValues(alpha: 0.8),
                 itemBuilder: (context) {
-                  return VideoFitType.values
+                  // TV: ExoPlayer's fits only (M20.7).
+                  return TvExoView.fitsFor(
+                        plPlayerController.videoPlayerController,
+                      )
                       .map(
                         (boxFit) => PopupMenuItem<VideoFitType>(
                           height: 35,
@@ -155,7 +159,10 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Text(
-                    plPlayerController.videoFit.value.desc,
+                    TvExoView.fitShown(
+                      plPlayerController.videoPlayerController,
+                      plPlayerController.videoFit.value,
+                    ).desc,
                     style: const TextStyle(color: Colors.white, fontSize: 13),
                   ),
                 ),

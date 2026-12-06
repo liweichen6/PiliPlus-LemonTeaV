@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:PiliPlus/models/common/super_resolution_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
-import 'package:PiliPlus/models/common/video/video_decode_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/codec.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/format.dart'
@@ -36,6 +35,7 @@ import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart' show buildDmChart;
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
 import 'package:PiliPlus/tv/tv_exo_live_source.dart';
+import 'package:PiliPlus/tv/tv_exo_picks.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/tv/tv_exo_recovery.dart';

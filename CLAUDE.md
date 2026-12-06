@@ -1,6 +1,6 @@
 # PiliPlus-LemonTeaV
 
-A fork of [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus), the Flutter Bilibili client, by way of [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus), that adds an Android TV layer: D-pad focus, a 10-foot player HUD, and Media3 ExoPlayer on the TV's video plane (M17). App ID `com.lemontea.piliplus.tv`, label `PiliPlus TV`. Phones and tablets behave as upstream does. The repository's owner is the app's only user, and they test on a real TV over adb.
+A fork of [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus), the Flutter Bilibili client, by way of [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus), that adds an Android TV layer: D-pad focus, a 10-foot player HUD, and Media3 ExoPlayer on the TV's video plane (M17). App ID `com.lemontea.piliplus.tv`, label `PiliPlus TV`. Since M20, Android phones and tablets play videos and live rooms on the same ExoPlayer by default, for HDR 真彩 and 杜比视界 in their real mode, with 播放器内核 in 音视频设置 to go back to mpv; the rest of their UI is upstream's touch UI. The repository's owner is the app's only user, and they test on a real TV and on their phones over adb.
 
 Upstream is `bggRGjQaUbCoE/PiliPlus` since 2026-11-29 (the user's choice in `M19.2`). The thread ripper lemonteaau added is the fork's own code now; their later changes come in only when the user picks them.
 
@@ -8,7 +8,7 @@ Upstream is `bggRGjQaUbCoE/PiliPlus` since 2026-11-29 (the user's choice in `M19
 
 The Execution Rules at the top of `docs/tv/PLAN.md` are the source. They win over this file.
 
-1. **Privacy.** No LAN addresses or ports, local absolute paths, `file://` URLs, local usernames, device serials, account names or UIDs in any committed file or commit message. Name devices `<physical-tv>` and `<vm-tv>`, and use repository-relative paths. Logs, bugreports and dumps go in `.scratch/`, never in the repository (`.claude/hooks/privacy_check.sh` blocks a commit that adds a match).
+1. **Privacy.** No LAN addresses or ports, local absolute paths, `file://` URLs, local usernames, device serials, account names or UIDs in any committed file or commit message. Name devices `<physical-tv>`, `<vm-tv>`, `<phone>` and `<phone-2>`, and use repository-relative paths. Logs, bugreports and dumps go in `.scratch/`, never in the repository (`.claude/hooks/privacy_check.sh` blocks a commit that adds a match).
 2. **Never push to `main`.** Every non-Markdown push to `main` publishes a public release, and the in-app updater offers it. Work on one branch per task (`claude/tv-<topic>`, with the milestone when there is one, for example `claude/tv-m19-mpv-settings`) and land it through a pull request with the **TV analyze and tests** check green.
 3. **Hold pushes and pull requests until the user asks.** Commit on the branch, then say it's ready.
 4. **One task at a time, in the plan's order.** The order of a milestone's tasks is the user's. Don't start the next task, or widen the current one, without asking.
@@ -25,7 +25,7 @@ Fork-only, edit freely:
 * `README.md` and `README.en.md` (kept on upstream merges by `merge=ours` in `.gitattributes`)
 * The thread ripper, from lemonteaau (`M19.2`): `lib/services/thread_ripper/`, `docs/thread-ripper.md`, `test/thread_ripper*_test.dart`, `test/fixtures/ripper_*.json`, `tool/generate_ripper_resolver_fixture.cjs`. Its hooks in upstream files (`lib/utils/storage_pref.dart`, `video_utils.dart`, the 线程撕裂者 entries in `video_settings.dart`, `pl_player/controller.dart`) are kept small like the TV hooks
 
-Everything else is upstream's. About 17 upstream Dart files carry small TV hooks; `.github/workflows/tv-checks.yml` lists them under "Analyze TV code". In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV, and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. Upstream's workflows (`build.yml` and the platform ones) stay as upstream has them and disabled in Actions; `tv-sync-build.yml` merges upstream, and stays off until the user turns it on.
+Everything else is upstream's. About 26 upstream Dart files differ from upstream: the TV's hooks, ExoPlayer's, the thread ripper's and lemonteaau's (`docs/tv/ARCHITECTURE.md` §1). `.github/workflows/tv-checks.yml` lists every one under "Analyze TV code", and `tool/tv_upstream_hooks.sh` fails CI when a changed one is missing. In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV (or, for ExoPlayer's, nothing under mpv), and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. Upstream's workflows (`build.yml` and the platform ones) stay as upstream has them and disabled in Actions; `tv-sync-build.yml` merges upstream, and stays off until the user turns it on.
 
 ## Toolchain and patches
 

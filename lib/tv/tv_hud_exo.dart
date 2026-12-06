@@ -23,32 +23,8 @@ extension _TvHudExo on _TvHudActionTable {
 
   // ---- 画质 ----
 
-  /// Upstream's choice of a quality (`showSetVideoQa`'s row), saved as the
-  /// default unless [once].
-  Future<void> _pickVideoQuality(
-    VideoDetailController ctr,
-    int quality, {
-    bool once = false,
-  }) async {
-    final newQa = VideoQuality.fromCode(quality);
-    ctr
-      ..plPlayerController.cacheVideoQa = once
-          ? ctr.plPlayerController.cacheVideoQa
-          : newQa.code
-      ..currentVideoQa.value = newQa
-      ..updatePlayer();
-    SmartDialog.showToast(
-      once ? '本次使用：${newQa.desc}' : '画质已变为：${newQa.desc}',
-    );
-    if (!once && !_pl.tempPlayerConf) {
-      await GStorage.setting.put(
-        await ConnectivityUtils.isWiFi
-            ? SettingBoxKey.defaultVideoQa
-            : SettingBoxKey.defaultVideoQaCellular,
-        quality,
-      );
-    }
-  }
+  // Picks, 仍要尝试 and the rows' words are `TvExoPicks`', which the touch
+  // sheets share (M20.6).
 
   /// 画质 on ExoPlayer: upstream's rows, a greyed row with why it can't play
   /// and a detail line, and a row where only some codecs play saying which.
@@ -110,22 +86,14 @@ extension _TvHudExo on _TvHudActionTable {
         }
         if (playable) {
           Navigator.of(dialogContext).pop();
-          _pickVideoQuality(ctr, q);
+          TvExoPicks.videoQuality(ctr, q);
           return;
         }
         if (refused.isEmpty) {
-          SmartDialog.showToast('标灰画质需要bilibili会员（已是会员？请关闭无痕模式）');
+          SmartDialog.showToast(TvExoPicks.memberHint);
           return;
         }
-        // With 仍要尝试 on, the first codec it can try, in the preferred
-        // order: the preferred one may have no decoder at all (`M19.16`,
-        // lead 7). Else the preferred one's reason.
-        final TvExoStreamReport stream =
-            (TvExoQualities.tryAnywayEnabled
-                ? refused.firstWhereOrNull((s) => s.refusal!.tryable)
-                : null) ??
-            refused.first;
-        _explainOrTry(dialogContext, ctr, stream);
+        _explainOrTry(dialogContext, ctr, TvExoPicks.toTry(refused));
       },
     );
   }
@@ -137,12 +105,7 @@ extension _TvHudExo on _TvHudActionTable {
     VideoDetailController ctr,
     TvExoStreamReport stream,
   ) {
-    final TvExoRefusal? refusal = stream.refusal;
-    if (refusal == null) return;
-    if (!TvExoQualities.tryAnywayEnabled || !refusal.tryable) {
-      SmartDialog.showToast('无法播放：${refusal.short}');
-      return;
-    }
+    if (!TvExoPicks.canTry(stream)) return;
     Navigator.of(dialogContext).pop();
     _confirmTryAnyway(ctr, stream);
   }
@@ -154,7 +117,7 @@ extension _TvHudExo on _TvHudActionTable {
     final TvExoRefusal refusal = stream.refusal!;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
-        title: '仍要尝试？${refusal.short}',
+        title: TvExoPicks.tryAnywayTitle(refusal),
         items: [
           _TvDialogOptionItem(
             title: '取消',
@@ -164,33 +127,17 @@ extension _TvHudExo on _TvHudActionTable {
           ),
           _TvDialogOptionItem(
             title: '仍要尝试一次',
-            subtitle: '${refusal.detail}。只试一次，失败时停在失败画面',
+            subtitle: TvExoPicks.tryAnywayDetail(refusal),
             selected: false,
             icon: Icons.warning_amber_rounded,
             onSelect: () {
               Navigator.of(dialogContext).pop();
-              _tryAnyway(ctr, stream.video);
+              TvExoPicks.tryAnyway(ctr, stream.video);
             },
           ),
         ],
       );
     });
-  }
-
-  void _tryAnyway(VideoDetailController ctr, VideoItem video) {
-    if (!TvExoQualities.restore(ctr.data, video)) return;
-    final String? codecs = video.codecs;
-    if (codecs != null) {
-      try {
-        ctr.currentDecodeFormats = VideoDecodeFormatType.fromString(codecs);
-      } catch (_) {}
-    }
-    TvExoPlayer.tryAnywayNext = true;
-    final newQa = VideoQuality.fromCode(video.id);
-    ctr
-      ..currentVideoQa.value = newQa
-      ..updatePlayer();
-    SmartDialog.showToast('尝试播放：${newQa.desc} ${TvExoCodec.name(codecs)}');
   }
 
   // ---- 解码格式 ----
@@ -243,7 +190,7 @@ extension _TvHudExo on _TvHudActionTable {
           for (final row in rows)
             _TvDialogOptionItem(
               title: TvExoCodec.describe(row.video.codecs),
-              subtitle: _decodeSubtitle(row.report),
+              subtitle: TvExoPicks.decodeSubtitle(row.report),
               selected: row.video.codecs == playing,
               dimmed: row.report?.playable == false,
               onSelect: () {
@@ -254,37 +201,12 @@ extension _TvHudExo on _TvHudActionTable {
                 }
                 Navigator.of(dialogContext).pop();
                 if (row.video.codecs == playing) return;
-                final VideoDecodeFormatType format;
-                try {
-                  format = VideoDecodeFormatType.fromString(row.video.codecs!);
-                } catch (_) {
-                  SmartDialog.showToast('无法切换到 ${row.video.codecs}');
-                  return;
-                }
-                ctr
-                  ..currentDecodeFormats = format
-                  ..updatePlayer();
-                SmartDialog.showToast('解码已变为：${format.name}');
+                TvExoPicks.decodeFormat(ctr, row.video.codecs);
               },
             ),
         ],
       );
     });
-  }
-
-  static String? _decodeSubtitle(TvExoStreamReport? r) {
-    if (r == null) return null;
-    if (r.refusal case final refusal?) return refusal.detail;
-    final String? decoder = r.answer.decoder == null
-        ? null
-        : TvExoCodec.decoder(r.answer.decoder!);
-    final String size = r.stream.size;
-    final String plays = switch (r.answer.support) {
-      'dolbyVision' => '杜比视界解码器 ${decoder ?? ''}'.trim(),
-      'baseLayer' => '无杜比视界解码器，按 HLG 基础层由 ${decoder ?? 'HEVC 解码器'} 播放',
-      _ => decoder ?? '',
-    };
-    return [size, plays].where((s) => s.isNotEmpty).join(' · ');
   }
 
   // ---- 音质 ----

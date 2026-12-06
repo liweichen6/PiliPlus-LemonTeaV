@@ -31,10 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # The whole history, for the merge base with upstream (S9, M20.8).
       - name: Checkout the commit being checked
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -74,12 +76,20 @@ jobs:
             lib/pages/video/controller.dart \
             lib/pages/video/widgets/header_control.dart \
             lib/pages/live_room/controller.dart \
+            lib/pages/live_room/widgets/bottom_control.dart \
             lib/pages/danmaku/view.dart \
             lib/pages/setting/models/video_settings.dart \
             lib/pages/setting/models/play_settings.dart \
             lib/http/video.dart \
             lib/services/thread_ripper \
             lib/utils/video_utils.dart \
+            lib/models/video/play/url.dart \
+            lib/plugin/pl_player/models/data_source.dart \
+            lib/plugin/pl_player/utils/fullscreen.dart \
+            lib/services/service_locator.dart \
+            lib/utils/storage_key.dart \
+            lib/utils/storage_pref.dart \
+            lib/utils/update.dart \
             test/thread_ripper_test.dart \
             test/thread_ripper_auto_test.dart \
             test/video_utils_test.dart \
@@ -89,6 +99,13 @@ jobs:
             test/tv_path_harness.dart \
             test/tv_exo_hooks_test.dart \
             test/tv_exo_player_test.dart
+
+      # Every upstream Dart file that differs from the merge base with
+      # upstream is on the list above, whoever changed it: the TV's hooks,
+      # ExoPlayer's, the thread ripper's and lemonteaau's (S9, M20.8).
+      - name: Check every changed upstream file is analyzed
+        shell: bash
+        run: ./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml
 
       # flutter test builds native assets for the Linux host; the cnativeapi
       # build hook needs the GTK 3, X11 and Xi development packages.

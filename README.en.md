@@ -31,7 +31,7 @@
   - **Wired Ethernet Broadband Recognition**: Treats `ConnectivityResult.ethernet` as high-speed broadband on TV so 1080P+/4K streams are selected by default.
   - **TV Defaults**: On TV launches, fills in TV-optimal preferences that are not set yet (landscape layout, side navigation rail, dark theme, `1.2x` text scale, and `300dp` card width) without overwriting anything you changed. The player HUD depends on the **启用键盘控制** (Keyboard Control) switch, so keep it on.
 - **Universal APK (Adaptive TV + Mobile Runtime)**:
-  - The exact same APK automatically activates the TV control layer on **Android TVs, TV boxes, and projectors**, while running identically to standard touch-mode PiliPlus on **Android phones and tablets**.
+  - The exact same APK automatically activates the TV control layer on **Android TVs, TV boxes, and projectors**. On **Android phones and tablets** it keeps standard touch-mode PiliPlus, and plays videos and live rooms on ExoPlayer by default (next section); `设置 → 音视频设置 → 播放器内核` switches back to mpv.
 - **Independent Package ID (`com.lemontea.piliplus.tv`)**:
   - Installed as **`PiliPlus TV`** (`com.lemontea.piliplus.tv`), allowing side-by-side coexistence with both official PiliPlus (`com.example.piliplus`) and LemonTea PiliPlus (`com.lemontea.piliplus`) on the same device.
 
@@ -53,7 +53,8 @@ Located under **Settings → Audio & Video Settings** (changes take effect on th
 | Custom Nodes (自定义节点) | Empty | Optional override to restrict downloads to specific CDN hosts |
 
 ### 3. ExoPlayer on TV: 4K, HDR and Dolby Vision
-- **One player on TV, with no setting**: on a TV, every video and live room plays on Media3 ExoPlayer, drawn on the TV's own video plane under the app's UI, so 4K, HDR 真彩 (HDR10) and 杜比视界 (Dolby Vision) play in their real mode where the TV supports them. Phones, tablets and desktop keep mpv.
+- **One player on TV, with no setting**: on a TV, every video and live room plays on Media3 ExoPlayer, drawn on the TV's own video plane under the app's UI, so 4K, HDR 真彩 (HDR10) and 杜比视界 (Dolby Vision) play in their real mode where the TV supports them.
+- **Android phones and tablets use ExoPlayer by default too**: videos and live rooms play on the same ExoPlayer, with HDR 真彩 and 杜比视界 in their real mode where the screen supports them; `播放器内核` switches back to mpv (once every video and live page is closed). The quality, codec, 播放信息 and 画面比例 panels say what plays and why not, and the failure screen takes a tap to retry or lower the quality. iOS and desktop keep mpv.
 - **Only what plays is offered**: qualities and codecs this TV's decoders or display can't play are greyed with the reason (for example `4K 超高清（HEVC 5.2 超出解码器 5.1）`), and `仍要尝试` tries one anyway. A failure ends on the player's failure screen after a few retries; it never falls back to another player. `设置 → 音视频设置 → 解码能力` lists what this TV declares.
 - **音量均衡 (loudness)**: `关闭` / `标准` (−14 LUFS) / `高动态` (−24 LUFS) / `动态压缩` / `自定义`, also from the player's menu. Dolby audio passes through to the TV undecoded and isn't balanced.
 - **Buffer**: on TV, `缓冲大小` defaults to 100 MB, `缓冲时长` to 180 s and `直播缓冲大小` to 64 MB (only where you never set them). ExoPlayer keeps the buffer on Android's Java heap, so each setting shows this device's heap limit; keep the buffer well under it.
