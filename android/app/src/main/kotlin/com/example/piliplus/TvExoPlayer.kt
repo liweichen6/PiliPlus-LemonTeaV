@@ -2,7 +2,10 @@ package com.example.piliplus
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -1624,7 +1627,33 @@ class TvExoPlayer private constructor(
         val flutter = findFlutterSurface(content) ?: return false
         flutter.holder.setFormat(if (on) PixelFormat.TRANSPARENT else PixelFormat.OPAQUE)
         flutter.setZOrderOnTop(on)
+        behindHole(content, on)
         return true
+    }
+
+    /** The content view's own background, kept while [behindHole] is black. */
+    private var contentBackground: Drawable? = null
+    private var blackBehind = false
+
+    /**
+     * Black behind Flutter's see-through surface while a player view is
+     * mounted (`M20.8`). Where the hole is but the layer isn't yet, as when
+     * a pinch zoom or a route's slide moves the hole a frame ahead of the
+     * layer, the window shows through: the theme's background, white on a
+     * phone in light mode (the user, 2026-12-06). Black there reads as the
+     * video's own edge. Flutter's UI covers everything outside the hole, so
+     * nothing else changes.
+     */
+    private fun behindHole(content: ViewGroup, on: Boolean) {
+        if (on == blackBehind) return
+        if (on) {
+            contentBackground = content.background
+            content.background = ColorDrawable(Color.BLACK)
+        } else {
+            content.background = contentBackground
+            contentBackground = null
+        }
+        blackBehind = on
     }
 
     private fun findFlutterSurface(view: View): FlutterSurfaceView? {
@@ -1659,6 +1688,9 @@ class TvExoPlayer private constructor(
         bound = null
         surfaces.clear()
         opaquePending = false
+        // The new activity's content view has its own background.
+        blackBehind = false
+        contentBackground = null
         activity = newActivity
         main.post {
             if (activity !== newActivity) return@post

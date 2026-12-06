@@ -2101,6 +2101,27 @@ void main() {
         expect(layer, contains(line));
       }
     });
+
+    test('the window is black behind the hole while a player view is up, '
+        'so a zoom\'s trailing edge isn\'t the theme\'s white (M20.8)', () {
+      // Views need Android; the user's look on <phone-2> is the record.
+      // This keeps the black from going missing.
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      final apply = kotlin.substring(
+        kotlin.indexOf('private fun applyTransparent(on: Boolean): Boolean {'),
+        kotlin.indexOf('private fun findFlutterSurface('),
+      );
+      expect(apply, contains('behindHole(content, on)'));
+      expect(apply, contains('content.background = ColorDrawable(Color.BLACK)'));
+      expect(apply, contains('content.background = contentBackground'));
+      final attach = kotlin.substring(
+        kotlin.indexOf('private fun attach(newActivity: Activity) {'),
+        kotlin.indexOf('private fun takeTestRequest()'),
+      );
+      expect(attach, contains('blackBehind = false'));
+    });
   });
 
   group('non-wide video on the TV\'s 图像比例 自动 (M19.1)', () {

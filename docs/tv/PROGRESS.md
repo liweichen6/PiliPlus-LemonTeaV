@@ -4251,3 +4251,12 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * On the TV, after a live room and Back, the video page came back inline, not in fullscreen: the room's own Back left fullscreen on the controller the pages share. None of PR #80's files touch fullscreen, so it is most likely as before; not checked on the older build. It belongs with `M21.1`'s list of what the shared controller carries.
   * On the phone, a tap on 重试 also shows the player's controls for a moment (upstream's tap on the player). Minor.
 * **Files Changed**: `docs/tv/PLAN.md` (`M20.8`), `docs/tv/PROGRESS.md` (`M20.8`'s row and this entry).
+
+### [2026-12-06] Task `M20.8`: Black Behind the Video, for Pinch Zoom's Trailing Edge
+
+* **Status**: done in code; the user's look at the next build is left.
+* **Why**: the user pinched a fullscreen video on `<phone-2>` (the device pass's build): "It's pretty smooth, though I can see the white borders trailing behind. Maybe make it black would be harder to notice."
+* **Cause**: the hole moves with Flutter's frame, and the layer follows a frame later (`C30`). Where the hole already is and the layer isn't, Flutter's see-through surface shows the window under it, whose background is the theme's: `?android:colorBackground`, white on a phone in light mode.
+* **What changed**: while Flutter's surface is see-through (a player view is mounted), the activity's content view is black (`behindHole` in `TvExoPlayer.kt`, called from `applyTransparent`); its own background comes back when Flutter is opaque again. A re-created activity starts over. Flutter's UI covers everything outside the hole, so nothing else on screen changes. The same holds for a route's slide, and on the TV.
+* **Checks**: a source test in `tv_exo_player_test.dart` keeps the black and its restore in place (views need Android; the user's look is the record). CI compiles the Kotlin.
+* **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt`, `test/tv_exo_player_test.dart`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
