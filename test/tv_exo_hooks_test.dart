@@ -315,6 +315,19 @@ void main() {
           './gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug',
         ),
       );
+      // Every upstream file changed since the merge base, hook or not, with
+      // the history the merge base needs (S9, M20.8).
+      expect(
+        workflow,
+        contains(
+          'run: ./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml',
+        ),
+      );
+      expect(workflow, contains('fetch-depth: 0'));
+      expect(
+        listed,
+        containsAll(['lib/utils/update.dart', 'lib/utils/storage_pref.dart']),
+      );
     });
 
     test('tv_patch.sh applies the patches CI applies for Android, to the '
