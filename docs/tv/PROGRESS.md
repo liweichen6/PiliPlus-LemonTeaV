@@ -190,8 +190,8 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.7` | What ExoPlayer Doesn't Do, on a Phone | ✅ Done (2026-12-06, in code; pinch zoom moves the layer every frame without resizing it, touch 画面比例, 截图's tap, mpv's entries marked; `<phone>` and `<physical-tv>` before it merges) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt`, `lib/tv/tv_exo_settings.dart`, hooks in `view.dart`, `bottom_control.dart`, `pl_player/controller.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.3 | `M20.8` | Tests, Device Pass and Docs | 🔄 In progress (the cloud parts done 2026-12-06: CI checks every changed upstream file, the docs for phones; the device pass and the user's use remain) | `test/tv_exo_*_test.dart`, `.github/workflows/tv-checks.yml`, `<phone>`, `<physical-tv>`, `docs/tv/*` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ✅ Done (2026-12-05; the user's pick: keep `PiliPlus TV` and `com.lemontea.piliplus.tv`; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
-| **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ⏳ Planned (added 2026-11-30; after M20, before M18, the user's order) | `docs/tv/PLAN.md`, `lib/plugin/pl_player/controller.dart` (read) |
-| **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Planned (the user's decisions) | `docs/tv/PLAN.md` |
+| **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ✅ Done 2026-12-06, on paper ([`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md)) | `docs/tv/M21_PLAYER_STUDY.md`, `docs/tv/PLAN.md` |
+| **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Next (the user's decisions; seven questions in the study's §9) | `docs/tv/PLAN.md` |
 | **M21: Player Rules** | — | `M21.3` | The Swap | ⏳ Planned (only after `M21.2`) | `lib/tv/`, `pl_player/controller.dart` (a hook) |
 | **M21: Player Rules** | — | `M21.4` | Presets, Try Once and the Quality List | ⏳ Planned (only after `M21.2`) | `lib/tv/`, `lib/tv/tv_exo_qualities.dart`, `video_settings.dart`, `header_control.dart` |
 | **M21: Player Rules** | — | `M21.5` | Device Pass and Docs | ⏳ Planned | `<physical-tv>`, `<phone>`, `docs/tv/*` |
@@ -4217,3 +4217,18 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Docs** (`S10`): `ARCHITECTURE.md` gains §1.1, the device-and-player table, and §1.2, the 26 upstream files by kind and owner (lemonteaau's Android start-up, fullscreen and audio session hunks kept as they wrote them; the updater the fork's). §2.16 covers phones, `C28` reads "on stage", and `C29` and `C30` are new. The READMEs and `CLAUDE.md`'s opening say phones play on ExoPlayer by default, with 播放器内核 to go back to mpv. `REVIEW.md` keeps its old footprint with a dated follow-up, and the review's §9 says what is built.
 * **Checks**: `flutter analyze` on CI's list (37 entries), no errors or warnings, two infos. The hooks test's CI check passes. The full test list passed at `M20.7` (538); only this test changed since.
 * **For the device pass**: everything `M20.5`–`M20.7` list, then `<physical-tv>` at 1080p, with 无痕模式 on the user's account.
+
+### [2026-12-06] Task `M21.1`: Where Upstream Assumes One Player
+
+* **Files Changed**: `[NEW] docs/tv/M21_PLAYER_STUDY.md`; `[MODIFY] docs/tv/PLAN.md` (the roadmap row, M21's status, `M21.1`'s result, the size), `docs/tv/PROGRESS.md` (the status rows and this entry).
+* **Why now**: the user asked for the night's unattended work in the order M20, M21, M18, M22. M20's last step is its device pass, which needs the user's devices, so `M21.1`, a reading task, came next.
+* **What was read**: upstream's controller, view, play button, live room and the pages that read the player, at `9fb0d22`; media_kit's `NativePlayer` and media_kit_video's `SubtitleView` and `SimpleVideo` at the pinned commits; upstream PR 2145 at `d37d0a766`, fetched again; `M12.2`'s record of mpv's freeze.
+* **Findings**:
+  * Only `PlayOrPauseButton` and `PLVideoPlayer`'s `SubtitleView` keep the player. The live room's size listener, which the review counted, subscribes again after every open. The 25 other reads in 10 upstream files read it at each use.
+  * The controller makes a player whenever it has none, so the swap is one hook in `_createVideoController` and upstream's code sets up the new player. Two values need the swap's help: `superResolutionType` and `TvExoPlayer.tryAnywayNext`. The `late final` buffer values are mpv's only and need nothing for a swap.
+  * One by one is about 15 upstream lines in 3 files and 1–1.5 days; the stable player (S12) 1.5–2.5 days. Recommended: one by one, with a guard test.
+  * The plan per open (S11) works best with the rule run for each stream at the play link and again at the open.
+  * The watchdog (S13) can run on a Dart timer, but must never call the stuck mpv again; mpv has no failure screen yet.
+* **Size**: about 6–8.5 working days left, from 6.5–11.
+* **Checks**: docs only. Line numbers in the study were checked against the code.
+* **For `M21.2`** (the user's): the seven questions in the study's §9.
