@@ -4093,6 +4093,40 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Next**: `M20.4`, ExoPlayer by choice, not by TV.
 * **Open input** (owner: user): whether there's a tablet; whether the screenshot's tap should use `PixelCopy`.
 
+### [2026-12-05] Phase 6: Architecture Review for the TV and Phone App — Done
+* **Status**: ✅ Done. Asked for by the user on 2026-12-05. A review only: no code changed and no device was used. Its suggestions are proposals; none is decided.
+* **Files Changed**: `[NEW] docs/tv/TV_PHONE_REVIEW.md`; `[MODIFY] docs/tv/PLAN.md` (a pointer under Phase 6), `docs/tv/PROGRESS.md` (this entry).
+* **Read**: `main` at `297bf52`, PR #77's docs (`f16876c`), `M20.4`'s held code (`e8a1d30`, `TvExoChoice`), upstream `217fb54` (the merge base) and `lemonteaau/PiliPlus` `main` for where each hunk in an upstream file came from.
+* **Found**:
+  * The cut between the TV's UI (`TvPlatform.isTv`) and the player (`TvExoChoice`, `M20.4`) is the right one, and the `Player` seam held for the phone.
+  * The fork touches 25 upstream Dart files, +664 / −53: about 35 lines of TV UI hooks, 150 of ExoPlayer's, 270 of the thread ripper's and 210 inherited from lemonteaau that act on every Android device. `REVIEW.md`'s "5 files, under 30 lines" and `CLAUDE.md`'s "phones behave as upstream does" are out of date. CI analyzes 18 of the 25.
+  * Risks, ranked: Flutter's move off Skia on Android (the Impeller opt-out deprecated in 3.38; Skia's removal on Android 10 and up on Flutter's 2026 roadmap), which the see-through surface and M12's limits were never tested without; the player chosen once per controller and the quality filter run before upstream's pick, where `M21` needs a choice per open; upstream's buffer keys meaning Media3's caps on the TV and mpv's cache on a phone; the see-through surface beside other Android views; 36 code commits unreleased since `v2.2.1-fork.6139` (2026-11-19).
+* **Suggested first** (each the user's call): a release of `main` before `M20.4` merges (S1); ExoPlayer's own buffer keys on the TV too, inside `M20.4` (S2); a test that keeps `TvPlatform.isTv` out of ExoPlayer's files (S3); one plan per open for `M21` (S11); a gate before the Flutter bump that drops Skia (S17).
+* **The architecture to grow into** (§7, the user asked the same day): one app on upstream, as now, with three seams built inside the tasks that change that code: a device profile, a playback plan per open with a player factory (`M21.1`, `M21.3`), and settings by owner (`M20.4`, `M21.4`, the ripper as a service in `M18.5`). Not Way B (two codebases now that the phone matters), and Way A only if `M18.1` finds the D-pad's feel is what the user notices most.
+* **Next**: the user picks which suggestions to take; `M20.4`'s checks on `<phone>` and `<physical-tv>` go on as planned.
+
+### [2026-12-06] Phase 6: The Architecture Review Takes In a Second Review — Done
+* **Status**: ✅ Done. The user shared a second review on 2026-12-06 and asked what was worth keeping. Each claim was read against `main` at `32c9057`; no code changed and no device was used.
+* **Files Changed**: `[MODIFY] docs/tv/TV_PHONE_REVIEW.md` (§1, §2.2, a new §4.1, S7, S12, S21–S26, §7.2, a new §8), `docs/tv/PLAN.md` (the pointer under Phase 6), `docs/tv/PROGRESS.md` (this entry).
+* **Kept, checked in the code**:
+  * **A gap for `M20.4`** (§4.1, S21): `TvExoHudHooks` (a fresh play link after a 403, an expired link or spent retries; the link's deadline after a long pause; 降低画质) is registered only by `_TvPlayerHudState.initState`, and the HUD mounts only on TV. Under ExoPlayer a phone would get none of them. `M20.4`'s held code doesn't change this. Proposed: register them from the ExoPlayer view, which every device mounts, before `M20.4` merges.
+  * **For `M21`** (S12): `_PLVideoPlayerState`, `PlayOrPauseButton` and the live room's size mixin keep the first player or controller they find, and the controller's `buffer`, `liveBuffer`, `isAnim` and `superResolutionType` are `late final`. So one stable player with ExoPlayer or mpv inside, swapped at an open, replaces the earlier "dispose and make a new one" (S12); `M21.1` sizes it.
+  * **For `M20.5`–`M20.7`**: the stale frame covered by the hole painting black until the open's first frame, the surface left attached (S7); Flutter opaque while another route covers the video page (S23); the touch 画面比例 menu lists all nine fits, though ExoPlayer plays four (S22); greyed rows, 播放信息 and texts that say 电视 on touch (S22); downloads skipping the hosts `TvExoHosts` saw refuse (S24).
+  * **For `M22.1`**: try media_kit's `VideoController.setSize` before a new pub-cache patch (S25). If the sync workflow is turned back on, it opens a pull request (S26).
+* **Not kept** (§8): the sync workflow doesn't publish on merge (it's off); a zoomed layer can't show over the comments, since Flutter's opaque page covers it; the quality report already keeps the streams it took out. The shared file links to paths on the user's Mac, so it isn't committed.
+* **Next**: S21 goes to the thread working on `M20.4`, as it affects that code before it merges; the rest wait for the user's picks.
+
+### [2026-12-06] Phase 6: The Later Milestones Adjusted From the Review — Done
+* **Status**: ✅ Done. The user, 2026-12-06: "propose and adjust the plan on your call". Plan text only; no code changed and no device was used.
+* **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (Phase 6 notes; M21's notes, `M21.1`–`M21.4` and size; M18's notes, `M18.1`, `M18.5` and size; `M22.1`, `M22.3`), `docs/tv/TV_PHONE_REVIEW.md` (§9), `docs/tv/PROGRESS.md` (this entry). M20's tasks are changed by the thread working on M20, on its branch.
+* **What changed**:
+  * **Phase 6 notes**: a gate on any Flutter bump past the 3.47 line, for Impeller and Skia on Android (S17); the finished milestones archived after M20 closes (S18); the sync by pull request if it's turned back on (S26).
+  * **M21**: upstream's widgets that keep the first player, and the proposed stable player with ExoPlayer or mpv inside (S12); one plan per open before the quality filter (S11); a device profile; ExoPlayer's buffer keys on the TV too, moved here from `M20.4` (S2); the stall watchdog on a Dart timer (S13). The design is the user's at `M21.2`. Size 6.5–11 days, from 5–8.
+  * **M18**: a run on `<phone>` in `M18.1` (S15); the ripper's hooks and settings behind one object with `M18.5`'s isolate, which serves both players (S14). About half a day more.
+  * **M22**: `M22.1` tries media_kit's `VideoController.setSize` before a new patch (S25); a patch, if needed, goes into `tool/tv_patch.sh` and `patch.ps1` (S16).
+  * **M20** (on the M20 thread's branch): `M20.4` takes S1, S3, S4 and S21 (built); `M20.5` S7 and S23; `M20.6` and `M20.7` S22, S8 and S24; `M20.8` S9, S10, S19 and two bar items (a pause past the link's deadline, and a refused host, both recovering on the phone). About 1.5–2 days more.
+* **Next**: `M20.4`'s checks and merge on the M20 thread; the review's branch waits for the user's push ask.
+
 ### [2026-12-05] Milestone M20 (Task `M20.4`): 播放器内核 on Phones, ExoPlayer by Default — Done
 * **Status**: ✅ Done in code, on the thread's branch after the `M20.2` and `M20.3` docs. No device was used: a look on `<phone>` and a check on `<physical-tv>` come before it merges.
 * **Files Changed**: `[NEW] lib/tv/tv_exo_choice.dart`; `[MODIFY] lib/tv/tv_exo_settings.dart`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_qualities.dart`, `lib/tv/tv_exo_live_source.dart`, `lib/tv/tv_platform.dart`; the hooks in `lib/plugin/pl_player/controller.dart`, `lib/pages/video/widgets/header_control.dart`, `lib/http/video.dart`, `lib/pages/setting/models/video_settings.dart`; `test/tv_exo_hooks_test.dart`; `docs/tv/ARCHITECTURE.md` (`C25`), `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
