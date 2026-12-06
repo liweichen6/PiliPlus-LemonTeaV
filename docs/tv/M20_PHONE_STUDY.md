@@ -1,6 +1,6 @@
 # M20 Study: What a Phone Needs
 
-**Status**: ✅ `M20.1` done on 2026-12-04. Parts 1 and 2 come from the code at `dcf38c2` (`main` after PR #73, the upstream sync); part 3 from `<phone>` over USB the same day, through the user's Mac. `M20.2`'s runs on `<phone>`, signed out and then signed in with HDR, are at the end.
+**Status**: ✅ `M20.1` done on 2026-12-04, and ✅ `M20.2` on 2026-12-05. Parts 1 and 2 come from the code at `dcf38c2` (`main` after PR #73, the upstream sync); part 3 from `<phone>` over USB the same day, through the user's Mac. `M20.2`'s three runs on `<phone>` (signed out; signed in with HDR; pages, background and zoom) are at the end.
 
 This file is `M20.1` of [`PLAN.md`](./PLAN.md) (Milestone M20). The plan read the code at `c10c09a` on 2026-11-30. This file reads it again at `dcf38c2`, marks each check, and says what each of upstream's phone features does on `TvExoPlayer` today; parts 1 and 2 come from reading only. Part 3 and the last section come from `<phone>`, read over adb and played on in a `-Pdev` spike build.
 
@@ -153,6 +153,34 @@ On 2026-12-04, the same build on `<phone>`, signed in with the user's 大会员 
 * **Decided** (the user, 2026-12-04): the headroom is out. "Limiting the capability is a terrible solution." Keep no window calls, or let the user boost the UI's brightness beside HDR, with a setting to turn it on and off and pick the boost.
 * An earlier tap of the run's, meant for a menu while the controls were hidden, opened a danmaku's 点赞/复制/举报 popup; it was closed with nothing pressed.
 
+## `M20.2`'s Last Run: Pages, Background and Zoom
+
+On 2026-12-05, the same build on `<phone>`, signed in, 无痕模式 on the whole time (one process from the first item to the last), the window's HDR calls off (`tv_exo_hdr=none`). The Mac ran items 1–6 over adb, with screen recordings and `dumpsys SurfaceFlinger` samples; the user did pinch zoom and split screen by hand. 后台播放 and 听视频 were turned back off after. Logs and recordings are in the Mac clone's `.scratch/m20/rest/`.
+
+* **Every item works but pinch zoom.** The others' flaws are small, and most are one family.
+
+  | Item | Result | The flaw (task) |
+  | :--- | :--- | :--- |
+  | Fullscreen in and out, 16:9 (`BV1fiHN6zEfx`, 4K AVC) | Works. The layer goes from 1440×810 inline to 2560×1440 in landscape. During the system's rotation (about 0.3 s) the picture sits in the new layout's box; after it, every frame is in place, and the surface isn't re-created | — |
+  | A vertical video (`BV1qdkpzHEyo`, 1080×1920) | Works. Inline, fullscreen in portrait under the status bar, and in landscape with bars on both sides when opened from a landscape page. The turn back is clean | Back to a 16:9 page shows the vertical video's last frame squeezed into the 16:9 box until the new first frame: 3.3 s, and 7.4 s another time (`M20.5`). Once, a single Back from portrait fullscreen closed the page instead of leaving fullscreen; not seen again in two tries |
+  | A live room (`7395955`), about 2 min 44 s, then Back | Works on the live path (HLS, 直播加速 on): 720p AVC, first frame at 679 ms, about 3 s behind live, 4910 of 4938 frames drawn, none dropped | Back to the video page left the live room's last frame under the spinner for 3.0 s (`M20.5`) |
+  | 画中画 | Works. The window is 819×461 and the video fills it at 16:9, with danmaku. Its play button replays at the end | Expanding it goes back to the portrait page, not the landscape fullscreen it came from (`M20.5`: compare with mpv) |
+  | 后台播放, 38 s at Home | Works. The surface and the decoder go, the sound plays on with a media notification and the title. Back in the app, the first frame comes 253 ms after the surface returns | — |
+  | 听视频 | Works. On, the decoder is released and the sound plays on | The last frame stays frozen with danmaku moving over it. Off again about a minute later, the video had nothing buffered: no new picture for 7.8 s, the sound silent for about 9.5 s, then 333 frames dropped in 0.4 s while it caught up. The minute-old frame showed until then (`M20.5`, `M20.7`) |
+  | 离线缓存 (`BV1fG1rz5Eqz`, 360P) | Works after a retry. Plays from 离线缓存 on the hardware decoder, first frame at 64 ms, placed right. Deleted after | The first try's video came from the Akamai mirror, which refuses the user's network with 403 (`M19.4`); the download path doesn't use ExoPlayer's host fallback. Not M20's: mpv's downloads use the same path |
+  | Split screen (the user) | Works. The app in the top half, the layer placed right in it | No new picture for about 4.9 s on entering it, while the sound played on and 43.9 s of video was buffered (`M20.5`) |
+  | Pinch zoom (the user) | Bad: "not so intuitive", and the video window lags badly while the box follows the fingers | Below (`M20.7`) |
+
+* **One family of flaws** (`M20.5`): the layer keeps showing an old frame, or nothing new, until the decoder's next first frame. After Home (4.4 s in the first run), on Back to an earlier page (3.0–7.4 s), after 听视频, and on entering split screen. Two fixes look likely to cover it: hide the layer, or show the box's black, from the moment the video changes until the new video's first frame; and seek to the current position when a surface binds again, so the decoder starts from the keyframe before.
+* **Pinch zoom.** Upstream wraps the video in `MouseInteractiveViewer`, a copy of Flutter's `InteractiveViewer`, and a pinch changes a `Transform` over it (0.75× to 2×; 还原屏幕 animates back to 1×). With mpv the video is a Flutter texture, drawn by Flutter in the same frame as the page, so the picture and the box can't drift apart. Ours is a separate Android surface behind Flutter, which is how it keeps HDR; Flutter only cuts a hole, and `lib/tv/tv_exo_view.dart` tells Android where to put the surface. That code has two faults:
+  1. It sends the zoomed corner but the unzoomed size: a `Transform` doesn't change a widget's layout size. Every sample had the layer at 2560×1440, its 1× size, so zooming in clips the picture at a fixed spot while the box's edge moves over it.
+  2. The hole sits under a `RepaintBoundary`, so nothing repaints during a pinch and the send after each paint never runs. Only the 500 ms timer sends: the picture moved on an exact half-second grid, up to 800–2000 px a step, and not at all between.
+  * `M20.1`'s fix (the whole rect transformed) fixes the first fault only.
+* **Ways to fix pinch zoom** (the user's choice, at `M20.3`):
+  1. Send the transformed rect after every frame Flutter draws while a hole is shown, and have Kotlin move and scale the view without a relayout or a new surface size. The picture trails the box by about a frame (8 ms at 120 Hz): a thin edge on a fast move. It also helps any other move that doesn't repaint, such as a page's transition. About half a day to a day, and a `<physical-tv>` check, since the sends reach the TV too (or only while zoomed, or only on phones).
+  2. The same Dart change, with Kotlin unchanged: the scaled size goes in as the layout size, so each frame of a pinch resizes the surface. A few hours, but it may hitch or flash; untested.
+  3. Pinch zoom off under ExoPlayer, through a `lib/tv/` check in `view.dart`: minutes. One-finger brightness, volume and seek stay. It was `M20.7`'s default.
+  * Not proposed: moving the surface with `SurfaceControl` calls (1–2 days, high risk, still not frame-exact), or drawing ExoPlayer into a Flutter texture like mpv (frame-exact, but no HDR).
 
 ## What This Changes in the Plan
 
@@ -160,3 +188,6 @@ On 2026-12-04, the same build on `<phone>`, signed in with the user's 大会员 
 * `M20.5` loses the predictive back gesture: the app turns it off, as upstream does.
 * `M20.7`: 旋转 is desktop only, so it's off the list; the WebP capture works under ExoPlayer, so only the screenshot's tap needs a change; pinch zoom may be fixed instead of hidden (a question for `M20.3`).
 * `M20.6` (from `M20.2`): no window HDR calls, by the user's call; a boost for the UI beside HDR is the user's idea to look into (an option with its own ratio, off by default), not the headroom.
+* `M20.5` (from `M20.2`'s last run): fullscreen, rotation, vertical videos, 画中画 and split screen already place the layer right. What's left is the stale frame (hide the layer, or show black, until the new first frame; seek to the current position when a surface binds again), where 画中画 returns to, and the Back that once closed the page. About 1–2 days, down from 1–3.
+* `M20.7` (from `M20.2`'s last run): 后台播放, 画中画, 听视频 and 离线缓存 work under ExoPlayer, so none is hidden. Pinch zoom takes one of the three ways above, the user's pick at `M20.3`. 听视频's slow return (about 10 s) is looked at.
+* **Size**: the study and the spike took two days (2026-12-04 and 2026-12-05). About 5–8 working days are left after the gate: `M20.4` 1–1.5, `M20.5` 1–2, `M20.6` 1–2 (with the study of the UI boost), `M20.7` 0.5–1.5 (the top end if pinch zoom takes way 1), and the close 1–1.5.
