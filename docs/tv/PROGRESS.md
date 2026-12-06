@@ -4115,3 +4115,14 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **For `M22.1`**: try media_kit's `VideoController.setSize` before a new pub-cache patch (S25). If the sync workflow is turned back on, it opens a pull request (S26).
 * **Not kept** (§8): the sync workflow doesn't publish on merge (it's off); a zoomed layer can't show over the comments, since Flutter's opaque page covers it; the quality report already keeps the streams it took out. The shared file links to paths on the user's Mac, so it isn't committed.
 * **Next**: S21 goes to the thread working on `M20.4`, as it affects that code before it merges; the rest wait for the user's picks.
+
+### [2026-12-06] Phase 6: The Later Milestones Adjusted From the Review — Done
+* **Status**: ✅ Done. The user, 2026-12-06: "propose and adjust the plan on your call". Plan text only; no code changed and no device was used.
+* **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (Phase 6 notes; M21's notes, `M21.1`–`M21.4` and size; M18's notes, `M18.1`, `M18.5` and size; `M22.1`, `M22.3`), `docs/tv/TV_PHONE_REVIEW.md` (§9), `docs/tv/PROGRESS.md` (this entry). M20's tasks are changed by the thread working on M20, on its branch.
+* **What changed**:
+  * **Phase 6 notes**: a gate on any Flutter bump past the 3.47 line, for Impeller and Skia on Android (S17); the finished milestones archived after M20 closes (S18); the sync by pull request if it's turned back on (S26).
+  * **M21**: upstream's widgets that keep the first player, and the proposed stable player with ExoPlayer or mpv inside (S12); one plan per open before the quality filter (S11); a device profile; ExoPlayer's buffer keys on the TV too, moved here from `M20.4` (S2); the stall watchdog on a Dart timer (S13). The design is the user's at `M21.2`. Size 6.5–11 days, from 5–8.
+  * **M18**: a run on `<phone>` in `M18.1` (S15); the ripper's hooks and settings behind one object with `M18.5`'s isolate, which serves both players (S14). About half a day more.
+  * **M22**: `M22.1` tries media_kit's `VideoController.setSize` before a new patch (S25); a patch, if needed, goes into `tool/tv_patch.sh` and `patch.ps1` (S16).
+  * **M20** (on the M20 thread's branch): `M20.4` takes S1, S3, S4 and S21 (built); `M20.5` S7 and S23; `M20.6` and `M20.7` S22, S8 and S24; `M20.8` S9, S10, S19 and two bar items (a pause past the link's deadline, and a refused host, both recovering on the phone). About 1.5–2 days more.
+* **Next**: `M20.4`'s checks and merge on the M20 thread; the review's branch waits for the user's push ask.

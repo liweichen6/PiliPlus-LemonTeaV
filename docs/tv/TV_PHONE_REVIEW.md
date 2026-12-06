@@ -2,6 +2,8 @@
 
 **Status**: a review, asked for by the user on 2026-12-05 as the app becomes a TV and phone app (M20). Nothing here is decided. Each suggestion in §5 names the task it would join, and taking it is the user's call. No app code changed.
 
+**Taken into the plan 2026-12-06** on the user's go-ahead ("propose and adjust the plan on your call"): where each suggestion went is in §9.
+
 **Updated 2026-12-06** with what a second review, which the user shared, found and the code bears out: §4.1, the facade in S12, the cover in S7, and S21–S26. Each was checked against `main` at `32c9057` (PR #77 merged; the same code as `297bf52`). What it got wrong is in §8.
 
 **Read at**: `main` at `297bf52` (PR #76), with PR #77's docs (`f16876c`: `M20.2` done, `M20.3`'s decisions) and `M20.4`'s code as held on 2026-12-05 (`e8a1d30`, `播放器内核`, not on `main` and not on a GitHub branch). Upstream `bggRGjQaUbCoE/PiliPlus` `main` is still `217fb54` (Release 2.2.1, 2026-11-14), the merge base. Docs read: `PLAN.md` (M18, M20–M22), `PROGRESS.md` (Phase 6), `ARCHITECTURE.md` (§1, §2.16, §3), `REVIEW.md`, `M20_PHONE_STUDY.md`, and the parked `rearchitecture/REARCHITECTURE.md`. Code read: `lib/tv/`, the Kotlin bridge, the hooks in upstream files, `tv-checks.yml`, `tv-release.yml` and the manifest.
@@ -279,4 +281,28 @@ A second review, which the user shared on 2026-12-06, was read against the code.
 * **"A zoomed inline video spills over the comments unless the layer is clipped."** Outside the hole, Flutter's page is opaque and above the layer, so a layer larger than the box stays hidden. Clipping the `SurfaceView` to the box is cheap and may save the compositor work, so `M20.7` can still do it.
 * **"Keep an unmutated copy of the streams for M21."** `TvExoQualities.apply` does edit `PlayUrlModel` in place, but its report already keeps every stream it took out (that's how 仍要尝试 puts one back). S11's order, the rule before the filter, uses that. `TvExoPlayer.tryAnywayNext` as a global flag goes into the plan too.
 * **Its links** point at files on the user's Mac by absolute path, so the file itself can't go into the repository (the privacy rule); this section stands in for it.
+
+---
+
+## 9. Where Each Suggestion Went (2026-12-06)
+
+The user asked for the plan to be adjusted on the reviewer's call. M20's tasks were changed by the thread working on M20, since it was editing them; the rest are in `PLAN.md` on this review's branch. The design questions stay the user's, at `M21.2` and `M22.2`.
+
+| # | Where it went |
+| :--- | :--- |
+| S21 | `M20.4`, the user's pick on 2026-12-06. Built there: the three functions moved to `lib/tv/tv_exo_recovery.dart`, and a phone falls back to the page's own; a stand-in phone test fetches a fresh link after a 403. Fixed once `M20.4` merges |
+| S1 | `M20.4`: a release of `main` as it is before it merges, started by the user |
+| S2 | Moved to M21 (`M21.3`): nothing needs it before the TV can play mpv, and the TV's migration costs the same then. This replaces §5.1's first proposal |
+| S3, S4 | `M20.4` |
+| S5 | Not planned: done if `M20.5` or `M20.7` finds the layer code hard to change in place |
+| S6 | Already `M20.7`'s way (decision 5); the dirty check is part of its build |
+| S7, S23 | `M20.5` |
+| S22 | `M20.6` (仍要尝试 and 播放信息 on touch, the texts) and `M20.7` (画面比例) |
+| S8, S24 | `M20.7` (S24 optional) |
+| S9, S10, S19 | `M20.8` |
+| S11, S12, S13, and the device profile of §7 | M21: in its notes, `M21.1` (sized), `M21.2` (decided), `M21.3` and `M21.4`. M21 is now about 6.5–11 days |
+| S14, S15 | M18: `M18.1` and `M18.5` |
+| S16, S25 | M22: `M22.1` and `M22.3` |
+| S17, S18, S26 | `PLAN.md`'s Phase 6 notes: the gate on Flutter bumps, the archive after M20, the sync by pull request |
+| S20 | No task: the names stay, as advice |
 
