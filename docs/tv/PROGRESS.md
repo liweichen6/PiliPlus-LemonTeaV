@@ -172,12 +172,13 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ⏳ Planned | `<physical-tv>`, `docs/tv/PLAN.md` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Planned (only if `M18.2` says go) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⏳ Planned (only what `M18.1` found) | `lib/tv/*` |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate) | ⏳ Planned (step 1 done in `M17.5a`; spike, then the user's go) | `lib/services/thread_ripper/` only by the user's decision |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.3 | `M18.6` | Device Pass, Soak and Docs | ⏳ Planned | `<physical-tv>`, `docs/tv/*`, `main` |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate) | ⏳ Planned (step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; spike, then the build) | `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.6` | Live Acceleration in the Shared Ripper | ⏳ Planned (added 2026-12-08, the user's yes; after `M18.5`; a benchmark on `<physical-tv>` first) | `lib/services/thread_ripper/`, `TvLiveAccel.kt`, `TvExoPlayer.kt`, `lib/tv/tv_exo_live_source.dart` |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.3 | `M18.7` | Device Pass, Soak and Docs (`M18.6` until 2026-12-08) | ⏳ Planned | `<physical-tv>`, `docs/tv/*`, `main` |
 
 ---
 
-### Phase 6: Phones and Tablets, Player Rules and mpv Picture Quality (Milestones M20–M22) — In Progress
+### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality and the Docs (Milestones M20–M24) — In Progress
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -191,14 +192,19 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.3 | `M20.8` | Tests, Device Pass and Docs | 🔄 In progress (the cloud parts done 2026-12-06: CI checks every changed upstream file, the docs for phones; a device pass on `<physical-tv>` and `<phone-2>` and the user's pinch zoom passed the same day, with black behind the video; `<phone>` and the user's use for some days remain) | `test/tv_exo_*_test.dart`, `.github/workflows/tv-checks.yml`, `<phone>`, `<physical-tv>`, `docs/tv/*` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ✅ Done (2026-12-05; the user's pick: keep `PiliPlus TV` and `com.lemontea.piliplus.tv`; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
 | **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ✅ Done 2026-12-06, on paper ([`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md)) | `docs/tv/M21_PLAYER_STUDY.md`, `docs/tv/PLAN.md` |
-| **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Next (the user's decisions; seven questions in the study's §9) | `docs/tv/PLAN.md` |
-| **M21: Player Rules** | — | `M21.3` | The Swap | ⏳ Planned (only after `M21.2`) | `lib/tv/`, `pl_player/controller.dart` (a hook) |
+| **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Next (the user's decisions; seven questions in the study's §9; the stable player has the user's yes since 2026-12-08, to confirm here) | `docs/tv/PLAN.md` |
+| **M21: Player Rules** | — | `M21.3` | The Swap | ⏳ Planned (only after `M21.2`; `TvExoPlayer.kt` split by concern first, since 2026-12-08) | `lib/tv/`, `pl_player/controller.dart` (a hook), `TvExoPlayer.kt` and the new `TvExoEngine.kt`, `TvExoSurfaceHost.kt`, `TvExoCodecProbe.kt` |
 | **M21: Player Rules** | — | `M21.4` | Presets, Try Once and the Quality List | ⏳ Planned (only after `M21.2`) | `lib/tv/`, `lib/tv/tv_exo_qualities.dart`, `video_settings.dart`, `header_control.dart` |
 | **M21: Player Rules** | — | `M21.5` | Device Pass and Docs | ⏳ Planned | `<physical-tv>`, `<phone>`, `docs/tv/*` |
 | **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ⏳ Planned (added 2026-11-30; last, after M18, the user's order; waits on the user's research) | `<phone>`, media_kit (read), an uncommitted spike |
 | **M22: mpv Picture Quality** | — | `M22.2` | The User's Research and the Presets (Discussion Gate) | ⏳ Planned (the user's research and decisions) | `docs/tv/PLAN.md` |
 | **M22: mpv Picture Quality** | — | `M22.3` | Build | ⏳ Planned (only after `M22.2`) | `lib/scripts/` (a media_kit patch), `pl_player/controller.dart`, `assets/shaders/`, `video_settings.dart` |
 | **M22: mpv Picture Quality** | — | `M22.4` | The TV, and Docs | ⏳ Planned (only with an `M21` rule) | `<physical-tv>`, `docs/tv/*` |
+| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.1` | A Dead Link Answered at Once | ⏳ Planned (added 2026-12-08; soon, before `M21.3`) | `lib/services/thread_ripper/range_proxy.dart`, `test/thread_ripper*_test.dart`, `<physical-tv>` |
+| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.2` | The App Under Impeller (Spike and Decision Gate) | ⏳ Planned (added 2026-12-08; soon, ahead of any Flutter bump) | An uncommitted `-Pdev` build, `<physical-tv>`, `<phone>`, `CLAUDE.md` |
+| **M24: The Docs Brought Up to Date** | — | `M24.1` | What No Longer Holds (Discussion Gate) | ⏳ Planned (added 2026-12-08; after M18, the user's ask) | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
+| **M24: The Docs Brought Up to Date** | — | `M24.2` | Archive and Reorganize | ⏳ Planned (`S18`, moved here 2026-12-08) | `docs/tv/archive/`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` |
+| **M24: The Docs Brought Up to Date** | — | `M24.3` | The Live Docs Brought Up to Date | ⏳ Planned | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
 
 ---
 
@@ -4260,3 +4266,21 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **What changed**: while Flutter's surface is see-through (a player view is mounted), the activity's content view is black (`behindHole` in `TvExoPlayer.kt`, called from `applyTransparent`); its own background comes back when Flutter is opaque again. A re-created activity starts over. Flutter's UI covers everything outside the hole, so nothing else on screen changes. The same holds for a route's slide, and on the TV.
 * **Checks**: a source test in `tv_exo_player_test.dart` keeps the black and its restore in place (views need Android; the user's look is the record). CI compiled the Kotlin and passed. On `<phone-2>`, the same two-finger pinch recorded at about 120 fps showed white bands in 4 and 8 frames on `fb12bb0` (about 6,700 white pixels at worst), and none on `4a432fd`; the picture scales over the same frames. Then the user pinched it by hand.
 * **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt`, `test/tv_exo_player_test.dart`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
+
+### [2026-12-08] Phase 6: Lessons From Two Fresh-Start Designs Taken Into the Plan — Done
+* **Status**: ✅ Done. The user compared two studies of how the fork would be built if it started again from upstream (one written for them on 2026-12-07, one they brought on 2026-12-08). On 2026-12-08 they said yes to seven of their points, to recording the rest with when to revisit them, and to a milestone that cleans up the docs after M18. Plan text only; no code changed and no device was used.
+* **Files Changed**: `[MODIFY] docs/tv/PLAN.md` (the Roadmap: M18's and M21's rows, Phase 6's title, new rows for M23 and M24, and a new "Not Scheduled" section; Phase 6's notes; M18's goal, status, notes, `M18.2`, `M18.5`, a new `M18.6`, the close renumbered `M18.7`, and its size; M21's status, notes, `M21.2`, `M21.3` and its size; new sections for M23 and M24), `docs/tv/TV_PHONE_REVIEW.md` (§9.1), `docs/tv/REVIEW.md` (`R40`), `docs/tv/PROGRESS.md` (the status rows and this entry).
+* **Checked first** (on `main` at `0392fd2`): M20 waits for `<phone>` and the user's use; `M21.2` waits for the user; M18 hasn't started. The proxy still retries a failed piece for up to about 25 s and then answers 502 (`range_proxy.dart`), so `R40`'s second half is open. `TvLiveAccel.kt` is wired only into `TvExoPlayer.kt`'s data source, and mpv keeps upstream's live line (`TvExoLiveSource.onTv`). `TvExoPlayer.kt` is 1,814 lines. Upstream's `main` is still `217fb54` (2.2.1). Flutter 3.50 is out, and Flutter's Impeller page still documents Android's opt-out.
+* **Taken into the plan** (the user's yes):
+  1. Live acceleration in the shared ripper: a new `M18.6`, with a benchmark of Dart's `HttpClient` against the JVM's on the TV first. Whether mpv takes the HLS fMP4 line for it is the user's call there.
+  2. A fast answer for dead links: `M23.1` (`R40`'s second half).
+  3. One stable player and a plan per open: M21's notes, `M21.2` and `M21.3` (`S12`, `S11`). `M21.1` had recommended the places one by one, which also swaps at each open and costs about a day less, so `M21.2` confirms the user's yes with the study's sizes beside it.
+  4. The Impeller spike: `M23.2` (`S17`), ahead of any bump, with a decision gate.
+  5. `TvExoPlayer.kt` split by concern: `M21.3`'s first commit (`S5`).
+  6. ExoPlayer's own buffer keys on the TV: confirmed in `M21.3` (`S2`). Defaults from the heap are for `M21.2`.
+  7. The ripper's isolate as M18's main piece: `M18.5`, no longer only if `M18.2` says go. It keeps its place in the order.
+* **Recorded, not scheduled** (the Roadmap's new "Not Scheduled", each with when to revisit it): upstream syncs as pull requests, with a hook audit; a test APK for each pull request; one table of refused hosts, with cooldowns that end; dedicated TV screens (left to `M18.2`, if `M18.1` finds the D-pad's feel is what the user notices most); a DASH manifest made in memory, for quality switches without a reopen.
+* **New milestones**: M23, the two small tasks above, soon and before `M21.3`; and M24, the docs brought up to date, after M18 and before M22 (the user: "maybe after M18 is done"). `S18`'s archive moved from "after M20 closes" into `M24.2`, so the docs are reorganized once.
+* **Sizes**: M18 about 8.5–12.5 days with the isolate and live acceleration going ahead, plus 2–4 if the numbers call for the start-up and frame work; M21 about 7–10.5 left, from 6–8.5; M23 about 1.5–2; M24 about 2–4.
+* **Not committed**: the second design links to files on the user's computer by path (the privacy rule), so the plan's notes stand in for it.
+* **Next**: `M23.1` or `M23.2` whenever a gap opens; `M21.2` waits for the user.
