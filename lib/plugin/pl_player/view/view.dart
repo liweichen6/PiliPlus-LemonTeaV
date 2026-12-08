@@ -49,6 +49,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/forward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
+import 'package:PiliPlus/tv/tv_exo_touch.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
@@ -781,6 +782,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           final PlayUrlModel videoInfo = videoDetailController.data;
           if (videoInfo.dash == null) {
             return const SizedBox.shrink();
+          }
+          // ExoPlayer: the header's 选择画质 sheet (docs/tv/PLAN.md, M20.8).
+          if (TvExoTouch.qualityButton(videoDetailController, currentVideoQa)
+              case final button?) {
+            return button;
           }
           final videoFormat = videoInfo.supportFormats!;
           final availableQa = videoInfo.dash!.video!.availableVideoQualities;

@@ -2122,6 +2122,57 @@ void main() {
       );
       expect(attach, contains('blackBehind = false'));
     });
+
+    test('a phone whose decoder went with the surface seeks where it plays '
+        'on the next one, from the keyframe it kept (M20.8)', () {
+      // The rule is TvExoRules.seekOnRebind (TvExoRulesTest); <phone>'s
+      // Home and back is the record. This keeps the wiring.
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+      ).readAsStringSync();
+      expect(kotlin, contains('load.keepKeyframe = keepDecoder'));
+      expect(kotlin, contains('.also { detachedSurface = it }'));
+      final destroyed = kotlin.substring(
+        kotlin.indexOf('override fun surfaceDestroyed('),
+        kotlin.indexOf('private fun bind(surface: Surface) {'),
+      );
+      expect(
+        destroyed,
+        contains(
+          'surfaceLost = surfaces.isEmpty() &&\n'
+          '                    TvExoRules.seekOnRebind(keepDecoder, '
+          'detachedSurface, live, player?.playbackState)',
+        ),
+      );
+      final bind = kotlin.substring(
+        kotlin.indexOf('private fun bind(surface: Surface) {'),
+      );
+      expect(bind, contains('if (seek) p?.let { it.seekTo(it.currentPosition) }'));
+      expect(
+        bind.indexOf('surfaceLost = false'),
+        lessThan(bind.indexOf('if (seek)')),
+      );
+      // A new media starts from its own keyframe: no extra seek.
+      final open = kotlin.substring(
+        kotlin.indexOf('private fun open(call: MethodCall) {'),
+        kotlin.indexOf('val hls = call.argument<Boolean>("hls")'),
+      );
+      expect(open, contains('surfaceLost = false'));
+      expect(
+        File(
+          'android/app/src/main/kotlin/com/example/piliplus/TvExoLoadControl.kt',
+        ).readAsStringSync(),
+        allOf(
+          contains(
+            'override fun retainBackBufferFromKeyframe(playerId: PlayerId): '
+            'Boolean = keepKeyframe',
+          ),
+          contains(
+            'override fun getBackBufferDurationUs(playerId: PlayerId): Long = 0',
+          ),
+        ),
+      );
+    });
   });
 
   group('non-wide video on the TV\'s 图像比例 自动 (M19.1)', () {
@@ -2864,8 +2915,8 @@ void main() {
         renderer.substring(0, renderer.indexOf('override fun supportsFormat')),
         contains(
           'override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): '
-          'Boolean =\n            keepDecoder && '
-          'super.shouldUseDetachedSurface(codecInfo)',
+          'Boolean =\n            (keepDecoder && '
+          'super.shouldUseDetachedSurface(codecInfo))',
         ),
       );
       expect(kotlin, contains('private var keepDecoder = false'));

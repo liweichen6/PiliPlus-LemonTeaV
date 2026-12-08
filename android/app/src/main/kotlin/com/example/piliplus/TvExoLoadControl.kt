@@ -43,6 +43,15 @@ class TvExoLoadControl : LoadControl {
     @Volatile
     var buffering = true
 
+    /**
+     * Keep the frames back to the keyframe before the playing position
+     * (phones, `M20.8`): a seek there after the decoder was released, on a
+     * new surface, decodes from memory instead of downloading again. Within
+     * the byte cap; on the TV, nothing is kept behind (decision 10).
+     */
+    @Volatile
+    var keepKeyframe = false
+
     /** New caps for the next media; zero or less means no cap. */
     fun configure(bytes: Long, ms: Long) {
         capBytes = TvExoRules.capBytes(bytes)
@@ -73,7 +82,7 @@ class TvExoLoadControl : LoadControl {
 
     override fun getBackBufferDurationUs(playerId: PlayerId): Long = 0
 
-    override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean = false
+    override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean = keepKeyframe
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         if (allocator.totalBytesAllocated >= capBytes) return false

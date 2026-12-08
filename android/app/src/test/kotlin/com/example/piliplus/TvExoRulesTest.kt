@@ -2,6 +2,7 @@ package com.example.piliplus
 
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.DecoderCounters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -360,5 +361,25 @@ class TvExoRulesTest {
         assertFalse(TvExoRules.withoutStartTag("#EXTM3U\r\n#EXT-X-START:TIME-OFFSET=-3\r\n1.m4s").contains("EXT-X-START"))
         val plain = "#EXTM3U\n#EXTINF:1.00,\n1.m4s\n"
         assertSame(plain, TvExoRules.withoutStartTag(plain))
+    }
+
+    @Test
+    fun seekOnRebindOnlyForAPhoneVideoWhoseDecoderWent() {
+        // The constants are Media3's.
+        assertEquals(Player.STATE_BUFFERING, TvExoRules.STATE_BUFFERING)
+        assertEquals(Player.STATE_READY, TvExoRules.STATE_READY)
+        val ready = Player.STATE_READY
+        // A phone whose decoder went with the surface: seek, playing or buffering.
+        assertTrue(TvExoRules.seekOnRebind(true, false, false, ready))
+        assertTrue(TvExoRules.seekOnRebind(true, false, false, Player.STATE_BUFFERING))
+        // The TV keeps its wait (M17.6 decision 3).
+        assertFalse(TvExoRules.seekOnRebind(false, false, false, ready))
+        // The decoder stayed on a detached surface.
+        assertFalse(TvExoRules.seekOnRebind(true, true, false, ready))
+        // A live room, nothing loaded, or the end.
+        assertFalse(TvExoRules.seekOnRebind(true, false, true, ready))
+        assertFalse(TvExoRules.seekOnRebind(true, false, false, Player.STATE_IDLE))
+        assertFalse(TvExoRules.seekOnRebind(true, false, false, Player.STATE_ENDED))
+        assertFalse(TvExoRules.seekOnRebind(true, false, false, null))
     }
 }

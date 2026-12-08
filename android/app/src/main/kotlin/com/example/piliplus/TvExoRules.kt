@@ -133,6 +133,21 @@ object TvExoRules {
         surface?.let { "#" + Integer.toHexString(System.identityHashCode(it)) } ?: "none"
 
     /**
+     * Whether a new surface should seek to where the video plays (`M20.8`):
+     * on a phone or tablet ([keepDecoder]) whose decoder didn't stay on a
+     * detached surface, for a video (not a live room) that is loaded
+     * ([state] is Media3's buffering or ready). The TV keeps its released
+     * decoder's wait for a keyframe (`M17.6` decision 3, `M19.4`).
+     */
+    fun seekOnRebind(keepDecoder: Boolean, detached: Boolean, live: Boolean, state: Int?): Boolean =
+        keepDecoder && !detached && !live &&
+            (state == STATE_BUFFERING || state == STATE_READY)
+
+    // Media3's `Player.STATE_*`, here so the JVM tests need no player.
+    const val STATE_BUFFERING = 2
+    const val STATE_READY = 3
+
+    /**
      * Frames per second of the video itself, from the [frames] the decoder
      * put out over [ms] of wall clock at [speed] (`V20`, M19.14). At 2×, twice
      * as many frames go by each second, and 播放信息 read 1080P120.

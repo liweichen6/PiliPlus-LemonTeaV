@@ -408,6 +408,24 @@ void main() {
         view.indexOf('if (TvExoView.of('),
         lessThan(view.indexOf('return Transform.flip(')),
       );
+      // The fullscreen bar's 画质 (M20.8): one inserted `if` ahead of
+      // upstream's popup, which mpv keeps.
+      final qa = view.indexOf('BottomControlType.qa => Obx(');
+      final hook = view.indexOf(
+        '          if (TvExoTouch.qualityButton(videoDetailController, '
+        'currentVideoQa)\n'
+        '              case final button?) {\n'
+        '            return button;\n'
+        '          }\n'
+        '          final videoFormat = videoInfo.supportFormats!;\n',
+        qa,
+      );
+      expect(qa, greaterThan(0));
+      expect(hook, greaterThan(qa));
+      expect(
+        hook,
+        lessThan(view.indexOf('return PopupMenuButton<int>(\n', qa)),
+      );
       expect(
         read('lib/pages/live_room/controller.dart'),
         contains('TvExoLiveSource.onTv(stream'),

@@ -9,6 +9,7 @@
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
+import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
 import 'package:PiliPlus/tv/tv_exo_picks.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
@@ -40,6 +41,39 @@ abstract final class TvExoTouch {
     final TvExoPlayer p => p,
     _ => null,
   };
+
+  /// The fullscreen bar's 画质 button under ExoPlayer (`M20.8`): upstream's
+  /// label, opening the header's 选择画质, which is [videoQa]'s sheet, with
+  /// the reasons and 仍要尝试. Upstream's own button is a popup with neither,
+  /// and a pick there saves 默认画质 too. `null` on mpv.
+  static Widget? qualityButton(
+    VideoDetailController ctr,
+    VideoQuality current,
+  ) {
+    if (_exo(ctr.plPlayerController.videoPlayerController) == null) {
+      return null;
+    }
+    return Tooltip(
+      message: '画质',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => openVideoQa(ctr),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            current.shortDesc,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The header's 选择画质, if the header is up.
+  static void openVideoQa(VideoDetailController ctr) {
+    final State? state = ctr.headerCtrKey.currentState;
+    if (state is HeaderControlState && state.mounted) state.showSetVideoQa();
+  }
 
   /// 选择画质 under ExoPlayer, in upstream's [sheet]: upstream's rows, a
   /// greyed row with why it can't play, and a tap on it for the reason or
