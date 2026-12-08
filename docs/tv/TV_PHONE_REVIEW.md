@@ -307,3 +307,16 @@ The user asked for the plan to be adjusted on the reviewer's call. M20's tasks w
 | S17, S18, S26 | `PLAN.md`'s Phase 6 notes: the gate on Flutter bumps, the archive after M20, the sync by pull request |
 | S20 | No task: the names stay, as advice |
 
+### 9.1 Changed on 2026-12-08
+
+Two studies of how the fork would be built if it started again from upstream (`PLAN.md`, Phase 6's notes) came back to several of these suggestions, and the user said yes to seven of their points. Where that moved a suggestion:
+
+| # | Now |
+| :--- | :--- |
+| S2 | Confirmed for `M21.3`. Whether ExoPlayer's defaults follow the heap is for `M21.2` |
+| S5 | Planned: `M21.3`'s first commit splits `TvExoPlayer.kt` by concern, the layer among the parts |
+| S11, S12 | The user said yes to the stable player and a plan per open. `M21.1` had recommended the places one by one, so `M21.2` confirms it with the study's sizes |
+| S14 | `M18.5` goes ahead as M18's main piece, and `M18.6` adds live acceleration to the same service, for both players |
+| S17 | `M23.2`: the spike now, ahead of any bump. The gate on each bump stays |
+| S18 | Moved to `M24.2`, in the docs milestone after M18 |
+| S24, S26 | Still open. A shared table of refused hosts (which would cover S24) and syncs as pull requests (S26) are in `PLAN.md`'s "Not Scheduled", each with when to revisit it |
