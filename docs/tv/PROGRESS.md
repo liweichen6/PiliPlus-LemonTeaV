@@ -172,7 +172,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ⏳ Planned | `<physical-tv>`, `docs/tv/PLAN.md` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Planned (only if `M18.2` says go) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⏳ Planned (only what `M18.1` found) | `lib/tv/*` |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate) | ⏳ Planned (step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; spike, then the build) | `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate) | ⏳ Planned (step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; the spike measured on `<physical-tv>` 2026-12-09; step 2 is the user's, then the build) | `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.6` | Live Acceleration in the Shared Ripper | ⏳ Planned (added 2026-12-08, the user's yes; after `M18.5`; a benchmark on `<physical-tv>` first) | `lib/services/thread_ripper/`, `TvLiveAccel.kt`, `TvExoPlayer.kt`, `lib/tv/tv_exo_live_source.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.3 | `M18.7` | Device Pass, Soak and Docs (`M18.6` until 2026-12-08) | ⏳ Planned | `<physical-tv>`, `docs/tv/*`, `main` |
 
@@ -4411,3 +4411,43 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **`<phone-2>`** (signed out): `BV1ytCazxEon` at 1080p AVC on `c2.qti.avc.decoder`, first frame 273 ms; a seek by tap, the picture back 0.12 s later; the same injected pinch zoom as the night before, following the hole and back to 0.75× centred over black, with no bright frame; Home and back, the video moving again by the second capture (178 ms) at the same position; 播放信息 with 丢帧 0; a live room (720p AVC), first frame 1.2 s, 24.9 fps with one 324 ms gap at its start. Back from the live room reopened the video at 4:30, its first frame 2.0 s after the open. Settings as found.
 * **Seen again, not new**: on the TV, a first Right with the HUD hidden didn't seek; Right on the time bar did.
 * **Next**: the swap, after `M21.2`.
+
+### [2026-12-09] Task `M18.5`: The Spike, the Proxy in Its Own Isolate — Measured
+
+* **Status**: 🔬 Measured on `<physical-tv>`, through a session on the user's computer, and not merged. The spike's code was draft PR 87 (`df41417`, `a441d77`), closed when this entry merged and kept for step 3. It ran ahead of M18's place in the order, while M21 waits for `M21.2`, at the user's ask to push on overnight. The 4K runs had the user's go-ahead (2026-12-09).
+* **Files Changed**: `docs/tv/PLAN.md` (M18's row and status, `M18.5`'s result so far), `docs/tv/PROGRESS.md` (the row and this entry). Markdown only.
+* **The spike**: `lib/services/thread_ripper/ripper_isolate.dart` runs `RipperRangeProxy`'s loopback server in one long-lived isolate. The players fetch from it directly, so no media bytes cross between isolates. Automatic concurrency stays in the main isolate: the proxy's signals (bytes delivered, activity at most every 100 ms, demand when it changes, slow, pushback, a new session) come back as messages, and the level goes out. The hook in `pl_player/controller.dart` opens a session for each play, falls back to the direct links on an error, and closes it on dispose. `RIPPER_ISOLATE=false` builds the old path for the comparison, and `RIPPER_LOG=true` logs the level. Six tests in `test/thread_ripper_isolate_test.dart` cover the bytes, a closed session, a failed open, the signals both ways, a stale close and a dead isolate.
+* **Method**: builds A (`RIPPER_ISOLATE=false`, the proxy on the main isolate) and B (its own isolate) at `a441d77` for `android-arm`, with the M13 frame probe. `BV1NGZtBwELa` with heavy danmaku, two runs of each build at 1080p AVC and at 4K 杜比视界 (`dvhe.08.07` 3840×2160 on `c2.mtk.dvhe.st.decoder`, on the TV's Dolby Vision layer). Every run went through `tool/tv_m17/run.sh`'s guard, which never fired; the media service answered before and after each run, and each start logged `hwRender:1, gdec:0`. 线程撕裂者 as the user has it: on, 自动并发数 on, 海外节点 off. CPU is % of one core over about 56 s, from 15–18 s after the first frame. UI p50 / p90 is `M17.5a`'s measure (the frame's `totalSpan`, the median of the 10 s windows), here over the whole run, about 110 s, since the runs are shorter than `M17.5a`'s. This build has no separate UI thread: Flutter's UI runs on Android's main thread, with the proxy in A.
+* **1080p** (from 0:12; no rebuffer in any run):
+
+  | Run | Flutter fps | UI p50 / p90 | Main thread | Dart workers | Raster | App total | First frame | Ripper level |
+  | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+  | A1 | 50.9 | 17.6 / 33.1 ms | 48.3 % | 35.9 % | 23.8 % | 143.9 % | 8.3 s | 16, then 24 and held |
+  | A2 | 54.7 | 12.9 / 28.2 ms | 43.2 % | 25.2 % | 26.2 % | 130.5 % | 5.2 s | 16, 12, 8 |
+  | B1 | 56.6 | 14.1 / 29.0 ms | 15.4 % | 46.9 % | 28.0 % | 124.3 % | 4.8 s | 16, 12, 8 |
+  | B2 | 54.6 | 11.9 / 31.5 ms | 15.2 % | 52.1 % | 26.9 % | 128.4 % | 4.7 s | 16, 12, 8 |
+
+* **4K 杜比视界** (automatic mode climbed 16, 24, 32, 48, 64 in every run and stayed at 64):
+
+  | Run | Start | Flutter fps | UI p50 / p90 | Main thread | Dart workers | Raster | App total | First frame / playing | Rebuffers | Received | Dropped frames |
+  | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+  | A1 | 0:12 | 37.3 | 18.2 / 46.1 ms | 49.7 % | 28.1 % | 20.1 % | 132.3 % | 10.7 / 10.8 s | 6, 15.6 s | not recorded | 0 of 3,272 |
+  | A2 | 0:00 | 34.6 | 20.3 / 48.3 ms | 53.6 % | 30.5 % | 18.1 % | 136.8 % | 1.5 / 5.7 s | 4, 13.1 s, all in the video's first 10 s | 17.4 Mbit/s | 0 of 3,547 |
+  | B1 | 0:12 | 49.9 | 20.1 / 43.1 ms | 19.5 % | 76.6 % | 29.2 % | 162.5 % | 7.8 / 7.9 s | 7, 13.9 s | 15.5 Mbit/s | 0 of 3,268 |
+  | B2 | 0:00 | 51.4 | 14.8 / 40.1 ms | 18.4 % | 60.4 % | 28.7 % | 141.7 % | 1.6 / 7.0 s | 10, 33.1 s | 12.5 Mbit/s | 0 of 2,903 |
+
+  Only A2 and B2 are like for like (both from 0:00, both with 无痕模式 on). 1080p A1 started slowly and held 24 connections, and 4K B1 ran with 无痕模式 off (below).
+* **What the numbers say**:
+  * **The main thread**: the isolate takes 28–35 points of a core off it, at both resolutions (A 43–54 %, B 15–20 %). That matches `M17.5a`, where the main thread used 50–61 % at 4K with the ripper on and 12 % with it off. A's main thread was never near a full core: its median over 2 s steps was 44–56 %, its highest 64 %.
+  * **4K's frame rate**: Flutter draws about 50 frames a second in B against about 35 in A, and B is ahead in all 22 paired 10 s windows. Over the same stretch of video in A2 and B2, B drew 51–53 fps against A's 26–31. Temperature (59 °C), CPU clock, system load, run order and 无痕模式 don't explain the gap; B2 did receive a little less data than A2. At 1080p the difference is small.
+  * **UI p50 doesn't show it**: at 4K it is 18.2 and 20.3 ms in A and 20.1 and 14.8 ms in B, so neither build clearly meets the bar of 16.7 ms. `totalSpan` times only the frames that get drawn, and A skips about 15 vsyncs a second, so the same time per frame in B means about 40 % more frames. Every 4K run is under `M17.5a`'s 22.5 ms, partly from M17.6's 100 MB buffer and the shorter runs. Frames over 16 ms measure latency, not drops, and are high at 1080p once Media3's buffer is full and Flutter draws about 60 fps.
+  * **The video plays the same**: no dropped frame by the player's count at 4K, 0–4 frames missing on the video plane per run (stalls aside), and the decoder on the plane in every run.
+  * **Total CPU isn't lower**: at 4K B's app total is 5 and 30 points higher, most of it raster for the extra frames (9–11 points). At 1080p it isn't higher. The Dart workers' row also holds the garbage collector and the other isolates; A's 25–36 % is that baseline.
+  * **Fewer connections don't keep up**: automatic mode reached 64 at 4K in both builds, 15–30 s after the first frame, and never came down. The app received 12.5–17.4 Mbit/s for a stream of about 17, so both builds rebuffered, and A2 and B2 stalled at the same four places in the first 10 s. The TV's Wi-Fi isn't the limit: with the app stopped it measured 116 Mbit/s on one connection, 374 on four and 426 on eight (Cloudflare's speed test). So 4K's limit sits between the app and Bilibili's CDN, not on the main thread, which `M17.5a` blamed. The CDN path alone wasn't measured: the play-link call without an account returned no usable answer.
+* **Seen during the runs**:
+  * **Two 4K runs played with 无痕模式 off**: 4K B1 and a first A2, which doesn't count, played on the user's account. The run script's tap on 无痕 didn't take, and the script logged the state instead of refusing to play. `BV1NGZtBwELa` is probably in the account's 历史记录 with its position at the end; nothing else changed (no like, coin or favourite). The user was told the same day, and their history was left alone. The script now sets 无痕 with the D-pad, reads it back, and refuses to open a video unless it's on; that stopped one attempt, and the redone A2 and B2 had it on.
+  * On 2026-12-09, adb taps on 我的's header icons (无痕, 设置) stopped working on the TV; the D-pad works. Not looked into.
+  * Build A logs one `loadError` from the loopback host ("unexpected end of stream") 0.3–0.4 s after Back, because the proxy shuts down before the player. Build B doesn't. Harmless.
+  * 无线调试 went off overnight with no TV restart; the user turned it back on.
+  * The TV was put to sleep afterwards, with 默认画质 and 无痕模式 as found.
+* **Next**: step 2, the user's: whether automatic mode's levels change. Proposed: no change, since B still needs 64 connections at 4K. Then step 3, the build, in M18's place in the order. For `M18.2`: a frame-rate term in the 4K bar, and where between the app and the CDN 4K's throughput is lost.
