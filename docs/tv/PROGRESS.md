@@ -172,7 +172,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ⏳ Planned | `<physical-tv>`, `docs/tv/PLAN.md` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Planned (only if `M18.2` says go) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⏳ Planned (only what `M18.1` found) | `lib/tv/*` |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate) | ⏳ Planned (step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; the spike measured on `<physical-tv>` 2026-12-09; step 2 is the user's, then the build) | `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate) | ⏳ Planned (step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; the spike measured on `<physical-tv>` 2026-12-09; step 2 decided by the user 2026-12-09, levels unchanged; the build next, in M18's place) | `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.6` | Live Acceleration in the Shared Ripper | ⏳ Planned (added 2026-12-08, the user's yes; after `M18.5`; a benchmark on `<physical-tv>` first) | `lib/services/thread_ripper/`, `TvLiveAccel.kt`, `TvExoPlayer.kt`, `lib/tv/tv_exo_live_source.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.3 | `M18.7` | Device Pass, Soak and Docs (`M18.6` until 2026-12-08) | ⏳ Planned | `<physical-tv>`, `docs/tv/*`, `main` |
 
@@ -4451,3 +4451,10 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * 无线调试 went off overnight with no TV restart; the user turned it back on.
   * The TV was put to sleep afterwards, with 默认画质 and 无痕模式 as found.
 * **Next**: step 2, the user's: whether automatic mode's levels change. Proposed: no change, since B still needs 64 connections at 4K. Then step 3, the build, in M18's place in the order. For `M18.2`: a frame-rate term in the 4K bar, and where between the app and the CDN 4K's throughput is lost.
+
+### [2026-12-09] Task `M18.5`: Step 2, Automatic Mode's Levels — Decided
+
+* **Status**: ✅ Step 2 decided by the user on 2026-12-09: automatic mode's levels stay as they are. No device was used.
+* **Files Changed**: `docs/tv/PLAN.md` (`M18.5`'s step 2 and result so far), `docs/tv/PROGRESS.md` (the row and this entry). Markdown only.
+* **Why**: in the spike's runs the isolate still needed 64 connections at 4K, the same as the main isolate, and the main thread wasn't what limited the speed (above). So lower levels would only rebuffer more. The other choice put to the user was to find 4K's speed limit first.
+* **Next**: step 3, the build, in M18's place in the order, after M21.
