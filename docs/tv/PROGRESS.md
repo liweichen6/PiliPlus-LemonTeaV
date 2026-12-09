@@ -193,7 +193,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ✅ Done (2026-12-05; the user's pick: keep `PiliPlus TV` and `com.lemontea.piliplus.tv`; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
 | **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ✅ Done 2026-12-06, on paper ([`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md)) | `docs/tv/M21_PLAYER_STUDY.md`, `docs/tv/PLAN.md` |
 | **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Next (the user's decisions; seven questions in the study's §9; the stable player has the user's yes since 2026-12-08, to confirm here) | `docs/tv/PLAN.md` |
-| **M21: Player Rules** | — | `M21.3` | The Swap | 🔄 In progress (`TvExoPlayer.kt` split by concern, with no change in behaviour, in code 2026-12-09; its device check next; the swap only after `M21.2`) | `lib/tv/`, `pl_player/controller.dart` (a hook), `TvExoPlayer.kt` and the new `TvExoEngine.kt`, `TvExoSurfaceHost.kt`, `TvExoCodecProbe.kt` |
+| **M21: Player Rules** | — | `M21.3` | The Swap | 🔄 In progress (`TvExoPlayer.kt` split by concern, with no change in behaviour, done 2026-12-09 with its device check on `<physical-tv>` and `<phone-2>`; the swap only after `M21.2`) | `lib/tv/`, `pl_player/controller.dart` (a hook), `TvExoPlayer.kt` and the new `TvExoEngine.kt`, `TvExoSurfaceHost.kt`, `TvExoCodecProbe.kt` |
 | **M21: Player Rules** | — | `M21.4` | Presets, Try Once and the Quality List | ⏳ Planned (only after `M21.2`) | `lib/tv/`, `lib/tv/tv_exo_qualities.dart`, `video_settings.dart`, `header_control.dart` |
 | **M21: Player Rules** | — | `M21.5` | Device Pass and Docs | ⏳ Planned | `<physical-tv>`, `<phone>`, `docs/tv/*` |
 | **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ⏳ Planned (added 2026-11-30; last, after M18, the user's order; waits on the user's research) | `<phone>`, media_kit (read), an uncommitted spike |
@@ -4396,3 +4396,18 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **State left**: `<phone-2>` has the clean Skia build, 播放器内核 ExoPlayer and its other settings as found, signed out. The two log tags are still set until the user clears them or the phone restarts.
 * **The gate** (the user, 2026-12-09, from three options: stay on Skia, move now, or move later): move later, after HDR 真彩 and 杜比视界 are checked under Impeller on `<phone>`; then the choice comes back to the user. The app stays on Skia until then.
 * **Next**: HDR 真彩 and 杜比视界 under Impeller on `<phone>`, signed in, when the user plugs it in; and whether mpv's frozen picture on a dead link gets a fix.
+
+### [2026-12-09] Task `M21.3`: The Split's Device Check — Done
+
+* **Status**: ✅ The split of `TvExoPlayer.kt` (merged as PR 85, `fb25017`) behaves as before on `<physical-tv>` and `<phone-2>`, through a session on the user's computer. `-Pdev` release builds of `fb25017`, 1080p and below. No `TvExoPlayer` error or warning line and no crash on either.
+* **Files Changed**: `docs/tv/PLAN.md` (M21's row and status, `M21.3`'s result), `docs/tv/PROGRESS.md` (the row and this entry).
+* **`<physical-tv>`** (无痕模式 on for the runs and off again, as found; the media service answered in 0.14–0.27 s before, between and after the runs):
+  * `BV1NGZtBwELa`, 1080P+ AVC: `hwRender:1, gdec:0`, first frame 6.9 s (4.2–7.2 s in the night's Impeller runs), played to its end (3:38) under the guard, which stayed quiet; the video layer at 29.9 fps, worst gap 67 ms.
+  * A seek with Right on the HUD's time bar, 01:22 to 01:36: the picture back 0.48 s later.
+  * 播放信息: AVC High 5, 1920×1080, 实测 29.7, SDR, `c2.mtk.avc.decoder`. 设置 → 解码能力: 视频 13 · 音频 8, the display at 3840×2160 @ 60 Hz with 杜比视界 · HDR10 · HLG · HDR10+, the 直通 list, and the decoders.
+  * Back to Home: no black rectangle, and the video layer gone.
+  * A live room (720p AVC): `hwRender:1, gdec:0`, first frame 2.2 s, 25.0 fps, worst gap 50 ms; Back to Home clean.
+  * The TV was put to sleep afterwards.
+* **`<phone-2>`** (signed out): `BV1ytCazxEon` at 1080p AVC on `c2.qti.avc.decoder`, first frame 273 ms; a seek by tap, the picture back 0.12 s later; the same injected pinch zoom as the night before, following the hole and back to 0.75× centred over black, with no bright frame; Home and back, the video moving again by the second capture (178 ms) at the same position; 播放信息 with 丢帧 0; a live room (720p AVC), first frame 1.2 s, 24.9 fps with one 324 ms gap at its start. Back from the live room reopened the video at 4:30, its first frame 2.0 s after the open. Settings as found.
+* **Seen again, not new**: on the TV, a first Right with the HUD hidden didn't seek; Right on the time bar did.
+* **Next**: the swap, after `M21.2`.
