@@ -201,7 +201,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M22: mpv Picture Quality** | — | `M22.3` | Build | ⏳ Planned (only after `M22.2`) | `lib/scripts/` (a media_kit patch), `pl_player/controller.dart`, `assets/shaders/`, `video_settings.dart` |
 | **M22: mpv Picture Quality** | — | `M22.4` | The TV, and Docs | ⏳ Planned (only with an `M21` rule) | `<physical-tv>`, `docs/tv/*` |
 | **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.1` | A Dead Link Answered at Once | ✅ Done 2026-12-09 (in code with tests; on `<physical-tv>` a dead link through the ripper stops the picture 6–7 s when the buffer runs out, from about 2 min 10 s; on `<phone-2>` 5.7 s under ExoPlayer, and under mpv the picture freezes for good, as upstream leaves it) | `lib/services/thread_ripper/range_proxy.dart`, `test/thread_ripper*_test.dart`, `<physical-tv>` |
-| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.2` | The App Under Impeller (Spike and Decision Gate) | 🔄 In progress (`<physical-tv>` done 2026-12-09: Impeller on Vulkan, nothing broken, faster on Home, a quarter of Skia's GPU memory; `<phone-2>` done the same day: Vulkan, nothing broken, no difference; HDR 真彩 and 杜比视界 unchecked; the user's gate 2026-12-09: move later, after those two are checked on `<phone>`) | An uncommitted `-Pdev` build, `<physical-tv>`, `<phone>`, `CLAUDE.md` |
+| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.2` | The App Under Impeller (Spike and Decision Gate) | 🔄 In progress (`<physical-tv>` done 2026-12-09: Impeller on Vulkan, nothing broken, faster on Home, a quarter of Skia's GPU memory; `<phone-2>` done the same day: Vulkan, nothing broken, no difference; HDR 真彩 and 杜比视界 unchecked; the user's gate 2026-12-09: move later, after those two are checked on `<phone>`; `<phone>` done the same day: Vulkan, no difference from Skia in HDR 真彩 and 杜比视界; the choice is back with the user) | An uncommitted `-Pdev` build, `<physical-tv>`, `<phone>`, `CLAUDE.md` |
 | **M24: The Docs Brought Up to Date** | — | `M24.1` | What No Longer Holds (Discussion Gate) | ⏳ Planned (added 2026-12-08; after M18, the user's ask) | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
 | **M24: The Docs Brought Up to Date** | — | `M24.2` | Archive and Reorganize | ⏳ Planned (`S18`, moved here 2026-12-08) | `docs/tv/archive/`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` |
 | **M24: The Docs Brought Up to Date** | — | `M24.3` | The Live Docs Brought Up to Date | ⏳ Planned | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
@@ -4458,3 +4458,31 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Files Changed**: `docs/tv/PLAN.md` (`M18.5`'s step 2 and result so far), `docs/tv/PROGRESS.md` (the row and this entry). Markdown only.
 * **Why**: in the spike's runs the isolate still needed 64 connections at 4K, the same as the main isolate, and the main thread wasn't what limited the speed (above). So lower levels would only rebuffer more. The other choice put to the user was to find 4K's speed limit first.
 * **Next**: step 3, the build, in M18's place in the order, after M21.
+
+### [2026-12-09] Task `M23.2`: HDR 真彩 and 杜比视界 Under Impeller on `<phone>`
+
+* **Status**: 🔄 Each check now has an answer on both devices, and the gate's choice is back with the user. `<phone>`, signed in, through a session on the user's computer. No code changed.
+* **Files Changed**: `docs/tv/PLAN.md` (M23's status, `M23.2`'s result), `docs/tv/PROGRESS.md` (the row and this entry).
+* **Method**: two `-Pdev` arm64 builds of `main` at `b8fc7ee`, differing only in `EnableImpeller` (false is `main` as it is), each installed over the signed-in dev app. 无痕模式 was turned on after each install and read back before every video. Danmaku on. The phone's brightness was very low throughout (SDR white about 2–3 nits). Screenshots can't show HDR, so the checks read the decoder logs, `dumpsys SurfaceFlinger` (each layer's dataspace and composition), the HDR/SDR ratio and the display's Dolby Vision state.
+* **Results** (Skia | Impeller):
+
+  | Check | Skia | Impeller |
+  | :--- | :--- | :--- |
+  | Backend | OpenGL ES, with Flutter's notice that the Impeller opt-out is deprecated | Vulkan |
+  | HDR 真彩, `BV1uV4y1d7K2` | `c2.qti.hevc.decoder`, 3840×2160 HDR10; 播放信息 HEVC Main 10 5.1, 实测 59.9, HDR10 (PQ); the layer `BT2020_ITU_PQ` composed by the hardware; HDR/SDR ratio 8.0, high brightness mode and the display's HDR colour mode on; the UI sRGB, dimmed to 1/8 beside the video | the same |
+  | 杜比视界 Profile 5, `BV1kX4y197P4` p1 | `dvhe.05.07` 3996×2160 on `c2.qti.dv.decoder`, E-AC-3; 播放信息 杜比视界 Profile 5; the layer `BT2020_PQ`, ratio 8.0; the display in its Dolby Vision mode | the same |
+  | 杜比视界 Profile 8, `BV1NGZtBwELa` | `dvhe.08.07` on `c2.qti.dv.decoder`, E-AC-3 JOC; the layer `BT2020_ITU_HLG` (the HLG base, as on M20); the Dolby Vision mode on | the same |
+  | The cover | black with the loading icon until the first frame, no white frame | the same |
+  | Home and back | no white; the picture back in 0.8 s, at the next keyframe | the same, 1.3 s |
+  | Pinch zoom, fullscreen | no white band or flash; the layer placed right and composed by the hardware | the same |
+  | mpv, HDR 真彩 | `c2.qti.hevc.decoder`, drawn into Flutter's sRGB surface, tone-mapped to SDR, 60 fps | the same |
+  | 60 s of Profile 8 with heavy danmaku (SurfaceFlinger's timing of Flutter's surface) | 119.8 fps on the 120 Hz panel, p99 8.3 ms, max 25 ms; video 30.0 fps; graphics memory 93 MB | 119.7 fps, p99 8.3 ms, max 16.7 ms; video 30.0 fps; 93 MB |
+
+* **Not checked by eye**: banding, a washed-out picture, how bright the UI looks beside HDR, and how Profile 5 looks. What is shown is that the layers' dataspaces, the HDR/SDR ratio, the brightness mode and the Dolby Vision state are the same under both builds, and Flutter's surface stays sRGB at the same dimming.
+* **Seen, not the renderer's**:
+  * Under Impeller, Flutter's surface buffer is 3200×1440 in landscape (1440×3200 under Skia), with the same placement and composition. Nothing visible came of it.
+  * In both builds, after a pinch zoom, leaving fullscreen keeps the zoom in the small player, shifted right; 还原屏幕 fixes it. Not looked into.
+  * The M13 frame probe starts only from the TV's navigation, so it logs nothing on a phone; SurfaceFlinger's timing stood in.
+* **The run's slips on the phone, told to the user**: a swipe meant for 更多设置, which hadn't opened, hit the player's volume gesture three times and raised media volume to 122–142 of 150. The script now checks the menu is open before it swipes. Media volume was left at 0, since its level before the run wasn't logged. One tap hit a danmaku's 复制, and one opened the 分享给 sheet, which was closed with nothing sent.
+* **Left as found**: the Skia build of `b8fc7ee` installed; 播放器内核 back to ExoPlayer; 默认画质 8K 超高清; 无痕模式 off at the next start, as found.
+* **Next**: the gate, the user's: stay on Skia, move to Impeller now, or move after a 4K 杜比视界 run on `<physical-tv>` under Impeller (proposed), since the TV has run Impeller only at 1080p.
