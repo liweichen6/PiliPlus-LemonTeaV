@@ -152,6 +152,7 @@ class RipperRangeProxy {
         originals: originals,
       ),
       isAudio,
+      deadlineOf([...urls, ...?originals]),
     );
     return 'http://127.0.0.1:${_server!.port}$id';
   }
@@ -249,6 +250,7 @@ class RipperRangeProxy {
     bool completed = false;
     try {
       job.check();
+      if (track.dead) throw const _DeadLink();
       // Take a snapshot only after obtaining a slot: the primary may have made
       // progress while its backup waited in the queue.
       if (receiving != null && resume != null) {
@@ -290,6 +292,7 @@ class RipperRangeProxy {
         final last = int.parse(match[3]!) - 1;
         if (int.parse(match[2]!) == last && last < end) end = last;
       }
+      if (_refusals.contains(status)) throw _Refused(status);
       if (response.statusCode != 206 ||
           match == null ||
           int.parse(match[1]!) != start ||
@@ -325,6 +328,8 @@ class RipperRangeProxy {
       result.add(bytes.takeBytes());
       return _Piece(result.takeBytes(), total, url);
     } catch (error) {
+      // No request was made for a link already found dead.
+      if (error is _DeadLink) rethrow;
       if (receiving != null) resume?.keep(receiving.snapshot());
       if (!job.cancelled) {
         track.resolver.failure(url, status: status, received: received);
@@ -357,6 +362,7 @@ class RipperRangeProxy {
     int end,
     _Job parent, {
     required int priority,
+    required Set<Uri> refused,
     bool metadata = false,
     bool startup = false,
     bool hurry = false,
@@ -370,6 +376,7 @@ class RipperRangeProxy {
     final receiving = List.generate(urls.length, (_) => _Receiving());
     if (feed != null) receiving.forEach(feed.add);
     int failures = 0;
+    int refusals = 0;
     void launch(int index) {
       if (result.isCompleted || parent.cancelled || !launched.add(index)) {
         return;
@@ -395,6 +402,18 @@ class RipperRangeProxy {
         },
         onError: (Object error, StackTrace stack) {
           failures++;
+          if (error is _Refused) {
+            refusals++;
+            refused.add(urls[index]);
+          }
+          // A dead link ends the race at once, its other copies too.
+          if (error is _DeadLink ||
+              track.dead ||
+              error is _Refused &&
+                  _dead(track, refused, wholeRace: refusals == urls.length)) {
+            if (!result.isCompleted) result.completeError(const _DeadLink());
+            return;
+          }
           if (index == 0 && urls.length > 1 && !metadata) launch(1);
           if (failures == urls.length && !result.isCompleted) {
             result.completeError(error, stack);
@@ -462,9 +481,12 @@ class RipperRangeProxy {
   }) async {
     final clock = Stopwatch()..start();
     final resume = _Resume(end - start + 1);
+    // The candidates that refused this piece, for the dead-link verdict.
+    final refused = <Uri>{};
     Object error = const HttpException('No available CDN');
     for (var round = 0; round < 3; round++) {
       job.check();
+      if (track.dead) throw const _DeadLink();
       if (round > 0) {
         if (clock.elapsed > const Duration(seconds: 25)) break;
         await job.race(
@@ -487,8 +509,11 @@ class RipperRangeProxy {
             end,
             job,
             priority: 220,
+            refused: refused,
             metadata: true,
           );
+        } on _DeadLink {
+          rethrow;
         } catch (e) {
           error = e;
         }
@@ -503,6 +528,7 @@ class RipperRangeProxy {
       final tried = <Uri>{};
       while (tried.length < limit) {
         job.check();
+        if (track.dead) throw const _DeadLink();
         final untried = candidates.where((u) => !tried.contains(u)).toList();
         final allowed = untried.where(track.resolver.bans.allows).toList();
         final pair = (allowed.isEmpty ? untried : allowed)
@@ -518,6 +544,7 @@ class RipperRangeProxy {
             end,
             job,
             priority: priority,
+            refused: refused,
             startup: startup,
             hurry: hurry,
             resume: resume,
@@ -526,6 +553,8 @@ class RipperRangeProxy {
           job.check();
           autoConcurrency?.delivered(piece.bytes.length);
           return piece;
+        } on _DeadLink {
+          rethrow;
         } catch (e) {
           error = e;
         }
@@ -593,6 +622,8 @@ class RipperRangeProxy {
 
     bool sentHeaders = false;
     try {
+      // A link found dead is refused at once, without the CDNs (M23.1).
+      if (track.dead) throw const _DeadLink();
       final range = request.headers.value(HttpHeaders.rangeHeader);
       _Piece? probe;
       if (track.total == null) {
@@ -778,10 +809,14 @@ class RipperRangeProxy {
       } catch (_) {}
     } catch (_) {
       // After the headers, the reset in finally makes a truncated byte stream
-      // visible to mpv instead of pretending it completed.
+      // visible to mpv instead of pretending it completed. A dead link's
+      // next request, the player's retry, then gets the 403 (M23.1).
       if (!sentHeaders) {
         try {
-          writeHead(HttpStatus.badGateway, 0);
+          writeHead(
+            track.dead ? HttpStatus.forbidden : HttpStatus.badGateway,
+            0,
+          );
           await job.race(socket.close());
         } catch (_) {}
       }
@@ -795,9 +830,51 @@ class RipperRangeProxy {
   static const _reasons = {
     HttpStatus.ok: 'OK',
     HttpStatus.partialContent: 'Partial Content',
+    HttpStatus.forbidden: 'Forbidden',
     HttpStatus.requestedRangeNotSatisfiable: 'Range Not Satisfiable',
     HttpStatus.badGateway: 'Bad Gateway',
   };
+
+  /// The answers by which a CDN refuses a link, as opposed to failing.
+  static const _refusals = {
+    HttpStatus.forbidden,
+    HttpStatus.notFound,
+    HttpStatus.gone,
+  };
+
+  /// Whether [track]'s link is dead (M23.1, `R40`): every usable candidate
+  /// refused this piece, or the link's `deadline` has passed and a whole
+  /// race, every copy of the piece tried at once, was refused. Refusals from
+  /// some nodes while others serve, network errors and timeouts keep their
+  /// retries. Until now a dead link waited out three rounds of retries,
+  /// about 25 s, longer than Media3's 8 s read timeout, so the player saw a
+  /// timeout and never the CDN's 403. From here on the track answers 403
+  /// at once, and the player fetches a fresh link (a new registration).
+  bool _dead(_Track track, Set<Uri> refused, {required bool wholeRace}) {
+    if (!track.dead &&
+        (wholeRace && (track.deadline?.isBefore(DateTime.now()) ?? false) ||
+            track.resolver.usable().every(refused.contains))) {
+      track.dead = true;
+    }
+    return track.dead;
+  }
+
+  /// When a play link stops working: the latest `deadline` (seconds since
+  /// the epoch) in [urls]' queries, or `null` if none names one.
+  static DateTime? deadlineOf(Iterable<Uri> urls) {
+    int? latest;
+    for (final url in urls) {
+      try {
+        final seconds = int.tryParse(url.queryParameters['deadline'] ?? '');
+        if (seconds != null && seconds > (latest ?? 0)) latest = seconds;
+      } on FormatException {
+        // A malformed query names no deadline.
+      }
+    }
+    return latest == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(latest * 1000);
+  }
 
   static (int, int) parseRange(String? value, int total) {
     if (value == null) return (0, total - 1);
@@ -826,12 +903,32 @@ class RipperRangeProxy {
 }
 
 class _Track {
-  _Track(this.resolver, this.isAudio);
+  _Track(this.resolver, this.isAudio, this.deadline);
   final bool isAudio;
   final RipperCdnResolver resolver;
+  // The link's `deadline`, and whether the CDNs refuse it for good (M23.1).
+  final DateTime? deadline;
+  bool dead = false;
   int? total;
   _Job? request;
   bool opened = false;
+}
+
+/// A CDN's refusal of a link (403, 404 or 410), as opposed to a failure.
+class _Refused implements IOException {
+  const _Refused(this.status);
+  final int status;
+
+  @override
+  String toString() => 'CDN refused the link: HTTP $status';
+}
+
+/// The track's link is dead: every CDN refuses it (M23.1).
+class _DeadLink implements IOException {
+  const _DeadLink();
+
+  @override
+  String toString() => 'The CDNs refuse this link';
 }
 
 class _Piece {

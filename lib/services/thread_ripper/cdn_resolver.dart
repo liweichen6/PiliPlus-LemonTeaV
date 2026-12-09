@@ -184,6 +184,13 @@ class RipperCdnResolver {
     return selected;
   }
 
+  /// The candidates on nodes not banned as broken, or all of them when
+  /// every node is: a link that all of these refuse is dead (M23.1).
+  List<Uri> usable() {
+    final nodes = urls.where(bans.allowsNode).toList();
+    return nodes.isEmpty ? urls : nodes;
+  }
+
   List<Uri> startupCandidates() =>
       _unbanned({...originals, ...urls}.toList())
           .where(_available)
@@ -353,8 +360,10 @@ class RipperBanList {
         .toSet();
   }
 
+  bool allowsNode(Uri url) => !_banned.contains('node:${url.host}');
+
   bool allows(Uri url) =>
-      !_banned.contains('node:${url.host}') &&
+      allowsNode(url) &&
       !_banned.contains('address:${_address(url)}') &&
       !_banned.contains('pair:${url.host} ${_address(url)}');
 }

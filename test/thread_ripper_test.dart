@@ -319,9 +319,16 @@ void main() {
           );
           final (start, end) = range;
           requests.add((request.uri.path, start, end));
-          if (request.uri.path == '/forbidden') {
+          if (request.uri.path.startsWith('/forbidden') ||
+              request.uri.path == '/expire' && start >= 65536) {
             response.statusCode = 403;
             await response.close();
+            return;
+          }
+          if (request.uri.path == '/hang') return;
+          if (request.uri.path == '/reset') {
+            // A network error: the connection drops before any answer.
+            (await response.detachSocket(writeHeaders: false)).destroy();
             return;
           }
           if (request.uri.path == '/ignored') {
@@ -558,6 +565,139 @@ void main() {
       expect(result.$2, isEmpty);
     },
   );
+
+  group('a dead link is answered at once (M23.1)', () {
+    test('a link every host refuses gets a 403 within a second', () async {
+      final watch = Stopwatch()..start();
+      final url = register([
+        for (final name in ['', '-b', '-c', '-d', '-e']) '/forbidden$name',
+      ]);
+      final result = await fetch(url);
+      expect(result.$1.statusCode, 403);
+      expect(result.$2, isEmpty);
+      expect(watch.elapsed, lessThan(const Duration(milliseconds: 1500)));
+      // A seek's or a retry's request gets it too, without the CDNs.
+      final count = paths.length;
+      expect((await fetch(url, range: 'bytes=500000-')).$1.statusCode, 403);
+      expect((await fetch(url, method: 'HEAD')).$1.statusCode, 403);
+      expect(paths.length, count);
+    });
+
+    test('refusals while another host serves play on, past the deadline '
+        'too', () async {
+      final result = await fetch(
+        register([
+          '/forbidden?deadline=1',
+          '/forbidden-b?deadline=1',
+          '/good?deadline=1',
+        ]),
+      );
+      expect(result.$1.statusCode, 200);
+      expect(result.$2, source);
+    });
+
+    test('past its deadline, the first refused round is final', () async {
+      final watch = Stopwatch()..start();
+      final result = await fetch(
+        register([
+          '/forbidden?deadline=1',
+          '/forbidden-b?deadline=1',
+          '/forbidden-c?deadline=1',
+          '/hang?deadline=1',
+        ]),
+      );
+      expect(result.$1.statusCode, 403);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+      expect(paths, isNot(contains('/hang')));
+    });
+
+    test('before its deadline, a host not yet tried is still tried', () async {
+      var answered = false;
+      unawaited(
+        fetch(
+          register(
+            [
+              '/forbidden',
+              '/forbidden-b',
+              '/forbidden-c',
+              '/hang',
+            ].map((path) => '$path?deadline=${1 << 40}').toList(),
+          ),
+        ).then((_) => answered = true, onError: (Object _) => answered = true),
+      );
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(paths, contains('/hang'));
+      expect(answered, isFalse);
+    });
+
+    test('a timeout keeps its retries', () async {
+      var answered = false;
+      unawaited(
+        fetch(
+          register(['/hang?deadline=1', '/forbidden?deadline=1']),
+        ).then((_) => answered = true, onError: (Object _) => answered = true),
+      );
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(paths, containsAll(['/hang', '/forbidden']));
+      expect(answered, isFalse);
+    });
+
+    test('a network error keeps its retries, then a 502', () async {
+      final result = await fetch(
+        register(['/forbidden?deadline=1', '/reset?deadline=1']),
+      );
+      expect(result.$1.statusCode, 502);
+      expect(paths.where((path) => path == '/reset').length, greaterThan(1));
+    });
+
+    test(
+      'a link that dies mid-response is cut, and the retry gets a 403',
+      () async {
+        final watch = Stopwatch()..start();
+        final url = register(['/expire']);
+        final response = await (await client.getUrl(Uri.parse(url))).close();
+        expect(response.statusCode, 200);
+        var received = 0;
+        Object? cut;
+        try {
+          await response.forEach((chunk) => received += chunk.length);
+        } catch (error) {
+          cut = error;
+        }
+        expect(cut, isNotNull);
+        expect(received, lessThan(source.length));
+        expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+        final count = paths.length;
+        final retry = await fetch(url, range: 'bytes=$received-');
+        expect(retry.$1.statusCode, 403);
+        expect(paths.length, count);
+      },
+    );
+
+    test("a link's deadline is the latest in its URLs' queries", () {
+      expect(
+        RipperRangeProxy.deadlineOf([
+          Uri.parse('https://a.example/v.m4s?e=x&deadline=1733700000'),
+        ]),
+        DateTime.fromMillisecondsSinceEpoch(1733700000000),
+      );
+      expect(
+        RipperRangeProxy.deadlineOf([
+          Uri.parse('https://a.example/v.m4s?deadline=5'),
+          Uri.parse('https://b.example/v.m4s?deadline=9'),
+          Uri.parse('https://c.example/v.m4s'),
+        ]),
+        DateTime.fromMillisecondsSinceEpoch(9000),
+      );
+      expect(
+        RipperRangeProxy.deadlineOf([
+          Uri.parse('https://a.example/v.m4s'),
+          Uri.parse('https://a.example/v.m4s?deadline=soon'),
+        ]),
+        isNull,
+      );
+    });
+  });
 
   test('session close cancels active and queued ranges promptly', () async {
     final url = register(['/slow']);
