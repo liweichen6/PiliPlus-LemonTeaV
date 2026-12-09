@@ -5757,8 +5757,18 @@ void _exoTests() {
     expect(TvExoTouch.videoQa(scene.vdc, sheet), isFalse);
     expect(TvExoTouch.decodeFormats(scene.vdc, sheet), isFalse);
     expect(find.text('选择画质'), findsNothing);
+    // The fullscreen bar's 画质 stays upstream's popup on mpv (M20.8).
+    expect(
+      TvExoTouch.qualityButton(scene.vdc, VideoQuality.high108060),
+      isNull,
+    );
 
     final TvExoPlayer exo = await _exoOn(scene);
+    // Under ExoPlayer it's a button that opens this sheet (M20.8).
+    expect(
+      TvExoTouch.qualityButton(scene.vdc, VideoQuality.high108060),
+      isA<Tooltip>().having((t) => t.message, 'message', '画质'),
+    );
     expect(TvExoTouch.videoQa(scene.vdc, sheet), isTrue);
     await tester.pumpAndSettle();
     const String eightK = '8K 超高清（解码器最高 4096×2304）';
@@ -5862,12 +5872,26 @@ void _exoTests() {
         'height': 2160,
       })
       ..setAudio({'mime': 'audio/eac3', 'codecs': 'ec-3'});
-    expect(TvExoTouch.playerInfo(context, exo), isTrue);
+    // A phone in landscape (<phone>: 3200×1440 at 3.5).
+    tester.view
+      ..physicalSize = const Size(3200, 1440)
+      ..devicePixelRatio = 3.5;
+    await tester.pumpAndSettle();
+    expect(
+      TvExoTouch.playerInfo(tester.element(find.byType(TvPlayerHud)), exo),
+      isTrue,
+    );
     await tester.pumpAndSettle();
     expect(find.text('播放信息 · ExoPlayer'), findsOneWidget);
     expect(find.text('c2.mtk.avc.decoder'), findsOneWidget);
     expect(find.text('3840×2160'), findsOneWidget);
     expect(find.text('直通本机音频输出（不解码）'), findsOneWidget);
+    // Rows past the dialog's height scroll into view, as in upstream's
+    // (the <phone> check in landscape, M20.8).
+    expect(find.text('服务器').hitTestable(), findsNothing);
+    await tester.drag(find.text('视频编码'), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.text('服务器').hitTestable(), findsOneWidget);
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     expect(find.text('播放信息 · ExoPlayer'), findsNothing);

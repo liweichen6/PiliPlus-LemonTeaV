@@ -158,6 +158,21 @@ class TvExoPlayer private constructor(
     @Volatile
     private var keepDecoder = false
 
+    /**
+     * Whether the video renderer's codec keeps running on a detached surface,
+     * as it answered at the codec's start. Many phones' decoders can't
+     * (`feature-detached-surface` 0 on `<phone>`, `M20.8`), and then the
+     * decoder goes with the surface as on the TV.
+     */
+    @Volatile
+    private var detachedSurface = false
+
+    /**
+     * A video's surface went while its decoder couldn't stay, so the next
+     * bind seeks to where it plays ([bind], `M20.8`).
+     */
+    private var surfaceLost = false
+
     // Every live surface, newest last. Two exist for a moment on a route change.
     private val surfaces = ArrayList<Surface>()
     private var bound: Surface? = null
@@ -341,6 +356,9 @@ class TvExoPlayer private constructor(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
 
         val load = TvExoLoadControl()
+        // Phones keep the frames back to the last keyframe, so a seek on a new
+        // surface decodes from memory (`M20.8`, [bind]).
+        load.keepKeyframe = keepDecoder
         loadControl = load
         val p = ExoPlayer.Builder(context, renderers)
             .setLoadControl(load)
@@ -371,6 +389,9 @@ class TvExoPlayer private constructor(
         val video = call.argument<String>("video")!!
         val audio = call.argument<String>("audio")
         live = call.argument<Boolean>("live") ?: false
+        // A new media decodes from its own start's keyframe: no seek on the
+        // next bind (`M20.8`).
+        surfaceLost = false
         val hls = call.argument<Boolean>("hls") ?: Uri.parse(video).path.orEmpty().endsWith(".m3u8")
         maxPixels = call.argument<Number>("maxPixels")?.toInt() ?: 0
         tryAnyway = call.argument<Boolean>("tryAnyway") ?: false
@@ -1473,7 +1494,8 @@ class TvExoPlayer private constructor(
         // On API 35 and up, Media3 would keep it running on a detached surface
         // instead (`V27`, M19.8), which phones and tablets take (`M20.5`).
         override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean =
-            keepDecoder && super.shouldUseDetachedSurface(codecInfo)
+            (keepDecoder && super.shouldUseDetachedSurface(codecInfo))
+                .also { detachedSurface = it }
 
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int {
             val support = super.supportsFormat(mediaCodecSelector, format)
@@ -1524,6 +1546,8 @@ class TvExoPlayer private constructor(
                 // The decoder goes with the surface; the player stays.
                 player?.clearVideoSurface(surface)
                 bound = null
+                surfaceLost = surfaces.isEmpty() &&
+                    TvExoRules.seekOnRebind(keepDecoder, detachedSurface, live, player?.playbackState)
                 surfaces.lastOrNull()?.let(::bind)
             }
             Log.i(TAG, "surfaceDestroyed left=${surfaces.size} surface=${TvExoRules.surfaceId(surface)}")
@@ -1532,8 +1556,18 @@ class TvExoPlayer private constructor(
 
     private fun bind(surface: Surface) {
         bound = surface
-        player?.setVideoSurface(surface)
-        Log.i(TAG, "surfaceBound player=${player != null} surface=${TvExoRules.surfaceId(surface)}")
+        val p = player
+        p?.setVideoSurface(surface)
+        // A phone whose decoder went with the surface (Home, split screen):
+        // the new decoder would show nothing until the next keyframe, up to
+        // 4.2 s on `<phone>` (`M20.8`). A seek to where it plays decodes from
+        // the keyframe the buffer kept, so the picture is back at once. Off
+        // on the TV, and where the decoder stayed on a detached surface.
+        val seek = surfaceLost && p != null &&
+            TvExoRules.seekOnRebind(keepDecoder, detachedSurface, live, p.playbackState)
+        surfaceLost = false
+        if (seek) p?.let { it.seekTo(it.currentPosition) }
+        Log.i(TAG, "surfaceBound player=${p != null} seek=$seek surface=${TvExoRules.surfaceId(surface)}")
     }
 
     /**
