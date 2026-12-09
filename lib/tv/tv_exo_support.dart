@@ -1,7 +1,7 @@
 // Why a stream can't play on ExoPlayer, in words (docs/tv/PLAN.md, M17.10:
 // "Why a quality can't play"). The bridge's `supports` answers each stream
-// with a reason from what the decoders declare (`TvExoPlayer.kt`, `refusal`),
-// and the display's HDR types add one here. The quality row, its detail
+// with a reason from what the decoders declare (`TvExoCodecProbe.kt`,
+// `refusal`), and the display's HDR types add one here. The quality row, its detail
 // line, 解码格式, the fallback toast at open and the failure screen all use
 // these words.
 import 'dart:math' as math;

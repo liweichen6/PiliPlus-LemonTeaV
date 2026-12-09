@@ -497,10 +497,10 @@ void main() {
       // The bridge keeps a name across opens and clears it on its release:
       // Media3 sends no decoder-initialized event for a reused codec.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt',
       ).readAsStringSync();
       final open = kotlin.substring(
-        kotlin.indexOf('gen = call.argument<Int>("gen")!!'),
+        kotlin.indexOf('        begin()\n'),
         kotlin.indexOf('// 听视频\'s switch lasts until the next open.'),
       );
       expect(open, isNot(contains('Decoder = null')));
@@ -524,7 +524,7 @@ void main() {
       // don't reach the listener it takes off first, so the next player
       // would show the last one's names (V22, 2026-12-04).
       final release = kotlin.substring(
-        kotlin.indexOf('private fun release() {'),
+        kotlin.indexOf('fun release() {'),
         kotlin.indexOf('class RangeZeroDataSource('),
       );
       expect(
@@ -538,7 +538,7 @@ void main() {
       // At 2× the decoder puts out twice the frames each second. The rule is
       // TvExoRulesTest's; this keeps the bridge using it.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt',
       ).readAsStringSync();
       final measure = kotlin.substring(
         kotlin.indexOf('private fun measureFrameRate() {'),
@@ -2084,22 +2084,31 @@ void main() {
 
     test('the bridge moves and scales the layer for a zoom, keeping its '
         'surface\'s size', () {
+      // The math is TvExoLayerPlace's (TvExoLayerPlaceTest, M21.3); this
+      // keeps the layer using it.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoSurfaceHost.kt',
       ).readAsStringSync();
       final layer = kotlin.substring(
-        kotlin.indexOf('private fun layerRect(rect: Map<*, *>?) {'),
-        kotlin.indexOf('private fun setTransparent(on: Boolean)'),
+        kotlin.indexOf('fun layerRect(rect: Map<*, *>?) {'),
+        kotlin.indexOf('fun setTransparent(on: Boolean)'),
       );
       for (final line in [
-        'val layoutWidth = (rect["lw"] as? Number)?.toInt() ?: width',
-        'view.layoutParams = FrameLayout.LayoutParams(layoutWidth, layoutHeight)',
-        'view.translationX = left.toFloat()',
-        'view.scaleX = width.toFloat() / layoutWidth',
-        'view.scaleY = height.toFloat() / layoutHeight',
+        'TvExoLayerPlace.of(rect, transforms = Build.VERSION.SDK_INT >= '
+            'Build.VERSION_CODES.N)',
+        'view.layoutParams = FrameLayout.LayoutParams(place.layoutWidth, '
+            'place.layoutHeight)',
+        'view.translationX = place.translationX',
+        'view.scaleX = place.scaleX',
+        'view.scaleY = place.scaleY',
       ]) {
         expect(layer, contains(line));
       }
+      final place = kotlin.substring(kotlin.indexOf('object TvExoLayerPlace {'));
+      expect(
+        place,
+        contains('val layoutWidth = (rect["lw"] as? Number)?.toInt() ?: width'),
+      );
     });
 
     test('the window is black behind the hole while a player view is up, '
@@ -2107,7 +2116,7 @@ void main() {
       // Views need Android; the user's look on <phone-2> is the record.
       // This keeps the black from going missing.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoSurfaceHost.kt',
       ).readAsStringSync();
       final apply = kotlin.substring(
         kotlin.indexOf('private fun applyTransparent(on: Boolean): Boolean {'),
@@ -2117,8 +2126,8 @@ void main() {
       expect(apply, contains('content.background = ColorDrawable(Color.BLACK)'));
       expect(apply, contains('content.background = contentBackground'));
       final attach = kotlin.substring(
-        kotlin.indexOf('private fun attach(newActivity: Activity) {'),
-        kotlin.indexOf('private fun takeTestRequest()'),
+        kotlin.indexOf('fun attach(newActivity: Activity) {'),
+        kotlin.indexOf('companion object {'),
       );
       expect(attach, contains('blackBehind = false'));
     });
@@ -2128,24 +2137,36 @@ void main() {
       // The rule is TvExoRules.seekOnRebind (TvExoRulesTest); <phone>'s
       // Home and back is the record. This keeps the wiring.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt',
       ).readAsStringSync();
       expect(kotlin, contains('load.keepKeyframe = keepDecoder'));
       expect(kotlin, contains('.also { detachedSurface = it }'));
-      final destroyed = kotlin.substring(
-        kotlin.indexOf('override fun surfaceDestroyed('),
-        kotlin.indexOf('private fun bind(surface: Surface) {'),
+      // The layer's last surface goes (TvExoSurfaceHost.surfaceDestroyed).
+      final host = File(
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoSurfaceHost.kt',
+      ).readAsStringSync();
+      final destroyed = host.substring(
+        host.indexOf('override fun surfaceDestroyed('),
+        host.indexOf('fun layerRect('),
       );
       expect(
         destroyed,
+        contains('if (sink.lose(surface, others = surfaces.isNotEmpty())) {'),
+      );
+      final lose = kotlin.substring(
+        kotlin.indexOf('override fun lose(surface: Surface, others: Boolean)'),
+        kotlin.indexOf('override fun drop()'),
+      );
+      expect(
+        lose,
         contains(
-          'surfaceLost = surfaces.isEmpty() &&\n'
-          '                    TvExoRules.seekOnRebind(keepDecoder, '
+          'surfaceLost = !others &&\n'
+          '            TvExoRules.seekOnRebind(keepDecoder, '
           'detachedSurface, live, player?.playbackState)',
         ),
       );
       final bind = kotlin.substring(
-        kotlin.indexOf('private fun bind(surface: Surface) {'),
+        kotlin.indexOf('override fun bind(surface: Surface) {'),
       );
       expect(bind, contains('if (seek) p?.let { it.seekTo(it.currentPosition) }'));
       expect(
@@ -2154,8 +2175,8 @@ void main() {
       );
       // A new media starts from its own keyframe: no extra seek.
       final open = kotlin.substring(
-        kotlin.indexOf('private fun open(call: MethodCall) {'),
-        kotlin.indexOf('val hls = call.argument<Boolean>("hls")'),
+        kotlin.indexOf('fun open(o: Open, begin: () -> Unit) {'),
+        kotlin.indexOf('val hls = o.hls'),
       );
       expect(open, contains('surfaceLost = false'));
       expect(
@@ -2906,7 +2927,7 @@ void main() {
       // Media3's renderer and player need Android; the device check is the
       // record. This keeps the two overrides from going missing.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt',
       ).readAsStringSync();
       final renderer = kotlin.substring(
         kotlin.indexOf('private inner class PlaneVideoRenderer('),
@@ -2923,12 +2944,22 @@ void main() {
       expect(
         kotlin,
         contains(
-          'keepDecoder = call.argument<Boolean>("keepDecoder") ?: false\n'
-          '                    create()',
+          'fun create(keepDecoder: Boolean) {\n'
+          '        this.keepDecoder = keepDecoder\n'
+          '        release()',
+        ),
+      );
+      expect(
+        File(
+          'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+        ).readAsStringSync(),
+        contains(
+          'engine.create(keepDecoder = call.argument<Boolean>("keepDecoder") '
+          '?: false)',
         ),
       );
       final create = kotlin.substring(
-        kotlin.indexOf('private fun create() {'),
+        kotlin.indexOf('fun create(keepDecoder: Boolean) {'),
         kotlin.indexOf('val load = TvExoLoadControl()'),
       );
       expect(
