@@ -31,6 +31,7 @@ import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/services/thread_ripper/auto_concurrency.dart';
 import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
+import 'package:PiliPlus/services/thread_ripper/ripper_isolate.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
@@ -793,6 +794,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   RipperRangeProxy? _ripperProxy;
+  // M18.5's spike: the proxy in its own isolate, unless built with
+  // --dart-define=RIPPER_ISOLATE=false for the comparison.
+  static const _ripperInIsolate = bool.fromEnvironment(
+    'RIPPER_ISOLATE',
+    defaultValue: true,
+  );
+  RipperSession? _ripperSession;
+  RipperAutoConcurrency? get _ripperAuto =>
+      _ripperSession?.autoConcurrency ?? _ripperProxy?.autoConcurrency;
   final _ripperAutoConcurrency = RipperAutoConcurrency();
   int _ripperGeneration = 0;
   // A seek or (re)open restarts playback. Its buffering is not a download
@@ -963,9 +973,44 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     final generation = ++_ripperGeneration;
     _ripperProxy?.close();
     _ripperProxy = null;
+    _ripperSession?.close();
+    _ripperSession = null;
     String video = dataSource.videoSource;
     String? audioSource = dataSource.audioSource;
-    if (!isLive &&
+    if (_ripperInIsolate &&
+        !isLive &&
+        dataSource is NetworkSource &&
+        dataSource.videoCandidates?.isNotEmpty == true &&
+        Pref.threadRipperEnabled) {
+      try {
+        final session = await (await RipperIsolate.shared()).open(
+          concurrency: Pref.threadRipperConcurrency,
+          overseas: Pref.threadRipperOverseas,
+          customHosts: Pref.threadRipperCustomHosts,
+          autoConcurrency: Pref.threadRipperAutoConcurrency
+              ? _ripperAutoConcurrency
+              : null,
+          userAgent: BrowserUa.pc,
+          video: dataSource.videoCandidates!,
+          audio:
+              audioSource?.isNotEmpty == true &&
+                  dataSource.audioCandidates?.isNotEmpty == true
+              ? dataSource.audioCandidates
+              : null,
+        );
+        if (generation != _ripperGeneration || _playerCount == 0) {
+          session.close();
+          return;
+        }
+        _ripperSession = session;
+        video = session.video;
+        audioSource = session.audio ?? audioSource;
+      } catch (_) {
+        if (generation != _ripperGeneration || _playerCount == 0) return;
+        video = dataSource.videoSource;
+        audioSource = dataSource.audioSource;
+      }
+    } else if (!isLive &&
         dataSource is NetworkSource &&
         dataSource.videoCandidates?.isNotEmpty == true &&
         Pref.threadRipperEnabled) {
@@ -1154,7 +1199,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       /// position
       stream.position.listen((Duration position) {
-        _ripperProxy?.autoConcurrency?.buffer(
+        _ripperAuto?.buffer(
           (player.state.buffer - position).inMilliseconds / 1000,
           player.state.playing && !_ripperRestarting,
           cacheFull: () => player.getProperty('demuxer-cache-idle') == 'yes',
@@ -1188,7 +1233,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             !_ripperRestarting &&
             player.state.playing &&
             player.state.position > Duration.zero) {
-          _ripperProxy?.autoConcurrency?.stall();
+          _ripperAuto?.stall();
         }
         if (!buffering) _ripperRestarting = false;
         isBuffering.value = buffering;
@@ -1749,6 +1794,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _ripperGeneration++;
     _ripperProxy?.close();
     _ripperProxy = null;
+    _ripperSession?.close();
+    _ripperSession = null;
     if (removeSafeArea) {
       showSystemBar();
     }
