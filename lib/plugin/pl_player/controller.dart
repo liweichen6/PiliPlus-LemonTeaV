@@ -801,6 +801,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     defaultValue: true,
   );
   RipperSession? _ripperSession;
+  // The spike's log of automatic concurrency's level, for both builds.
+  static const _ripperLog = bool.fromEnvironment('RIPPER_LOG');
+  int? _ripperLoggedThreads;
   RipperAutoConcurrency? get _ripperAuto =>
       _ripperSession?.autoConcurrency ?? _ripperProxy?.autoConcurrency;
   final _ripperAutoConcurrency = RipperAutoConcurrency();
@@ -1204,6 +1207,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           player.state.playing && !_ripperRestarting,
           cacheFull: () => player.getProperty('demuxer-cache-idle') == 'yes',
         );
+        if (_ripperLog && _ripperAuto?.threads != _ripperLoggedThreads) {
+          _ripperLoggedThreads = _ripperAuto?.threads;
+          // ignore: avoid_print
+          print(
+            'ripper threads=$_ripperLoggedThreads '
+            'isolate=${_ripperSession != null} '
+            'ahead=${(player.state.buffer - position).inMilliseconds}ms',
+          );
+        }
         final posInSeconds = position.inSeconds;
 
         if (posInSeconds != this.position.value) {
