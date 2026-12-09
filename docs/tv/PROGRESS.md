@@ -201,7 +201,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M22: mpv Picture Quality** | — | `M22.3` | Build | ⏳ Planned (only after `M22.2`) | `lib/scripts/` (a media_kit patch), `pl_player/controller.dart`, `assets/shaders/`, `video_settings.dart` |
 | **M22: mpv Picture Quality** | — | `M22.4` | The TV, and Docs | ⏳ Planned (only with an `M21` rule) | `<physical-tv>`, `docs/tv/*` |
 | **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.1` | A Dead Link Answered at Once | ✅ Done 2026-12-09 (in code with tests; on `<physical-tv>` a dead link through the ripper stops the picture 6–7 s when the buffer runs out, from about 2 min 10 s; `<phone>`'s runs go with `M23.2`) | `lib/services/thread_ripper/range_proxy.dart`, `test/thread_ripper*_test.dart`, `<physical-tv>` |
-| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.2` | The App Under Impeller (Spike and Decision Gate) | ⏳ Planned (added 2026-12-08; soon, ahead of any Flutter bump) | An uncommitted `-Pdev` build, `<physical-tv>`, `<phone>`, `CLAUDE.md` |
+| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.2` | The App Under Impeller (Spike and Decision Gate) | 🔄 In progress (`<physical-tv>` done 2026-12-09: Impeller on Vulkan, nothing broken, faster on Home, a quarter of Skia's GPU memory; `<phone>` next, then the user's gate) | An uncommitted `-Pdev` build, `<physical-tv>`, `<phone>`, `CLAUDE.md` |
 | **M24: The Docs Brought Up to Date** | — | `M24.1` | What No Longer Holds (Discussion Gate) | ⏳ Planned (added 2026-12-08; after M18, the user's ask) | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
 | **M24: The Docs Brought Up to Date** | — | `M24.2` | Archive and Reorganize | ⏳ Planned (`S18`, moved here 2026-12-08) | `docs/tv/archive/`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` |
 | **M24: The Docs Brought Up to Date** | — | `M24.3` | The Live Docs Brought Up to Date | ⏳ Planned | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
@@ -4333,3 +4333,33 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **The remaining 6–7 s**: mostly the reopen in mid-video through a new proxy session: 5.6–6.0 s to the first frame, against 1.1–1.4 s for the first open at 0:00. `M19.4`'s Play after a long pause took about the same (6.8 s). Fetching the fresh link at the first 403 instead would move the stop earlier, not shorten it; only a reopen that doesn't stop the picture would. For the user to place, with `M18.3`'s start-up work or `M21`'s stable player.
 * **Verification**: the logs, frame samples and screenshots are in the user's clone, outside the repository. PR 83's CI.
 * **Next**: `M23.2`, the Impeller spike, with `M23.1`'s ExoPlayer and mpv runs on `<phone>` in its phone session.
+
+### [2026-12-09] Task `M23.2`: The App Under Impeller on `<physical-tv>`
+
+* **Status**: 🔄 The TV half is done; `<phone>`'s half waits for the phone to be connected, then the gate is the user's. `<physical-tv>`, through a session on the user's computer, right after `M23.1`'s check.
+* **Files Changed**: `CLAUDE.md` (`S17`'s rule in the toolchain section), `tool/tv_m13/logging.patch` (applies again), `docs/tv/PLAN.md` (M23's row and status, `M23.2`), `docs/tv/PROGRESS.md` (`M23.2`'s row and this entry).
+* **How it ran**: two `-Pdev` release builds of `ba68e81` (`main`'s code since PR 83) for the 32-bit TV, differing only in `EnableImpeller`, both with `tool/tv_m13/logging.patch` for the step times. The same steps under each: launch; Home D-pad steps for 60 s; the comments' D-pad steps for 60 s with the video playing in the page; a guarded 100 s 1080p video with heavy danmaku (`BV1NGZtBwELa`, AVC 30 fps) from the same spot, twice; a guarded 100 s live room (720p AVC under 无痕模式). 无痕模式 was on for each session and is off again, as found. No setting changed. The media service answered in 0.14–0.30 s at every check, and the clean build of `M23.1` went back on the TV afterwards.
+* **Backend**: Impeller on Vulkan. The Skia build logs Flutter's notice that the Impeller opt-out is deprecated.
+* **Faults**: none under either build: no crash, ANR or Vulkan error. Only under Impeller, `mali_gralloc` logs "unsupported format 0x38 / 0x3b" and "Invalid base format" at each surface change (launch, each player open and close), 14 pairs in 11 minutes, with nothing visible.
+* **The numbers** (Impeller against Skia; one pass each):
+
+  | Check | Impeller | Skia |
+  | :--- | :--- | :--- |
+  | Home D-pad step, total p50 / p99 / worst | 30.6 / 42.7 / 53.3 ms | 38.3 / 57.7 / 61.5 ms |
+  | Home, the app's work p50; frames over 16 ms; raster p50 | 10.7 ms; 11 %; 6.3 ms | 21.2 ms; 50.5 %; 14.4 ms |
+  | The comments' D-pad step, p50 / p99 / worst | 68.2 / 101.4 / 103.9 ms | 67.4 / 132.4 / 187.2 ms |
+  | The comments, work p50; frames over 16 ms | 20.9 ms; 7.4 % | 22.9 ms; 10.0 % |
+  | Heavy danmaku: Flutter frames over 16 ms (two runs) | 26 %, 19 % | 44 %, 38 % |
+  | Heavy danmaku: raster p50; total p99 | 5.5 ms; 52–62 ms | 9.2 ms; 70–91 ms |
+  | The Flutter layer's frame rate during the video | 42, 48 fps | 50, 47 fps |
+  | The video layer | 29.7–29.8 fps, worst gap 67 ms | the same |
+  | GPU memory during the video (`dumpsys gpu --gpumem`): the app; the whole TV | 106 MB; 211 MB | 406 MB; 529 MB |
+  | Total PSS during the video | 219–264 MB | 604–626 MB |
+  | First frame: video; live room | 7.2, 5.5 s; 1.8 s | 4.2, 5.7 s; 1.3 s |
+
+  The first frames differ between runs of the same video under one build as much as between builds, so they say nothing about the renderer. `meminfo`'s Graphics row reads 1.5 MB under Impeller because the tracker misses Vulkan; the GPU memory row is the comparison.
+* **What looked the same**: the decoder started with `hwRender:1, gdec:0` every time, the guard stayed quiet, and `Detile` showed only start bursts (52–67 lines) under both. In screenshots the picture shows under the see-through surface (`C28`); danmaku and the HUD draw over the video; the focus ring shows on Home, in the comments and on the HUD; Back to the video page and then to Home leaves no black rectangle. The live room's picture shows in its window under both.
+* **Limits**: one pass each. Screenshots compose the layers in software, so the panel itself hasn't been looked at under Impeller; the user can, with the build. No danmaku arrived in the live room under either build, so live danmaku isn't covered.
+* **`tool/tv_m13/logging.patch`** no longer applied: a context line moved when `_escapeHandlerOwner` was added to `tv_navigation.dart`. It is regenerated with the same changes; `git apply --check` passes on `main`, and the patched files analyze clean.
+* **`CLAUDE.md`**: the toolchain section has `S17`'s rule, as the plan asks.
+* **Next**: `<phone>`'s half (HDR 真彩 and 杜比视界 in their real mode under the see-through surface, the cover until the first frame, pinch zoom, a video on mpv) with `M23.1`'s ExoPlayer and mpv runs there, then the user's gate.
