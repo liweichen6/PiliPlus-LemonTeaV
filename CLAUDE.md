@@ -37,7 +37,7 @@ Everything else is upstream's. About 26 upstream Dart files differ from upstream
   ./tool/tv_patch.sh apply     # status | revert
   ```
   CI applies the same set with `lib/scripts/patch.ps1 android`. A patch that stops applying after a Flutter bump is a real failure: fix the patch, don't skip it.
-* The app renders with Skia (`EnableImpeller` is `false` in `AndroidManifest.xml`). A Flutter bump past the 3.47 line first reads its release notes for Impeller and Skia on Android. No bump that turns Impeller on, and no change of that flag, before the user's decision at `M23.2`'s gate (`S17`).
+* The app renders with Impeller, on Vulkan on `<physical-tv>` and both phones (`EnableImpeller` is `true` in `AndroidManifest.xml` since 2026-12-09, the user's choice at `M23.2`'s gate). Upstream ships it `false`, so keep `true` through upstream merges. A Flutter bump past the 3.47 line first reads its release notes for Impeller on Android (`S17`). Going back to Skia is the user's decision.
 
 ## Checks
 

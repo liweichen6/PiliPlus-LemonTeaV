@@ -201,7 +201,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M22: mpv Picture Quality** | — | `M22.3` | Build | ⏳ Planned (only after `M22.2`) | `lib/scripts/` (a media_kit patch), `pl_player/controller.dart`, `assets/shaders/`, `video_settings.dart` |
 | **M22: mpv Picture Quality** | — | `M22.4` | The TV, and Docs | ⏳ Planned (only with an `M21` rule) | `<physical-tv>`, `docs/tv/*` |
 | **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.1` | A Dead Link Answered at Once | ✅ Done 2026-12-09 (in code with tests; on `<physical-tv>` a dead link through the ripper stops the picture 6–7 s when the buffer runs out, from about 2 min 10 s; on `<phone-2>` 5.7 s under ExoPlayer, and under mpv the picture freezes for good, as upstream leaves it) | `lib/services/thread_ripper/range_proxy.dart`, `test/thread_ripper*_test.dart`, `<physical-tv>` |
-| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.2` | The App Under Impeller (Spike and Decision Gate) | 🔄 In progress (`<physical-tv>` done 2026-12-09: Impeller on Vulkan, nothing broken, faster on Home, a quarter of Skia's GPU memory; `<phone-2>` done the same day: Vulkan, nothing broken, no difference; HDR 真彩 and 杜比视界 unchecked; the user's gate 2026-12-09: move later, after those two are checked on `<phone>`; `<phone>` done the same day: Vulkan, no difference from Skia in HDR 真彩 and 杜比视界; the choice is back with the user) | An uncommitted `-Pdev` build, `<physical-tv>`, `<phone>`, `CLAUDE.md` |
+| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.2` | The App Under Impeller (Spike and Decision Gate) | ✅ Done 2026-12-09 (Impeller on Vulkan on `<physical-tv>`, `<phone-2>` and `<phone>`, nothing broken; HDR 真彩 and 杜比视界 unchanged on `<phone>`; on the TV faster and at about half the memory, up to 4K 杜比视界; the user chose Impeller, `EnableImpeller=true` since 2026-12-09) | `AndroidManifest.xml`, `CLAUDE.md`, `<physical-tv>`, `<phone>`, `<phone-2>` |
 | **M24: The Docs Brought Up to Date** | — | `M24.1` | What No Longer Holds (Discussion Gate) | ⏳ Planned (added 2026-12-08; after M18, the user's ask) | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
 | **M24: The Docs Brought Up to Date** | — | `M24.2` | Archive and Reorganize | ⏳ Planned (`S18`, moved here 2026-12-08) | `docs/tv/archive/`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` |
 | **M24: The Docs Brought Up to Date** | — | `M24.3` | The Live Docs Brought Up to Date | ⏳ Planned | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
@@ -4486,3 +4486,35 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **The run's slips on the phone, told to the user**: a swipe meant for 更多设置, which hadn't opened, hit the player's volume gesture three times and raised media volume to 122–142 of 150. The script now checks the menu is open before it swipes. Media volume was left at 0, since its level before the run wasn't logged. One tap hit a danmaku's 复制, and one opened the 分享给 sheet, which was closed with nothing sent.
 * **Left as found**: the Skia build of `b8fc7ee` installed; 播放器内核 back to ExoPlayer; 默认画质 8K 超高清; 无痕模式 off at the next start, as found.
 * **Next**: the gate, the user's: stay on Skia, move to Impeller now, or move after a 4K 杜比视界 run on `<physical-tv>` under Impeller (proposed), since the TV has run Impeller only at 1080p.
+
+### [2026-12-09] Task `M23.2`: 4K 杜比视界 on `<physical-tv>` Under Impeller, and the Move — Done
+
+* **Status**: ✅ Done, on `claude/project-thread-cudlpi`. The user chose "move after a 4K check on the TV" at the gate, and typed the go-ahead for the Impeller runs. `<physical-tv>`, signed in with 无痕模式 on, through a session on the user's computer. `EnableImpeller` is `true` from this commit on.
+* **Files Changed**: `android/app/src/main/AndroidManifest.xml` (`EnableImpeller` `true`), `CLAUDE.md` (the toolchain section), `docs/tv/PLAN.md` (M23's row and status, `M23.2`'s marker and result, `S17`'s gate, M18's "not proposed"), `docs/tv/PROGRESS.md` (the row and this entry).
+* **Method**: two `-Pdev` builds of `main` at `34dd7a2` for `android-arm`, differing only in `EnableImpeller`, with the M13 frame probe. `BV1NGZtBwELa` (杜比视界 Profile 8, 4K, heavy danmaku) from 0:00, about 2 minutes per run, through `tool/tv_m17/run.sh`'s guard, with the media service checked before and after and `hwRender:1, gdec:0` at each start. Skia once, then Impeller twice. 默认画质 set to 杜比视界 for the runs and back to 1080P 60帧 after.
+* **Results**:
+
+  | | Skia | Impeller 1 | Impeller 2 |
+  | :--- | :--- | :--- | :--- |
+  | Video plane | the Dolby Vision layer, composed by the hardware, in every sample | the same | the same |
+  | Guard; media service before / after | quiet; 0.14 / 0.14 s | quiet; 0.14 / 0.14 s | quiet; 0.13 / 0.16 s |
+  | Flutter fps, first 60 s | 23.9 | 28.6 | 27.6 |
+  | UI p50 / p90 | 26.0 / 58.8 ms | 19.3 / 55.7 ms | 19.7 / 49.6 ms |
+  | Frames over 16 ms | 75.9 % | 53.3 % | 54.0 % |
+  | Raster p50 | 8.8 ms | 5.4 ms | 5.7 ms |
+  | CPU main / raster (% of one core) | 56.7 / 13.9 | 55.3 / 9.7 | 56.6 / 9.6 |
+  | App GPU memory (whole TV) | 258 (365) MB | 102 (232) MB | 102 (222) MB |
+  | App total memory | 462 MB | 233 MB | 238 MB |
+  | Video frames dropped by the player | 0 of 3,357 | 0 of 3,031 | 0 of 3,048 |
+  | Frames missing on the video plane, outside rebuffers | 4 | 4 | 4 |
+  | Rebuffers | 5, 13.6 s | 3, 8.0 s | 3, 7.1 s |
+  | First frame | 1.8 s | 1.4 s | 1.4 s |
+  | CPU temperature before / during / after | 49 / 56 / 50 °C | 50 / 57 / 52 °C | 51 / 59 / 52 °C |
+
+  The rebuffers came in the video's first 10 s in every run, from the network, not the renderer.
+* **The HUD over the 4K picture under Impeller**: Down showed it with the focus ring on the time bar, and Down, Right and Right moved the ring to 下个视频, 画质 and 倍速, with danmaku drawn over the video. Back left the player and Back again reached Home with no black rectangle, in all three runs.
+* **New log lines under Impeller**: the known `mali_gralloc` format warning at each surface change. Once in each Impeller run, near the start, the TV's display service logged one display commit refused as "Device or resource busy" during the Dolby Vision output change, and retried it. It never appeared in the Skia run or in `M18.5`'s four 4K runs, all on Skia. Nothing showed in the player's counters or the guard; whether the panel flickers then hasn't been looked at. Once, in run 2 only, the decoder logged one `isBufferBound, failed` at the first frame.
+* **Limits**: one Skia run against two Impeller runs, and screenshots only, so no one has looked at the panel or the Dolby Vision badge under Impeller. Flutter drew fewer frames than in `M18.5`'s 4K runs the same morning under both renderers, so these runs compare only with each other.
+* **The move**: every check has an answer on the TV and both phones, nothing broke, HDR 真彩 and 杜比视界 are unchanged on `<phone>`, and the TV is faster at about half the memory up to 4K. So `EnableImpeller` is `true`. Upstream ships it `false`, and `CLAUDE.md` says to keep `true` through upstream merges. The user gets it with their next release.
+* **Left as found**: 默认画质 1080P 60帧 (read back with 蜂窝 1080P 高清, Hi-Res无损, 192K and 直播 原画), the dev build that was on the TV reinstalled, 无痕模式 off at the next start, and the TV asleep.
+* **Next**: M23 is done. For the user, when they next watch 杜比视界 on the TV: whether the picture flickers as it starts. M21 waits on `M21.2`, the user's.
