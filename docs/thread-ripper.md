@@ -1,7 +1,7 @@
 # 线程撕裂者下载层
 
-参考 Bilibili-thread-ripper **2026.12.1.1** 正式版（上游提交
-`8e7e7e6`，2026-12-04 核对）移植共享下载核心：
+参考 Bilibili-thread-ripper **2026.12.9.1** 正式版（上游提交
+`4509919`，2026-12-10 核对）移植共享下载核心：
 https://github.com/MrTangLuyao/Bilibili-thread-ripper
 
 0.9.4.2 之后上游下载核心只改了自动线程数（2026.9.29.1 起播加速，2026.10.7.1 上限提到 64），已同步；`range-core.js`、`cdn-resolver.js`
@@ -13,6 +13,7 @@ https://github.com/MrTangLuyao/Bilibili-thread-ripper
 音频加速开关、统计面板等）也是网页端的，下载核心 `idm-downloader.js` 的对冲和自动线程数只改了注释。
 2026.12.1.1 的 `cdn-resolver.js`、`idm-downloader.js` 没有变化，`range-core.js` 只多了兼容模式用的内存缓存，没有移植（见下方 2026-12-04 记录）；
 兼容模式不让 B 站内核用 NC/P2P、Safari Userscripts 注入修复、直播回放剪辑页（web-cut）加速都是网页端的。直播模块的两处修复已在 TV 版同步（见文末）。
+2026.12.9.1 只改了全接管的清晰度切换（平滑切换，保留音轨和进度），是网页端的；`range-core.js` 只为它多了一个设置项，下载核心和直播模块没有变化（见下方 2026-12-10 记录）。
 
 参考 `src/range-core.js`、`src/cdn-resolver.js`、`src/idm-downloader.js`。
 MIT 版权声明见 [许可证](licenses/bilibili-thread-ripper.txt)。
@@ -158,6 +159,11 @@ mpv 日志先报 `Audio device underrun` 再进入缓冲，与 issue 描述一�
 是为 B 站网页播放器写的：它拖到没缓冲的位置会清空整个缓冲，再把同样的字节要一遍。上游的全接管模式不用它。
 这里由 mpv 或 TV 上的 ExoPlayer 决定缓冲，TV 版又是 32 位应用，代理里多留 256 MB 要先在真机上看内存，所以没有移植。
 
+2026-12-10：核对上游 2026.12.9.1（`4509919`，含 canary 2026.12.7.1）。对照数据由它重新生成，三个文件与之前逐字节相同，Dart 代理不用改。
+`cdn-resolver.js`、`idm-downloader.js`、`live-core.js`、`live-hook.js` 没有变化。这一版修的是全接管（`native-mse-player.js`）换清晰度：
+只换视频轨，在下一个分片处接上，音轨和播放进度不动，手动和自动切换都默认开启，可在高级设置关闭。`range-core.js` 只多了这个开关 `smoothQualitySwitch` 的默认值。
+原生播放器换清晰度由 PiliPlus 自己处理，代理每个清晰度建一个会话，所以没有可移植的部分。其余改动（设置面板、诊断信息、页面注入）都是网页端的。
+
 以下是 0.9.1.4 移植时期的历史测量，不代表当前版本性能：
 2026-09-20 在本机对 BV1WHe364EC2 的公开 DASH 流进行前 2 MiB 下载交叉测试，
 海外、8 并发、同一签名地址及 HTTP Range，顺序为旧/新/新/旧：
@@ -178,7 +184,7 @@ mpv 日志先报 `Audio device underrun` 再进入缓冲，与 issue 描述一�
 
 ## TV 版的直播加速（`M19.2`）
 
-TV 版（`PiliPlus TV`）用 ExoPlayer 播放直播，2026-11-29 起移植了上游 2026.11.15.1 的直播模块（`src/live-core.js`、`src/live-hook.js`，MIT；2026-12-04 同步到 2026.12.1.1），
+TV 版（`PiliPlus TV`）用 ExoPlayer 播放直播，2026-11-29 起移植了上游 2026.11.15.1 的直播模块（`src/live-core.js`、`src/live-hook.js`，MIT；2026-12-04 同步到 2026.12.1.1，2026.12.9.1 没有变化），
 在 `android/app/src/main/kotlin/com/example/piliplus/TvLiveAccel.kt`，不经过本页的 Dart 代理：
 
 - 只处理 HLS fMP4 直播（播放列表有 `#EXT-X-MAP`、分片都是 `.m4s`，在 `bilivideo.com/cn/net` 节点的 `/live-bvc/` 下）；FLV、TS 照旧直连。

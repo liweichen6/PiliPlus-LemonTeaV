@@ -4553,3 +4553,14 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * On the TV the defaults are seeded into upstream's keys (`C1`), so the heap is now read from the bridge before the seed at start, where it was read just after it. 重置所有设置 and 导入设置 seed again with the same sizes. On a phone, ExoPlayer's own keys default to the same sizes; mpv's keys are upstream's, as before.
 * **Verification**: new tests for the sizes from the heap, the TV's seed on a 96 MB and a 192 MB heap, and a phone's defaults with the user's own value kept. The TV list's tests pass; `flutter analyze` as CI runs it has no errors or warnings.
 * **Next**: nothing on the user's devices.
+
+### [2026-12-10] Before M18: Both Upstreams Checked, and a Release
+
+* **Status**: ✅ Done. The user asked for an upstream sync and a release before the next task (2026-12-10). Markdown only.
+* **PiliPlus**: `bggRGjQaUbCoE/PiliPlus`'s `main` is still `217fb54f5` (Release 2.2.1, 2026-11-14), already in the fork's `main`. Nothing to merge. Its `dev` branch is still `15eed2d` (2026-11-02). `M19.13`'s `V24` still waits for upstream's fix of the 粉丝团 cast.
+* **The thread ripper**: MrTangLuyao/Bilibili-thread-ripper went from 2026.12.1.1 to 2026.12.9.1 (`4509919`, with canary 2026.12.7.1). Nothing to port.
+  * The release changes how the full takeover (`native-mse-player.js`) switches quality on the web page: only the video track is swapped, at the next segment, keeping the audio track and the position. `range-core.js` only gained that switch's setting, `smoothQualitySwitch`. Here PiliPlus switches quality itself, and the Dart proxy opens a session for each quality, so nothing applies.
+  * `cdn-resolver.js`, `idm-downloader.js`, `live-core.js` and `live-hook.js` didn't change. The rest (the settings panel, the diagnostic report, the page hook) is for the web page only.
+* **How it was checked**: `git diff 8e7e7e6..4509919` on the ripper's `src/`; the fixtures generated again from `4509919` with `tool/generate_ripper_resolver_fixture.cjs` are byte-for-byte the same as `test/fixtures/ripper_*.json`. No code changed.
+* **Release**: `tv-release.yml` run on `main` after this merge, the first since `v2.2.1-fork.6247` (2026-12-06). It is the first release with `M20.4` (ExoPlayer by default on phones, 播放器内核), and it also carries `M20.5`–`M20.8`, `M23` (the dead links and Impeller), the split of `TvExoPlayer.kt`, `M21.6` and `M21.7`.
+* **Files Changed**: `docs/thread-ripper.md`, `docs/tv/PROGRESS.md`.
