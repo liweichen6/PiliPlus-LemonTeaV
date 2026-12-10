@@ -79,7 +79,7 @@ ExoPlayer draws into a `SurfaceView` under a see-through Flutter surface (`ARCHI
 | :--- | :--- | :--- |
 | Media3 | 1.11.1, pinned | 1.12.0 wasn't stable by `M17.12` (2026-11-18); a switch needs a device run first |
 | Buffer, video | 缓冲大小 100 MB and 缓冲时长 180 s, bytes before time, forward only | Media3 keeps it on the Java heap, 192 MB on this TV, where about 170 MB ran out (`M17.5a`). The app's own settings, filled on TV only when unset |
-| Buffer, live | 直播缓冲大小 64 MB, 直播缓冲时长 no limit | Upstream's 0 for 直播缓冲大小 would mean twice 缓冲大小 |
+| Buffer, live | 直播缓冲大小 64 MB, 直播缓冲时长 no limit | Upstream's 0 for 直播缓冲大小 would mean twice 缓冲大小. Both sizes are caps: on a heap under 164 MB the defaults are the heap less 64 MB, at least 16 MB (`M21.7`) |
 | Start and restart | 1 s buffered to start, 2 s after a rebuffer, or half the live offset | `DefaultLoadControl`'s rule, kept |
 | Live start | Three target durations from the live edge (about 3 s) | Bilibili's playlists ask for the oldest segment (`#EXT-X-START:TIME-OFFSET=0`) of a seven-second window, which fell out of it at the first delay; the tag is dropped (`M17.12`) |
 | Retries | A video 3, at 4, 6 and 10 s; a live room 5, at 4 s, or at once when it falls out of its window; then a fresh play link for a video; then the failure screen | Fail closed: never to mpv (`M17.6`, decision 4) |

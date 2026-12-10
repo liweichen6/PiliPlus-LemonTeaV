@@ -88,7 +88,8 @@ abstract final class TvPlatform {
     // it on the Java heap, 192 MB on the TV this was measured on, where about
     // 170 MB ran out (M17.5a). Doubles, as `Pref` reads them. 直播缓冲时长
     // stays upstream's 0, no limit; upstream's 直播缓冲大小 of 0 would mean
-    // twice 缓冲大小, 200 MB.
+    // twice 缓冲大小, 200 MB. The two sizes are caps: a heap under 164 MB
+    // gets less (`TvExoSettings.sizedDefault`, M21.7).
     SettingBoxKey.bufferSize: 100.0,
     SettingBoxKey.bufferSec: 180.0,
     SettingBoxKey.liveBufferSize: 64.0,
@@ -142,6 +143,9 @@ abstract final class TvPlatform {
     }
 
     if (isTv) {
+      // The Java heap limit first: the buffer's defaults follow it (M21.7),
+      // and the buffer settings' descriptions show it (M17.9).
+      await TvExoSettings.load();
       await _seedTvDefaultsIfNeeded();
       try {
         watchForResets(GStorage.setting);
@@ -151,8 +155,6 @@ abstract final class TvPlatform {
       _installSoftKeyboardGate();
       // The dev build's Media3 test page (M17.7), when launched for it.
       TvExoTestPage.openIfAsked();
-      // The Java heap limit for the buffer settings' descriptions (M17.9).
-      unawaited(TvExoSettings.load());
     } else if (!kIsWeb && Platform.isAndroid) {
       // The same on a phone or tablet, where 播放器内核 can pick ExoPlayer
       // (M20.4).
@@ -166,7 +168,8 @@ abstract final class TvPlatform {
     final Map<String, Object> pending = <String, Object>{};
     defaultTvSettings.forEach((String key, Object value) {
       if (!settingBox.containsKey(key)) {
-        pending[key] = value;
+        // The buffer's size caps follow the heap (M21.7).
+        pending[key] = TvExoSettings.sizedDefault(key, value);
       }
     });
     if (pending.isNotEmpty) {

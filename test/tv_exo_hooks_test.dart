@@ -902,6 +902,27 @@ void main() {
       expect(TvExoSettings.exoBufferSize, 50.0);
     });
 
+    test('a phone\'s ExoPlayer buffer defaults follow the heap too, and the '
+        'user\'s own value is never clamped (M21.7)', () async {
+      TvExoSettings.heapLimit = 128 << 20;
+      addTearDown(() => TvExoSettings.heapLimit = null);
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.bufferSize, 4.0),
+        ('tvExoBufferSize', 64.0),
+      );
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.liveBufferSize, 0.0),
+        ('tvExoLiveBufferSize', 64.0),
+      );
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.bufferSec, 16.0),
+        ('tvExoBufferSec', 180.0),
+      );
+      expect(TvExoSettings.exoBufferSize, 64.0);
+      await GStorage.setting.put('tvExoBufferSize', 120.0);
+      expect(TvExoSettings.exoBufferSize, 120.0);
+    });
+
     test('with 播放器内核 on mpv a phone is upstream\'s, but for the entry '
         'itself', () async {
       TvExoChoice.androidForTesting = false;
@@ -1070,6 +1091,41 @@ void main() {
       expect(box.get(SettingBoxKey.bufferSec), 180.0);
       expect(box.get(SettingBoxKey.liveBufferSize), 64.0);
       await box.close();
+    });
+
+    test('the buffer\'s size defaults follow the heap, below 164 MB '
+        '(M21.7)', () async {
+      expect(TvExoSettings.bufferDefault(100, null), 100);
+      expect(TvExoSettings.bufferDefault(100, 192 << 20), 100);
+      expect(TvExoSettings.bufferDefault(64, 192 << 20), 64);
+      expect(TvExoSettings.bufferDefault(100, 164 << 20), 100);
+      expect(TvExoSettings.bufferDefault(100, 128 << 20), 64);
+      expect(TvExoSettings.bufferDefault(64, 96 << 20), 32);
+      expect(TvExoSettings.bufferDefault(100, 64 << 20), 16);
+      expect(TvExoSettings.sizedDefault(SettingBoxKey.bufferSec, 180.0), 180.0);
+
+      final box = await Hive.openBox<dynamic>(
+        'heap_defaults_test',
+        bytes: Uint8List(0),
+      );
+      TvExoSettings.heapLimit = 96 << 20;
+      await TvPlatform.seedTvDefaultsToBox(box);
+      expect(box.get(SettingBoxKey.bufferSize), 32.0);
+      expect(box.get(SettingBoxKey.liveBufferSize), 32.0);
+      expect(box.get(SettingBoxKey.bufferSec), 180.0);
+      await box.close();
+
+      // The TV this was measured on keeps its defaults.
+      final tv = await Hive.openBox<dynamic>(
+        'heap_defaults_tv_test',
+        bytes: Uint8List(0),
+      );
+      TvExoSettings.heapLimit = 192 << 20;
+      await TvPlatform.seedTvDefaultsToBox(tv);
+      expect(tv.get(SettingBoxKey.bufferSize), 100.0);
+      expect(tv.get(SettingBoxKey.liveBufferSize), 64.0);
+      await tv.close();
+      TvExoSettings.heapLimit = null;
     });
 
     test('the buffer descriptions show the heap limit', () async {
