@@ -62,9 +62,9 @@ abstract final class TvExoPicks {
   }
 
   /// The stream a greyed quality's 仍要尝试 tries: with it on, the first
-  /// codec it can try, in the preferred order, since the preferred one may
-  /// have no decoder at all (`M19.16`, lead 7); else the preferred one,
-  /// whose reason is shown.
+  /// codec a try is likely to play, in the preferred order, since the
+  /// preferred one may have no decoder at all (`M19.16`, lead 7); else the
+  /// preferred one, whose reason is shown.
   static TvExoStreamReport toTry(List<TvExoStreamReport> refused) =>
       (TvExoQualities.tryAnywayEnabled
           ? refused.firstWhereOrNull((s) => s.refusal!.tryable)
@@ -76,7 +76,7 @@ abstract final class TvExoPicks {
   static bool canTry(TvExoStreamReport stream) {
     final TvExoRefusal? refusal = stream.refusal;
     if (refusal == null) return false;
-    if (TvExoQualities.tryAnywayEnabled && refusal.tryable) return true;
+    if (TvExoQualities.tryAnywayEnabled && refusal.canTry) return true;
     SmartDialog.showToast('无法播放：${refusal.short}');
     return false;
   }
@@ -84,7 +84,19 @@ abstract final class TvExoPicks {
   /// 仍要尝试's question and what it does.
   static String tryAnywayTitle(TvExoRefusal refusal) => '仍要尝试？${refusal.short}';
   static String tryAnywayDetail(TvExoRefusal refusal) =>
-      '${refusal.detail}。只试一次，失败时停在失败画面';
+      '${refusal.detail}。${_tryOdds(refusal)}只试一次，失败时停在失败画面';
+
+  /// What a try is likely to do (`M21.6`): unlikely to play where no
+  /// decoder declares the stream, and maybe wrong to look at where the
+  /// display doesn't report its HDR type. Nothing to add for a stream only
+  /// past what its decoder declares.
+  static String _tryOdds(TvExoRefusal refusal) => switch (refusal.kind) {
+    'display' => '画面可能不正常。',
+    'noDecoder' ||
+    'dvProfile' ||
+    'profile' when !refusal.tryable => '没有解码器声明支持，多半无法播放。',
+    _ => '',
+  };
 
   /// 仍要尝试 (M17.10, item 5): puts the refused [video] back into the list
   /// for one try past its decoder, and opens it.

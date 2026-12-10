@@ -25,6 +25,7 @@ import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
 import 'package:PiliPlus/tv/tv_exo_live_source.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
+import 'package:PiliPlus/tv/tv_exo_picks.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
@@ -1671,6 +1672,47 @@ void main() {
         );
         expect(r({'kind': 'size'}).tryable, isFalse);
         expect(r({'kind': 'size', 'tryable': true}).tryable, isTrue);
+      });
+
+      test('仍要尝试 is offered for every refused stream but the dev cap, and '
+          'says when a try is unlikely to play (M21.6)', () {
+        TvExoRefusal r(Map<String, Object?> m, [TvExoStream s = hevc52]) =>
+            TvExoRefusal.fromBridge(m, s);
+        final noDecoder = r({
+          'kind': 'noDecoder',
+        }, const TvExoStream(codecs: 'av01.0.13M.10'));
+        final dv = r({
+          'kind': 'dvProfile',
+          'dvProfile': 5,
+          'dvDecoders': 0,
+        }, const TvExoStream(codecs: 'dvhe.05.06'));
+        const display = TvExoRefusal.display(hevc52, 'HDR10');
+        final level = r({
+          'kind': 'level',
+          'decoder': 'c2.mtk.hevc.decoder',
+          'maxLevel': 0x10000,
+          'tryable': true,
+        });
+        for (final refusal in [noDecoder, dv, display, level]) {
+          expect(refusal.canTry, isTrue, reason: refusal.kind);
+        }
+        expect(r({'kind': 'limit'}).canTry, isFalse);
+        expect(
+          TvExoPicks.tryAnywayDetail(noDecoder),
+          endsWith('无解码器。没有解码器声明支持，多半无法播放。只试一次，失败时停在失败画面'),
+        );
+        expect(
+          TvExoPicks.tryAnywayDetail(dv),
+          endsWith('无杜比视界解码器。没有解码器声明支持，多半无法播放。只试一次，失败时停在失败画面'),
+        );
+        expect(
+          TvExoPicks.tryAnywayDetail(display),
+          endsWith('显示器未报告 HDR10。画面可能不正常。只试一次，失败时停在失败画面'),
+        );
+        expect(
+          TvExoPicks.tryAnywayDetail(level),
+          endsWith('c2.mtk.hevc 最高 5.1。只试一次，失败时停在失败画面'),
+        );
       });
 
       test('the quality list keeps each stream\'s reason, and the toast says '

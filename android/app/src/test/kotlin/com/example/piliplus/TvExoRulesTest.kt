@@ -65,9 +65,19 @@ class TvExoRulesTest {
                 TvExoRules.videoFormatSupport(handled, dolbyVision = true, profile = profile, declared = false),
             )
         }
-        // A base layer past its decoder isn't tried, even when asked.
+        // A base layer past its decoder isn't played, unless a try asks.
         assertEquals(
             subtype,
+            TvExoRules.videoFormatSupport(
+                exceeds,
+                dolbyVision = true,
+                profile = 8,
+                declared = false,
+                withinDeclared = true,
+            ),
+        )
+        assertEquals(
+            handled,
             TvExoRules.videoFormatSupport(
                 exceeds,
                 dolbyVision = true,
@@ -115,15 +125,35 @@ class TvExoRulesTest {
     }
 
     @Test
-    fun tryAnywayLetsOnlyExceedsThrough() {
+    fun tryAnywayLetsEveryVideoRefusalThrough() {
         assertEquals(
             handled,
             TvExoRules.videoFormatSupport(exceeds, dolbyVision = false, profile = null, declared = false, tryAnyway = true),
         )
+        // No decoder at all (`M21.6`): tried, and the open fails as it
+        // starts one.
         assertEquals(
-            subtype,
+            handled,
             TvExoRules.videoFormatSupport(subtype, dolbyVision = false, profile = null, declared = false, tryAnyway = true),
         )
+        // 杜比视界 with no decoder for its profile, whatever Media3 says.
+        for (media3 in listOf(handled, exceeds, subtype)) {
+            assertEquals(
+                "media3 $media3",
+                handled,
+                TvExoRules.videoFormatSupport(media3, dolbyVision = true, profile = 5, declared = false, tryAnyway = true),
+            )
+        }
+        // Not a video format, and the dev cap: never tried.
+        assertEquals(
+            type,
+            TvExoRules.videoFormatSupport(type, dolbyVision = false, profile = null, declared = false, tryAnyway = true),
+        )
+        assertEquals(
+            subtype,
+            TvExoRules.videoFormatSupport(exceeds, dolbyVision = false, profile = null, declared = false, fits = false, tryAnyway = true),
+        )
+        // Which refusals are likely to play, offered first.
         assertTrue(TvExoRules.tryable(exceeds, dolbyVision = false))
         assertFalse(TvExoRules.tryable(exceeds, dolbyVision = true))
         assertFalse(TvExoRules.tryable(subtype, dolbyVision = false))
