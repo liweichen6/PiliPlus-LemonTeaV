@@ -38,8 +38,11 @@ object TvExoRules {
      *  - a stream larger than [fits] allows is refused (the dev test page's
      *    1080p cap);
      *  - [tryAnyway] (仍要尝试, M17.10, one open at the user's request):
-     *    Media3's "exceeds" is tried instead of refused, for a stream that
-     *    [tryable] allows.
+     *    any video stream the rules above or Media3 refuse is tried, the
+     *    dev cap's aside: past what its decoder declares, 杜比视界 with no
+     *    decoder for its profile, or a codec with no decoder at all (`M21.6`,
+     *    the user, 2026-12-10: no hard limits). With no decoder, the open
+     *    fails as it starts one, and ends on the failure screen.
      * Refusing here means no decoder ever starts for the stream.
      */
     fun videoFormatSupport(
@@ -58,27 +61,32 @@ object TvExoRules {
             return C.FORMAT_HANDLED
         }
         return when (media3) {
-            C.FORMAT_HANDLED -> if (!dolbyVision || profile == 8) {
+            C.FORMAT_HANDLED -> if (!dolbyVision || profile == 8 || tryAnyway) {
                 C.FORMAT_HANDLED
             } else {
                 C.FORMAT_UNSUPPORTED_SUBTYPE
             }
             C.FORMAT_EXCEEDS_CAPABILITIES ->
-                if (!dolbyVision && (withinDeclared || tryAnyway)) {
+                if (!dolbyVision && withinDeclared || tryAnyway) {
                     C.FORMAT_HANDLED
                 } else {
                     C.FORMAT_UNSUPPORTED_SUBTYPE
                 }
+            // No decoder for the codec. Media3's other answers (not a video
+            // format, DRM) stand even for a try.
+            C.FORMAT_UNSUPPORTED_SUBTYPE ->
+                if (tryAnyway) C.FORMAT_HANDLED else C.FORMAT_UNSUPPORTED_SUBTYPE
             else -> media3
         }
     }
 
     /**
-     * Whether a refused stream may be tried once anyway (仍要尝试, M17.10): a
-     * decoder for its codec exists and Media3 only finds the stream past what
-     * that decoder declares (level, size or rate). Never Dolby Vision, which
-     * plays only through a Dolby Vision decoder, and never a stream with no
-     * decoder at all.
+     * Whether a refused stream is likely to play when tried once (仍要尝试,
+     * M17.10): a decoder for its codec exists and Media3 only finds the
+     * stream past what that decoder declares (level, size or rate). Not
+     * Dolby Vision, which plays only through a Dolby Vision decoder, nor a
+     * stream with no decoder at all. Since `M21.6` (2026-12-10) any refused
+     * stream may be tried; Dart offers one this answers yes for first.
      */
     fun tryable(media3: Int, dolbyVision: Boolean): Boolean =
         !dolbyVision && media3 == C.FORMAT_EXCEEDS_CAPABILITIES

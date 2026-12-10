@@ -25,6 +25,7 @@ import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
 import 'package:PiliPlus/tv/tv_exo_live_source.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
+import 'package:PiliPlus/tv/tv_exo_picks.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
@@ -901,6 +902,27 @@ void main() {
       expect(TvExoSettings.exoBufferSize, 50.0);
     });
 
+    test('a phone\'s ExoPlayer buffer defaults follow the heap too, and the '
+        'user\'s own value is never clamped (M21.7)', () async {
+      TvExoSettings.heapLimit = 128 << 20;
+      addTearDown(() => TvExoSettings.heapLimit = null);
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.bufferSize, 4.0),
+        ('tvExoBufferSize', 64.0),
+      );
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.liveBufferSize, 0.0),
+        ('tvExoLiveBufferSize', 64.0),
+      );
+      expect(
+        TvExoSettings.decimalKey(SettingBoxKey.bufferSec, 16.0),
+        ('tvExoBufferSec', 180.0),
+      );
+      expect(TvExoSettings.exoBufferSize, 64.0);
+      await GStorage.setting.put('tvExoBufferSize', 120.0);
+      expect(TvExoSettings.exoBufferSize, 120.0);
+    });
+
     test('with 播放器内核 on mpv a phone is upstream\'s, but for the entry '
         'itself', () async {
       TvExoChoice.androidForTesting = false;
@@ -1069,6 +1091,41 @@ void main() {
       expect(box.get(SettingBoxKey.bufferSec), 180.0);
       expect(box.get(SettingBoxKey.liveBufferSize), 64.0);
       await box.close();
+    });
+
+    test('the buffer\'s size defaults follow the heap, below 164 MB '
+        '(M21.7)', () async {
+      expect(TvExoSettings.bufferDefault(100, null), 100);
+      expect(TvExoSettings.bufferDefault(100, 192 << 20), 100);
+      expect(TvExoSettings.bufferDefault(64, 192 << 20), 64);
+      expect(TvExoSettings.bufferDefault(100, 164 << 20), 100);
+      expect(TvExoSettings.bufferDefault(100, 128 << 20), 64);
+      expect(TvExoSettings.bufferDefault(64, 96 << 20), 32);
+      expect(TvExoSettings.bufferDefault(100, 64 << 20), 16);
+      expect(TvExoSettings.sizedDefault(SettingBoxKey.bufferSec, 180.0), 180.0);
+
+      final box = await Hive.openBox<dynamic>(
+        'heap_defaults_test',
+        bytes: Uint8List(0),
+      );
+      TvExoSettings.heapLimit = 96 << 20;
+      await TvPlatform.seedTvDefaultsToBox(box);
+      expect(box.get(SettingBoxKey.bufferSize), 32.0);
+      expect(box.get(SettingBoxKey.liveBufferSize), 32.0);
+      expect(box.get(SettingBoxKey.bufferSec), 180.0);
+      await box.close();
+
+      // The TV this was measured on keeps its defaults.
+      final tv = await Hive.openBox<dynamic>(
+        'heap_defaults_tv_test',
+        bytes: Uint8List(0),
+      );
+      TvExoSettings.heapLimit = 192 << 20;
+      await TvPlatform.seedTvDefaultsToBox(tv);
+      expect(tv.get(SettingBoxKey.bufferSize), 100.0);
+      expect(tv.get(SettingBoxKey.liveBufferSize), 64.0);
+      await tv.close();
+      TvExoSettings.heapLimit = null;
     });
 
     test('the buffer descriptions show the heap limit', () async {
@@ -1671,6 +1728,47 @@ void main() {
         );
         expect(r({'kind': 'size'}).tryable, isFalse);
         expect(r({'kind': 'size', 'tryable': true}).tryable, isTrue);
+      });
+
+      test('仍要尝试 is offered for every refused stream but the dev cap, and '
+          'says when a try is unlikely to play (M21.6)', () {
+        TvExoRefusal r(Map<String, Object?> m, [TvExoStream s = hevc52]) =>
+            TvExoRefusal.fromBridge(m, s);
+        final noDecoder = r({
+          'kind': 'noDecoder',
+        }, const TvExoStream(codecs: 'av01.0.13M.10'));
+        final dv = r({
+          'kind': 'dvProfile',
+          'dvProfile': 5,
+          'dvDecoders': 0,
+        }, const TvExoStream(codecs: 'dvhe.05.06'));
+        const display = TvExoRefusal.display(hevc52, 'HDR10');
+        final level = r({
+          'kind': 'level',
+          'decoder': 'c2.mtk.hevc.decoder',
+          'maxLevel': 0x10000,
+          'tryable': true,
+        });
+        for (final refusal in [noDecoder, dv, display, level]) {
+          expect(refusal.canTry, isTrue, reason: refusal.kind);
+        }
+        expect(r({'kind': 'limit'}).canTry, isFalse);
+        expect(
+          TvExoPicks.tryAnywayDetail(noDecoder),
+          endsWith('无解码器。没有解码器声明支持，多半无法播放。只试一次，失败时停在失败画面'),
+        );
+        expect(
+          TvExoPicks.tryAnywayDetail(dv),
+          endsWith('无杜比视界解码器。没有解码器声明支持，多半无法播放。只试一次，失败时停在失败画面'),
+        );
+        expect(
+          TvExoPicks.tryAnywayDetail(display),
+          endsWith('显示器未报告 HDR10。画面可能不正常。只试一次，失败时停在失败画面'),
+        );
+        expect(
+          TvExoPicks.tryAnywayDetail(level),
+          endsWith('c2.mtk.hevc 最高 5.1。只试一次，失败时停在失败画面'),
+        );
       });
 
       test('the quality list keeps each stream\'s reason, and the toast says '

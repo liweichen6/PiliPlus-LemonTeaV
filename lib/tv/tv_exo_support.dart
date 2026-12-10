@@ -296,9 +296,16 @@ class TvExoRefusal {
   final int? dvDecoders;
   final String? display;
 
-  /// Whether 仍要尝试 may try it once: a decoder for the codec exists and
-  /// only finds the stream past what it declares.
+  /// Whether a try is likely to play it: a decoder for the codec exists and
+  /// only finds the stream past what it declares. 仍要尝试 offers such a
+  /// stream first.
   final bool tryable;
+
+  /// Whether 仍要尝试 may try it once: any refused stream but one past the
+  /// dev test page's cap (`limit`), even 杜比视界 with no decoder for its
+  /// profile, a codec with no decoder at all, or an HDR stream the display
+  /// doesn't report (`M21.6`, the user, 2026-12-10: no hard limits).
+  bool get canTry => kind != 'limit';
 
   String get _codec => TvExoCodec.name(stream.codecs);
 

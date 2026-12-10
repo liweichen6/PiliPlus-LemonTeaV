@@ -56,12 +56,48 @@ abstract final class TvExoSettings {
   static String _mb(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
 
+  // ---- The buffer's default from the heap (M21.7) ----
+
+  /// The Java heap a default leaves for everything but ExoPlayer's buffer.
+  /// About 20 MB was in use besides the buffer on `<physical-tv>`, whose
+  /// 192 MB ran out at about 170 MB (M17.5a), so 64 MB keeps a wide margin.
+  @visibleForTesting
+  static const int heapReserveMb = 64;
+
+  /// The smallest default, as `M17.7`'s floor.
+  @visibleForTesting
+  static const double minBufferMb = 16;
+
+  /// A size cap's default for this device: [cap] MB (100 for 缓冲大小, 64
+  /// for 直播缓冲大小), or the heap less [heapReserveMb] where that's less,
+  /// and at least [minBufferMb]. [cap] while [heapLimit] isn't known. Every
+  /// heap of 164 MB or more keeps the caps: `<physical-tv>`'s 192 MB and
+  /// `<phone-2>`'s 256 MB. Only a default: what the user sets is never
+  /// clamped (`M17.6`, decision 10).
+  @visibleForTesting
+  static double bufferDefault(double cap, int? heapLimit) {
+    if (heapLimit == null || heapLimit <= 0) return cap;
+    final room = heapLimit ~/ 0x100000 - heapReserveMb;
+    return room.toDouble().clamp(minBufferMb, cap).toDouble();
+  }
+
+  /// [value], the default for [key], sized by [heapLimit] for 缓冲大小 and
+  /// 直播缓冲大小; any other key's as it is. The TV's seed (C1) and a
+  /// phone's ExoPlayer keys both read it.
+  static Object sizedDefault(String key, Object value) =>
+      value is double &&
+          (key == SettingBoxKey.bufferSize ||
+              key == SettingBoxKey.liveBufferSize)
+      ? bufferDefault(value, heapLimit)
+      : value;
+
   // ---- ExoPlayer's buffer (M17.6, decision 10; M20.3, decision 4) ----
   //
   // On the TV, ExoPlayer reads upstream's four keys, which the TV's defaults
   // seed (C1) and mpv never reads there. On a phone it has keys of its own,
   // with the TV's values as their defaults, so going back to mpv keeps
-  // upstream's 4 MB.
+  // upstream's 4 MB. On both, the size caps' defaults follow the heap
+  // ([sizedDefault], M21.7).
 
   static final Map<String, (String, double)> _phoneBuffer = {
     SettingBoxKey.bufferSize: (
@@ -84,12 +120,20 @@ abstract final class TvExoSettings {
   /// 播放器内核 says ExoPlayer; [key] and [defVal] otherwise.
   static (String, double) decimalKey(String key, double defVal) {
     if (!TvExoChoice.offered || !TvExoChoice.setting) return (key, defVal);
-    return _phoneBuffer[key] ?? (key, defVal);
+    return _phoneKey(key) ?? (key, defVal);
+  }
+
+  /// A phone's ExoPlayer key for [key], with its default for this device.
+  static (String, double)? _phoneKey(String key) {
+    final (String, double)? entry = _phoneBuffer[key];
+    if (entry == null) return null;
+    final (phoneKey, defVal) = entry;
+    return (phoneKey, sizedDefault(key, defVal) as double);
   }
 
   static double _buffer(String key, double Function() upstream) {
     if (!TvExoChoice.offered) return upstream();
-    final (phoneKey, defVal) = _phoneBuffer[key]!;
+    final (phoneKey, defVal) = _phoneKey(key)!;
     try {
       return (GStorage.setting.get(phoneKey, defaultValue: defVal) as num)
           .toDouble();
