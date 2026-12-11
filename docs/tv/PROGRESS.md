@@ -168,7 +168,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.14` | Quality Checks and Labels | ✅ Done 2026-12-04 (from the 2026-11-23 review; `R39`; in code with tests, with the AAC fallback the user chose for `V10`; `V20` checked on `<physical-tv>` 2026-11-30; `V16` and `V22` checked on `<physical-tv>` 2026-12-04, above 1080p with the user's go-ahead; a stale decoder name after a player's release found and fixed) | `lib/tv/tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_support.dart`, `TvExoPlayer.kt` |
 | **M19: After M17: Fixes Before M18** | — | `M19.15` | CI and Tooling | ✅ Done 2026-11-29 (from the 2026-11-23 review; `R34` partly resolved; CI compiles the app's Kotlin and runs its tests, green on its first run) | `.github/workflows/tv-checks.yml`, `tv-release.yml`, `tv-sync-build.yml`, `tool/tv_patch.sh`, `docs/tv/REVIEW.md`, `CLAUDE.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.16` | Smaller Cleanups and the Review's Leads | ✅ Done 2026-11-30 (from the 2026-11-23 review; each cleanup and lead done, dropped with its reason or moved; `N27` by the user's decision; the FLAC fix and the tail seek checked on `<physical-tv>`) | `lib/tv/*`, `TvBridge.kt`, `TvExoPlayer.kt`, `TvExoAudio.kt`, `lib/utils/connectivity_utils.dart` (one hook) |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | 🔄 In progress (retargeted to `main` 2026-11-15; after M17 lands and M19, and after M20, the user's order; next since 2026-12-10, when the user moved M21 after M22; started 2026-12-10, the session's runs in the plan; waits for the user's list and their go-ahead for the runs above 1080p) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | 🔬 Measured (retargeted to `main` 2026-11-15; after M17 lands and M19, and after M20, the user's order; next since 2026-12-10, when the user moved M21 after M22; started 2026-12-10, the session's runs in the plan; measured on `<physical-tv>` 2026-12-11; the user's list and the `<phone>` run to come) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ⏳ Planned | `<physical-tv>`, `docs/tv/PLAN.md` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Planned (only if `M18.2` says go) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⏳ Planned (only what `M18.1` found) | `lib/tv/*` |
@@ -4573,3 +4573,85 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **The runs**: eleven frame runs (1080p and 4K 杜比视界 with danmaku off and heavy, the ripper on and off, the HUD shown with D-pad steps, HDR 真彩, and 10 minutes each of 4K60 AVC and AV1) and seven waits (a start from 0:00 and at a resume position, 4K's start, a seek outside the buffer, a quality switch, a live room, and a wake after a short sleep), each three times. One run on `<phone>` when it's plugged in. Moderate danmaku isn't a run of its own, since off and heavy bracket it and `M18.4` measures each setting.
 * **Already measured on this code**: `M23.2`'s two Impeller runs of 4K 杜比视界 with heavy danmaku and the ripper on (2026-12-09: 27.6–28.6 fps, UI p50 19.3–19.7 ms, main thread 55–57 %, first frame 1.4 s, three rebuffers in the first 10 s). F6 repeats them like for like on the released build.
 * **Next**: the user's list of what feels slow, turned into steps in the plan; the user's go-ahead for the runs above 1080p; then the session on the user's computer once that release is out.
+
+### [2026-12-11] Task `M18.1`: The Baseline on `<physical-tv>` — Measured
+
+* **Status**: 🔬 Measured on `<physical-tv>`, signed in with 无痕模式 on, through a session on the user's computer, from 14:55 to 17:12 local time. The user's go-ahead covered the runs above 1080p ("TV's free, go ahead", answering an ask that named them). `<phone>` wasn't plugged in, so its run waits. The user's list of what feels slow hasn't come yet. No code changed.
+* **Files Changed**: `docs/tv/PLAN.md` (M18's row and status, the "what is known" table's `M18.1` column, `M18.1`'s marker and result), `docs/tv/PROGRESS.md` (the row and this entry).
+* **Method**: a `-Pdev` `android-arm` build of `main` at `4628315` (the code of the 2026-12-10 release, `fae84be`) with M13's probe (`tool/tv_m13/logging.patch`), installed over the signed-in dev app. 无痕模式 set with the D-pad and read back before every video. Every run but W7 through `tool/tv_m17/run.sh`'s guard, which never fired; every decoder start `hwRender:1, secure:0, gdec:0`; the media service answered in 0.13–0.21 s between runs. The TV ran at 54–62 °C. 线程撕裂者 as the user has it (on, 自动并发数 on) unless the run says off. Flutter fps and UI p50 / p90 are the probe's, over the whole run, with the fps of the 60 s CPU window in brackets. CPU is % of one core over that window; "ExoPlayer" is all its threads, "Codec" includes binder and audio.
+* **Frames** (`BV1NGZtBwELa` for 1080p and 杜比视界; the HUD hidden unless it says shown):
+
+  | Run | Flutter fps | UI p50 / p90 | Over 16 ms | Main | Raster | Dart workers | ExoPlayer | Codec | App total |
+  | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+  | F1 1080p, danmaku off | 2.6 (2.6) | 9.0 / 17.9 ms | 14 % | 35.7 % | 0.5 % | 23.1 % | 12.3 % | 11.9 % | 87.7 % |
+  | F2 1080p, heavy | 43.8 (43.5) | 13.5 / 29.5 ms | 36 % | 51.5 % | 14.4 % | 38.3 % | 13.4 % | 13.9 % | 140.7 % |
+  | F3 1080p, heavy, ripper off | 59.1 (59.6) | 11.0 / 26.5 ms | 30 % | 13.3 % | 18.4 % | 0.0 % | 12.4 % | 12.5 % | 64.1 % |
+  | F4 1080p, heavy, HUD shown, D-pad | 40.9 (37.4) | 18.7 / 39.5 ms | 48 % | 50.8 % | 16.8 % | 34.9 % | 13.3 % | 14.0 % | 138.4 % |
+  | F5 4K 杜比视界, danmaku off | 3.7 (2.5) | 11.0 / 30.4 ms | 25 % | 54.7 % | 0.9 % | 34.1 % | 13.1 % | 11.9 % | 120.1 % |
+  | F6 4K 杜比视界, heavy, run 1 | 29.0 (26.9) | 20.9 / 57.0 ms | 52 % | 55.5 % | 10.3 % | 30.3 % | 14.1 % | 14.6 % | 133.5 % |
+  | F6 run 2 | 33.6 (31.3) | 12.4 / 43.6 ms | 40 % | 51.4 % | 11.5 % | 29.2 % | 13.0 % | 12.9 % | 126.5 % |
+  | F7 4K 杜比视界, heavy, ripper off | 59.2 (59.7) | 10.8 / 15.3 ms | 12 % | 15.9 % | 18.7 % | 0.0 % | 19.2 % | 14.2 % | 76.2 % |
+  | F8 4K 杜比视界, heavy, HUD shown, D-pad | 22.9 (22.3) | 26.5 / 68.2 ms | 68 % | 55.3 % | 11.0 % | 28.0 % | 13.7 % | 12.5 % | 128.8 % |
+  | F9 4K HDR 真彩 (`BV1uV4y1d7K2`), heavy | 46.1 (45.6) | 15.2 / 38.0 ms | 39 % | 36.6 % | 13.9 % | 22.9 % | 20.1 % | 30.4 % | 131.6 % |
+  | F10 4K60 AVC (`BV1kMxM6FECM`), 10 minutes | 29.9 (12.6) | 17.0 / 69.2 ms | 37 % | 49.0 % | 6.4 % | 21.3 % | 21.3 % | 31.6 % | 136.4 % |
+  | F11 4K60 AV1, the same video, 10 minutes | 48.7 (44.8) | 10.2 / 23.0 ms | 17 % | 32.6 % | 14.2 % | 14.2 % | 16.7 % | 29.7 % | 114.2 % |
+
+  | Run | First frame / playing | Rebuffers | Dropped by the player | Video layer | Java heap / GPU / PSS | Received |
+  | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+  | F1 | 2.2 / 2.4 s | 1, 0.8 s | 0 of 2,316 | 30.0 fps | 107 / 76 / 253 MB | 17.6 Mbit/s |
+  | F2 | 2.5 / 2.7 s | 1, 8.0 s | 0 of 2,178 | 29.9 fps | 92 / 101 / 255 MB | 18.3 Mbit/s |
+  | F3 | 2.2 / 2.3 s | 0 | 0 of 2,391 | 30.0 fps | 116 / 102 / 261 MB | 7.8 Mbit/s |
+  | F4 | 2.4 / 2.6 s | 0 | 0 of 2,676 | 29.9 fps | 98 / 103 / 259 MB | 16.8 Mbit/s |
+  | F5 | 2.8 / 3.4 s | 3, 8.6 s | 0 of 2,218 | 30.1 fps | 67 / 76 / 235 MB | 23.2 Mbit/s |
+  | F6 run 1 | 2.8 / 6.1 s | 3, 7.2 s | 0 of 2,171 | 28.8 fps | 32 / 101 / 203 MB | 19.2 Mbit/s |
+  | F6 run 2 | 3.0 / 6.3 s | 3, 9.6 s | 0 of 2,120 | 25.4 fps | 32 / 102 / 201 MB | 17.0 Mbit/s |
+  | F7 | 5.7 / 6.3 s | 0 | 0 of 2,424 | 30.1 fps | 117 / 101 / 263 MB | 22.9 Mbit/s |
+  | F8 | 2.7 / 14.1 s | 4, 8.4 s | 0 of 2,275 | 26.5 fps | 37 / 99 / 213 MB | 19.0 Mbit/s |
+  | F9 | 5.5 / 5.5 s | 4, 11.6 s | 2 of 4,188 | 42.1 fps, 8.5 % long | 38 / 98 / 187 MB | 10.8 Mbit/s |
+  | F10 | 2.6 / 3.2 s | 3, 11.0 s | 188 of 35,331 | 57.1 fps, 4.5 % long | 40 / 96 / 225 MB | 15.3 Mbit/s |
+  | F11 (its AV1 part) | 2.5 / 3.0 s | 3, 21.5 s | 7 of 36,814 | 56.3 fps, 4.7 % long | 72 / 100 / 253 MB | 8.5 Mbit/s |
+
+  * The video layer stayed composed by the hardware (`DEVICE`) in every sample: `V0_BT709`, `0x10860000` for 杜比视界, `BT2020_ITU_PQ` for HDR 真彩. "Long" intervals mean something only at 60 fps.
+  * F1 and F5's few frames are an idle UI: Flutter draws only when something changes.
+  * With the buffer full (the second CPU window, from about 9 minutes): F10 57.1 fps, UI 12.4 / 21.0 ms, main 20.5 %, total 97.9 %; F11 58.0 fps, UI 10.2 / 19.0 ms, main 17.0 %, total 82.8 %. `M17.12` had AVC at 56.6 fps on the layer with 5.7 % long, AV1 at 58.1 fps with 3.3 %.
+  * F11 opened in AVC, which 首选解码格式 lists first, and was switched to AV1 in the HUD's 解码格式 at 83.5 s (not saved). Its rebuffers: 11.5 s at the AVC start, 3.2 s at 13 s, 6.8 s at the switch.
+  * D-pad steps (`tool/tv_m13/steps.py`; total is from Android's key event to the raster of the frame with the ring):
+
+    | Run | Steps | Work p50 / p90 / p99 | Total p50 / p90 / p99 / max | Input |
+    | :--- | :--- | :--- | :--- | :--- |
+    | F4 | 90 | 17.2 / 26.7 / 34.7 ms | 64.3 / 110.8 / 148.3 / 152.0 ms | 26.9 ms |
+    | F8 | 84 | 16.2 / 27.5 / 42.8 ms | 96.4 / 167.0 / 231.2 / 233.5 ms | 47.4 ms |
+
+* **Waits** (three each, the median and the range; timed from the TV's shell clock just before the `am start` or the key, which reaches the app in about 0.04 s):
+
+  | Wait | Ripper on: first frame / playing | Ripper off: first frame / playing |
+  | :--- | :--- | :--- |
+  | W1 1080p from 0:00 | 2.40 (2.25–2.54) / 2.60 (2.47–2.69) s | 1.95 (1.87–6.09) / 2.15 (1.97–6.44) s |
+  | W2 1080p at a resume position, 1:30 | 7.86 (7.29–7.88) / 8.00 (7.45–8.13) s | 2.84 (2.81–6.86) / 3.15 (3.05–7.14) s |
+  | W3 4K 杜比视界 from 0:00 | 2.64 (2.45–2.71) / 6.19 (5.91–6.71) s | 2.05 (1.96–5.89) / 2.74 (2.50–6.43) s |
+  | W4 a seek of −10 s, 1080p | 1.87 (1.03–3.62) / 2.81 (2.04–3.79) s | — |
+  | W4 a seek of −10 s, 4K 杜比视界 | 4.41 (2.56–5.76) / 4.64 (3.33–7.14) s | — |
+  | W5 1080p to 杜比视界 | 5.89 (5.52–8.67) / 8.14 (6.37–10.30) s | — |
+  | W5 杜比视界 to 1080p | 4.77 (4.38–5.89) / 5.10 (4.70–6.96) s | — |
+  | W6 live room 7734200 | 1.62 (1.18–2.28) / 1.69 (0.93–2.33) s | — |
+  | W7 the wake, to the picture | 4.18 (4.09–4.21) s | — |
+  | W7 Play to playing | 0.07 (0.07–0.14) s; the picture moving after 4.42 (0.07–4.96) s | — |
+
+  * The high end of each ripper-off range is the first open in a fresh process (below).
+  * W4: the player saw each key in 0.07–0.30 s. Media3 keeps no back buffer, so every −10 s seek is outside it.
+  * W5: this video has no 1080P 60帧, so 1080p was 1080P 高码率. Its first open was AVC; every switch back came as HEVC.
+  * W6 measured 720p: with 无痕模式 on, a live room's play URL is asked for anonymously and gets only 超清 720p AVC FLV, not 原画.
+* **What the numbers say**:
+  * **The ripper is most of the UI's cost.** With heavy danmaku it takes the main thread from 13–16 % to 51–56 % of a core, and Flutter from about 59 frames a second to 23–44. At 4K 杜比视界, UI p90 goes from 15.3 ms with it off to 44–57 ms with it on. Dart's worker threads, which M17 couldn't explain, are the ripper's: 0 % with it off. `M18.5`'s isolate took 28–35 points of a core off the main thread in its spike.
+  * **On this network the ripper is slower than direct.** At 4K 杜比视界 it received 17–19 Mbit/s and rebuffered 3–4 times a run (7–12 s), so the buffer never filled (the Java heap stayed at 32–40 MB); direct received 22.9 Mbit/s and didn't rebuffer. With it, a start at a resume position takes 7.9 s against 2.8 s direct, and 4K plays 6.2 s after Select against 2.7 s. In `M17.5a` direct stalled at 4K; why it doesn't now isn't known.
+  * **4K60 AVC against AV1**: AVC costs the UI more only while the buffer fills, when the ripper fetches its larger stream (15.3 against 8.5 Mbit/s). Full, both draw 57–58 frames a second. AVC dropped 0.53 % of its frames, AV1 0.02 % (`M17.12`: 0.18 % and 0.06 %).
+  * **Idle frames are few**: 2.6–3.7 a second with danmaku off and the HUD hidden. Danmaku is what makes frames.
+  * **D-pad steps in the player** take 64 ms to the ring at 1080p and 96 ms at 4K 杜比视界 (p50), up to 231 ms, with the ripper on.
+* **Seen during the runs**:
+  1. **After a wake, the picture stood still after Play**: 2 of 3 times, the sound started at Play and the picture stayed for 4.4 s and 5.0 s, logged by the player as no frame, then frames again. The wake's recording shows it. In one wake the ripper's loopback load timed out just as the TV woke.
+  2. **Direct's first open meets 403s**: every first ripper-off open in a fresh process (W1–W3 off and F7, not F3) got 4–7 refusals from `upos-hz-mirrorakam` and reopened on another host, about 3.5–4 s. Later opens went straight to a working host (`TvExoHosts`, `M19.4`).
+  3. **Ripper on**: F8 played 11 s after its first frame, and F2 rebuffered 8 s at 3.6 s after a `SocketTimeoutException` on the loopback.
+  4. Google TV's launcher was on top for a moment after each adb wake, and the app came back by itself.
+* **Deviations**: W7 ran without `tool/tv_m17/run.sh`, whose sampler sends a wake key every 30 s; its decoders were checked by hand, the media service answered before and after, and the TV read as asleep 5 of 5 times in each run. The first F4 is void (the HUD hid before the key loop, so Left and Right seeked; the driver was fixed and F4 run again). A first F11 is void (the launcher was on top, so the 无痕 check refused to play).
+* **Left as found**: 弹幕开关 on; 默认画质 back to 1080P 60帧 (W5's picks had saved 1080P 高码率); 线程撕裂者 on; 首选解码格式 unchanged, all read back. The clean build of the same commit reinstalled over the probe build; 无痕模式 off at the app's start, as found; the TV asleep. Logs and drivers stay on the user's computer.
+* **Next**: the user's list, each item timed; the `<phone>` run when it's plugged in. Then `M18.2`: the traces, and with the user the bar and the order of `M18.3`–`M18.5`. A question it brings: with the ripper slower than direct on this network and most of the UI's cost, whether 线程撕裂者 should stay on by default (it is on every device), or on for some streams only, which is the user's call.
