@@ -12,11 +12,12 @@ import kotlin.math.min
  * `TvRipperAutoTest` replays test/fixtures/ripper_auto.json, recorded from
  * upstream's JavaScript.
  *
- * Pure JVM. Not thread-safe: the ripper service calls it from one thread.
+ * Pure JVM. Not thread-safe: the ripper service calls it from one thread,
+ * except [activity], which its download threads call for every chunk.
  */
 
 /** One controller per player; learned limits survive a change of video. */
-class TvRipperAuto(private val now: () -> Long = TvRipperClock::millis) {
+open class TvRipperAuto(private val now: () -> Long = TvRipperClock::millis) {
     companion object {
         val LADDER = intArrayOf(8, 12, 16, 24, 32, 48, 64)
     }
@@ -36,7 +37,7 @@ class TvRipperAuto(private val now: () -> Long = TvRipperClock::millis) {
     var onChanged: (() -> Unit)? = null
     private var level = 0
     private var changedAt = 0L
-    private var activityAt = -1_000_000L
+    @Volatile private var activityAt = -1_000_000L
     private var pressureSince = 0L
     private var saturated = false
     private var saturatedSince = 0L
@@ -119,6 +120,7 @@ class TvRipperAuto(private val now: () -> Long = TvRipperClock::millis) {
         }
     }
 
+    /** Bytes arrived; safe from any thread. */
     fun activity() {
         activityAt = now()
     }
@@ -179,7 +181,7 @@ class TvRipperAuto(private val now: () -> Long = TvRipperClock::millis) {
         if (level > 0) setLevel(level - 1, null)
     }
 
-    fun newSession() {
+    open fun newSession() {
         val at = now()
         aheads.clear()
         pressureSince = 0

@@ -1,0 +1,1348 @@
+package com.example.piliplus
+
+import android.util.Log
+import java.io.BufferedInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.security.SecureRandom
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+
+/*
+ * The thread ripper's range engine and loopback server, in Kotlin
+ * (docs/tv/PLAN.md, M18.5): a port of
+ * `lib/services/thread_ripper/range_proxy.dart`, the fork's native download
+ * layer after MrTangLuyao/Bilibili-thread-ripper (MIT;
+ * docs/licenses/bilibili-thread-ripper.txt). The player reads a track from
+ * `http://127.0.0.1:<port>/<token>/<n>`; each of its ranges is fetched as
+ * pieces over many connections to Bilibili's nodes, with hedged copies,
+ * resumes and the fast answer for a dead link (M23.1), and passed on in file
+ * order as the bytes arrive.
+ *
+ * Why Kotlin: on `<physical-tv>` the Dart proxy's HTTPS took about four
+ * times the JVM's CPU per MB, on Flutter's own thread, and capped near
+ * 20 Mbit/s (M18.2's B1).
+ *
+ * Threads: the engine's state lives on one thread, [TvRipperThreads.loop],
+ * as the Dart's lived on its event loop, so the code between suspensions is
+ * as atomic as the Dart's between awaits. Blocking work (connecting,
+ * reading a CDN's body, writing to the player) runs on
+ * [TvRipperThreads.io]; a body's bytes go straight into the piece's buffer
+ * there, and the loop only hears that more arrived.
+ */
+
+/** The ripper's two thread pools, shared by every session in the process. */
+internal object TvRipperThreads {
+    @Volatile private var loopThread: Thread? = null
+
+    // A failure on these threads costs a stream, never the app: Android's
+    // default handler would end the process.
+    private val survive = Thread.UncaughtExceptionHandler { thread, error ->
+        try {
+            Log.w("TvRipper", "uncaught on ${thread.name}", error)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private val loopExecutor: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "tv-ripper").also {
+                it.isDaemon = true
+                it.uncaughtExceptionHandler = survive
+                loopThread = it
+            }
+        }
+
+    /** The engine's thread. */
+    val loop = loopExecutor.asCoroutineDispatcher()
+
+    private val count = AtomicInteger()
+
+    /** Connections and socket writes; threads end after 30 s idle. */
+    val io: ExecutorService = ThreadPoolExecutor(0, Int.MAX_VALUE, 30, TimeUnit.SECONDS, SynchronousQueue()) { task ->
+        Thread(task, "tv-ripper-io-${count.incrementAndGet()}").also {
+            it.isDaemon = true
+            it.uncaughtExceptionHandler = survive
+        }
+    }
+
+    val onLoop: Boolean get() = Thread.currentThread() === loopThread
+
+    fun post(block: () -> Unit) {
+        if (onLoop) block() else loopExecutor.execute(block)
+    }
+}
+
+/**
+ * One loopback session, as the Dart's `RipperRangeProxy`: one per open of
+ * the player, closed with it. [auto] is the player's, and outlives it.
+ */
+class TvRipperProxy(
+    concurrency: Int = 8,
+    val overseas: Boolean = true,
+    val customHosts: List<String> = emptyList(),
+    val auto: TvRipperAuto? = null,
+    val userAgent: String,
+    val referer: String = "https://www.bilibili.com/",
+    private val onActiveRequestsChanged: ((Int) -> Unit)? = null,
+) {
+    init {
+        require(concurrency in 1..128)
+    }
+
+    private val fixedConcurrency = concurrency
+    val concurrency: Int get() = auto?.threads ?: fixedConcurrency
+
+    /** A Range header the track can't answer: 416. */
+    class RangeException(message: String) : IllegalArgumentException(message)
+
+    private open class RipperError(message: String) : IOException(message)
+
+    /** No answer in time: the first byte, or the next part of a body. */
+    private class RipperTimeout(message: String) : RipperError(message)
+
+    /** A CDN's refusal of a link (403, 404 or 410), as opposed to a failure. */
+    private class Refused(val status: Int) : RipperError("CDN refused the link: HTTP $status")
+
+    /** The track's link is dead: every CDN refuses it (M23.1). */
+    private class DeadLink : RipperError("The CDNs refuse this link")
+
+    private val scope = CoroutineScope(
+        SupervisorJob() + TvRipperThreads.loop + CoroutineExceptionHandler { _, error ->
+            // A bug here must cost the stream, never the app.
+            try {
+                Log.w(TAG, "ripper task failed", error)
+            } catch (_: RuntimeException) {
+                // Not on Android (the JVM tests).
+            }
+        },
+    )
+
+    private val assignments = TvRipperAssignments()
+    private var connectionBps = 0.0
+    private var pieceMs = 0.0
+
+    // How long a request on this route waits for its response head.
+    private var headMs = 0.0
+    private val hedgeMs: Int
+        get() = if (pieceMs == 0.0) 900 else (pieceMs * 1.5).roundToInt().coerceIn(250, 900)
+
+    private val tracks = HashMap<String, Track>()
+    private val bans = TvRipperBans()
+    private val jobs = HashSet<Work>()
+    private val waiters = ArrayList<Waiter>()
+    private var sequence = 0
+    private var active = 0
+    private var normalActive = 0
+    private val normalLimit: Int
+        get() {
+            val c = concurrency
+            return if (c == 1) 1 else c - max(1, ceil(c / 8.0).toInt()).coerceIn(1, c - 1)
+        }
+    private var closed = false
+    private var server: ServerSocket? = null
+    private val token: String = ByteArray(24).also { SecureRandom().nextBytes(it) }
+        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    // Upstream hedgeDue without a playback deadline. The fixed delay alone
+    // copied nearly every piece once the link itself was the limit, as each
+    // took longer than 900 ms; the copies took a third of the bandwidth and
+    // playback stalled. A copy now starts for a first copy that is stopped,
+    // slower than this route's connections, or slower than the copy's node;
+    // a copy beside one on pace only takes bandwidth from the pieces behind it.
+    private fun hedgeDue(first: Receiving, delayMs: Int, copyBps: Double): Boolean {
+        val startedAt = first.startedAt
+        if (startedAt == 0L) return false
+        val ran = (System.nanoTime() - startedAt) / 1_000_000
+        if (ran < delayMs) return false
+        // A node not measured yet is tried, as the chance of a faster one.
+        if (copyBps == 0.0 || connectionBps == 0.0) return true
+        // No body yet: heads queue behind the other transfers on a busy link.
+        if (first.received == 0L) return ran >= headMs * 1.5
+        if (ran - first.lastAt >= delayMs) return true
+        // Judge the pace over a whole delay of transfer, not the wait for it.
+        val moving = ran - first.firstAt
+        if (moving < delayMs) return false
+        val rate = first.received * 1000.0 / moving
+        return copyBps > rate * 1.5 || rate < connectionBps * .6
+    }
+
+    private fun measure(bytes: Long, elapsedMicros: Long) {
+        if (bytes < 48 * 1024 || elapsedMicros <= 0) return
+        val ms = elapsedMicros / 1000.0
+        val bps = bytes * 1000 / ms
+        connectionBps = if (connectionBps == 0.0) bps else connectionBps * .7 + bps * .3
+        pieceMs = if (pieceMs == 0.0) ms else pieceMs * .7 + ms * .3
+    }
+
+    private fun minChunk(length: Long, budget: Int, hosts: Int): Long {
+        if (connectionBps == 0.0) return 64 * 1024L
+        val target = floor(connectionBps * .6 / (64 * 1024)).toLong() * 64 * 1024
+        val spread = ceil(length.toDouble() / max(1, min(max(4, hosts), budget))).toLong()
+        return max(64 * 1024L, min(1024 * 1024L, min(target, spread)))
+    }
+
+    /** Listens on 127.0.0.1. */
+    suspend fun start() = withContext(TvRipperThreads.loop) {
+        val server = ServerSocket()
+        server.bind(InetSocketAddress(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0), 50)
+        if (closed) {
+            server.close()
+            throw IllegalStateException("Download session closed")
+        }
+        this@TvRipperProxy.server = server
+        auto?.newSession()
+        auto?.onChanged = ::drain
+        TvRipperThreads.io.execute { accept(server) }
+    }
+
+    /** The loopback address that plays [urls] (the play API's, for one track). */
+    suspend fun register(urls: List<String>, isAudio: Boolean = false): String {
+        val originals = urls.mapNotNull(TvRipperUrl::parse).filter(TvRipperHosts::supports)
+        val candidates = TvRipperHosts.candidates(urls, overseas, customHosts)
+        val custom = customHosts.any { TvRipperHosts.normalizeHost(it) != null }
+        return registerCandidates(candidates, if (custom) candidates else originals, isAudio)
+    }
+
+    /** Explicit candidates, as the tests' local servers need. */
+    suspend fun registerCandidates(
+        urls: List<TvRipperUrl>,
+        originals: List<TvRipperUrl>? = null,
+        isAudio: Boolean = false,
+    ): String = withContext(TvRipperThreads.loop) {
+        val server = server
+        check(!closed && server != null && urls.isNotEmpty()) { "No download session or media candidates" }
+        val id = "/$token/${tracks.size}"
+        val custom = customHosts.any { TvRipperHosts.normalizeHost(it) != null }
+        tracks[id] = Track(
+            TvRipperResolver(urls, bans, overseas || custom, originals),
+            isAudio,
+            deadlineOf(urls + (originals ?: emptyList())),
+        )
+        "http://127.0.0.1:${server.localPort}$id"
+    }
+
+    /** Ends every download and the listener at once; safe from any thread. */
+    fun close() = TvRipperThreads.post {
+        if (closed) return@post
+        closed = true
+        auto?.onChanged = null
+        auto?.demand(0, concurrency, 0)
+        for (job in jobs.toList()) job.cancel()
+        try {
+            server?.close()
+        } catch (_: IOException) {
+        }
+        for (waiter in waiters) waiter.ready.completeExceptionally(RipperError("Session closed"))
+        waiters.clear()
+        tracks.clear()
+        scope.cancel()
+    }
+
+    /** The player's signals for automatic concurrency, from any thread. */
+    fun buffer(ahead: Double, playing: Boolean, cacheFull: Boolean? = null) = TvRipperThreads.post {
+        if (!closed) auto?.buffer(ahead, playing) { cacheFull == true }
+    }
+
+    fun stall() = TvRipperThreads.post {
+        if (!closed) auto?.stall()
+    }
+
+    private suspend fun slot(job: Work, rescue: Boolean, priority: Int) {
+        job.check()
+        if (closed) throw RipperError("Download session closed")
+        val waiter = Waiter(rescue, priority, sequence++)
+        val cancel: () -> Unit = {
+            if (waiters.remove(waiter)) waiter.ready.completeExceptionally(RipperError("Download cancelled"))
+        }
+        job.listeners.add(cancel)
+        waiters.add(waiter)
+        drain()
+        try {
+            waiter.ready.await()
+        } finally {
+            job.listeners.remove(cancel)
+        }
+    }
+
+    private fun drain() {
+        if (closed) return
+        waiters.sortWith(compareByDescending<Waiter> { it.priority }.thenBy { it.sequence })
+        while (active < concurrency) {
+            val index = waiters.indexOfFirst { it.rescue || normalActive < normalLimit }
+            if (index < 0) break
+            val waiter = waiters.removeAt(index)
+            active++
+            onActiveRequestsChanged?.invoke(active)
+            if (!waiter.rescue) normalActive++
+            waiter.ready.complete(Unit)
+        }
+        auto?.demand(active, concurrency, waiters.size)
+    }
+
+    private fun release(rescue: Boolean) {
+        active--
+        onActiveRequestsChanged?.invoke(active)
+        if (!rescue) normalActive--
+        drain()
+    }
+
+    private suspend fun <T> blocking(abort: () -> Unit, block: () -> T): T =
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { abort() }
+            TvRipperThreads.io.execute {
+                val result = try {
+                    Result.success(block())
+                } catch (error: Throwable) {
+                    Result.failure(error)
+                }
+                continuation.resumeWith(result)
+            }
+        }
+
+    private suspend fun attempt(
+        track: Track,
+        url: TvRipperUrl,
+        first: Long,
+        last: Long,
+        job: Work,
+        rescue: Boolean,
+        priority: Int,
+        clip: Boolean = false,
+        resume: Resume? = null,
+        receiving: Receiving? = null,
+        primary: Receiving? = null,
+    ): Piece {
+        var start = first
+        var end = last
+        slot(job, rescue, priority)
+        val call = Call()
+        receiving?.startedAt = call.startedAt
+        var watchdog: Job? = null
+        var status = 0
+        var completed = false
+        try {
+            job.check()
+            if (track.dead) throw DeadLink()
+            // Take a snapshot only after obtaining a slot: the primary may
+            // have made progress while its backup waited in the queue.
+            var prefix: Prefix? = null
+            if (receiving != null && resume != null) {
+                resume.keep(primary?.snapshot())
+                val kept = resume.prefix
+                if (kept != null && kept.length >= 32 * 1024 && kept.length < end - start + 1) {
+                    prefix = kept
+                }
+            }
+            receiving?.prepare((end - start + 1).toInt(), prefix)
+            if (prefix != null) start += prefix.length
+            job.calls.add(call)
+            // Like upstream, one first-byte timeout covers connecting and the
+            // response head together.
+            watchdog = scope.launch { watch(call) }
+            val requestStart = start
+            val requestEnd = end
+            val (code, contentRange) = blocking({ call.abort(CANCELLED) }) {
+                open(call, url, requestStart, requestEnd)
+            }
+            val head = call.elapsedMicros() / 1000.0
+            headMs = if (headMs == 0.0) head else headMs * .7 + head * .3
+            status = code
+            val match = contentRange?.let { CONTENT_RANGE.matchEntire(it) }
+            val reportedStart = match?.groupValues?.get(1)?.toLongOrNull()
+            val reportedEnd = match?.groupValues?.get(2)?.toLongOrNull()
+            val reportedTotal = match?.groupValues?.get(3)?.toLongOrNull()
+            if (clip && reportedEnd != null && reportedTotal != null) {
+                // A probe may reach past the end of a file shorter than
+                // itself; the CDN then sends the bytes that exist.
+                val fileEnd = reportedTotal - 1
+                if (reportedEnd == fileEnd && fileEnd < end) end = fileEnd
+            }
+            if (status in REFUSALS) throw Refused(status)
+            if (status != 206 || reportedTotal == null || reportedStart != start || reportedEnd != end) {
+                throw RipperError("Invalid CDN Range response")
+            }
+            val total: Long = reportedTotal
+            val known = track.total
+            if (total <= end || (known != null && total != known)) {
+                throw RipperError("Inconsistent CDN resource length")
+            }
+            // Establish resource identity before retaining a partial response.
+            if (known == null) track.total = total
+            val count = (end - start + 1).toInt()
+            val dest = receiving?.data ?: ByteArray(count)
+            val offset = prefix?.length ?: 0
+            blocking({ call.abort(CANCELLED) }) { readBody(call, dest, offset, count, receiving) }
+            completed = true
+            measure(call.received, call.elapsedMicros())
+            track.resolver.success(url, call.received, call.elapsedMicros())
+            return Piece(dest, dest.size, total, url)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            // No request was made for a link already found dead.
+            if (error is DeadLink) throw error
+            if (receiving != null) resume?.keep(receiving.snapshot())
+            if (!job.cancelled) {
+                track.resolver.failure(url, status, call.received)
+                if (status == 412 || status == 429) {
+                    auto?.pushback()
+                } else if (call.received == 0L && error is RipperTimeout) {
+                    auto?.slow()
+                }
+            } else if (call.received >= 48 * 1024) {
+                track.resolver.sample(url, call.received * 1_000_000.0 / max(1L, call.elapsedMicros()))
+            }
+            throw error
+        } finally {
+            watchdog?.cancel()
+            if (!completed) call.abort(CANCELLED)
+            job.calls.remove(call)
+            release(rescue)
+        }
+    }
+
+    /** The first byte within 5.5 s, then no gap of 4 s, and 15 s from connecting. */
+    private suspend fun watch(call: Call) {
+        while (true) {
+            val now = System.nanoTime()
+            val connected = call.connectedAt
+            var wait = Long.MAX_VALUE
+            if (connected != 0L) {
+                val since = (now - connected) / 1_000_000
+                if (since >= 15_000) {
+                    call.abort(DEADLINE)
+                    return
+                }
+                wait = 15_000 - since
+            }
+            val head = call.headAt
+            if (head == 0L) {
+                val ran = (now - call.startedAt) / 1_000_000
+                if (ran >= 5_500) {
+                    call.abort(TIMEOUT)
+                    return
+                }
+                wait = min(wait, 5_500 - ran)
+            } else {
+                val gap = (now - max(call.lastAt, head)) / 1_000_000
+                if (gap >= 4_000) {
+                    call.abort(TIMEOUT)
+                    return
+                }
+                wait = min(wait, 4_000 - gap)
+            }
+            delay(max(1L, wait))
+        }
+    }
+
+    /** On an io thread: connects and reads the response head. */
+    private fun open(call: Call, url: TvRipperUrl, start: Long, end: Long): Pair<Int, String?> {
+        try {
+            @Suppress("DEPRECATION")
+            val connection = URL(url.toString()).openConnection() as HttpURLConnection
+            connection.connectTimeout = 5_500
+            connection.readTimeout = 15_000
+            connection.useCaches = false
+            connection.setRequestProperty("Range", "bytes=$start-$end")
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.setRequestProperty("User-Agent", userAgent)
+            connection.setRequestProperty("Referer", referer)
+            call.connection = connection
+            if (call.reason != 0) throw IOException("aborted")
+            connection.connect()
+            call.connectedAt = System.nanoTime()
+            val status = connection.responseCode
+            call.headAt = System.nanoTime()
+            return status to connection.getHeaderField("Content-Range")
+        } catch (error: IOException) {
+            throw call.failure(error)
+        }
+    }
+
+    /** On an io thread: the body, straight into [dest] from [offset]. */
+    private fun readBody(call: Call, dest: ByteArray, offset: Int, count: Int, receiving: Receiving?) {
+        try {
+            val input = call.connection!!.inputStream
+            var position = 0
+            while (position < count) {
+                val n = input.read(dest, offset + position, min(count - position, 64 * 1024))
+                if (n < 0) break
+                if (n == 0) continue
+                position += n
+                val now = System.nanoTime()
+                call.received += n
+                call.lastAt = now
+                auto?.activity()
+                receiving?.add(offset + position, n, (now - call.startedAt) / 1_000_000)
+            }
+            if (position < count) throw RipperError("Truncated CDN Range body")
+            if (input.read() >= 0) {
+                receiving?.clear()
+                throw RipperError("Oversized CDN Range body")
+            }
+            // A body read to its end hands the connection back for reuse.
+            input.close()
+            call.done = true
+        } catch (error: RipperError) {
+            throw error
+        } catch (error: IOException) {
+            throw call.failure(error)
+        }
+    }
+
+    // Equivalent to startupAttempt / downloadPiece's Promise.any: stagger
+    // metadata at 0/120/300 ms, race startup heads immediately, and hedge media.
+    private suspend fun race(
+        track: Track,
+        urls: List<TvRipperUrl>,
+        start: Long,
+        end: Long,
+        parent: Work,
+        priority: Int,
+        refused: MutableSet<TvRipperUrl>,
+        metadata: Boolean = false,
+        startup: Boolean = false,
+        hurry: Boolean = false,
+        resume: Resume? = null,
+        feed: Feed? = null,
+    ): Piece {
+        val result = CompletableDeferred<Piece>()
+        val jobs = ArrayList<Work>()
+        val timers = ArrayList<Job>()
+        val launched = HashSet<Int>()
+        val receiving = List(urls.size) { Receiving() }
+        if (feed != null) receiving.forEach(feed::add)
+        var failures = 0
+        var refusals = 0
+        fun go(index: Int) {
+            if (result.isCompleted || parent.cancelled || !launched.add(index)) return
+            val job = Work()
+            jobs.add(job)
+            parent.children.add(job)
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    val piece = attempt(
+                        track,
+                        urls[index],
+                        start,
+                        end,
+                        job,
+                        rescue = index > 0,
+                        priority = priority + (if (index > 0 && !metadata) 20 else 0),
+                        clip = metadata,
+                        resume = resume,
+                        receiving = if (metadata) null else receiving[index],
+                        primary = if (index > 0) receiving.first() else null,
+                    )
+                    result.complete(piece)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    failures++
+                    if (error is Refused) {
+                        refusals++
+                        refused.add(urls[index])
+                    }
+                    // A dead link ends the race at once, its other copies too.
+                    if (error is DeadLink ||
+                        track.dead ||
+                        error is Refused && dead(track, refused, wholeRace = refusals == urls.size)
+                    ) {
+                        result.completeExceptionally(DeadLink())
+                        return@launch
+                    }
+                    if (index == 0 && urls.size > 1 && !metadata) go(1)
+                    if (failures == urls.size) result.completeExceptionally(error)
+                }
+            }
+        }
+
+        go(0)
+        for (i in 1 until urls.size) {
+            val delayMs = when {
+                metadata -> if (i == 1) 120 else 300
+                startup -> 0
+                hurry -> min(250, hedgeMs)
+                else -> hedgeMs
+            }
+            if (delayMs == 0) {
+                go(i)
+            } else if (metadata) {
+                timers.add(
+                    scope.launch {
+                        delay(delayMs.toLong())
+                        go(i)
+                    },
+                )
+            } else {
+                // Checked every 50 ms like upstream, from the first check due.
+                timers.add(
+                    scope.launch {
+                        delay(delayMs.toLong())
+                        while (!result.isCompleted && !parent.cancelled) {
+                            if (hedgeDue(receiving.first(), delayMs, track.resolver.speed(urls[i]))) {
+                                go(i)
+                                break
+                            }
+                            delay(50)
+                        }
+                    },
+                )
+            }
+        }
+        try {
+            return parent.race { result.await() }
+        } finally {
+            for (timer in timers) timer.cancel()
+            for (job in jobs) {
+                job.cancel()
+                parent.children.remove(job)
+            }
+        }
+    }
+
+    private suspend fun download(
+        track: Track,
+        start: Long,
+        end: Long,
+        job: Work,
+        preferred: List<TvRipperUrl> = emptyList(),
+        pieceIndex: Int = 0,
+        priority: Int = 50,
+        metadata: Boolean = false,
+        startup: Boolean = false,
+        hurry: Boolean = false,
+        feed: Feed? = null,
+    ): Piece {
+        val began = System.nanoTime()
+        val resume = Resume(end - start + 1)
+        // The candidates that refused this piece, for the dead-link verdict.
+        val refused = HashSet<TvRipperUrl>()
+        var error: Throwable = RipperError("No available CDN")
+        for (round in 0 until 3) {
+            job.check()
+            if (track.dead) throw DeadLink()
+            if (round > 0) {
+                if (System.nanoTime() - began > 25_000_000_000L) break
+                job.race { delay(500L * (1 shl (round - 1))) }
+            }
+            if (metadata) {
+                var urls = track.resolver.startupCandidates().take(3)
+                if (urls.isEmpty() && round > 0) urls = track.resolver.ordered(round).take(3)
+                if (urls.isEmpty()) break
+                try {
+                    return race(track, urls, start, end, job, priority = 220, refused = refused, metadata = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: DeadLink) {
+                    throw e
+                } catch (e: Throwable) {
+                    error = e
+                }
+                continue
+            }
+            val candidates = track.resolver.pieceCandidates(preferred, pieceIndex, round)
+            val limit = min(8, candidates.size)
+            val tried = HashSet<TvRipperUrl>()
+            while (tried.size < limit) {
+                job.check()
+                if (track.dead) throw DeadLink()
+                val untried = candidates.filter { it !in tried }
+                val allowed = untried.filter(track.resolver.bans::allows)
+                val pair = allowed.ifEmpty { untried }.take(min(if (startup) limit else 2, limit - tried.size))
+                if (pair.isEmpty()) break
+                tried.addAll(pair)
+                try {
+                    val piece = race(
+                        track,
+                        pair,
+                        start,
+                        end,
+                        job,
+                        priority = priority,
+                        refused = refused,
+                        startup = startup,
+                        hurry = hurry,
+                        resume = resume,
+                        feed = feed,
+                    )
+                    job.check()
+                    auto?.delivered(piece.size.toLong())
+                    return piece
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: DeadLink) {
+                    throw e
+                } catch (e: Throwable) {
+                    error = e
+                }
+            }
+        }
+        job.check()
+        throw error
+    }
+
+    /** On an io thread: one connection from the player. */
+    private fun accept(server: ServerSocket) {
+        while (true) {
+            val socket = try {
+                server.accept()
+            } catch (_: IOException) {
+                return
+            }
+            try {
+                TvRipperThreads.io.execute { handle(socket) }
+            } catch (_: RuntimeException) {
+                socket.close()
+            }
+        }
+    }
+
+    private fun handle(socket: Socket) {
+        val client = Client(socket)
+        val input: InputStream
+        val request: Request
+        try {
+            socket.soTimeout = 10_000
+            input = BufferedInputStream(socket.getInputStream())
+            request = Request.read(input) ?: throw IOException("No request")
+            socket.soTimeout = 0
+        } catch (_: IOException) {
+            client.destroy()
+            return
+        }
+        val serving = scope.launch { serve(client, request) }
+        serving.invokeOnCompletion { if (it != null) client.destroy() }
+        // The player closing its side (a seek, a reopen) ends the request's
+        // downloads at once.
+        try {
+            while (input.read() >= 0) {
+                // A GET has no body; anything more is ignored.
+            }
+        } catch (_: IOException) {
+        }
+        TvRipperThreads.post { client.peerClosed() }
+    }
+
+    private suspend fun serve(client: Client, request: Request) {
+        val track = tracks[request.path]
+        if (track == null || closed) {
+            respond(client, 404)
+            return
+        }
+        if (request.method != "GET" && request.method != "HEAD") {
+            respond(client, 405)
+            return
+        }
+        val job = Work()
+        jobs.add(job)
+        job.listeners.add(client::destroy)
+        if (request.method == "GET") {
+            // A player reads a track over one connection. Its next request
+            // (a seek or a reopen) arrives before it closes the old one; stop
+            // the old one now.
+            track.request?.cancel()
+            track.request = job
+            // A player only asks again for bytes its cache lacks, i.e.
+            // upstream's seek outside the buffer.
+            if (track.opened) auto?.newSession()
+            track.opened = true
+        }
+        client.onPeerClosed(job::cancel)
+        var sentHeaders = false
+        try {
+            // A link found dead is refused at once, without the CDNs (M23.1).
+            if (track.dead) throw DeadLink()
+            val range = request.range
+            var probe: Piece? = null
+            if (track.total == null) {
+                // A player opens a track from byte 0. The probe then fetches
+                // the first 64 KiB and doubles as the head, saving a round trip.
+                val fromStart = range == null || range.startsWith("bytes=0-")
+                probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
+                track.total = probe.total
+            }
+            val total = track.total!!
+            val (start, end) = parseRange(range, total)
+            val status = if (range == null) 200 else 206
+            val contentRange = if (range == null) null else "bytes $start-$end/$total"
+            if (request.method == "HEAD") {
+                sentHeaders = true
+                job.race {
+                    client.write(headBytes(status, end - start + 1, contentRange))
+                    client.close()
+                }
+                return
+            }
+            // A bounded window keeps a player's open-ended ranges from
+            // buffering a whole film in memory: pieces are refilled as each
+            // is passed on, in file order, at the socket's pace. Larger
+            // steady pieces amortize overseas latency; the first stays small.
+            val headEnd = min(end, start + 64 * 1024 - 1)
+            val head = if (probe != null && start == 0L && probe.size > headEnd) {
+                Piece(probe.bytes, (headEnd + 1).toInt(), total, probe.url)
+            } else {
+                download(
+                    track,
+                    start,
+                    headEnd,
+                    job,
+                    preferred = track.resolver.rangeCandidates(),
+                    startup = true,
+                    priority = 220,
+                )
+            }
+            job.check()
+            sentHeaders = true
+            job.race {
+                client.write(headBytes(status, end - start + 1, contentRange))
+                client.write(head.bytes, 0, head.size)
+            }
+            var cursor = headEnd + 1
+            var index = 1
+            fun pieceBudget(): Int {
+                val audioBudget = max(1, min(normalLimit, ceil(concurrency / 8.0).toInt()))
+                // Two audio pieces in flight let one request's round trip
+                // overlap the other's transfer; video keeps its share.
+                return if (track.isAudio) max(2, audioBudget) else max(1, normalLimit - audioBudget)
+            }
+
+            var budget = pieceBudget()
+            var preferred = listOf(head.url)
+            var primaries = emptyList<TvRipperUrl>()
+            var batchIndex = 0
+            var size = 64 * 1024L
+            var written = headEnd + 1
+            val pieces = ArrayList<Pair<Feed, Deferred<Piece>>>()
+            fun enqueue() {
+                if (cursor > end) return
+                if (batchIndex >= primaries.size) {
+                    val startupBatch = index <= budget
+                    preferred = track.resolver.rangeCandidates()
+                    val proven = (
+                        if (startupBatch) {
+                            preferred.filter { it == head.url || track.resolver.speed(it) > 0 }
+                        } else {
+                            preferred
+                        }
+                        ).toMutableList()
+                    if (proven.isEmpty()) proven.add(head.url)
+                    // One 64 KiB audio piece per round trip capped audio near
+                    // 1 Mbit/s on high-latency routes. Pieces of at least
+                    // 256 KiB, larger on fast connections (up to 1 MiB),
+                    // amortize it.
+                    val window = min(
+                        end - cursor + 1,
+                        if (track.isAudio) {
+                            budget * max(256 * 1024L, minChunk(end - cursor + 1, budget, preferred.size))
+                        } else {
+                            2 * 1024 * 1024L - 64 * 1024
+                        },
+                    )
+                    val floor = minChunk(window, budget, preferred.size)
+                    val count = min(budget.toLong(), max(1L, ceil(window.toDouble() / floor).toLong())).toInt()
+                    size = ceil(window.toDouble() / count).toLong()
+                    primaries = assignments.assign(proven, track.resolver, count)
+                    batchIndex = 0
+                }
+                // A player's requests are open-ended rather than SIDX
+                // segments: a bounded 2 MiB video window is split over the
+                // piece budget instead of upstream's 64 KiB minimum.
+                val from = cursor
+                val last = min(end, cursor + size - 1)
+                val primary = primaries[batchIndex++]
+                val feed = Feed(from)
+                val pieceIndex = index
+                val hurry = index <= budget
+                val priority = if (index <= budget) 120 - min(30, index) else 55 - min(20, index % budget)
+                index++
+                val order = listOf(primary) + preferred.filter { it != primary }
+                val result = scope.async(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        download(
+                            track,
+                            from,
+                            last,
+                            job,
+                            preferred = order,
+                            pieceIndex = pieceIndex,
+                            hurry = hurry,
+                            priority = priority,
+                            feed = feed,
+                        )
+                    } finally {
+                        feed.finish()
+                    }
+                }
+                pieces.add(feed to result)
+                cursor = last + 1
+            }
+
+            repeat(budget) { enqueue() }
+            while (pieces.isNotEmpty()) {
+                val (feed, result) = pieces.first()
+                // Pass on the next piece's bytes as they arrive. Waiting for
+                // whole pieces that share a slow link with the rest in flight
+                // starved playback, audio first: its 64 KiB head lasts about
+                // two seconds.
+                while (!feed.done) {
+                    val view = feed.from(written)
+                    if (view != null) {
+                        job.race { client.write(view.bytes, view.offset, view.count) }
+                        written += view.count
+                    } else {
+                        job.race { feed.changed() }
+                    }
+                    job.check()
+                }
+                pieces.removeAt(0)
+                val piece = result.await()
+                job.check()
+                if (piece.total != total) throw RipperError("Resource changed")
+                val pieceEnd = feed.start + piece.size
+                if (written < pieceEnd) {
+                    val at = (written - feed.start).toInt()
+                    job.race { client.write(piece.bytes, at, piece.size - at) }
+                    written = pieceEnd
+                }
+                job.check()
+                budget = pieceBudget()
+                while (pieces.size < budget && cursor <= end) enqueue()
+            }
+            job.race { client.close() }
+        } catch (error: RangeException) {
+            try {
+                job.race {
+                    client.write(headBytes(416, 0, "bytes */${track.total}"))
+                    client.close()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            // After the headers, the reset in finally makes a truncated byte
+            // stream visible to the player instead of pretending it completed.
+            // A dead link's next request, the player's retry, then gets the
+            // 403 (M23.1).
+            if (!sentHeaders) {
+                try {
+                    job.race {
+                        client.write(headBytes(if (track.dead) 403 else 502, 0))
+                        client.close()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
+            }
+        } finally {
+            job.cancel()
+            jobs.remove(job)
+            if (track.request === job) track.request = null
+        }
+    }
+
+    private suspend fun respond(client: Client, status: Int) {
+        try {
+            client.write(headBytes(status, 0))
+            client.close()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            client.destroy()
+        }
+    }
+
+    /**
+     * Whether [track]'s link is dead (M23.1, `R40`): every usable candidate
+     * refused this piece, or the link's `deadline` has passed and a whole
+     * race, every copy of the piece tried at once, was refused. Refusals from
+     * some nodes while others serve, network errors and timeouts keep their
+     * retries. From here on the track answers 403 at once, and the player
+     * fetches a fresh link (a new registration).
+     */
+    private fun dead(track: Track, refused: Set<TvRipperUrl>, wholeRace: Boolean): Boolean {
+        if (!track.dead &&
+            (
+                wholeRace && (track.deadline?.let { it < System.currentTimeMillis() } ?: false) ||
+                    track.resolver.usable().all { it in refused }
+                )
+        ) {
+            track.dead = true
+        }
+        return track.dead
+    }
+
+    private class Track(val resolver: TvRipperResolver, val isAudio: Boolean, val deadline: Long?) {
+        var dead = false
+        var total: Long? = null
+        var request: Work? = null
+        var opened = false
+    }
+
+    private class Piece(val bytes: ByteArray, val size: Int, val total: Long, val url: TvRipperUrl)
+
+    /** A verified prefix of a piece: the first [length] bytes of [data], which never change. */
+    private class Prefix(val data: ByteArray, val length: Int)
+
+    private class Resume(val length: Long) {
+        var prefix: Prefix? = null
+
+        fun keep(bytes: Prefix?) {
+            if (bytes != null && bytes.length > (prefix?.length ?: 0) && bytes.length < length) prefix = bytes
+        }
+    }
+
+    /**
+     * One copy of a piece as it arrives. Its io thread writes the bytes, then
+     * publishes [length]; the loop reads up to [length] and never past it.
+     */
+    private class Receiving {
+        // From the moment this copy held a connection: when its first and
+        // latest bytes arrived (ms), and how many it received itself (its
+        // base excluded).
+        @Volatile var startedAt = 0L
+        @Volatile var firstAt = 0L
+        @Volatile var lastAt = 0L
+        @Volatile var received = 0L
+        @Volatile var data: ByteArray? = null
+        @Volatile var length = 0
+        @Volatile var onData: (() -> Unit)? = null
+        private var base = 0
+
+        fun prepare(size: Int, prefix: Prefix?) {
+            val bytes = ByteArray(size)
+            if (prefix != null) System.arraycopy(prefix.data, 0, bytes, 0, prefix.length)
+            base = prefix?.length ?: 0
+            data = bytes
+            length = base
+        }
+
+        fun add(newLength: Int, count: Int, atMs: Long) {
+            if (received == 0L) firstAt = atMs
+            lastAt = atMs
+            received += count
+            length = newLength
+            onData?.invoke()
+        }
+
+        fun clear() {
+            length = base
+        }
+
+        fun snapshot(): Prefix? = data?.let { Prefix(it, length) }
+    }
+
+    private class View(val bytes: ByteArray, val offset: Int, val count: Int)
+
+    /**
+     * A piece still downloading, readable up to its furthest copy. Every copy
+     * holds a verified prefix of the same bytes.
+     */
+    private class Feed(val start: Long) {
+        private val replicas = ArrayList<Receiving>()
+        private val signal = Channel<Unit>(Channel.CONFLATED)
+        var done = false
+
+        fun add(replica: Receiving) {
+            replicas.add(replica)
+            replica.onData = { signal.trySend(Unit) }
+        }
+
+        fun finish() {
+            done = true
+            signal.trySend(Unit)
+        }
+
+        /** Returns when a copy receives more or the piece finishes. */
+        suspend fun changed() {
+            signal.receive()
+        }
+
+        /** Bytes from file offset [position] on, if any have arrived. */
+        fun from(position: Long): View? {
+            val offset = (position - start).toInt()
+            var best: ByteArray? = null
+            var most = offset
+            for (replica in replicas) {
+                val length = replica.length
+                if (length > most) {
+                    most = length
+                    best = replica.data
+                }
+            }
+            return best?.let { View(it, offset, most - offset) }
+        }
+    }
+
+    /** One connection's request to a CDN, which any thread can abort. */
+    private class Call {
+        val startedAt = System.nanoTime()
+        @Volatile var connectedAt = 0L
+        @Volatile var headAt = 0L
+        @Volatile var lastAt = 0L
+        @Volatile var received = 0L
+        @Volatile var reason = 0
+        @Volatile var done = false
+        @Volatile var connection: HttpURLConnection? = null
+
+        fun elapsedMicros() = (System.nanoTime() - startedAt) / 1000
+
+        fun abort(why: Int) {
+            if (done) return
+            if (reason == 0) reason = why
+            // Off the loop: a disconnect can wait on the connection's lock.
+            val connection = connection ?: return
+            TvRipperThreads.io.execute {
+                try {
+                    connection.disconnect()
+                } catch (_: RuntimeException) {
+                }
+            }
+        }
+
+        fun failure(error: IOException): IOException = when (reason) {
+            TIMEOUT -> RipperTimeout("No answer from the CDN in time")
+            DEADLINE -> RipperError("Range attempt timed out")
+            CANCELLED -> RipperError("Download cancelled")
+            else -> if (error is SocketTimeoutException) RipperTimeout(error.message ?: "Timed out") else error
+        }
+    }
+
+    /** Dart's `_Job`: a cancellable unit of work, with its children and requests. */
+    private class Work {
+        val calls = HashSet<Call>()
+        val children = HashSet<Work>()
+        val listeners = LinkedHashSet<() -> Unit>()
+        var cancelled = false
+
+        /** [block]'s result, unless this work is cancelled first. */
+        suspend fun <T> race(block: suspend () -> T): T {
+            check()
+            val stop = CompletableDeferred<Unit>()
+            val listener: () -> Unit = { stop.complete(Unit) }
+            listeners.add(listener)
+            try {
+                return coroutineScope {
+                    val operation = async { block() }
+                    select {
+                        operation.onAwait { it }
+                        stop.onAwait {
+                            operation.cancel()
+                            throw RipperError("Cancelled")
+                        }
+                    }
+                }
+            } finally {
+                listeners.remove(listener)
+            }
+        }
+
+        fun check() {
+            if (cancelled) throw RipperError("Download cancelled")
+        }
+
+        fun cancel() {
+            if (cancelled) return
+            cancelled = true
+            for (listener in listeners.toList()) listener()
+            for (call in calls.toList()) call.abort(CANCELLED)
+            for (child in children.toList()) child.cancel()
+        }
+    }
+
+    private class Waiter(val rescue: Boolean, val priority: Int, val sequence: Int) {
+        val ready = CompletableDeferred<Unit>()
+    }
+
+    /** The player's side of one connection. */
+    private inner class Client(private val socket: Socket) {
+        private var peerGone = false
+        private var onClose: (() -> Unit)? = null
+
+        fun destroy() {
+            try {
+                socket.close()
+            } catch (_: IOException) {
+            }
+        }
+
+        /** On the loop: the player closed its side. */
+        fun peerClosed() {
+            peerGone = true
+            onClose?.invoke()
+        }
+
+        fun onPeerClosed(listener: () -> Unit) {
+            onClose = listener
+            if (peerGone) listener()
+        }
+
+        suspend fun write(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
+            blocking(::destroy) {
+                val out = socket.getOutputStream()
+                out.write(bytes, offset, count)
+                out.flush()
+            }
+        }
+
+        suspend fun close() {
+            blocking(::destroy) {
+                socket.getOutputStream().flush()
+                socket.shutdownOutput()
+                socket.close()
+            }
+        }
+    }
+
+    /** A player's request: its method, path and Range header. */
+    private class Request(val method: String, val path: String, val range: String?) {
+        companion object {
+            fun read(input: InputStream): Request? {
+                val lines = ArrayList<String>()
+                val line = StringBuilder()
+                var total = 0
+                while (true) {
+                    val c = input.read()
+                    if (c < 0) return null
+                    if (++total > 16 * 1024) return null
+                    if (c == '\n'.code) {
+                        val text = line.toString().trimEnd('\r')
+                        line.setLength(0)
+                        if (text.isEmpty()) {
+                            if (lines.isEmpty()) continue
+                            break
+                        }
+                        lines.add(text)
+                    } else {
+                        line.append(c.toChar())
+                    }
+                }
+                val parts = lines.first().split(' ')
+                if (parts.size < 2) return null
+                var target = parts[1]
+                if (target.contains("://")) target = target.substringAfter("://").let { "/" + it.substringAfter('/', "") }
+                val path = target.substringBefore('?').substringBefore('#')
+                var range: String? = null
+                for (header in lines.drop(1)) {
+                    val colon = header.indexOf(':')
+                    if (colon > 0 && header.substring(0, colon).trim().equals("range", ignoreCase = true)) {
+                        range = header.substring(colon + 1).trim()
+                        break
+                    }
+                }
+                return Request(parts[0], path, range)
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "TvRipper"
+        private const val TIMEOUT = 1
+        private const val DEADLINE = 2
+        private const val CANCELLED = 3
+        private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
+        private val RANGE = Regex("""bytes=(\d*)-(\d*)""")
+
+        /** The answers by which a CDN refuses a link, as opposed to failing. */
+        private val REFUSALS = setOf(403, 404, 410)
+
+        private val REASONS = mapOf(
+            200 to "OK",
+            206 to "Partial Content",
+            403 to "Forbidden",
+            404 to "Not Found",
+            405 to "Method Not Allowed",
+            416 to "Range Not Satisfiable",
+            502 to "Bad Gateway",
+        )
+
+        private fun headBytes(status: Int, length: Long, contentRange: String? = null): ByteArray = buildString {
+            append("HTTP/1.1 ").append(status).append(' ').append(REASONS[status] ?: "Error").append("\r\n")
+            append("Content-Type: application/octet-stream\r\n")
+            append("Accept-Ranges: bytes\r\n")
+            append("Content-Length: ").append(length).append("\r\n")
+            if (contentRange != null) append("Content-Range: ").append(contentRange).append("\r\n")
+            append("Connection: close\r\n\r\n")
+        }.toByteArray(Charsets.US_ASCII)
+
+        /**
+         * When a play link stops working: the latest `deadline` (seconds since
+         * the epoch) in [urls]' queries, in milliseconds, or null if none names one.
+         */
+        fun deadlineOf(urls: Iterable<TvRipperUrl>): Long? {
+            var latest: Long? = null
+            for (url in urls) {
+                // A malformed query names no deadline.
+                val seconds = url.queryParameters()?.get("deadline")?.trim()?.toLongOrNull()
+                if (seconds != null && seconds > (latest ?: 0)) latest = seconds
+            }
+            return latest?.times(1000)
+        }
+
+        /** The bytes a Range header asks of a file of [total] bytes, ends included. */
+        fun parseRange(value: String?, total: Long): Pair<Long, Long> {
+            if (value == null) return 0L to total - 1
+            val match = RANGE.matchEntire(value)
+            val from = match?.groupValues?.get(1) ?: ""
+            val to = match?.groupValues?.get(2) ?: ""
+            if (match == null || (from.isEmpty() && to.isEmpty())) throw RangeException("Invalid Range")
+            val start: Long
+            val end: Long
+            try {
+                if (from.isEmpty()) {
+                    val suffix = to.toLong()
+                    if (suffix <= 0) throw RangeException("Invalid suffix")
+                    start = max(0, total - suffix)
+                    end = total - 1
+                } else {
+                    start = from.toLong()
+                    end = if (to.isEmpty()) total - 1 else min(to.toLong(), total - 1)
+                }
+            } catch (_: NumberFormatException) {
+                throw RangeException("Invalid Range")
+            }
+            if (start >= total || end < start) throw RangeException("Unsatisfiable Range")
+            return start to end
+        }
+    }
+}

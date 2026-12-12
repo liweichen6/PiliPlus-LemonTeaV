@@ -1,0 +1,685 @@
+package com.example.piliplus
+
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.max
+
+/**
+ * The thread ripper's engine and loopback server in Kotlin (docs/tv/PLAN.md,
+ * M18.5): the loopback cases of test/thread_ripper_test.dart, one for one,
+ * against a local CDN that answers as that test's does.
+ */
+class TvRipperProxyTest {
+    private lateinit var cdn: FakeCdn
+    private lateinit var proxy: TvRipperProxy
+    private val pool = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+
+    private fun source(size: Int, pattern: (Int) -> Int = { (it * 37) % 251 }) =
+        ByteArray(size) { pattern(it).toByte() }
+
+    @Before
+    fun setUp() {
+        cdn = FakeCdn(source(1_100_000))
+        proxy = newProxy(4)
+    }
+
+    @After
+    fun tearDown() {
+        proxy.close()
+        cdn.close()
+        pool.shutdownNow()
+    }
+
+    private fun newProxy(
+        concurrency: Int = 8,
+        auto: TvRipperAuto? = null,
+        onActive: ((Int) -> Unit)? = null,
+    ): TvRipperProxy {
+        val proxy = TvRipperProxy(concurrency, auto = auto, userAgent = "test", onActiveRequestsChanged = onActive)
+        runBlocking { proxy.start() }
+        return proxy
+    }
+
+    private fun replace(proxy: TvRipperProxy) {
+        this.proxy.close()
+        this.proxy = proxy
+    }
+
+    private fun endpoint(path: String) = TvRipperUrl.parse("http://127.0.0.1:${cdn.port}$path")!!
+
+    private fun register(vararg paths: String, isAudio: Boolean = false) =
+        runBlocking { proxy.registerCandidates(paths.map(::endpoint), isAudio = isAudio) }
+
+    private class Reply(val status: Int, val headers: Map<String, String>, val body: ByteArray, val cut: Boolean)
+
+    /** One request over a plain socket, read to the server's close. */
+    private fun fetch(url: String, range: String? = null, method: String = "GET"): Reply {
+        val uri = URI(url)
+        Socket(uri.host, uri.port).use { socket ->
+            socket.soTimeout = 30_000
+            val request = buildString {
+                append("$method ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n")
+                if (range != null) append("Range: $range\r\n")
+                append("\r\n")
+            }
+            socket.getOutputStream().write(request.toByteArray())
+            val input = BufferedInputStream(socket.getInputStream())
+            val lines = readHead(input)
+            val status = lines.first().split(' ')[1].toInt()
+            val headers = lines.drop(1).associate {
+                it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim()
+            }
+            val body = ByteArrayOutputStream()
+            var cut = false
+            try {
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    body.write(buffer, 0, n)
+                }
+            } catch (_: IOException) {
+                cut = true
+            }
+            val length = headers["content-length"]?.toInt()
+            if (method == "GET" && length != null && body.size() < length) cut = true
+            return Reply(status, headers, body.toByteArray(), cut)
+        }
+    }
+
+    private fun async(block: () -> Reply): Future<Reply> = pool.submit(block)
+
+    private fun slice(from: Int, to: Int = cdn.source.size) = cdn.source.copyOfRange(from, to)
+
+    @Test
+    fun openBoundedSuffixAndInvalidDownstreamRanges() {
+        assertEquals(0L to 99L, TvRipperProxy.parseRange(null, 100))
+        assertEquals(20L to 99L, TvRipperProxy.parseRange("bytes=20-", 100))
+        assertEquals(20L to 99L, TvRipperProxy.parseRange("bytes=20-999", 100))
+        assertEquals(90L to 99L, TvRipperProxy.parseRange("bytes=-10", 100))
+        for (value in listOf("bytes=100-", "bytes=20-10", "bytes=-0", "bytes=1-2,4-5", "bytes=-")) {
+            try {
+                TvRipperProxy.parseRange(value, 100)
+                fail(value)
+            } catch (_: TvRipperProxy.RangeException) {
+            }
+        }
+    }
+
+    @Test
+    fun parallelChunksArriveInExactFileOrderWithSharedConnectionLimit() {
+        // Two tracks: a newer request on the same track replaces the older one.
+        val whole = async { fetch(register("/good")) }
+        val part = async { fetch(register("/good"), range = "bytes=3-800000") }
+        assertEquals(200, whole.get().status)
+        assertArrayEquals(cdn.source, whole.get().body)
+        assertEquals(206, part.get().status)
+        assertArrayEquals(slice(3, 800001), part.get().body)
+        assertTrue(cdn.peak.get() > 1)
+        assertTrue(cdn.peak.get() <= 4)
+    }
+
+    @Test
+    fun aRequestFromTheFileStartNeedsNoSeparateProbe() {
+        assertArrayEquals(cdn.source, fetch(register("/good")).body)
+        assertEquals(Triple("/good", 0L, 65535L), cdn.requests.first())
+        assertTrue(cdn.requests.none { it.second == 0L && it.third == 0L })
+    }
+
+    @Test
+    fun aFileShorterThanTheProbeIsServedWhole() {
+        cdn.source = source(1000) { it % 251 }
+        val url = register("/good")
+        val whole = fetch(url)
+        assertEquals(200, whole.status)
+        assertArrayEquals(cdn.source, whole.body)
+        assertArrayEquals(slice(10, 100), fetch(url, range = "bytes=10-99").body)
+    }
+
+    @Test
+    fun headSuffixOpenEndedSeekAnd416Responses() {
+        val url = register("/good")
+        val head = fetch(url, method = "HEAD")
+        assertEquals(cdn.source.size.toString(), head.headers["content-length"])
+        assertEquals(0, head.body.size)
+        assertArrayEquals(slice(cdn.source.size - 19), fetch(url, range = "bytes=-19").body)
+        assertArrayEquals(slice(1_099_900), fetch(url, range = "bytes=1099900-").body)
+        assertEquals(416, fetch(url, range = "bytes=2000000-").status)
+    }
+
+    @Test
+    fun rejectsBadAnswersAndRetriesAnotherCdnWithoutCorruptingBytes() {
+        for (bad in listOf("/forbidden", "/ignored", "/wrong", "/short", "/large", "/changed")) {
+            replace(newProxy(4))
+            cdn.paths.clear()
+            val result = fetch(register(bad, "/good"))
+            assertEquals(bad, 200, result.status)
+            assertArrayEquals(bad, cdn.source, result.body)
+            assertTrue(bad, bad in cdn.paths)
+            assertTrue(bad, "/good" in cdn.paths)
+        }
+    }
+
+    @Test
+    fun aSlowFirstResponseIsHedgedBeforeItsFirstByteTimeout() {
+        val began = System.nanoTime()
+        val result = fetch(register("/slow", "/good"), range = "bytes=0-100")
+        assertArrayEquals(slice(0, 101), result.body)
+        assertTrue(System.nanoTime() - began < 3_000_000_000L)
+    }
+
+    @Test
+    fun allInvalidUpstreamResponsesProduce502NeverFakeMediaBytes() {
+        val result = fetch(register("/wrong"))
+        assertEquals(502, result.status)
+        assertEquals(0, result.body.size)
+    }
+
+    @Test
+    fun aLinkEveryHostRefusesGetsA403WithinASecond() {
+        val began = System.nanoTime()
+        val url = register(*listOf("", "-b", "-c", "-d", "-e").map { "/forbidden$it" }.toTypedArray())
+        val result = fetch(url)
+        assertEquals(403, result.status)
+        assertEquals(0, result.body.size)
+        assertTrue(System.nanoTime() - began < 1_500_000_000L)
+        // A seek's or a retry's request gets it too, without the CDNs.
+        val count = cdn.paths.size
+        assertEquals(403, fetch(url, range = "bytes=500000-").status)
+        assertEquals(403, fetch(url, method = "HEAD").status)
+        assertEquals(count, cdn.paths.size)
+    }
+
+    @Test
+    fun refusalsWhileAnotherHostServesPlayOnPastTheDeadlineToo() {
+        val result = fetch(register("/forbidden?deadline=1", "/forbidden-b?deadline=1", "/good?deadline=1"))
+        assertEquals(200, result.status)
+        assertArrayEquals(cdn.source, result.body)
+    }
+
+    @Test
+    fun pastItsDeadlineTheFirstRefusedRoundIsFinal() {
+        val began = System.nanoTime()
+        val result = fetch(
+            register("/forbidden?deadline=1", "/forbidden-b?deadline=1", "/forbidden-c?deadline=1", "/hang?deadline=1"),
+        )
+        assertEquals(403, result.status)
+        assertTrue(System.nanoTime() - began < 1_000_000_000L)
+        assertFalse("/hang" in cdn.paths)
+    }
+
+    @Test
+    fun beforeItsDeadlineAHostNotYetTriedIsStillTried() {
+        val answered = AtomicBoolean()
+        val url = register(
+            *listOf("/forbidden", "/forbidden-b", "/forbidden-c", "/hang")
+                .map { "$it?deadline=${1L shl 40}" }.toTypedArray(),
+        )
+        pool.execute {
+            try {
+                fetch(url)
+            } catch (_: IOException) {
+                // The local CDN closes at the test's end.
+            } finally {
+                answered.set(true)
+            }
+        }
+        Thread.sleep(2000)
+        assertTrue("/hang" in cdn.paths)
+        assertFalse(answered.get())
+    }
+
+    @Test
+    fun aTimeoutKeepsItsRetries() {
+        val answered = AtomicBoolean()
+        val url = register("/hang?deadline=1", "/forbidden?deadline=1")
+        pool.execute {
+            try {
+                fetch(url)
+            } catch (_: IOException) {
+                // The local CDN closes at the test's end.
+            } finally {
+                answered.set(true)
+            }
+        }
+        Thread.sleep(2000)
+        assertTrue("/hang" in cdn.paths && "/forbidden" in cdn.paths)
+        assertFalse(answered.get())
+    }
+
+    @Test
+    fun aNetworkErrorKeepsItsRetriesThenA502() {
+        val result = fetch(register("/forbidden?deadline=1", "/reset?deadline=1"))
+        assertEquals(502, result.status)
+        assertTrue(cdn.paths.count { it == "/reset" } > 1)
+    }
+
+    @Test
+    fun aLinkThatDiesMidResponseIsCutAndTheRetryGetsA403() {
+        val began = System.nanoTime()
+        val url = register("/expire")
+        val response = fetch(url)
+        assertEquals(200, response.status)
+        assertTrue(response.cut)
+        assertTrue(response.body.size < cdn.source.size)
+        assertTrue(System.nanoTime() - began < 1_000_000_000L)
+        val count = cdn.paths.size
+        assertEquals(403, fetch(url, range = "bytes=${response.body.size}-").status)
+        assertEquals(count, cdn.paths.size)
+    }
+
+    @Test
+    fun aLinksDeadlineIsTheLatestInItsUrlsQueries() {
+        fun urls(vararg text: String) = text.map { TvRipperUrl.parse(it)!! }
+        assertEquals(
+            1_733_700_000_000L,
+            TvRipperProxy.deadlineOf(urls("https://a.example/v.m4s?e=x&deadline=1733700000")),
+        )
+        assertEquals(
+            9000L,
+            TvRipperProxy.deadlineOf(
+                urls("https://a.example/v.m4s?deadline=5", "https://b.example/v.m4s?deadline=9", "https://c.example/v.m4s"),
+            ),
+        )
+        assertNull(TvRipperProxy.deadlineOf(urls("https://a.example/v.m4s", "https://a.example/v.m4s?deadline=soon")))
+    }
+
+    @Test
+    fun sessionCloseCancelsActiveAndQueuedRangesPromptly() {
+        val url = register("/slow")
+        val pending = pool.submit<Any> {
+            try {
+                fetch(url)
+            } catch (error: IOException) {
+                error
+            }
+        }
+        Thread.sleep(100)
+        proxy.close()
+        pending.get(1, TimeUnit.SECONDS)
+        val count = cdn.paths.size
+        Thread.sleep(100)
+        assertEquals(count, cdn.paths.size)
+    }
+
+    @Test
+    fun unknownPathsCannotTurnTheListenerIntoAnArbitraryUrlProxy() {
+        val url = URI(register("/good"))
+        val result = fetch("http://${url.host}:${url.port}/https://example.com")
+        assertEquals(404, result.status)
+        assertTrue(cdn.paths.isEmpty())
+    }
+
+    @Test
+    fun aSeekDisconnectStopsOldWorkAndNewRangesRemainUsable() {
+        // Several windows long: work that outlived the disconnect would go on
+        // to request ranges past the first window.
+        cdn.source = source(6 * 1024 * 1024)
+        val url = URI(register("/seek"))
+        Socket(url.host, url.port).use { socket ->
+            socket.getOutputStream().write("GET ${url.rawPath} HTTP/1.1\r\nHost: ${url.host}\r\n\r\n".toByteArray())
+            socket.getInputStream().read(ByteArray(1024))
+        }
+        Thread.sleep(500)
+        val oldCount = cdn.paths.size
+        Thread.sleep(100)
+        assertEquals(oldCount, cdn.paths.size)
+        assertTrue(cdn.requests.all { it.second < 2 * 1024 * 1024 })
+        assertArrayEquals(slice(900_000, 901_000), fetch(url.toString(), range = "bytes=900000-900999").body)
+    }
+
+    @Test
+    fun aNewerRequestForATrackReplacesTheOlderOne() {
+        val url = URI(register("/seek"))
+        Socket(url.host, url.port).use { older ->
+            older.soTimeout = 5000
+            older.getOutputStream().write("GET ${url.rawPath} HTTP/1.1\r\nHost: ${url.host}\r\n\r\n".toByteArray())
+            val input = older.getInputStream()
+            var received = input.read(ByteArray(65536)).toLong()
+            assertTrue(received > 0)
+            // Like a player's seek: the new range is requested while the old
+            // connection is still open.
+            val next = fetch(url.toString(), range = "bytes=900000-900999")
+            assertArrayEquals(slice(900_000, 901_000), next.body)
+            val began = System.nanoTime()
+            try {
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    received += n
+                }
+            } catch (_: IOException) {
+            }
+            assertTrue(System.nanoTime() - began < 1_000_000_000L)
+            assertTrue(received < cdn.source.size)
+        }
+    }
+
+    private class CountingAuto : TvRipperAuto() {
+        var sessions = 0
+
+        override fun newSession() {
+            sessions++
+            super.newSession()
+        }
+    }
+
+    @Test
+    fun aTrackAskedAgainForBytesStartsANewSession() {
+        val auto = CountingAuto()
+        replace(newProxy(auto = auto))
+        assertEquals(1 to 16, auto.sessions to auto.threads)
+        val video = register("/good")
+        val audio = register("/good")
+        fetch(video, range = "bytes=0-1023")
+        fetch(audio, range = "bytes=0-1023")
+        fetch(audio, method = "HEAD")
+        assertEquals(1, auto.sessions)
+        val seek = fetch(video, range = "bytes=500000-500999")
+        assertArrayEquals(slice(500_000, 501_000), seek.body)
+        assertEquals(2, auto.sessions)
+    }
+
+    @Test
+    fun eightThreadSaturationStillLeavesAConnectionForRescue() {
+        cdn.source = ByteArray(3 * 1024 * 1024)
+        val inFlightPeak = AtomicInteger()
+        replace(newProxy(8, onActive = { count -> inFlightPeak.updateAndGet { max(it, count) } }))
+        // Separate tracks each start with an unresponsive primary. Together
+        // they fill all ordinary slots; no ordinary connection will finish in 3 s.
+        val began = System.nanoTime()
+        val results = List(8) { async { fetch(register("/primary", "/rescue"), range = "bytes=0-262143") } }
+        for (result in results) {
+            val reply = result.get(max(1L, 3_000 - (System.nanoTime() - began) / 1_000_000), TimeUnit.MILLISECONDS)
+            assertEquals(206, reply.status)
+            assertArrayEquals(slice(0, 262_144), reply.body)
+        }
+        assertTrue(inFlightPeak.get() <= 8)
+        assertTrue("/rescue" in cdn.paths)
+    }
+
+    @Test
+    fun twoMibOfMediaDoesNotBecomeDozensOfTinyRoundTrips() {
+        cdn.source = ByteArray(2 * 1024 * 1024)
+        replace(newProxy(8))
+        assertArrayEquals(cdn.source, fetch(register("/good")).body)
+        assertTrue(cdn.paths.size <= 10)
+    }
+
+    @Test
+    fun audioIsNotFetchedAs64KibRoundTrips() {
+        cdn.source = ByteArray(2 * 1024 * 1024)
+        assertArrayEquals(cdn.source, fetch(register("/good", isAudio = true)).body)
+        assertTrue(cdn.paths.size <= 10)
+    }
+
+    @Test
+    fun aPieceReachesThePlayerWhileItIsStillArriving() {
+        val url = URI(register("/trickle"))
+        Socket(url.host, url.port).use { socket ->
+            socket.soTimeout = 30_000
+            socket.getOutputStream().write("GET ${url.rawPath} HTTP/1.1\r\nHost: ${url.host}\r\n\r\n".toByteArray())
+            val input = BufferedInputStream(socket.getInputStream())
+            readHead(input)
+            val began = System.nanoTime()
+            val body = ByteArrayOutputStream()
+            var early = -1L
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                body.write(buffer, 0, n)
+                // The head plus part of the first piece, which completes after 3 s.
+                if (early < 0 && body.size() > 65536 + 100_000) early = System.nanoTime() - began
+            }
+            assertTrue(early in 0 until 2_000_000_000L)
+            assertArrayEquals(cdn.source, body.toByteArray())
+        }
+    }
+
+    @Test
+    fun piecesArrivingAtTheUsualSpeedGetNoSecondCopy() {
+        cdn.source = source(3 shl 20) { it % 251 }
+        replace(newProxy(8))
+        assertArrayEquals(cdn.source, fetch(register("/pace", "/pace-b")).body)
+        // A copy asks for the same piece end as its first copy.
+        val ends = cdn.requests.filter { it.second >= 65536 }.map { it.third }
+        assertTrue("${ends.size - ends.toSet().size} copies", ends.size - ends.toSet().size <= 3)
+    }
+
+    @Test
+    fun interruptedVerifiedPiecesResumeWithoutDroppingOrRepeatingBytes() {
+        replace(newProxy(8))
+        assertArrayEquals(cdn.source, fetch(register("/resume")).body)
+        val pieces = cdn.requests.filter { it.second >= 65536 }
+        assertTrue(pieces.any { a -> pieces.any { b -> a.third == b.third && b.second == a.second + 65536 } })
+    }
+
+    @Test
+    fun aHedgeResumesTheLivePrimaryPrefixOnADifferentNode() {
+        val began = System.nanoTime()
+        assertArrayEquals(cdn.source, fetch(register("/resume-primary", "/resume-backup")).body)
+        assertTrue(System.nanoTime() - began < 3_000_000_000L)
+        val originals = cdn.requests.filter { it.first == "/resume-primary" && it.second >= 65536 }
+        assertTrue(
+            originals.any { a ->
+                cdn.requests.any { b -> b.first == "/resume-backup" && b.third == a.third && b.second == a.second + 65536 }
+            },
+        )
+    }
+
+    companion object {
+        fun readHead(input: InputStream): List<String> {
+            val lines = ArrayList<String>()
+            val line = StringBuilder()
+            while (true) {
+                val c = input.read()
+                if (c < 0) throw IOException("closed before the head ended")
+                if (c == '\n'.code) {
+                    val text = line.toString().trimEnd('\r')
+                    line.setLength(0)
+                    if (text.isEmpty()) return lines
+                    lines.add(text)
+                } else {
+                    line.append(c.toChar())
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A local CDN that answers as test/thread_ripper_test.dart's does: by path,
+ * good, refused, slow, hanging, reset, short, long, interrupted or paced.
+ */
+class FakeCdn(@Volatile var source: ByteArray) {
+    private val server = ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"))
+    private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+    private val sockets = CopyOnWriteArrayList<Socket>()
+    val port: Int get() = server.localPort
+    val paths = CopyOnWriteArrayList<String>()
+    val requests = CopyOnWriteArrayList<Triple<String, Long, Long>>()
+    private val interruptedEnds = ConcurrentHashMap.newKeySet<Long>()
+    private val active = AtomicInteger()
+    val peak = AtomicInteger()
+
+    @Volatile private var closed = false
+
+    init {
+        threads.execute {
+            while (!closed) {
+                val socket = try {
+                    server.accept()
+                } catch (_: IOException) {
+                    break
+                }
+                sockets.add(socket)
+                threads.execute { handle(socket) }
+            }
+        }
+    }
+
+    fun close() {
+        closed = true
+        server.close()
+        for (socket in sockets) {
+            try {
+                socket.close()
+            } catch (_: IOException) {
+            }
+        }
+        threads.shutdownNow()
+    }
+
+    private fun pause(ms: Long) {
+        Thread.sleep(ms)
+        if (closed) throw IOException("closed")
+    }
+
+    private fun handle(socket: Socket) {
+        try {
+            val input = BufferedInputStream(socket.getInputStream())
+            val lines = TvRipperProxyTest.readHead(input)
+            val target = lines.first().split(' ')[1]
+            val path = target.substringBefore('?')
+            val range = lines.drop(1).firstOrNull { it.lowercase().startsWith("range:") }?.substringAfter(':')?.trim()
+            paths.add(path)
+            peak.updateAndGet { max(it, active.incrementAndGet()) }
+            try {
+                serve(socket, path, range)
+            } finally {
+                active.decrementAndGet()
+            }
+        } catch (_: Exception) {
+        } finally {
+            if (!socket.isClosed && !closed) {
+                try {
+                    socket.close()
+                } catch (_: IOException) {
+                }
+            }
+        }
+    }
+
+    private fun serve(socket: Socket, path: String, range: String?) {
+        val source = source
+        val out = socket.getOutputStream()
+        fun head(status: Int, length: Int, contentRange: String? = null) {
+            val text = buildString {
+                append("HTTP/1.1 $status X\r\nContent-Length: $length\r\nConnection: close\r\n")
+                if (contentRange != null) append("Content-Range: $contentRange\r\n")
+                append("\r\n")
+            }
+            out.write(text.toByteArray())
+            out.flush()
+        }
+        val (start, end) = try {
+            TvRipperProxy.parseRange(range, source.size.toLong())
+        } catch (_: TvRipperProxy.RangeException) {
+            head(416, 0)
+            return
+        }
+        requests.add(Triple(path, start, end))
+        if (path.startsWith("/forbidden") || path == "/expire" && start >= 65536) {
+            head(403, 0)
+            return
+        }
+        if (path == "/hang") {
+            while (!closed) pause(100)
+            return
+        }
+        if (path == "/reset") {
+            // A network error: the connection drops before any answer.
+            socket.setSoLinger(true, 0)
+            socket.close()
+            return
+        }
+        if (path == "/ignored") {
+            head(200, 0)
+            return
+        }
+        val reportedTotal = if (path == "/changed" && start > 0) source.size + 100 else source.size
+        val reportedStart = if (path == "/wrong") start + 1 else start
+        val contentRange = "bytes $reportedStart-$end/$reportedTotal"
+        var body = source.copyOfRange(start.toInt(), end.toInt() + 1)
+        if (path == "/resume-primary" && start >= 65536 && body.size > 65536) {
+            head(206, body.size, contentRange)
+            out.write(body, 0, 65536)
+            out.flush()
+            pause(3000)
+            out.write(body, 65536, body.size - 65536)
+            return
+        }
+        if (path.startsWith("/pace")) {
+            // The link is the limit: every connection receives at the same
+            // steady 160 KiB/s, so pieces take longer than the hedge delay.
+            head(206, body.size, contentRange)
+            var at = 0
+            while (at < body.size) {
+                val n = minOf(16384, body.size - at)
+                out.write(body, at, n)
+                out.flush()
+                at += n
+                if (at < body.size) pause(100)
+            }
+            return
+        }
+        if (path == "/trickle" && start >= 65536) {
+            // Half of every piece now, the rest after a pause, like a piece
+            // sharing a slow link with the others in flight.
+            val half = body.size / 2
+            head(206, body.size, contentRange)
+            out.write(body, 0, half)
+            out.flush()
+            pause(3000)
+            out.write(body, half, body.size - half)
+            return
+        }
+        if (path == "/resume" && start >= 65536 && body.size > 65536 && interruptedEnds.add(end)) {
+            // Verified headers, then an interrupted body. The next request
+            // must start at the last received byte, even on another CDN.
+            head(206, 65536, contentRange)
+            out.write(body, 0, 65536)
+            out.flush()
+            return
+        }
+        if (path == "/short") body = body.copyOf(body.size / 2)
+        if (path == "/large") body = body.copyOf(body.size + 1)
+        when {
+            path == "/primary" && start >= 65536 -> pause(10_000)
+            (path == "/rescue" || path == "/resume-backup") && start < 65536 -> pause(500)
+            path == "/jam" && end > start -> pause(10_000)
+            path == "/seek" && start > 0 && start < 900_000 -> pause(200)
+            path == "/slow" -> pause(3000)
+            // Different delays force out-of-order completion and real overlap.
+            else -> pause(start % 7 + 10)
+        }
+        head(206, body.size, contentRange)
+        out.write(body)
+        out.flush()
+    }
+}
