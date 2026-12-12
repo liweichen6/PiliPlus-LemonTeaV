@@ -143,6 +143,9 @@ class TvRipperProxy(
     }
 
     private val fixedConcurrency = concurrency
+
+    /** Writes to the players, for the tests. */
+    internal val writes = AtomicInteger()
     val concurrency: Int get() = auto?.threads ?: fixedConcurrency
 
     /** A Range header the track can't answer: 416. */
@@ -1017,8 +1020,20 @@ class TvRipperProxy(
                 // starved playback, audio first: its 64 KiB head lasts about
                 // two seconds.
                 while (!feed.done) {
-                    val view = feed.from(written)
+                    var view = feed.from(written)
+                    // Once the player holds [GATHER_AHEAD] seconds, a video's
+                    // bytes go out [GATHER] at a time: each write is a hop to
+                    // an io thread, and the piece at the head arrives in
+                    // reads of 8-16 KiB. Paced, that piece is most of what's
+                    // in flight, and one write a read doubled the loop
+                    // thread's CPU (M18.5's third device check).
+                    val gather = !track.isAudio && pace.holds(GATHER_AHEAD)
+                    if (view != null && gather && view.count < GATHER) {
+                        feed.wake = (written - feed.start).toInt() + GATHER
+                        view = feed.from(written)?.takeIf { it.count >= GATHER }
+                    }
                     if (view != null) {
+                        feed.wake = 0
                         job.race { client.write(view.bytes, view.offset, view.count) }
                         written += view.count
                         if (!track.isAudio) pace.delivered(view.count.toLong())
@@ -1182,9 +1197,15 @@ class TvRipperProxy(
         private val signal = Channel<Unit>(Channel.CONFLATED)
         var done = false
 
+        /** The length a copy must reach to wake the reader; 0 for any. */
+        @Volatile var wake = 0
+
         fun add(replica: Receiving) {
             replicas.add(replica)
-            replica.onData = { signal.trySend(Unit) }
+            replica.onData = {
+                val wake = wake
+                if (wake == 0 || replica.length >= wake) signal.trySend(Unit)
+            }
         }
 
         fun finish() {
@@ -1329,6 +1350,7 @@ class TvRipperProxy(
         }
 
         suspend fun write(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
+            writes.incrementAndGet()
             blocking(::destroy) {
                 val out = socket.getOutputStream()
                 out.write(bytes, offset, count)
@@ -1423,6 +1445,8 @@ class TvRipperProxy(
         // (M21.7), so the ripper keeps to a few seconds of video and about
         // a minute of audio.
         private const val AHEAD = 12L * 1024 * 1024
+        private const val GATHER = 256 * 1024
+        private const val GATHER_AHEAD = 10.0
         private const val AUDIO_AHEAD = 2L * 1024 * 1024
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         private val RANGE = Regex("""bytes=(\d*)-(\d*)""")

@@ -578,6 +578,7 @@ class TvRipperProxyTest {
             val url = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/v"))) }
             val bps = 256 * 1024.0
             val read = java.util.concurrent.atomic.AtomicLong()
+            val wrong = AtomicInteger()
             val low = AtomicBoolean()
             val stop = AtomicBoolean()
             val uri = URI(url)
@@ -590,7 +591,8 @@ class TvRipperProxyTest {
                     while (!stop.get()) {
                         val n = input.read(buffer)
                         if (n < 0) break
-                        read.addAndGet(n.toLong())
+                        val at = read.getAndAdd(n.toLong()).toInt()
+                        for (i in 0 until n) if (buffer[i] != far.source[at + i]) wrong.incrementAndGet()
                     }
                 }
             }
@@ -613,8 +615,11 @@ class TvRipperProxyTest {
             // and lets go together; the requests show the pace itself.
             Thread.sleep(6000)
             val from = System.nanoTime()
+            val writes = proxy.writes.get()
+            val delivered = read.get()
             Thread.sleep(8000)
             val to = System.nanoTime()
+            val perWrite = (read.get() - delivered) / max(1, proxy.writes.get() - writes)
             val paced = far.requests.filter { it.third in from until to }.sumOf { it.second - it.first + 1 } / 8.0
             low.set(true)
             Thread.sleep(500)
@@ -626,6 +631,9 @@ class TvRipperProxyTest {
             // 1.25 times the video's rate, give or take a piece.
             assertTrue("paced at $paced B/s", paced in bps * 1.05..bps * 1.5)
             assertTrue("full speed $full B/s against $paced", full > 3 * paced)
+            // The CDN sends 16 KiB at a time; held 10 s, they go out together.
+            assertTrue("$perWrite bytes a write", perWrite >= 96 * 1024)
+            assertEquals(0, wrong.get())
         }
     }
 

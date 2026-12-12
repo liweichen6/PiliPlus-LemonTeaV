@@ -4945,3 +4945,13 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * The levels of automatic concurrency are unchanged (the user, 2026-12-09). A paced video leaves connections idle and its buffer well ahead, so the pace itself never raises a level.
   * The Dart ripper isn't paced.
 * **Next**: the device check again on `<physical-tv>`: 4K 杜比视界 with heavy danmaku against the bar (the ripper's CPU, UI p90, the D-pad, and rebuffers above all), 4K60, 1080p, and the starts.
+
+### [2026-12-12] Task `M18.5`: Fewer, Larger Writes Once the Player Holds 10 s — Fixed
+
+* **Status**: 🔄 In progress: found in the first two runs of the third device check on `<physical-tv>` (`main` `839f97a`), fixed while the check carries on.
+* **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt`, `TvRipperPace.kt`; `android/app/src/test/kotlin/com/example/piliplus/TvRipperProxyTest.kt` (the pace's test checks write sizes and bytes too); `docs/tv/PROGRESS.md`.
+* **What the check found** (two 4K 杜比视界 heavy-danmaku runs): the pace works. The TV's Wi-Fi took 47–49 Mbit/s up to about 22 s, then 17–26. The Java heap at +85 s was 107–111 MiB, against 146–149 in the second check. Flutter drew 56.2 and 56.5 fps, UI p90 was 27.8 and 25.6 ms, and nothing rebuffered after 10 s. But the ripper took 0.35 and 0.37 of a core, against 0.31 and 0.32, for fewer bytes (20.4 and 21.7 Mbit/s against 27.7 and 26.4). Its loop thread went from 5 % to 11 % of a core, and its CPU per MiB from about 0.10 s to 0.15.
+* **Why**: the ripper writes the piece at the head of the line to the player as each read arrives, 8–16 KiB at a time, and each write is a hop from the loop thread to an io thread and back. At full speed most bytes reach the player in pieces already finished, in one write each. Paced, few pieces are in flight, so the head piece is most of the bytes, and nearly every read became a write.
+* **The fix**: once the player holds 10 s, a video's bytes go to it 256 KiB at a time, or at the piece's end, and a copy wakes the loop only when it reaches that much. Below 10 s, and after a seek, every read goes out at once, as before, so the start and a stall get the bytes at once. In the pace's local test the player's reads went from about 18 KiB a write to about 165 KiB, with every byte checked against the source.
+* **How it was checked**: 53 JVM tests pass. With the threshold out of reach, the pace's test fails on its write size (18,116 bytes a write).
+* **Next**: the third check's CPU runs again on this build (4K 杜比视界 ×2, the D-pad ×2, the trace).
