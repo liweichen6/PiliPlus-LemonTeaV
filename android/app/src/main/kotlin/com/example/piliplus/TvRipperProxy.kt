@@ -4,13 +4,11 @@ import android.util.Log
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.net.URL
 import java.security.SecureRandom
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -42,6 +40,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Connection
+import okhttp3.ConnectionPool
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
 
 /*
  * The thread ripper's range engine and loopback server, in Kotlin
@@ -57,6 +61,13 @@ import kotlinx.coroutines.withContext
  * Why Kotlin: on `<physical-tv>` the Dart proxy's HTTPS took about four
  * times the JVM's CPU per MB, on Flutter's own thread, and capped near
  * 20 Mbit/s (M18.2's B1).
+ *
+ * Where it differs from the Dart, after M18.5's device check on a route
+ * with a long round trip: HTTP through OkHttp with a pool of its own; a
+ * connection's pace measured from the head on, and pieces of four waits
+ * for a head at least; a track's queue refilled as any piece finishes, up
+ * to [AHEAD] bytes ahead; and a node not measured yet tried by one copy at
+ * a time.
  *
  * Threads: the engine's state lives on one thread, [TvRipperThreads.loop],
  * as the Dart's lived on its event loop, so the code between suspensions is
@@ -202,17 +213,24 @@ class TvRipperProxy(
         return copyBps > rate * 1.5 || rate < connectionBps * .6
     }
 
-    private fun measure(bytes: Long, elapsedMicros: Long) {
+    private fun measure(bytes: Long, elapsedMicros: Long, transferMicros: Long) {
         if (bytes < 48 * 1024 || elapsedMicros <= 0) return
         val ms = elapsedMicros / 1000.0
-        val bps = bytes * 1000 / ms
+        // A connection's pace over its transfer, from the head on. The wait
+        // for the head is a round trip, not the connection's pace; counted
+        // in, it shrank every piece to the floor on a long route (M18.5's
+        // device check). [headMs] keeps the wait.
+        val bps = bytes * 1_000_000.0 / max(1L, transferMicros)
         connectionBps = if (connectionBps == 0.0) bps else connectionBps * .7 + bps * .3
         pieceMs = if (pieceMs == 0.0) ms else pieceMs * .7 + ms * .3
     }
 
     private fun minChunk(length: Long, budget: Int, hosts: Int): Long {
         if (connectionBps == 0.0) return 64 * 1024L
-        val target = floor(connectionBps * .6 / (64 * 1024)).toLong() * 64 * 1024
+        // About 0.6 s of transfer, and four waits for a head at least, so the
+        // round trip before a piece costs a fifth of its time or less.
+        val seconds = max(.6, 4 * headMs / 1000)
+        val target = floor(connectionBps * seconds / (64 * 1024)).toLong() * 64 * 1024
         val spread = ceil(length.toDouble() / max(1, min(max(4, hosts), budget))).toLong()
         return max(64 * 1024L, min(1024 * 1024L, min(target, spread)))
     }
@@ -409,7 +427,7 @@ class TvRipperProxy(
             val offset = prefix?.length ?: 0
             blocking({ call.abort(CANCELLED) }) { readBody(call, dest, offset, count, receiving) }
             completed = true
-            measure(call.received, call.elapsedMicros())
+            measure(call.received, call.elapsedMicros(), (System.nanoTime() - call.headAt) / 1000)
             track.resolver.success(url, call.received, call.elapsedMicros())
             return Piece(dest, dest.size, total, url)
         } catch (error: CancellationException) {
@@ -471,25 +489,24 @@ class TvRipperProxy(
         }
     }
 
-    /** On an io thread: connects and reads the response head. */
+    /** On an io thread: connects, or takes an idle connection, and reads the response head. */
     private fun open(call: Call, url: TvRipperUrl, start: Long, end: Long): Pair<Int, String?> {
         try {
-            @Suppress("DEPRECATION")
-            val connection = URL(url.toString()).openConnection() as HttpURLConnection
-            connection.connectTimeout = 5_500
-            connection.readTimeout = 15_000
-            connection.useCaches = false
-            connection.setRequestProperty("Range", "bytes=$start-$end")
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            connection.setRequestProperty("User-Agent", userAgent)
-            connection.setRequestProperty("Referer", referer)
-            call.connection = connection
+            val request = okhttp3.Request.Builder()
+                .url(url.toString())
+                .header("Range", "bytes=$start-$end")
+                .header("Accept-Encoding", "identity")
+                .header("User-Agent", userAgent)
+                .header("Referer", referer)
+                .tag(Call::class.java, call)
+                .build()
+            val http = client.newCall(request)
+            call.http = http
             if (call.reason != 0) throw IOException("aborted")
-            connection.connect()
-            call.connectedAt = System.nanoTime()
-            val status = connection.responseCode
+            val response = http.execute()
+            call.response = response
             call.headAt = System.nanoTime()
-            return status to connection.getHeaderField("Content-Range")
+            return response.code to response.header("Content-Range")
         } catch (error: IOException) {
             throw call.failure(error)
         }
@@ -498,7 +515,7 @@ class TvRipperProxy(
     /** On an io thread: the body, straight into [dest] from [offset]. */
     private fun readBody(call: Call, dest: ByteArray, offset: Int, count: Int, receiving: Receiving?) {
         try {
-            val input = call.connection!!.inputStream
+            val input = call.response!!.body.byteStream()
             var position = 0
             while (position < count) {
                 val n = input.read(dest, offset + position, min(count - position, 64 * 1024))
@@ -517,8 +534,8 @@ class TvRipperProxy(
                 throw RipperError("Oversized CDN Range body")
             }
             // A body read to its end hands the connection back for reuse.
-            input.close()
             call.done = true
+            call.response?.close()
         } catch (error: RipperError) {
             throw error
         } catch (error: IOException) {
@@ -550,8 +567,14 @@ class TvRipperProxy(
         if (feed != null) receiving.forEach(feed::add)
         var failures = 0
         var refusals = 0
-        fun go(index: Int) {
+        // Copies trying a node not measured yet.
+        val trials = HashSet<Int>()
+        fun go(index: Int, trial: Boolean = false) {
             if (result.isCompleted || parent.cancelled || !launched.add(index)) return
+            if (trial) {
+                track.trying.add(urls[index])
+                trials.add(index)
+            }
             val job = Work()
             jobs.add(job)
             parent.children.add(job)
@@ -589,6 +612,8 @@ class TvRipperProxy(
                     }
                     if (index == 0 && urls.size > 1 && !metadata) go(1)
                     if (failures == urls.size) result.completeExceptionally(error)
+                } finally {
+                    if (index in trials) track.trying.remove(urls[index])
                 }
             }
         }
@@ -616,8 +641,16 @@ class TvRipperProxy(
                     scope.launch {
                         delay(delayMs.toLong())
                         while (!result.isCompleted && !parent.cancelled) {
-                            if (hedgeDue(receiving.first(), delayMs, track.resolver.speed(urls[i]))) {
-                                go(i)
+                            val node = urls[i]
+                            val copyBps = track.resolver.speed(node)
+                            // A node not measured yet is tried by one copy at
+                            // a time, which measures it for the rest; every
+                            // piece in flight trying it at once opened a burst
+                            // of connections, cancelled as their first copies
+                            // finished (M18.5's device check).
+                            val busy = copyBps == 0.0 && node in track.trying
+                            if (!busy && hedgeDue(receiving.first(), delayMs, copyBps)) {
+                                go(i, trial = copyBps == 0.0)
                                 break
                             }
                             delay(50)
@@ -812,7 +845,8 @@ class TvRipperProxy(
             }
             // A bounded window keeps a player's open-ended ranges from
             // buffering a whole film in memory: pieces are refilled as each
-            // is passed on, in file order, at the socket's pace. Larger
+            // finishes, up to [AHEAD] bytes past what the player has taken,
+            // and passed on in file order at the socket's pace. Larger
             // steady pieces amortize overseas latency; the first stays small.
             val headEnd = min(end, start + 64 * 1024 - 1)
             val head = if (probe != null && start == 0L && probe.size > headEnd) {
@@ -850,6 +884,8 @@ class TvRipperProxy(
             var size = 64 * 1024L
             var written = headEnd + 1
             val pieces = ArrayList<Pair<Feed, Deferred<Piece>>>()
+            var inFlight = 0
+            lateinit var fill: () -> Unit
             fun enqueue() {
                 if (cursor > end) return
                 if (batchIndex >= primaries.size) {
@@ -893,6 +929,7 @@ class TvRipperProxy(
                 val priority = if (index <= budget) 120 - min(30, index) else 55 - min(20, index % budget)
                 index++
                 val order = listOf(primary) + preferred.filter { it != primary }
+                inFlight++
                 val result = scope.async(start = CoroutineStart.UNDISPATCHED) {
                     try {
                         download(
@@ -908,13 +945,25 @@ class TvRipperProxy(
                         )
                     } finally {
                         feed.finish()
+                        inFlight--
+                        if (!job.cancelled) TvRipperThreads.post { fill() }
                     }
                 }
                 pieces.add(feed to result)
                 cursor = last + 1
             }
+            // Up to the budget in flight, whichever pieces finished: Dart's
+            // queue refilled only as its first piece was passed on, so one
+            // slow piece left the connections behind it idle (M18.5's device
+            // check). Finished pieces wait for it in memory.
+            fill = {
+                if (!job.cancelled) {
+                    budget = pieceBudget()
+                    while (inFlight < budget && cursor <= end && cursor - written < AHEAD) enqueue()
+                }
+            }
 
-            repeat(budget) { enqueue() }
+            fill()
             while (pieces.isNotEmpty()) {
                 val (feed, result) = pieces.first()
                 // Pass on the next piece's bytes as they arrive. Waiting for
@@ -942,8 +991,7 @@ class TvRipperProxy(
                     written = pieceEnd
                 }
                 job.check()
-                budget = pieceBudget()
-                while (pieces.size < budget && cursor <= end) enqueue()
+                fill()
             }
             job.race { client.close() }
         } catch (error: RangeException) {
@@ -1017,6 +1065,9 @@ class TvRipperProxy(
         var total: Long? = null
         var request: Work? = null
         var opened = false
+
+        // Nodes not measured yet that a copy is trying now.
+        val trying = HashSet<TvRipperUrl>()
     }
 
     private class Piece(val bytes: ByteArray, val size: Int, val total: Long, val url: TvRipperUrl)
@@ -1123,18 +1174,20 @@ class TvRipperProxy(
         @Volatile var received = 0L
         @Volatile var reason = 0
         @Volatile var done = false
-        @Volatile var connection: HttpURLConnection? = null
+        @Volatile var http: okhttp3.Call? = null
+        @Volatile var response: Response? = null
 
         fun elapsedMicros() = (System.nanoTime() - startedAt) / 1000
 
         fun abort(why: Int) {
             if (done) return
             if (reason == 0) reason = why
-            // Off the loop: a disconnect can wait on the connection's lock.
-            val connection = connection ?: return
+            // Off the loop: closing a socket can wait on its lock.
+            val http = http ?: return
             TvRipperThreads.io.execute {
                 try {
-                    connection.disconnect()
+                    http.cancel()
+                    response?.close()
                 } catch (_: RuntimeException) {
                 }
             }
@@ -1277,9 +1330,38 @@ class TvRipperProxy(
 
     companion object {
         private const val TAG = "TvRipper"
+
+        // The time a request got its connection, new or idle, for the
+        // watchdog's 15 s.
+        private val connected = object : EventListener() {
+            override fun connectionAcquired(call: okhttp3.Call, connection: Connection) {
+                call.request().tag(Call::class.java)?.connectedAt = System.nanoTime()
+            }
+        }
+
+        /**
+         * One client for every session, whose pool keeps each idle connection
+         * 30 s, as Dart's kept them 15 s. Android's HttpURLConnection keeps 5
+         * idle connections for the whole app, a limit set before the app
+         * starts, so on `<physical-tv>` most pieces paid a new TLS handshake
+         * (M18.5's device check). HTTP/1.1 only: the ripper's speed comes from
+         * many connections, which HTTP/2 would fold into one.
+         */
+        private val client: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .protocols(listOf(Protocol.HTTP_1_1))
+                .connectionPool(ConnectionPool(256, 30, TimeUnit.SECONDS))
+                .connectTimeout(5_500, TimeUnit.MILLISECONDS)
+                .readTimeout(15_000, TimeUnit.MILLISECONDS)
+                .eventListener(connected)
+                .build()
+        }
         private const val TIMEOUT = 1
         private const val DEADLINE = 2
         private const val CANCELLED = 3
+
+        // Bytes a track fetches past what its player has taken.
+        private const val AHEAD = 16L * 1024 * 1024
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         private val RANGE = Regex("""bytes=(\d*)-(\d*)""")
 
