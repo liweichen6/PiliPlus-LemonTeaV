@@ -1,5 +1,5 @@
 diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt b/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt
-index 9f5bd65..ad1940c 100644
+index ff4321f..d379dae 100644
 --- a/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt
 +++ b/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt
 @@ -76,6 +76,7 @@ class TvBridge private constructor(
@@ -12,10 +12,10 @@ index 9f5bd65..ad1940c 100644
                  val act = activity
 diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvNetBench.kt b/android/app/src/main/kotlin/com/example/piliplus/TvNetBench.kt
 new file mode 100644
-index 0000000..57a5503
+index 0000000..5c3b595
 --- /dev/null
 +++ b/android/app/src/main/kotlin/com/example/piliplus/TvNetBench.kt
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,169 @@
 +package com.example.piliplus
 +
 +import android.os.Debug
@@ -26,12 +26,14 @@ index 0000000..57a5503
 +import java.io.ByteArrayOutputStream
 +import java.net.HttpURLConnection
 +import java.net.URL
++import kotlinx.coroutines.runBlocking
++import java.util.concurrent.ConcurrentHashMap
 +import java.util.concurrent.atomic.AtomicInteger
 +import java.util.concurrent.atomic.AtomicLong
 +
 +/**
 + * TEMPORARY, never committed into the app: M18.2's download benchmark (B1),
-+ * the JVM's half. Applied with tool/tv_m18/bench.patch; driven by
++ * the JVM's half; M18.5 adds the Kotlin ripper's session (`kproxy`). Applied with tool/tv_m18/bench.patch; driven by
 + * lib/tv/tv_net_bench.dart. Each call runs on its own threads and answers on
 + * the main thread with the bytes, the failures and its threads' CPU time.
 + */
@@ -42,6 +44,11 @@ index 0000000..57a5503
 +        when (call.method) {
 +            "m18NetBench" -> Thread({ reply(result, fetch(call)) }, "m18bench-run").start()
 +            "m18NetBenchRead" -> Thread({ reply(result, read(call)) }, "m18bench-run").start()
++            "m18RipperOpen" -> Thread({ ripperOpen(call, result) }, "m18bench-run").start()
++            "m18RipperClose" -> {
++                call.argument<String>("url")?.let(proxies::remove)?.close()
++                result.success(null)
++            }
 +            else -> return false
 +        }
 +        return true
@@ -49,6 +56,35 @@ index 0000000..57a5503
 +
 +    private fun reply(result: MethodChannel.Result, value: Map<String, Any>) {
 +        main.post { result.success(value) }
++    }
++
++    private val proxies = ConcurrentHashMap<String, TvRipperProxy>()
++
++    /**
++     * A Kotlin ripper session (M18.5) at a fixed concurrency on exactly these
++     * hosts, as the Dart `proxy` mode's registerCandidates; answers its
++     * loopback address.
++     */
++    private fun ripperOpen(call: MethodCall, result: MethodChannel.Result) {
++        var proxy: TvRipperProxy? = null
++        try {
++            val urls = call.argument<List<String>>("urls")!!.mapNotNull(TvRipperUrl::parse)
++            val session = TvRipperProxy(
++                concurrency = call.argument<Int>("connections")!!,
++                overseas = false,
++                userAgent = call.argument<String>("userAgent")!!,
++            )
++            proxy = session
++            val url = runBlocking {
++                session.start()
++                session.registerCandidates(urls)
++            }
++            proxies[url] = session
++            main.post { result.success(url) }
++        } catch (e: Exception) {
++            proxy?.close()
++            main.post { result.error("m18bench", e.toString(), null) }
++        }
 +    }
 +
 +    /** Pieces in order on `connections` threads, piece i on urls[i % size]. */
@@ -150,44 +186,49 @@ index 0000000..57a5503
 +    }
 +}
 diff --git a/lib/plugin/pl_player/controller.dart b/lib/plugin/pl_player/controller.dart
-index f6c5407..5d15fa3 100644
+index 6ccab18..737041d 100644
 --- a/lib/plugin/pl_player/controller.dart
 +++ b/lib/plugin/pl_player/controller.dart
-@@ -33,6 +33,7 @@ import 'package:PiliPlus/services/thread_ripper/auto_concurrency.dart';
- import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
+@@ -32,6 +32,7 @@ import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
+ import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
  import 'package:PiliPlus/services/service_locator.dart';
  import 'package:PiliPlus/tv/tv_exo_player.dart';
 +import 'package:PiliPlus/tv/tv_net_bench.dart';
  import 'package:PiliPlus/tv/tv_exo_choice.dart';
  import 'package:PiliPlus/utils/accounts.dart';
  import 'package:PiliPlus/utils/android/android_helper.dart';
-@@ -969,6 +970,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
-         dataSource is NetworkSource &&
-         dataSource.videoCandidates?.isNotEmpty == true &&
-         Pref.threadRipperEnabled) {
+@@ -955,6 +956,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
+     };
+ 
+     final network = dataSource is NetworkSource ? dataSource : null;
++    if (!isLive &&
++        Pref.threadRipperEnabled &&
++        network?.videoCandidates?.isNotEmpty == true) {
 +      await TvNetBench.runOnce(
-+        dataSource.videoCandidates!,
++        network!.videoCandidates!,
 +        userAgent: BrowserUa.pc,
 +      );
-       final proxy = RipperRangeProxy(
-         concurrency: Pref.threadRipperConcurrency,
-         overseas: Pref.threadRipperOverseas,
++    }
+     final tracks = await _ripper.open(
+       enabled: !isLive && Pref.threadRipperEnabled,
+       video: dataSource.videoSource,
 diff --git a/lib/tv/tv_net_bench.dart b/lib/tv/tv_net_bench.dart
 new file mode 100644
-index 0000000..ac6ccf6
+index 0000000..9b1520d
 --- /dev/null
 +++ b/lib/tv/tv_net_bench.dart
-@@ -0,0 +1,310 @@
+@@ -0,0 +1,341 @@
 +// TEMPORARY, never committed into the app: M18.2's download benchmark (B1).
 +// Applied with tool/tv_m18/bench.patch and built with
 +// --dart-define=M18_BENCH=true; read by tool/tv_m18/bench.py.
 +//
 +// On the first video opened through the thread ripper, before the player
-+// opens, it fetches the same stream's byte ranges three ways and logs the
++// opens, it fetches the same stream's byte ranges four ways and logs the
 +// process's CPU for each:
-+//   dart   Dart's HttpClient on this (the main) isolate, as the ripper fetches
-+//   jvm    the JVM's HttpURLConnection on its own threads (Media3's client)
-+//   proxy  the ripper itself, with a JVM reader on loopback, as Media3 reads it
++//   dart    Dart's HttpClient on this (the main) isolate, as the ripper fetches
++//   jvm     the JVM's HttpURLConnection on its own threads (Media3's client)
++//   proxy   the Dart ripper, with a JVM reader on loopback, as Media3 reads it
++//   kproxy  the Kotlin ripper (TvRipperProxy, M18.5), read the same way
 +// ignore_for_file: avoid_print
 +import 'dart:async';
 +import 'dart:io';
@@ -201,8 +242,9 @@ index 0000000..ac6ccf6
 +  static const bool enabled = bool.fromEnvironment('M18_BENCH');
 +  static const String _plan = String.fromEnvironment(
 +    'M18_BENCH_PLAN',
-+    defaultValue: 'dart:16,jvm:16,dart:64,jvm:64,proxy:16,proxy:64,'
-+        'dart:16,jvm:16,dart:64,jvm:64,proxy:16,proxy:64',
++    defaultValue:
++        'dart:16,jvm:16,proxy:16,kproxy:16,dart:64,jvm:64,proxy:64,kproxy:64,'
++        'dart:16,jvm:16,proxy:16,kproxy:16,dart:64,jvm:64,proxy:64,kproxy:64',
 +  );
 +  static const int _spanMb = int.fromEnvironment(
 +    'M18_BENCH_MB',
@@ -319,6 +361,10 @@ index 0000000..ac6ccf6
 +            (bytes, failures, jvmCpu) = await _proxy(
 +              hosts, start, span, connections, userAgent,
 +            );
++          case 'kproxy':
++            (bytes, failures, jvmCpu) = await _kproxy(
++              hosts, start, span, connections, userAgent,
++            );
 +        }
 +      });
 +      final mb = bytes / (1024 * 1024);
@@ -407,24 +453,49 @@ index 0000000..ac6ccf6
 +    );
 +    try {
 +      await proxy.start();
-+      final url = proxy.registerCandidates(hosts);
-+      final reply = await _channel.invokeMethod<Map<Object?, Object?>>(
-+        'm18NetBenchRead',
-+        {
-+          'url': url,
-+          'start': start,
-+          'length': span,
-+          'timeoutMs': _runCap.inMilliseconds,
-+        },
-+      );
-+      return (
-+        (reply?['bytes'] as num?)?.toInt() ?? 0,
-+        (reply?['failures'] as num?)?.toInt() ?? 0,
-+        ((reply?['cpuNs'] as num?) ?? 0) / 1e9,
-+      );
++      return await _read(proxy.registerCandidates(hosts), start, span);
 +    } finally {
 +      proxy.close();
 +    }
++  }
++
++  /// The Kotlin ripper (`TvRipperProxy.kt`) on the same hosts at a fixed
++  /// concurrency, without its resolver, read the same way.
++  static Future<(int, int, double)> _kproxy(
++    List<Uri> hosts,
++    int start,
++    int span,
++    int connections,
++    String userAgent,
++  ) async {
++    final url = await _channel.invokeMethod<String>('m18RipperOpen', {
++      'urls': [for (final h in hosts) h.toString()],
++      'connections': connections,
++      'userAgent': userAgent,
++    });
++    try {
++      return await _read(url!, start, span);
++    } finally {
++      await _channel.invokeMethod<void>('m18RipperClose', {'url': url});
++    }
++  }
++
++  /// One JVM connection reads [start, start + span) from a loopback [url].
++  static Future<(int, int, double)> _read(String url, int start, int span) async {
++    final reply = await _channel.invokeMethod<Map<Object?, Object?>>(
++      'm18NetBenchRead',
++      {
++        'url': url,
++        'start': start,
++        'length': span,
++        'timeoutMs': _runCap.inMilliseconds,
++      },
++    );
++    return (
++      (reply?['bytes'] as num?)?.toInt() ?? 0,
++      (reply?['failures'] as num?)?.toInt() ?? 0,
++      ((reply?['cpuNs'] as num?) ?? 0) / 1e9,
++    );
 +  }
 +
 +  static Future<_Sample> _measure(Future<void> Function() body) async {
