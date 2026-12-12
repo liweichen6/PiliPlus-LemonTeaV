@@ -1,0 +1,490 @@
+diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt b/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt
+index 9f5bd65..ad1940c 100644
+--- a/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt
++++ b/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt
+@@ -76,6 +76,7 @@ class TvBridge private constructor(
+     }
+ 
+     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
++        if (TvNetBench.handle(call, result)) return
+         when (call.method) {
+             "getTvEnvironment" -> {
+                 val act = activity
+diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvNetBench.kt b/android/app/src/main/kotlin/com/example/piliplus/TvNetBench.kt
+new file mode 100644
+index 0000000..57a5503
+--- /dev/null
++++ b/android/app/src/main/kotlin/com/example/piliplus/TvNetBench.kt
+@@ -0,0 +1,133 @@
++package com.example.piliplus
++
++import android.os.Debug
++import android.os.Handler
++import android.os.Looper
++import io.flutter.plugin.common.MethodCall
++import io.flutter.plugin.common.MethodChannel
++import java.io.ByteArrayOutputStream
++import java.net.HttpURLConnection
++import java.net.URL
++import java.util.concurrent.atomic.AtomicInteger
++import java.util.concurrent.atomic.AtomicLong
++
++/**
++ * TEMPORARY, never committed into the app: M18.2's download benchmark (B1),
++ * the JVM's half. Applied with tool/tv_m18/bench.patch; driven by
++ * lib/tv/tv_net_bench.dart. Each call runs on its own threads and answers on
++ * the main thread with the bytes, the failures and its threads' CPU time.
++ */
++object TvNetBench {
++    private val main = Handler(Looper.getMainLooper())
++
++    fun handle(call: MethodCall, result: MethodChannel.Result): Boolean {
++        when (call.method) {
++            "m18NetBench" -> Thread({ reply(result, fetch(call)) }, "m18bench-run").start()
++            "m18NetBenchRead" -> Thread({ reply(result, read(call)) }, "m18bench-run").start()
++            else -> return false
++        }
++        return true
++    }
++
++    private fun reply(result: MethodChannel.Result, value: Map<String, Any>) {
++        main.post { result.success(value) }
++    }
++
++    /** Pieces in order on `connections` threads, piece i on urls[i % size]. */
++    private fun fetch(call: MethodCall): Map<String, Any> {
++        val urls = call.argument<List<String>>("urls")!!
++        val start = (call.argument<Number>("start")!!).toLong()
++        val pieceSize = call.argument<Int>("pieceSize")!!
++        val pieces = call.argument<Int>("pieces")!!
++        val connections = call.argument<Int>("connections")!!
++        val headers = mapOf(
++            "User-Agent" to call.argument<String>("userAgent")!!,
++            "Referer" to call.argument<String>("referer")!!,
++            "Accept-Encoding" to "identity",
++        )
++        val deadline = System.nanoTime() + call.argument<Int>("timeoutMs")!! * 1_000_000L
++        val next = AtomicInteger(0)
++        val bytes = AtomicLong(0)
++        val failures = AtomicInteger(0)
++        val cpuNs = AtomicLong(0)
++        val threads = (0 until connections).map {
++            Thread({
++                val buffer = ByteArray(64 * 1024)
++                while (System.nanoTime() < deadline) {
++                    val i = next.getAndIncrement()
++                    if (i >= pieces) break
++                    val from = start + i.toLong() * pieceSize
++                    var opened: HttpURLConnection? = null
++                    try {
++                        val connection = URL(urls[i % urls.size]).openConnection() as HttpURLConnection
++                        opened = connection
++                        connection.connectTimeout = 5500
++                        connection.readTimeout = 4000
++                        headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
++                        connection.setRequestProperty("Range", "bytes=$from-${from + pieceSize - 1}")
++                        if (connection.responseCode != 206) {
++                            failures.incrementAndGet()
++                            connection.disconnect()
++                            continue
++                        }
++                        // Kept whole, as the ripper keeps a piece.
++                        val piece = ByteArrayOutputStream(pieceSize)
++                        connection.inputStream.use { input ->
++                            while (true) {
++                                val n = input.read(buffer)
++                                if (n < 0) break
++                                piece.write(buffer, 0, n)
++                                bytes.addAndGet(n.toLong())
++                            }
++                        }
++                        // Not disconnected: the connection goes back to the
++                        // pool for the next piece, as Dart's client keeps it.
++                    } catch (e: Exception) {
++                        failures.incrementAndGet()
++                        opened?.disconnect()
++                    }
++                }
++                cpuNs.addAndGet(Debug.threadCpuTimeNanos())
++            }, "m18bench-jvm").also { it.start() }
++        }
++        threads.forEach { it.join() }
++        return mapOf("bytes" to bytes.get(), "failures" to failures.get(), "cpuNs" to cpuNs.get())
++    }
++
++    /** One sequential read of [start, start + length) from the loopback proxy. */
++    private fun read(call: MethodCall): Map<String, Any> {
++        val url = call.argument<String>("url")!!
++        val start = (call.argument<Number>("start")!!).toLong()
++        val length = (call.argument<Number>("length")!!).toLong()
++        val deadline = System.nanoTime() + call.argument<Int>("timeoutMs")!! * 1_000_000L
++        var bytes = 0L
++        var failures = 0
++        val cpu0 = Debug.threadCpuTimeNanos()
++        var opened: HttpURLConnection? = null
++        try {
++            val connection = URL(url).openConnection() as HttpURLConnection
++            opened = connection
++            connection.connectTimeout = 5500
++            connection.readTimeout = 8000
++            connection.setRequestProperty("Range", "bytes=$start-${start + length - 1}")
++            connection.setRequestProperty("Accept-Encoding", "identity")
++            if (connection.responseCode != 206) {
++                failures++
++            } else {
++                val buffer = ByteArray(64 * 1024)
++                connection.inputStream.use { input ->
++                    while (System.nanoTime() < deadline) {
++                        val n = input.read(buffer)
++                        if (n < 0) break
++                        bytes += n
++                    }
++                }
++            }
++        } catch (e: Exception) {
++            failures++
++        } finally {
++            opened?.disconnect()
++        }
++        return mapOf("bytes" to bytes, "failures" to failures, "cpuNs" to Debug.threadCpuTimeNanos() - cpu0)
++    }
++}
+diff --git a/lib/plugin/pl_player/controller.dart b/lib/plugin/pl_player/controller.dart
+index f6c5407..5d15fa3 100644
+--- a/lib/plugin/pl_player/controller.dart
++++ b/lib/plugin/pl_player/controller.dart
+@@ -33,6 +33,7 @@ import 'package:PiliPlus/services/thread_ripper/auto_concurrency.dart';
+ import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
+ import 'package:PiliPlus/services/service_locator.dart';
+ import 'package:PiliPlus/tv/tv_exo_player.dart';
++import 'package:PiliPlus/tv/tv_net_bench.dart';
+ import 'package:PiliPlus/tv/tv_exo_choice.dart';
+ import 'package:PiliPlus/utils/accounts.dart';
+ import 'package:PiliPlus/utils/android/android_helper.dart';
+@@ -969,6 +970,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
+         dataSource is NetworkSource &&
+         dataSource.videoCandidates?.isNotEmpty == true &&
+         Pref.threadRipperEnabled) {
++      await TvNetBench.runOnce(
++        dataSource.videoCandidates!,
++        userAgent: BrowserUa.pc,
++      );
+       final proxy = RipperRangeProxy(
+         concurrency: Pref.threadRipperConcurrency,
+         overseas: Pref.threadRipperOverseas,
+diff --git a/lib/tv/tv_net_bench.dart b/lib/tv/tv_net_bench.dart
+new file mode 100644
+index 0000000..ac6ccf6
+--- /dev/null
++++ b/lib/tv/tv_net_bench.dart
+@@ -0,0 +1,310 @@
++// TEMPORARY, never committed into the app: M18.2's download benchmark (B1).
++// Applied with tool/tv_m18/bench.patch and built with
++// --dart-define=M18_BENCH=true; read by tool/tv_m18/bench.py.
++//
++// On the first video opened through the thread ripper, before the player
++// opens, it fetches the same stream's byte ranges three ways and logs the
++// process's CPU for each:
++//   dart   Dart's HttpClient on this (the main) isolate, as the ripper fetches
++//   jvm    the JVM's HttpURLConnection on its own threads (Media3's client)
++//   proxy  the ripper itself, with a JVM reader on loopback, as Media3 reads it
++// ignore_for_file: avoid_print
++import 'dart:async';
++import 'dart:io';
++import 'dart:typed_data';
++
++import 'package:PiliPlus/services/thread_ripper/cdn_resolver.dart';
++import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
++import 'package:flutter/services.dart';
++
++abstract final class TvNetBench {
++  static const bool enabled = bool.fromEnvironment('M18_BENCH');
++  static const String _plan = String.fromEnvironment(
++    'M18_BENCH_PLAN',
++    defaultValue: 'dart:16,jvm:16,dart:64,jvm:64,proxy:16,proxy:64,'
++        'dart:16,jvm:16,dart:64,jvm:64,proxy:16,proxy:64',
++  );
++  static const int _spanMb = int.fromEnvironment(
++    'M18_BENCH_MB',
++    defaultValue: 48,
++  );
++  static const int _pieceSize = 1024 * 1024;
++  static const Duration _runCap = Duration(seconds: 45);
++  static const String _referer = 'https://www.bilibili.com/';
++  static const MethodChannel _channel = MethodChannel(
++    'com.example.piliplus/tv',
++  );
++
++  static bool _ran = false;
++
++  /// Runs the benchmark once per process, on [videoUrls] (the stream the
++  /// player was about to open), then returns so the video plays as usual.
++  static Future<void> runOnce(
++    List<String> videoUrls, {
++    required String userAgent,
++  }) async {
++    if (!enabled || _ran) return;
++    _ran = true;
++    try {
++      await _run(videoUrls, userAgent);
++    } catch (error, stack) {
++      print('[m18bench] error $error\n$stack');
++    }
++  }
++
++  static Future<void> _run(List<String> videoUrls, String userAgent) async {
++    final hosts = <Uri>[];
++    int? total;
++    final probe = HttpClient()..autoUncompress = false;
++    for (final uri in RipperCdnResolver.candidates(
++      videoUrls,
++      overseas: false,
++    ).take(10)) {
++      try {
++        final request = await probe
++            .getUrl(uri)
++            .timeout(const Duration(seconds: 6));
++        request.headers
++          ..set(HttpHeaders.userAgentHeader, userAgent)
++          ..set(HttpHeaders.refererHeader, _referer)
++          ..set(HttpHeaders.rangeHeader, 'bytes=0-0');
++        final response = await request.close().timeout(
++          const Duration(seconds: 6),
++        );
++        await response.drain<void>();
++        final range = response.headers.value(HttpHeaders.contentRangeHeader);
++        if (response.statusCode == 206 && range != null) {
++          total ??= int.tryParse(range.split('/').last);
++          hosts.add(uri);
++          print('[m18bench] host ok ${uri.host}');
++        } else {
++          print('[m18bench] host refused ${uri.host} ${response.statusCode}');
++        }
++      } catch (error) {
++        print('[m18bench] host failed ${uri.host} $error');
++      }
++      if (hosts.length == 4) break;
++    }
++    probe.close(force: true);
++    if (hosts.isEmpty || total == null) {
++      print('[m18bench] no host answered, nothing measured');
++      return;
++    }
++    const span = _spanMb * _pieceSize;
++    const pieces = _spanMb;
++    print(
++      '[m18bench] start hosts=${hosts.length} total=$total span=$span '
++      'plan=$_plan',
++    );
++
++    final idle = await _measure(() => Future.delayed(const Duration(seconds: 10)));
++    print('[m18bench] idle secs=${idle.secs.toStringAsFixed(1)} '
++        'cpu=${idle.cpu.toStringAsFixed(2)} main=${idle.main.toStringAsFixed(2)}');
++
++    var k = 0;
++    for (final step in _plan.split(',')) {
++      final [mode, conns] = step.split(':');
++      final connections = int.parse(conns);
++      // A fresh region each run, so a CDN's cache warmed by one run doesn't
++      // favour the next.
++      final room = total - span;
++      final start = room <= 0 ? 0 : (k++ * span) % room ~/ _pieceSize * _pieceSize;
++      int bytes = 0;
++      int failures = 0;
++      double jvmCpu = 0;
++      final sample = await _measure(() async {
++        switch (mode) {
++          case 'dart':
++            (bytes, failures) = await _dart(
++              hosts, start, pieces, connections, userAgent,
++            );
++          case 'jvm':
++            final reply = await _channel.invokeMethod<Map<Object?, Object?>>(
++              'm18NetBench',
++              {
++                'urls': [for (final h in hosts) h.toString()],
++                'start': start,
++                'pieceSize': _pieceSize,
++                'pieces': pieces,
++                'connections': connections,
++                'userAgent': userAgent,
++                'referer': _referer,
++                'timeoutMs': _runCap.inMilliseconds,
++              },
++            );
++            bytes = (reply?['bytes'] as num?)?.toInt() ?? 0;
++            failures = (reply?['failures'] as num?)?.toInt() ?? 0;
++            jvmCpu = ((reply?['cpuNs'] as num?) ?? 0) / 1e9;
++          case 'proxy':
++            (bytes, failures, jvmCpu) = await _proxy(
++              hosts, start, span, connections, userAgent,
++            );
++        }
++      });
++      final mb = bytes / (1024 * 1024);
++      final cpu = sample.cpu - idle.cpu / idle.secs * sample.secs;
++      print(
++        '[m18bench] run mode=$mode conns=$connections bytes=$bytes '
++        'failures=$failures secs=${sample.secs.toStringAsFixed(1)} '
++        'mbps=${(bytes * 8 / 1e6 / sample.secs).toStringAsFixed(1)} '
++        'cpu=${sample.cpu.toStringAsFixed(2)} '
++        'cpuNet=${cpu.toStringAsFixed(2)} '
++        'main=${sample.main.toStringAsFixed(2)} '
++        'jvm=${jvmCpu.toStringAsFixed(2)} '
++        'cpuPerMB=${mb > 0 ? (cpu / mb).toStringAsFixed(3) : '-'} '
++        'top=${sample.top}',
++      );
++    }
++    print('[m18bench] done');
++  }
++
++  /// The ripper's own fetch loop, without its hedging: pieces in order, piece
++  /// i on host i % hosts, read chunk by chunk into a BytesBuilder.
++  static Future<(int, int)> _dart(
++    List<Uri> hosts,
++    int start,
++    int pieces,
++    int connections,
++    String userAgent,
++  ) async {
++    final client = HttpClient()
++      ..autoUncompress = false
++      ..connectionTimeout = const Duration(milliseconds: 5500);
++    final deadline = DateTime.now().add(_runCap);
++    var next = 0;
++    var bytes = 0;
++    var failures = 0;
++    Future<void> worker() async {
++      while (DateTime.now().isBefore(deadline)) {
++        final i = next++;
++        if (i >= pieces) return;
++        final from = start + i * _pieceSize;
++        try {
++          final request = await client.getUrl(hosts[i % hosts.length]);
++          request.headers
++            ..set(HttpHeaders.userAgentHeader, userAgent)
++            ..set(HttpHeaders.refererHeader, _referer)
++            ..set(HttpHeaders.rangeHeader,
++                'bytes=$from-${from + _pieceSize - 1}');
++          final response = await request.close();
++          if (response.statusCode != 206) {
++            failures++;
++            await response.drain<void>();
++            continue;
++          }
++          final piece = BytesBuilder(copy: false);
++          await for (final chunk in response.timeout(
++            const Duration(seconds: 4),
++          )) {
++            piece.add(chunk);
++            bytes += chunk.length;
++          }
++          piece.takeBytes();
++        } catch (_) {
++          failures++;
++        }
++      }
++    }
++
++    await Future.wait([for (var c = 0; c < connections; c++) worker()]);
++    client.close(force: true);
++    return (bytes, failures);
++  }
++
++  /// The ripper itself at a fixed concurrency, read over loopback by one JVM
++  /// connection, as Media3 reads it.
++  static Future<(int, int, double)> _proxy(
++    List<Uri> hosts,
++    int start,
++    int span,
++    int connections,
++    String userAgent,
++  ) async {
++    final proxy = RipperRangeProxy(
++      concurrency: connections,
++      overseas: false,
++      userAgent: userAgent,
++    );
++    try {
++      await proxy.start();
++      final url = proxy.registerCandidates(hosts);
++      final reply = await _channel.invokeMethod<Map<Object?, Object?>>(
++        'm18NetBenchRead',
++        {
++          'url': url,
++          'start': start,
++          'length': span,
++          'timeoutMs': _runCap.inMilliseconds,
++        },
++      );
++      return (
++        (reply?['bytes'] as num?)?.toInt() ?? 0,
++        (reply?['failures'] as num?)?.toInt() ?? 0,
++        ((reply?['cpuNs'] as num?) ?? 0) / 1e9,
++      );
++    } finally {
++      proxy.close();
++    }
++  }
++
++  static Future<_Sample> _measure(Future<void> Function() body) async {
++    final before = _threads();
++    final total0 = _process();
++    final clock = Stopwatch()..start();
++    await body();
++    clock.stop();
++    final total1 = _process();
++    final after = _threads();
++    final deltas = <String, double>{};
++    after.forEach((tid, entry) {
++      final was = before[tid]?.$2 ?? 0;
++      final d = (entry.$2 - was) / 100;
++      if (d > 0) deltas.update(entry.$1, (v) => v + d, ifAbsent: () => d);
++    });
++    final top = (deltas.entries.toList()
++          ..sort((a, b) => b.value.compareTo(a.value)))
++        .take(6)
++        .map((e) => '${e.key.replaceAll(' ', '_')}:${e.value.toStringAsFixed(2)}')
++        .join(',');
++    final main = ((after[pid]?.$2 ?? 0) - (before[pid]?.$2 ?? 0)) / 100;
++    return _Sample(
++      clock.elapsedMicroseconds / 1e6,
++      (total1 - total0) / 100,
++      main,
++      top,
++    );
++  }
++
++  /// utime + stime of the whole process, exited threads included, in ticks.
++  static int _process() => _ticks(File('/proc/self/stat').readAsStringSync());
++
++  /// Each live thread's name and utime + stime, in ticks.
++  static Map<int, (String, int)> _threads() {
++    final out = <int, (String, int)>{};
++    for (final dir in Directory('/proc/self/task').listSync()) {
++      final tid = int.tryParse(dir.uri.pathSegments.where((s) => s.isNotEmpty).last);
++      if (tid == null) continue;
++      try {
++        final stat = File('${dir.path}/stat').readAsStringSync();
++        final name = stat.substring(stat.indexOf('(') + 1, stat.lastIndexOf(')'));
++        out[tid] = (name, _ticks(stat));
++      } catch (_) {}
++    }
++    return out;
++  }
++
++  static int _ticks(String stat) {
++    final fields = stat.substring(stat.lastIndexOf(')') + 2).split(' ');
++    // After the name: state is field 3, so utime (14) and stime (15) are
++    // at 11 and 12 here.
++    return int.parse(fields[11]) + int.parse(fields[12]);
++  }
++}
++
++class _Sample {
++  _Sample(this.secs, this.cpu, this.main, this.top);
++  final double secs;
++  final double cpu;
++  final double main;
++  final String top;
++}
