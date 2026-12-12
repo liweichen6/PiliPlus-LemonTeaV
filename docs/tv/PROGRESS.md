@@ -168,7 +168,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.14` | Quality Checks and Labels | ✅ Done 2026-12-04 (from the 2026-11-23 review; `R39`; in code with tests, with the AAC fallback the user chose for `V10`; `V20` checked on `<physical-tv>` 2026-11-30; `V16` and `V22` checked on `<physical-tv>` 2026-12-04, above 1080p with the user's go-ahead; a stale decoder name after a player's release found and fixed) | `lib/tv/tv_exo_qualities.dart`, `tv_exo_player.dart`, `tv_exo_support.dart`, `TvExoPlayer.kt` |
 | **M19: After M17: Fixes Before M18** | — | `M19.15` | CI and Tooling | ✅ Done 2026-11-29 (from the 2026-11-23 review; `R34` partly resolved; CI compiles the app's Kotlin and runs its tests, green on its first run) | `.github/workflows/tv-checks.yml`, `tv-release.yml`, `tv-sync-build.yml`, `tool/tv_patch.sh`, `docs/tv/REVIEW.md`, `CLAUDE.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.16` | Smaller Cleanups and the Review's Leads | ✅ Done 2026-11-30 (from the 2026-11-23 review; each cleanup and lead done, dropped with its reason or moved; `N27` by the user's decision; the FLAC fix and the tail seek checked on `<physical-tv>`) | `lib/tv/*`, `TvBridge.kt`, `TvExoPlayer.kt`, `TvExoAudio.kt`, `lib/utils/connectivity_utils.dart` (one hook) |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | 🔬 Measured (retargeted to `main` 2026-11-15; after M17 lands and M19, and after M20, the user's order; next since 2026-12-10, when the user moved M21 after M22; started 2026-12-10, the session's runs in the plan; measured on `<physical-tv>` 2026-12-11; the user's list and the `<phone>` run to come) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | ✅ Done 2026-12-11 (retargeted to `main` 2026-11-15; after M17 lands and M19, and after M20, the user's order; next since 2026-12-10, when the user moved M21 after M22; started 2026-12-10, the session's runs in the plan; measured on `<physical-tv>` 2026-12-11; the user's concern, the TV's CPU, answered from the runs; the `<phone>` run moved to `M18.2`'s session) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ⏳ Planned | `<physical-tv>`, `docs/tv/PLAN.md` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Planned (only if `M18.2` says go) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⏳ Planned (only what `M18.1` found) | `lib/tv/*` |
@@ -4663,3 +4663,22 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **The decision**: 线程撕裂者 stays on. The user: "Ripper has to be on, it's the only possible method to prevent vids from buffering every second." The direct runs of 2026-12-11 (14:55–17:12 local time) didn't rebuffer, so the network the user meets varies by time of day, and the afternoon's numbers don't speak for the evenings.
 * **What it changes for M18**: the ripper's cost is fixed in the ripper, not by turning it off. `M18.5`'s isolate takes its work off the main thread, and `M18.3` looks at its slow starts (7.9 s at a resume position, 6.2 s before 4K plays). Turning it off by default, or for some streams, isn't a candidate for `M18.2`. Direct's runs stay in `M18.1`'s table as the measure of what the ripper costs.
 * **Next**: as before: the user's list, the `<phone>` run, then `M18.2`.
+
+### [2026-12-11] Task `M18.1`: The User's Concern, the TV's CPU — Done
+
+* **Status**: ✅ Done, on 2026-12-11. Markdown only. No device was used beyond the session above.
+* **Files Changed**: `docs/tv/PLAN.md` (M18's row and status, `M18.1`'s marker, the user's list, the `<phone>` run, a note on the Kotlin ripper), `docs/tv/PROGRESS.md` (the row and this entry).
+* **The user's list**: one concern, the TV's CPU. "My main concern is on the TV, since the CPU is relatively weak. Both the ripper, the heavy danmaku, and the decode, all compete for the CPU resource and making everything essentially slow." Phones and tablets with weaker CPUs can see the same, usually less.
+* **What the session says about it** (`<physical-tv>`: 4 × Cortex-A73, 32-bit; CPU as % of one core, from the runs above):
+
+  | Share | How it's read | At 4K 杜比视界, heavy danmaku |
+  | :--- | :--- | :--- |
+  | The app in all | F6 | 127–134 %, about 1.3 of 4 cores |
+  | The ripper | the main thread and Dart's workers, ripper on (F5, F6) against off (F7) | about 60–80 %: the main thread 51–56 % against 16 %, and Dart's workers 28–34 % against 0 % |
+  | Danmaku | raster with danmaku off (F5, 0.9 %) and heavy (F6, 10–12 %; F7 at 59 fps, 19 %), and the UI's share of the main thread | about 10 % at the 29–34 fps it gets with the ripper on; 20–30 % at full frame rate |
+  | The player | ExoPlayer's threads and the codec, binder and audio threads (the decoder itself is hardware) | 27–29 %; 50–53 % for HDR 真彩 and 4K60 AVC (F9, F10) |
+
+  * Where they collide is one thread: the ripper's proxy and danmaku's frame building both run on Flutter's UI thread, which is Android's main thread on this build. So the frame rate falls to 23–44 fps while the app is far from using all four cores.
+  * `M18.5`'s spike moved the ripper off that thread and gave back the frames, but didn't lower the app's total. So for the CPU itself, `M18.2` adds two questions: where the ripper's cycles go (the trace), and whether the ripper in Kotlin would cost less on this TV. The second waits for `M18.6`'s benchmark of Dart's HTTP against the JVM's, and is the user's call; the plan had set it aside.
+* **The `<phone>` run** (S15) moves to `M18.2`'s session: `<phone>` wasn't plugged in on 2026-12-11, and the user's concern is the TV.
+* **Next**: `M18.2`, the traces and the bar, with the user. It needs a session on `<physical-tv>` when the TV is free.
