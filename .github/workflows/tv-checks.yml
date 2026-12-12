@@ -92,6 +92,7 @@ jobs:
             lib/utils/update.dart \
             test/thread_ripper_test.dart \
             test/thread_ripper_auto_test.dart \
+            test/thread_ripper_player_test.dart \
             test/video_utils_test.dart \
             test/tv_navigation_test.dart \
             test/tv_player_hud_test.dart \
@@ -126,6 +127,7 @@ jobs:
             test/tv_exo_player_test.dart \
             test/thread_ripper_test.dart \
             test/thread_ripper_auto_test.dart \
+            test/thread_ripper_player_test.dart \
             test/video_utils_test.dart
 
       # The bridge's JVM tests (TvExoRulesTest, TvExoAudioTest; M17.11). The

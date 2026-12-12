@@ -34,7 +34,7 @@ import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/data.dart';
-import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
+import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -90,7 +90,8 @@ class _TvExoTestPageState extends State<TvExoTestPage>
   final FocusNode _focus = FocusNode();
   final ValueNotifier<String> _status = ValueNotifier<String>('准备中');
   final Map<String, Object?> _facts = <String, Object?>{};
-  RipperRangeProxy? _ripper;
+  // Fixed at 线程撕裂者：并发数, as before M18.5.
+  final RipperPlayer _ripper = RipperPlayer(auto: false);
   int _gen = 0;
   bool _live = false;
   bool _seekDone = false;
@@ -125,7 +126,7 @@ class _TvExoTestPageState extends State<TvExoTestPage>
       ..invokeMethod<void>('dispose')
       ..invokeMethod<void>('layerRect')
       ..invokeMethod<bool>('setTransparent', false);
-    _ripper?.close();
+    _ripper.close();
     _focus.dispose();
     _status.dispose();
     super.dispose();
@@ -246,18 +247,16 @@ class _TvExoTestPageState extends State<TvExoTestPage>
         ? null
         : VideoUtils.getCdnUrl(audio.playUrls, isAudio: true);
     if (spec['ripper'] == '1') {
-      final proxy = RipperRangeProxy(
-        concurrency: Pref.threadRipperConcurrency,
-        overseas: Pref.threadRipperOverseas,
-        customHosts: Pref.threadRipperCustomHosts,
-        userAgent: BrowserUa.pc,
+      final tracks = await _ripper.open(
+        enabled: true,
+        video: videoUrl,
+        audio: audioUrl,
+        videoCandidates: video.playUrls.toList(),
+        audioCandidates: audio?.playUrls.toList(),
       );
-      await proxy.start();
-      _ripper = proxy;
-      videoUrl = proxy.register(video.playUrls);
-      if (audio != null) {
-        audioUrl = proxy.register(audio.playUrls, isAudio: true);
-      }
+      if (tracks == null) return null;
+      videoUrl = tracks.video;
+      audioUrl = tracks.audio;
     }
     return <String, Object?>{
       'video': videoUrl,

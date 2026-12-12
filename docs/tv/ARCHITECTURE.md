@@ -58,13 +58,13 @@ The app was TV only until M20. Since `M20.4` one switch picks the UI and another
 
 ### 1.2 Upstream Files the Fork Changes, by Owner
 
-Against upstream's `217fb54` (2026-12-06), 26 upstream Dart files, +699 / −57. CI analyzes every one, and `tool/tv_upstream_hooks.sh` fails a changed file that isn't on the list (`S9`, `M20.8`). Each kind has an owner, who decides its changes:
+Against upstream's `217fb54`, 26 upstream Dart files, +541 / −58 on 2026-12-12 (+699 / −57 on 2026-12-06; `M18.5` took about 160 of the ripper's lines out). CI analyzes every one, and `tool/tv_upstream_hooks.sh` fails a changed file that isn't on the list (`S9`, `M20.8`). Each kind has an owner, who decides its changes:
 
 | Kind | Files | Owner | Acts |
 | :--- | :--- | :--- | :--- |
 | TV UI hooks | `main.dart` (the TV's lines), `player_focus.dart`, `about/view.dart`, `main/view.dart`, `main/controller.dart`, `connectivity_utils.dart` | The fork's TV layer | On TV only |
 | ExoPlayer hooks | `pl_player/controller.dart` (part), `pl_player/view/view.dart`, `video/controller.dart` (part), `header_control.dart`, `live_room/controller.dart`, `live_room/widgets/bottom_control.dart`, `http/video.dart`, `play_settings.dart`, `video_settings.dart` (part), `danmaku/view.dart`, `video_utils.dart` (part) | The fork's ExoPlayer | On TV, and on Android phones and tablets under ExoPlayer; upstream's value under mpv |
-| The thread ripper | `pl_player/controller.dart` (part), `video_settings.dart` (part), `storage_pref.dart`, `storage_key.dart`, `models/video/play/url.dart`, `data_source.dart`, `video/controller.dart` (part), `main.dart` (its licence) | The fork, since `M19.2` (from lemonteaau, synced with BTR) | On every device |
+| The thread ripper | `pl_player/controller.dart` (part: one `RipperPlayer` and its calls, since `M18.5`), `video_settings.dart` (part: one line, `RipperSettings.entries`), `storage_pref.dart`, `storage_key.dart`, `models/video/play/url.dart`, `data_source.dart`, `video/controller.dart` (part), `main.dart` (its licence) | The fork, since `M19.2` (from lemonteaau, synced with BTR) | On every device; on Android its downloads run in Kotlin (`TvRipper*.kt`) since `M18.5` |
 | The updater | `utils/update.dart` | The fork: lemonteaau's updater, pointed at this repository | On every Android device |
 | Android start-up | `main.dart` (`_setupAndroidServices`, `_observeAndroidActivity`: AudioService off the start-up path, orientation and system bars once per activity) | lemonteaau's, kept as they wrote it; their later changes come in only when the user picks them | On every Android device |
 | Fullscreen and audio session | `fullscreen.dart` (the orientation is remembered only once it's set), `service_locator.dart` (the audio session before AudioService) | lemonteaau's, as above; both match lemonteaau's `main` | On every Android device |
