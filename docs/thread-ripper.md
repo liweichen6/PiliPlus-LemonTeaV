@@ -184,7 +184,8 @@ JVM 测试（`TvRipperHostsTest`、`TvRipperAutoTest`）逐步核对同样三份
 播放器经 `lib/services/thread_ripper/ripper_player.dart`（`RipperPlayer`）开会话：Android 上（手机也是）走 `TvRipperBridge.kt` 交给 Kotlin，其他平台仍用 Dart 代理；
 设置项移到 `ripper_settings.dart`（`RipperSettings.entries`）。
 同日 TV 实测后，Kotlin 版有四处与 Dart 版不同（Dart 版保持原样）：经 OkHttp 走自己的连接池；单连接速度从响应头之后算，分片至少覆盖四次等头的时间；
-任一分片完成即补新分片（最多领先播放器 16 MiB）；未测速的节点同一时间只派一个副本去试。同步上游时这四处保留。Dart 版移除之前，同步上游时两边都要改；
+任一分片完成即补新分片（视频最多领先播放器 12 MiB，音频 2 MiB）；未测速的节点同一时间只派一个副本去试。
+第二次 TV 实测后又加一处（用户的选择）：播放器缓冲够 20 秒后，视频分片按视频自身码率的 1.25 倍请求（`TvRipperPace.kt`），不足 20 秒时恢复全速。同步上游时这五处保留。Dart 版移除之前，同步上游时两边都要改；
 重新生成的对照数据会让没改的一边测试失败。
 
 这是下载层抽样对照，不是浏览器端到端播放测试；JS 与 Dart 的 HTTP 栈、连接复用

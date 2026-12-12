@@ -568,6 +568,67 @@ class TvRipperProxyTest {
         }
     }
 
+    @Test
+    fun aVideoIsFilledAtThePlayersPaceOnceItHoldsEnough() {
+        // 8 connections at 256 KiB/s each, for a video of 256 KiB a second:
+        // full speed fills about 7 seconds a second. A pace from 2 s ahead
+        // (20 s in the app) is reached within the rate's first 4 s.
+        KeepAliveCdn(source(40 shl 20), connectionBps = 256 * 1024).use { far ->
+            replace(TvRipperProxy(8, userAgent = "test", pace = TvRipperPace(from = 2.0)).also { runBlocking { it.start() } })
+            val url = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/v"))) }
+            val bps = 256 * 1024.0
+            val read = java.util.concurrent.atomic.AtomicLong()
+            val low = AtomicBoolean()
+            val stop = AtomicBoolean()
+            val uri = URI(url)
+            val reader = pool.submit {
+                Socket(uri.host, uri.port).use { socket ->
+                    socket.getOutputStream().write("GET ${uri.path} HTTP/1.1\r\nRange: bytes=0-\r\n\r\n".toByteArray())
+                    val input = BufferedInputStream(socket.getInputStream())
+                    readHead(input)
+                    val buffer = ByteArray(65536)
+                    while (!stop.get()) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        read.addAndGet(n.toLong())
+                    }
+                }
+            }
+            val started = System.nanoTime()
+            val signals = pool.submit {
+                while (!stop.get()) {
+                    val playing = (System.nanoTime() - started) / 1e9
+                    // Below the pace's level the fill is at full speed again.
+                    val ahead = if (low.get()) 0.5 else read.get() / bps - playing
+                    proxy.buffer(ahead, true)
+                    Thread.sleep(100)
+                }
+            }
+            fun rate(seconds: Long): Double {
+                val from = read.get()
+                Thread.sleep(seconds * 1000)
+                return (read.get() - from) / seconds.toDouble()
+            }
+            // The player takes in-order bytes, which a slow piece holds back
+            // and lets go together; the requests show the pace itself.
+            Thread.sleep(6000)
+            val from = System.nanoTime()
+            Thread.sleep(8000)
+            val to = System.nanoTime()
+            val paced = far.requests.filter { it.third in from until to }.sumOf { it.second - it.first + 1 } / 8.0
+            low.set(true)
+            Thread.sleep(500)
+            val full = rate(3)
+            stop.set(true)
+            proxy.close()
+            signals.get(5, TimeUnit.SECONDS)
+            reader.get(5, TimeUnit.SECONDS)
+            // 1.25 times the video's rate, give or take a piece.
+            assertTrue("paced at $paced B/s", paced in bps * 1.05..bps * 1.5)
+            assertTrue("full speed $full B/s against $paced", full > 3 * paced)
+        }
+    }
+
     companion object {
         fun readHead(input: InputStream): List<String> {
             val lines = ArrayList<String>()
