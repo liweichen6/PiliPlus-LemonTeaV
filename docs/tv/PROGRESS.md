@@ -4682,3 +4682,12 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `M18.5`'s spike moved the ripper off that thread and gave back the frames, but didn't lower the app's total. So for the CPU itself, `M18.2` adds two questions: where the ripper's cycles go (the trace), and whether the ripper in Kotlin would cost less on this TV. The second waits for `M18.6`'s benchmark of Dart's HTTP against the JVM's, and is the user's call; the plan had set it aside.
 * **The `<phone>` run** (S15) moves to `M18.2`'s session: `<phone>` wasn't plugged in on 2026-12-11, and the user's concern is the TV.
 * **Next**: `M18.2`, the traces and the bar, with the user. It needs a session on `<physical-tv>` when the TV is free.
+
+### [2026-12-11] Task `M18.2`: The Trace Session — Planned
+
+* **Status**: ⏳ Planned, after `M18.1` closed. Markdown only. No device was used. The session waits for a free TV and the user's go.
+* **Files Changed**: `docs/tv/PLAN.md` (`M18.2`'s session), `docs/tv/PROGRESS.md` (this entry).
+* **The runs**: system traces of 4K 杜比视界 with heavy danmaku with the ripper on and off (T1, T2), of 4K60 AVC and AV1 (T3, T4), and a profile build's Dart CPU profile of the ripper on the main isolate (P1). The `<phone>` run from `M18.1`, if it's plugged in.
+* **Why the Dart profile**: `M18.5`'s isolate gave back the frames but not the CPU, and the user's concern is the TV's CPU. So `M18.2` attributes the ripper's 0.6–0.8 of a core to its functions and to native code, where a system trace on a release build can't see past `libapp.so`.
+* **A question for the user**: whether `M18.6`'s benchmark (Dart's HTTP client against the JVM's on the TV) runs in this session, ahead of `M18.5`'s build, since its answer could change where the ripper lives (B1).
+* **Next**: the user's answer on B1, and their go for the session.
