@@ -66,8 +66,8 @@ import okhttp3.Response
  * with a long round trip: HTTP through OkHttp with a pool of its own; a
  * connection's pace measured from the head on, and pieces of four waits
  * for a head at least; a track's queue refilled as any piece finishes, up
- * to [AHEAD] bytes ahead; and a node not measured yet tried by one copy at
- * a time.
+ * to [AHEAD] bytes ahead ([AUDIO_AHEAD] for audio); and a node not
+ * measured yet tried by one copy at a time.
  *
  * Threads: the engine's state lives on one thread, [TvRipperThreads.loop],
  * as the Dart's lived on its event loop, so the code between suspensions is
@@ -81,9 +81,13 @@ import okhttp3.Response
 internal object TvRipperThreads {
     @Volatile private var loopThread: Thread? = null
 
+    /** Failures that reached [survive]; the tests expect none. */
+    val uncaught = AtomicInteger()
+
     // A failure on these threads costs a stream, never the app: Android's
     // default handler would end the process.
     private val survive = Thread.UncaughtExceptionHandler { thread, error ->
+        uncaught.incrementAndGet()
         try {
             Log.w("TvRipper", "uncaught on ${thread.name}", error)
         } catch (_: Throwable) {
@@ -449,7 +453,10 @@ class TvRipperProxy(
             throw error
         } finally {
             watchdog?.cancel()
-            if (!completed) call.abort(CANCELLED)
+            if (!completed) {
+                call.abort(CANCELLED)
+                TvRipperThreads.io.execute(call::closeResponse)
+            }
             job.calls.remove(call)
             release(rescue)
         }
@@ -505,6 +512,10 @@ class TvRipperProxy(
             if (call.reason != 0) throw IOException("aborted")
             val response = http.execute()
             call.response = response
+            if (call.reason != 0) {
+                call.closeResponse()
+                throw IOException("aborted")
+            }
             call.headAt = System.nanoTime()
             return response.code to response.header("Content-Range")
         } catch (error: IOException) {
@@ -514,6 +525,14 @@ class TvRipperProxy(
 
     /** On an io thread: the body, straight into [dest] from [offset]. */
     private fun readBody(call: Call, dest: ByteArray, offset: Int, count: Int, receiving: Receiving?) {
+        // The reader holds the call while it reads, so the response is closed
+        // on no other thread meanwhile: a close from another thread during a
+        // read trips Okio's timeouts (an AssertionError on `<physical-tv>`).
+        // Another thread stops a read with call.cancel().
+        synchronized(call) { readBodyHeld(call, dest, offset, count, receiving) }
+    }
+
+    private fun readBodyHeld(call: Call, dest: ByteArray, offset: Int, count: Int, receiving: Receiving?) {
         try {
             val input = call.response!!.body.byteStream()
             var position = 0
@@ -533,13 +552,14 @@ class TvRipperProxy(
                 receiving?.clear()
                 throw RipperError("Oversized CDN Range body")
             }
-            // A body read to its end hands the connection back for reuse.
             call.done = true
-            call.response?.close()
         } catch (error: RipperError) {
             throw error
         } catch (error: IOException) {
             throw call.failure(error)
+        } finally {
+            // A body read to its end hands the connection back for reuse.
+            call.response?.close()
         }
     }
 
@@ -959,7 +979,8 @@ class TvRipperProxy(
             fill = {
                 if (!job.cancelled) {
                     budget = pieceBudget()
-                    while (inFlight < budget && cursor <= end && cursor - written < AHEAD) enqueue()
+                    val ahead = if (track.isAudio) AUDIO_AHEAD else AHEAD
+                    while (inFlight < budget && cursor <= end && cursor - written < ahead) enqueue()
                 }
             }
 
@@ -1182,13 +1203,23 @@ class TvRipperProxy(
         fun abort(why: Int) {
             if (done) return
             if (reason == 0) reason = why
-            // Off the loop: closing a socket can wait on its lock.
+            // Off the loop: closing a socket can wait on its lock. Only
+            // cancel() may cross threads; the reader closes the response.
             val http = http ?: return
             TvRipperThreads.io.execute {
                 try {
                     http.cancel()
-                    response?.close()
                 } catch (_: RuntimeException) {
+                }
+            }
+        }
+
+        /** On an io thread: closes the response once no read holds it. */
+        fun closeResponse() {
+            synchronized(this) {
+                try {
+                    response?.close()
+                } catch (_: Exception) {
                 }
             }
         }
@@ -1360,8 +1391,12 @@ class TvRipperProxy(
         private const val DEADLINE = 2
         private const val CANCELLED = 3
 
-        // Bytes a track fetches past what its player has taken.
-        private const val AHEAD = 16L * 1024 * 1024
+        // Bytes a track fetches past what its player has taken: Media3's
+        // buffer takes the Java heap's room but 64 MB on `<physical-tv>`
+        // (M21.7), so the ripper keeps to a few seconds of video and about
+        // a minute of audio.
+        private const val AHEAD = 12L * 1024 * 1024
+        private const val AUDIO_AHEAD = 2L * 1024 * 1024
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         private val RANGE = Regex("""bytes=(\d*)-(\d*)""")
 
