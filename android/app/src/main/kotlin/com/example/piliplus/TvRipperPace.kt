@@ -44,6 +44,9 @@ class TvRipperPace(
     /** Whether the next pieces wait for their turn. */
     val paced: Boolean get() = rate > 0 && ahead >= from
 
+    /** Whether the player said it holds [seconds] since its last seek. */
+    fun holds(seconds: Double) = ahead >= seconds
+
     /** The player's buffer ahead of its position, in seconds. */
     fun buffer(ahead: Double, playing: Boolean) {
         this.ahead = ahead
