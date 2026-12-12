@@ -915,6 +915,9 @@ class TvRipperProxy(
             val pieces = ArrayList<Pair<Feed, Deferred<Piece>>>()
             var inFlight = 0
             var paceTimer: Job? = null
+            // A paced video's next piece may come after the last one in
+            // flight is passed on.
+            val queued = Channel<Unit>(Channel.CONFLATED)
             lateinit var fill: () -> Unit
             fun enqueue() {
                 if (cursor > end) return
@@ -981,6 +984,7 @@ class TvRipperProxy(
                     }
                 }
                 pieces.add(feed to result)
+                queued.trySend(Unit)
                 cursor = last + 1
             }
             // Up to the budget in flight, whichever pieces finished: Dart's
@@ -1013,7 +1017,16 @@ class TvRipperProxy(
             }
 
             fill()
-            while (pieces.isNotEmpty()) {
+            while (true) {
+                if (pieces.isEmpty()) {
+                    if (cursor > end) break
+                    // Paced, every piece in flight may be passed on before
+                    // the next one's turn. Ending the response here cut it
+                    // short (M18.5's third device check); wait for the turn.
+                    job.race { queued.receive() }
+                    job.check()
+                    continue
+                }
                 val (feed, result) = pieces.first()
                 // Pass on the next piece's bytes as they arrive. Waiting for
                 // whole pieces that share a slow link with the rest in flight

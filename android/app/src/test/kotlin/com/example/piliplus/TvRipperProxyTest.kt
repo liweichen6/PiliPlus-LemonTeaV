@@ -637,6 +637,61 @@ class TvRipperProxyTest {
         }
     }
 
+    @Test
+    fun aPacedVideoWaitsForItsTurnWithoutEndingTheResponse() {
+        // Pieces of about 340 KiB take 0.7 s at 512 KiB/s, and paced at
+        // 160 KiB/s the next comes about 2 s after the last: every piece in
+        // flight is passed on before the next one's turn.
+        KeepAliveCdn(source(40 shl 20), connectionBps = 512 * 1024).use { far ->
+            replace(TvRipperProxy(8, userAgent = "test", pace = TvRipperPace(from = 2.0)).also { runBlocking { it.start() } })
+            val url = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/v"))) }
+            val bps = 128 * 1024.0
+            val read = java.util.concurrent.atomic.AtomicLong()
+            val ended = AtomicBoolean()
+            val stop = AtomicBoolean()
+            val uri = URI(url)
+            val reader = pool.submit {
+                Socket(uri.host, uri.port).use { socket ->
+                    socket.getOutputStream().write("GET ${uri.path} HTTP/1.1\r\nRange: bytes=0-\r\n\r\n".toByteArray())
+                    val input = BufferedInputStream(socket.getInputStream())
+                    readHead(input)
+                    val buffer = ByteArray(65536)
+                    while (!stop.get()) {
+                        val n = try {
+                            input.read(buffer)
+                        } catch (_: IOException) {
+                            -1
+                        }
+                        if (n < 0) {
+                            ended.set(true)
+                            break
+                        }
+                        read.addAndGet(n.toLong())
+                    }
+                }
+            }
+            val started = System.nanoTime()
+            val signals = pool.submit {
+                while (!stop.get()) {
+                    proxy.buffer(read.get() / bps - (System.nanoTime() - started) / 1e9, true)
+                    Thread.sleep(100)
+                }
+            }
+            Thread.sleep(6000)
+            val before = read.get()
+            Thread.sleep(8000)
+            val after = read.get()
+            val endedEarly = ended.get()
+            stop.set(true)
+            proxy.close()
+            signals.get(5, TimeUnit.SECONDS)
+            reader.get(5, TimeUnit.SECONDS)
+            assertFalse("the response ended at $after of ${far.source.size}", endedEarly)
+            // Paced, still: 1.25 times the video's rate, give or take a piece.
+            assertTrue("${(after - before) / 8} B/s", (after - before) / 8.0 in bps * .8..bps * 2.2)
+        }
+    }
+
     companion object {
         fun readHead(input: InputStream): List<String> {
             val lines = ArrayList<String>()
