@@ -29,8 +29,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
-import 'package:PiliPlus/services/thread_ripper/auto_concurrency.dart';
-import 'package:PiliPlus/services/thread_ripper/range_proxy.dart';
+import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
@@ -792,13 +791,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
-  RipperRangeProxy? _ripperProxy;
-  final _ripperAutoConcurrency = RipperAutoConcurrency();
-  int _ripperGeneration = 0;
-  // A seek or (re)open restarts playback. Its buffering is not a download
-  // stall (upstream ignores waiting while video.seeking); cleared once
-  // buffering ends.
-  bool _ripperRestarting = false;
+  // 线程撕裂者, a session per open (docs/tv/PLAN.md, M18.5).
+  final _ripper = RipperPlayer();
 
   String? shadersDirPath;
   Future<String> get copyShadersToExternalDirectory async {
@@ -960,47 +954,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       'video-rotate': ?rotate?.toString(),
     };
 
-    final generation = ++_ripperGeneration;
-    _ripperProxy?.close();
-    _ripperProxy = null;
-    String video = dataSource.videoSource;
-    String? audioSource = dataSource.audioSource;
-    if (!isLive &&
-        dataSource is NetworkSource &&
-        dataSource.videoCandidates?.isNotEmpty == true &&
-        Pref.threadRipperEnabled) {
-      final proxy = RipperRangeProxy(
-        concurrency: Pref.threadRipperConcurrency,
-        overseas: Pref.threadRipperOverseas,
-        customHosts: Pref.threadRipperCustomHosts,
-        autoConcurrency: Pref.threadRipperAutoConcurrency
-            ? _ripperAutoConcurrency
-            : null,
-        userAgent: BrowserUa.pc,
-      );
-      _ripperProxy = proxy;
-      try {
-        await proxy.start();
-        if (generation != _ripperGeneration || _playerCount == 0) {
-          proxy.close();
-          return;
-        }
-        video = proxy.register(dataSource.videoCandidates!);
-        if (audioSource?.isNotEmpty == true &&
-            dataSource.audioCandidates?.isNotEmpty == true) {
-          audioSource = proxy.register(
-            dataSource.audioCandidates!,
-            isAudio: true,
-          );
-        }
-      } catch (_) {
-        proxy.close();
-        if (generation != _ripperGeneration || _playerCount == 0) return;
-        _ripperProxy = null;
-        video = dataSource.videoSource;
-        audioSource = dataSource.audioSource;
-      }
-    }
+    final network = dataSource is NetworkSource ? dataSource : null;
+    final tracks = await _ripper.open(
+      enabled: !isLive && Pref.threadRipperEnabled,
+      video: dataSource.videoSource,
+      audio: dataSource.audioSource,
+      videoCandidates: network?.videoCandidates,
+      audioCandidates: network?.audioCandidates,
+    );
+    if (tracks == null || _playerCount == 0) return;
+    String video = tracks.video;
+    String? audioSource = tracks.audio;
     if (audioSource case final audio? when (audio.isNotEmpty)) {
       if (onlyPlayAudio.value) {
         video = audio;
@@ -1023,7 +987,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     assert(!isLive || seekTo == null);
-    _ripperRestarting = true;
+    _ripper.restart();
     await player.open(
       Media(
         video,
@@ -1041,7 +1005,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (_videoPlayerController case final ctr? when (ctr.current.isNotEmpty)) {
       var media = ctr.current.last;
       if (!isLive) media = media.copyWith(start: ctr.state.position);
-      _ripperRestarting = true;
+      _ripper.restart();
       return ctr.open(media, play: true);
     }
     return null;
@@ -1154,9 +1118,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       /// position
       stream.position.listen((Duration position) {
-        _ripperProxy?.autoConcurrency?.buffer(
+        _ripper.position(
           (player.state.buffer - position).inMilliseconds / 1000,
-          player.state.playing && !_ripperRestarting,
+          player.state.playing,
           cacheFull: () => player.getProperty('demuxer-cache-idle') == 'yes',
         );
         final posInSeconds = position.inSeconds;
@@ -1183,14 +1147,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         buffered.value = buffer.inSeconds;
       }),
       stream.buffering.listen((bool buffering) {
-        if (buffering &&
-            !isBuffering.value &&
-            !_ripperRestarting &&
-            player.state.playing &&
-            player.state.position > Duration.zero) {
-          _ripperProxy?.autoConcurrency?.stall();
-        }
-        if (!buffering) _ripperRestarting = false;
+        _ripper.buffering(
+          buffering,
+          stall:
+              !isBuffering.value &&
+              player.state.playing &&
+              player.state.position > Duration.zero,
+        );
         isBuffering.value = buffering;
         if (!playerStatus.isCompleted) {
           _stopWakeLockTimer();
@@ -1279,7 +1242,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _heartDuration = position.inSeconds;
 
     danmakuController?.clear();
-    _ripperRestarting = true;
+    _ripper.restart();
     try {
       await _videoPlayerController?.seek(position);
       _updateIOSPip(position);
@@ -1746,9 +1709,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     _playerCount = 0;
-    _ripperGeneration++;
-    _ripperProxy?.close();
-    _ripperProxy = null;
+    _ripper.close();
     if (removeSafeArea) {
       showSystemBar();
     }
