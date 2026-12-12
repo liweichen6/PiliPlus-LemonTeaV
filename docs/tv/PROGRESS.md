@@ -169,7 +169,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.15` | CI and Tooling | ✅ Done 2026-11-29 (from the 2026-11-23 review; `R34` partly resolved; CI compiles the app's Kotlin and runs its tests, green on its first run) | `.github/workflows/tv-checks.yml`, `tv-release.yml`, `tv-sync-build.yml`, `tool/tv_patch.sh`, `docs/tv/REVIEW.md`, `CLAUDE.md` |
 | **M19: After M17: Fixes Before M18** | — | `M19.16` | Smaller Cleanups and the Review's Leads | ✅ Done 2026-11-30 (from the 2026-11-23 review; each cleanup and lead done, dropped with its reason or moved; `N27` by the user's decision; the FLAC fix and the tail seek checked on `<physical-tv>`) | `lib/tv/*`, `TvBridge.kt`, `TvExoPlayer.kt`, `TvExoAudio.kt`, `lib/utils/connectivity_utils.dart` (one hook) |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | ✅ Done 2026-12-11 (retargeted to `main` 2026-11-15; after M17 lands and M19, and after M20, the user's order; next since 2026-12-10, when the user moved M21 after M22; started 2026-12-10, the session's runs in the plan; measured on `<physical-tv>` 2026-12-11; the user's concern, the TV's CPU, answered from the runs; the `<phone>` run moved to `M18.2`'s session) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ⏳ Planned | `<physical-tv>`, `docs/tv/PLAN.md` |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | 🔬 Measured 2026-12-11 (traces, a Dart CPU profile and the Dart-against-JVM benchmark on `<physical-tv>`; the gate, where the ripper lives, the bar, `M18.3` and `M18.4`, is the user's) | `<physical-tv>`, `docs/tv/PLAN.md` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Planned (only if `M18.2` says go) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⏳ Planned (only what `M18.1` found) | `lib/tv/*` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate) | ⏳ Planned (step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; the spike measured on `<physical-tv>` 2026-12-09; step 2 decided by the user 2026-12-09, levels unchanged; the build next, in M18's place) | `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
@@ -4691,3 +4691,59 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Why the Dart profile**: `M18.5`'s isolate gave back the frames but not the CPU, and the user's concern is the TV's CPU. So `M18.2` attributes the ripper's 0.6–0.8 of a core to its functions and to native code, where a system trace on a release build can't see past `libapp.so`.
 * **A question for the user**: whether `M18.6`'s benchmark (Dart's HTTP client against the JVM's on the TV) runs in this session, ahead of `M18.5`'s build, since its answer could change where the ripper lives (B1).
 * **Next**: the user's answer on B1, and their go for the session.
+
+### [2026-12-11] Task `M18.2`: Where the Time Goes — Measured
+
+* **Status**: 🔬 Measured on `<physical-tv>` through a session on the user's computer, on the user's go ("TV is free"), from about 19:30 local time; the session stopped once on a usage limit and went on at the user's "continue". The gate is the user's. `<phone>` wasn't plugged in, so its run waits again. 线程撕裂者 stayed on except in T2, a measure.
+* **Files Changed**: `[NEW] tool/tv_m18/bench.patch`, `tool/tv_m18/bench.py`; `[MODIFY] docs/tv/PLAN.md` (M18's row, `M18.2`'s marker, result and proposals, `M18.5`'s result corrected, the note on a Kotlin ripper), `docs/tv/PROGRESS.md` (the row and this entry).
+* **Method**: the release `-Pdev` `android-arm` build of `main` at `71aecb5` (the code of the 2026-12-10 release) with M13's probe for T1–T4; a `-Pdev` profile build of the same commit for P1; the release build with `tool/tv_m18/bench.patch` and `--dart-define=M18_BENCH=true` for B1 (it built with no fix). Every playback run through `tool/tv_m17/run.sh`'s guard, which never fired; `hwRender:1, gdec:0` at each start; the media service answered between runs. 无痕模式 on and read back before every video. T1–T4 are `perfetto` traces of 30 s from 15 s after the first frame (scheduling, frequency, `atrace` gfx, view, dalvik, binder, sched); call-stack sampling was accepted but every sample skipped, since the release app isn't profileable. P1 is 30 s of Dart CPU samples of the main isolate on T1's run. B1 fetches 48 MB of `BV1NGZtBwELa`'s 杜比视界 stream per run from the four hosts that answered (of eight tried), twice each way, before the player opens; CPU is the process's, less an idle baseline (0.02 s in 10 s).
+* **T1–T4** (main and raster: % of a core running / waiting for a core / sleeping; the whole TV out of 400 %, the session's own tools included, 33–52 %):
+
+  | Trace | Whole TV | App | Main | Raster run / wait | Dart workers | Flutter fps | surfaceflinger |
+  | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+  | T1 4K 杜比视界, heavy danmaku, ripper on | 316 % | 144 % | 56 / 32 / 12 | 11 / 14 | 33 % | 25 | 38 % |
+  | T2 the same, ripper off | 290 % | 100 % | 17 / 11 / 72 | 24 / 24 | 0 % | 60 | 50 % |
+  | T3 4K60 AVC, stalling | 352 % | 142 % | 45 / 43 / 12 | 9 / 15 | 18 % | 18 | 38 % |
+  | T3 4K60 AVC, buffer full | 351 % | 141 % | 40 / 41 / 20 | 10 / 19 | 16 % | 24 | 42 % |
+  | T4 4K60 AV1, filling | 344 % | 142 % | 44 / 38 / 18 | 10 / 17 | 20 % | 22 | 38 % |
+  | T4 4K60 AV1, about full | 325 % | 129 % | 32 / 28 / 40 | 15 / 24 | 16 % | 44 | 45 % |
+
+  * The main thread and the Dart workers, which do the TLS work, run at nice −10; the raster thread at −5; surfaceflinger, its RenderEngine, the decoder's queue thread and the hardware composer are real-time. What takes the main thread's core while it waits: the Dart workers (about 46 ms a second), surfaceflinger and RenderEngine (about 60 ms a second), then the decoder, the composer, the TV's picture processing and audio.
+  * From Java, the main thread spends 4–7 ms a second in the player's channel calls and 2–9 ms in frame callbacks; the rest is Dart. The app's decoder plumbing (codec loops, binder, audio) takes 35–41 % of a core at 60 fps.
+  * No frequency change in any trace: 1.8 GHz throughout.
+  * In T3 the Wi-Fi carried 7–17 Mbit/s. Flutter went from about 12 fps to 31–39 whenever the buffer filled and the ripper went idle; T4 the same, 10–19 fps filling and 46–55 full.
+* **P1, the main isolate's Dart time** (40 % of a core):
+
+  | Group | Self time |
+  | :--- | :--- |
+  | dart:io HTTP, sockets and TLS | 32.3 % |
+  | Async machinery (futures, streams, timers) | 26.0 % |
+  | VM and native code with no Dart caller | 17.6 % |
+  | Flutter building frames | 12.7 % |
+  | The ripper's own code (`range_proxy`, `cdn_resolver`, `auto_concurrency`) | 6.3 % |
+  | Danmaku | 0.7 % |
+  | Other | 4.3 % |
+
+  * By what is on the stack: about 84 % network, 12.8 % frames, 2.7 % danmaku.
+  * Largest by self time: `SendPort._sendInternal` 13.9 % (each step of the TLS filter is a message to the IO service), socket reads 8.1 %, socket writes 3.5 %, opening connections about 6 % (new connections 2.7 %, TLS handshakes 2.0 %, `SecureFilter.connect` 1.3 %). By inclusive time: `_RawSecureSocket._tryFilter` 28.1 %, the microtask loop's future chains about 55 %, stream adds 17 %, `drawFrame` 11 %. The ripper's largest are `_serve` 6.1 % and `_attempt` 5.9 %.
+* **B1** (`tool/tv_m18/bench.py`; medians of two runs; "cores" is CPU less the idle baseline over the run's time):
+
+  | Mode | Connections | Mbit/s | CPU s per MB | Cores | Main thread | JVM threads | Failures |
+  | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+  | Dart's `HttpClient`, main isolate | 16 | 51.5 | 0.175 | 1.08 | 0.60 | 0 | 0 |
+  | the same | 64 | 61.5 | 0.164 | 1.20 | 0.71 | 0 | 1 |
+  | The JVM's `HttpURLConnection` | 16 | 55.9 | 0.040 | 0.26 | 0.00 | 0.23 | 0 |
+  | the same | 64 | 96.2 | 0.041 | 0.47 | 0.01 | 0.41 | 0 |
+  | The ripper, read over loopback by the JVM | 16 | 19.1 | 0.249 | 0.56 | 0.33 | 0.02 | 0 |
+  | the same | 64 | 18.5 | 0.330 | 0.73 | 0.45 | 0.02 | 0 |
+
+  * The runs (Mbit/s, CPU s per MB): Dart 16: 46.7 and 56.3, 0.171 and 0.179; Dart 64: 66.1 and 57.0, 0.164 and 0.163; JVM 16: 50.6 and 61.2, 0.043 and 0.037; JVM 64: 102.6 and 89.7, 0.041 and 0.040; ripper 16: 22.9 and 15.4, 0.225 and 0.273; ripper 64: 18.0 and 19.0, 0.350 and 0.310.
+  * The hosts that answered were the `bos`, `08c`, `bd` and `cos` nodes; four others timed out at 6 s.
+* **What the numbers say**:
+  * **The ripper's cost is Dart's HTTPS, on the main thread**: about 84 % of the main isolate's Dart time is the network, and the thread waits for a core a third of the time. Danmaku and decoding cost little next to it.
+  * **The JVM is about four times cheaper per MB** for the same bytes, and puts none of it on Flutter's thread.
+  * **The ripper's pipeline is capped near 20 Mbit/s on this TV**, though the CDN gives plain fetches 50–100, and plain Dart fetches 47–66. This corrects `M18.5`'s spike, which put 4K's limit between the app and the CDN. It's why 4K rebuffers while the buffer fills; where in the pipeline the cap comes from isn't measured.
+  * **The whole TV**: its home screen alone keeps about 1.4 of the 4 cores busy. With 4K 杜比视界 and the ripper on the TV runs at about 3.0–3.2 cores, 4K60 at 3.4–3.5; the ripper costs 0.7–1.1 cores across the system.
+* **Seen during the runs**: with the ripper on, 3–4 rebuffers of 2.7–3.9 s in T1's first 30 s and 8 (18 s in all) in T3's first 100 s, then none; T2, ripper off, none in 70 s (one run each). surfaceflinger's RenderEngine used 7–8 % in every run, so some layer is composed by the GPU; the guard shows it isn't the video's. Another app ran in the background at about 3 %. The TV's own log output costs about 10 % of a core while the guard records. T4 and P1 took three tries each (the HUD hid during a focus check; the profiler's service line rotated out of the log); no stray Select.
+* **Left as found**: the clean release build reinstalled; 默认画质 1080P 60帧; 线程撕裂者 on, 首选解码格式 and the rest of 音视频设置 as found, read back; 弹幕开关 on; 无痕模式 off at the app's start; the TV asleep. Traces and logs stay on the user's computer.
+* **Next**: the gate, with the user (`PLAN.md`, `M18.2`'s proposals): where the ripper lives (a Kotlin service recommended), the bar, `M18.3` only if, `M18.4` dropped.
