@@ -7,7 +7,8 @@ For each mode and connection count: the runs, the median Mbit/s, the median
 CPU seconds per MB with the idle baseline taken off (cpuPerMB), the median
 share of the main thread and of the benchmark's JVM threads, and failures.
 `dart` is Dart's HttpClient on the main isolate, `jvm` the JVM's
-HttpURLConnection on its own threads, `proxy` the ripper read over loopback.
+HttpURLConnection on its own threads, `proxy` the Dart ripper read over
+loopback, and `kproxy` the Kotlin ripper (M18.5) read the same way.
 """
 import re
 import statistics as st
