@@ -529,6 +529,31 @@ class TvRipperProxyTest {
     }
 
     @Test
+    fun closingMidBodyLeavesNothingUncaught() {
+        // Bodies at 64 KiB/s, so a close finds many of them mid-read. A
+        // response closed on another thread during a read tripped Okio's
+        // timeouts on `<physical-tv>`.
+        KeepAliveCdn(source(16 shl 20), connectionBps = 64 * 1024).use { far ->
+            val before = TvRipperThreads.uncaught.get()
+            repeat(4) { round ->
+                replace(newProxy(16))
+                val url = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/v$round"))) }
+                val reading = pool.submit {
+                    try {
+                        fetch(url)
+                    } catch (_: IOException) {
+                    }
+                }
+                Thread.sleep(1500)
+                proxy.close()
+                reading.get(10, TimeUnit.SECONDS)
+            }
+            Thread.sleep(500)
+            assertEquals(before, TvRipperThreads.uncaught.get())
+        }
+    }
+
+    @Test
     fun piecesGrowOnALongRoute() {
         // A 250 ms wait for every head, then 320 KiB/s on each connection, at
         // 64 connections, where a 2 MiB window's pieces could be 64 KiB.

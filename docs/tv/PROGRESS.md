@@ -4870,3 +4870,11 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **HTTP/1.1 only**: the ripper's speed comes from many connections, each paced by the CDN; HTTP/2 would fold a host's into one.
   * **Not ported back to Dart**: the Dart ripper is the comparison, and it goes after the device check if the user decides so. Until then a sync with Bilibili-thread-ripper changes both, and these four stay the Kotlin's.
 * **Next**: the device check again on `<physical-tv>` (4K 杜比视界 with heavy danmaku, `B1`'s `kproxy`, the starts, 4K60), and the phone on mpv.
+
+### [2026-12-12] Task `M18.5`: A Response Closed During a Read, and Less Look-Ahead — Fixed
+
+* **Status**: 🔄 In progress: found in the first minute of the second device check on `<physical-tv>`, fixed while that check ran the Dart side.
+* **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt`; `android/app/src/test/kotlin/com/example/piliplus/TvRipperProxyTest.kt` (1 test); `docs/tv/PROGRESS.md`.
+* **What**: 11 s into the first 1080p run on main `1fa9314`, a ripper I/O thread threw an uncaught `AssertionError` from Okio's timeouts. The ripper's handler caught it: the app lived and the video played on with one rebuffer of 2.2 s. The cause was ours. Aborting a copy cancelled its call and then closed its response on another thread while the body's reader was still in `read()`, and the close's discard of the rest of the body read the same source. Now only `call.cancel()` crosses threads. The reading thread closes its own response, and any other close waits until no read holds the call.
+* **Look-ahead**: in the same run, the app's Java heap was 147 MB at +80 s (PSS 307 MB), against 77 MB in the first check. Most of that is Media3's buffer, which now fills: the ripper fetched about 62 Mbit/s until it was full. But Media3 takes the heap's room except 64 MB on this TV (`M21.7`), so the ripper's share now stops sooner: 12 MiB past what the player has taken for video (it was 16), and 2 MiB for audio (about a minute).
+* **How it was checked**: a new test closes four sessions in turn while 16 bodies are each mid-read at 64 KiB/s, and counts failures that reached the ripper threads' handler (now counted). It found 2 and 3 on `1fa9314` in two runs, and none since the fix. The 46 JVM tests pass, three runs in a row.
