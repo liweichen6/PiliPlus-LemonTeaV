@@ -66,8 +66,9 @@ import okhttp3.Response
  * with a long round trip: HTTP through OkHttp with a pool of its own; a
  * connection's pace measured from the head on, and pieces of four waits
  * for a head at least; a track's queue refilled as any piece finishes, up
- * to [AHEAD] bytes ahead ([AUDIO_AHEAD] for audio); and a node not
- * measured yet tried by one copy at a time.
+ * to [AHEAD] bytes ahead ([AUDIO_AHEAD] for audio); a node not
+ * measured yet tried by one copy at a time; and, after its second device
+ * check, a video's fill paced once the player holds enough ([TvRipperPace]).
  *
  * Threads: the engine's state lives on one thread, [TvRipperThreads.loop],
  * as the Dart's lived on its event loop, so the code between suspensions is
@@ -135,6 +136,7 @@ class TvRipperProxy(
     val userAgent: String,
     val referer: String = "https://www.bilibili.com/",
     private val onActiveRequestsChanged: ((Int) -> Unit)? = null,
+    private val pace: TvRipperPace = TvRipperPace(),
 ) {
     init {
         require(concurrency in 1..128)
@@ -298,7 +300,9 @@ class TvRipperProxy(
 
     /** The player's signals for automatic concurrency, from any thread. */
     fun buffer(ahead: Double, playing: Boolean, cacheFull: Boolean? = null) = TvRipperThreads.post {
-        if (!closed) auto?.buffer(ahead, playing) { cacheFull == true }
+        if (closed) return@post
+        pace.buffer(ahead, playing)
+        auto?.buffer(ahead, playing) { cacheFull == true }
     }
 
     fun stall() = TvRipperThreads.post {
@@ -836,6 +840,7 @@ class TvRipperProxy(
             // upstream's seek outside the buffer.
             if (track.opened) auto?.newSession()
             track.opened = true
+            if (!track.isAudio) pace.restart()
         }
         client.onPeerClosed(job::cancel)
         var sentHeaders = false
@@ -888,6 +893,7 @@ class TvRipperProxy(
                 client.write(headBytes(status, end - start + 1, contentRange))
                 client.write(head.bytes, 0, head.size)
             }
+            if (!track.isAudio) pace.delivered(head.size.toLong())
             var cursor = headEnd + 1
             var index = 1
             fun pieceBudget(): Int {
@@ -905,6 +911,7 @@ class TvRipperProxy(
             var written = headEnd + 1
             val pieces = ArrayList<Pair<Feed, Deferred<Piece>>>()
             var inFlight = 0
+            var paceTimer: Job? = null
             lateinit var fill: () -> Unit
             fun enqueue() {
                 if (cursor > end) return
@@ -943,6 +950,7 @@ class TvRipperProxy(
                 val from = cursor
                 val last = min(end, cursor + size - 1)
                 val primary = primaries[batchIndex++]
+                if (!track.isAudio) pace.take(last - from + 1)
                 val feed = Feed(from)
                 val pieceIndex = index
                 val hurry = index <= budget
@@ -975,12 +983,29 @@ class TvRipperProxy(
             // Up to the budget in flight, whichever pieces finished: Dart's
             // queue refilled only as its first piece was passed on, so one
             // slow piece left the connections behind it idle (M18.5's device
-            // check). Finished pieces wait for it in memory.
+            // check). Finished pieces wait for it in memory. Video waits
+            // its turn once the player holds enough ([TvRipperPace]).
             fill = {
                 if (!job.cancelled) {
                     budget = pieceBudget()
                     val ahead = if (track.isAudio) AUDIO_AHEAD else AHEAD
-                    while (inFlight < budget && cursor <= end && cursor - written < ahead) enqueue()
+                    while (inFlight < budget && cursor <= end && cursor - written < ahead) {
+                        val wait = if (track.isAudio) 0 else pace.waitMs()
+                        if (wait > 0) {
+                            // Checked again at least four times a second, so
+                            // a buffer that falls below the pace's level gets
+                            // full speed back at once.
+                            if (paceTimer?.isActive != true) {
+                                paceTimer = scope.launch {
+                                    delay(min(wait, 250L))
+                                    paceTimer = null
+                                    fill()
+                                }
+                            }
+                            break
+                        }
+                        enqueue()
+                    }
                 }
             }
 
@@ -996,6 +1021,7 @@ class TvRipperProxy(
                     if (view != null) {
                         job.race { client.write(view.bytes, view.offset, view.count) }
                         written += view.count
+                        if (!track.isAudio) pace.delivered(view.count.toLong())
                     } else {
                         job.race { feed.changed() }
                     }
@@ -1009,6 +1035,7 @@ class TvRipperProxy(
                 if (written < pieceEnd) {
                     val at = (written - feed.start).toInt()
                     job.race { client.write(piece.bytes, at, piece.size - at) }
+                    if (!track.isAudio) pace.delivered((piece.size - at).toLong())
                     written = pieceEnd
                 }
                 job.check()
