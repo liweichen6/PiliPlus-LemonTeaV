@@ -492,6 +492,57 @@ class TvRipperProxyTest {
         )
     }
 
+    // M18.5's device check: what the Kotlin engine does past the Dart's,
+    // against a CDN that keeps its connections open.
+
+    @Test
+    fun connectionsStayOpenForTheNextPieces() {
+        KeepAliveCdn(source(6 shl 20)).use { far ->
+            replace(newProxy(8))
+            val url = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/v"))) }
+            assertArrayEquals(far.source, fetch(url).body)
+            val accepts = far.accepts.get()
+            val requests = far.requests.size
+            // Android's HttpURLConnection kept 5 idle connections for the app,
+            // so most pieces paid a new TLS handshake on the TV.
+            assertTrue("$accepts connections for $requests requests", requests >= 2 * accepts)
+            // The next session takes the same idle connections.
+            replace(newProxy(8))
+            val again = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/w"))) }
+            assertArrayEquals(far.source, fetch(again).body)
+            assertTrue("${far.accepts.get() - accepts} new connections", far.accepts.get() - accepts <= 2)
+        }
+    }
+
+    @Test
+    fun aSlowPieceDoesNotHoldTheOnesBehindIt() {
+        // The piece at 1 MiB waits 1.5 s before its body; one node, so no copy.
+        KeepAliveCdn(source(8 shl 20), stallAt = 1L shl 20, stallMs = 1500).use { far ->
+            replace(newProxy(8))
+            val url = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/v"))) }
+            assertArrayEquals(far.source, fetch(url).body)
+            val released = far.releasedAt
+            val before = far.requests.filter { it.third < released }.maxOf { it.second }
+            // Dart's queue stopped near 3 MiB, a budget of pieces past it.
+            assertTrue("requested up to $before while it waited", before >= (6L shl 20))
+        }
+    }
+
+    @Test
+    fun piecesGrowOnALongRoute() {
+        // A 250 ms wait for every head, then 320 KiB/s on each connection, at
+        // 64 connections, where a 2 MiB window's pieces could be 64 KiB.
+        KeepAliveCdn(source(12 shl 20), headMs = 250, connectionBps = 320 * 1024).use { far ->
+            replace(newProxy(64))
+            val url = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/v"))) }
+            assertArrayEquals(far.source, fetch(url).body)
+            val sizes = far.requests.drop(far.requests.size / 2).map { it.second - it.first + 1 }.sorted()
+            val median = sizes[sizes.size / 2]
+            // Counting the wait in the pace kept them at the 64 KiB floor.
+            assertTrue("median piece $median of ${sizes.size}", median >= 192 * 1024)
+        }
+    }
+
     companion object {
         fun readHead(input: InputStream): List<String> {
             val lines = ArrayList<String>()
@@ -681,5 +732,103 @@ class FakeCdn(@Volatile var source: ByteArray) {
         head(206, body.size, contentRange)
         out.write(body)
         out.flush()
+    }
+}
+
+/**
+ * A CDN that keeps its connections open, as Bilibili's do: [headMs] before
+ * each answer, at most [connectionBps] on each connection, and the request
+ * that covers [stallAt] held [stallMs] before its body. [requests] holds
+ * each range's start, end and the time it was asked (ns).
+ */
+class KeepAliveCdn(
+    val source: ByteArray,
+    private val headMs: Long = 0,
+    private val connectionBps: Int = 0,
+    private val stallAt: Long = -1,
+    private val stallMs: Long = 0,
+) : AutoCloseable {
+    private val server = ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"))
+    private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+    private val sockets = CopyOnWriteArrayList<Socket>()
+    val accepts = AtomicInteger()
+    val requests = CopyOnWriteArrayList<Triple<Long, Long, Long>>()
+    private val stalled = AtomicBoolean()
+
+    @Volatile var releasedAt = Long.MAX_VALUE
+
+    @Volatile private var closed = false
+
+    init {
+        threads.execute {
+            while (!closed) {
+                val socket = try {
+                    server.accept()
+                } catch (_: IOException) {
+                    break
+                }
+                accepts.incrementAndGet()
+                sockets.add(socket)
+                threads.execute { handle(socket) }
+            }
+        }
+    }
+
+    fun endpoint(path: String) = TvRipperUrl.parse("http://127.0.0.1:${server.localPort}$path")!!
+
+    override fun close() {
+        closed = true
+        server.close()
+        for (socket in sockets) {
+            try {
+                socket.close()
+            } catch (_: IOException) {
+            }
+        }
+        threads.shutdownNow()
+    }
+
+    private fun handle(socket: Socket) {
+        try {
+            val input = BufferedInputStream(socket.getInputStream())
+            val out = socket.getOutputStream()
+            while (!closed) {
+                val lines = try {
+                    TvRipperProxyTest.readHead(input)
+                } catch (_: IOException) {
+                    return
+                }
+                val range = lines.drop(1).first { it.lowercase().startsWith("range:") }.substringAfter(':').trim()
+                val (start, end) = TvRipperProxy.parseRange(range, source.size.toLong())
+                requests.add(Triple(start, end, System.nanoTime()))
+                if (headMs > 0) Thread.sleep(headMs)
+                out.write(
+                    (
+                        "HTTP/1.1 206 X\r\nContent-Length: ${end - start + 1}\r\n" +
+                            "Content-Range: bytes $start-$end/${source.size}\r\n\r\n"
+                        ).toByteArray(),
+                )
+                out.flush()
+                if (stallAt in start..end && stalled.compareAndSet(false, true)) {
+                    Thread.sleep(stallMs)
+                    releasedAt = System.nanoTime()
+                }
+                var at = start.toInt()
+                val stop = end.toInt() + 1
+                while (at < stop) {
+                    val n = minOf(16384, stop - at)
+                    out.write(source, at, n)
+                    out.flush()
+                    at += n
+                    if (connectionBps > 0) Thread.sleep(n * 1000L / connectionBps)
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            try {
+                socket.close()
+            } catch (_: IOException) {
+            }
+        }
     }
 }

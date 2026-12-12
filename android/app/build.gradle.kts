@@ -112,6 +112,10 @@ dependencies {
     // The thread ripper's engine in Kotlin (M18.5). The app already ships it
     // through share_plus; this names it for the app's own code.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // The thread ripper's HTTP (M18.5's device check): a connection pool of
+    // its own, since Android's HttpURLConnection keeps 5 idle connections for
+    // the whole app.
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     // JVM tests of the TV bridge's pure parts (M17.11), run locally.
     testImplementation("junit:junit:4.13.2")
 }
