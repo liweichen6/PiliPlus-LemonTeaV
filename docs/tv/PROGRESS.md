@@ -172,7 +172,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ✅ Done 2026-12-12 (traces, a Dart CPU profile and the Dart-against-JVM benchmark on `<physical-tv>`; the gate, where the ripper lives, the bar, `M18.3` and `M18.4`, is the user's; the ripper moves to Kotlin, the user's choice 2026-12-12; the bar confirmed, `M18.3` only if, `M18.4` dropped, the same day) | `<physical-tv>`, `docs/tv/PLAN.md` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Only if (`M18.2`'s gate, 2026-12-12: if the starts still miss the bar after `M18.5`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⛔ Dropped 2026-12-12 (`M18.2`'s gate, the user's call) | `lib/tv/*` |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate; One Kotlin Service Since 2026-12-12) | 🔄 In progress (in Kotlin since 2026-12-12, the user's choice at `M18.2`'s gate; step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; the spike measured on `<physical-tv>` 2026-12-09; step 2 decided by the user 2026-12-09, levels unchanged; the build started 2026-12-12: hosts, automatic concurrency, the engine, the loopback server and the Dart side done; the device check measured 2026-12-12: the UI's thread back, the downloads slower than the Dart's; the connections, pieces and queue fixed the same day; the device check again the same day: the bar met on frames, the main thread, rebuffers, 4K60, 4K's start and 1080p, missed narrowly on the ripper's CPU, UI p90 and 4K's D-pad while the buffer fills, and on the pipeline and the start at a resume position; the user chose to tune the fill first, built the same day, the check again next) | `TvRipper*.kt`, `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate; One Kotlin Service Since 2026-12-12) | 🔄 In progress (in Kotlin since 2026-12-12, the user's choice at `M18.2`'s gate; step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; the spike measured on `<physical-tv>` 2026-12-09; step 2 decided by the user 2026-12-09, levels unchanged; the build started 2026-12-12: hosts, automatic concurrency, the engine, the loopback server and the Dart side done; the device check measured 2026-12-12: the UI's thread back, the downloads slower than the Dart's; the connections, pieces and queue fixed the same day; the device check again the same day: the bar met on frames, the main thread, rebuffers, 4K60, 4K's start and 1080p, missed narrowly on the ripper's CPU, UI p90 and 4K's D-pad while the buffer fills, and on the pipeline and the start at a resume position; the user chose to tune the fill first, built the same day; the third check: the ripper under 0.3 of a core, UI p90 and 4K's D-pad each under the bar in one of two runs; closing it is the user's call) | `TvRipper*.kt`, `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.6` | Live Acceleration in the Shared Ripper | ⏳ Planned (added 2026-12-08, the user's yes; after `M18.5`; a benchmark on `<physical-tv>` first) | `lib/services/thread_ripper/`, `TvLiveAccel.kt`, `TvExoPlayer.kt`, `lib/tv/tv_exo_live_source.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.3 | `M18.7` | Device Pass, Soak and Docs (`M18.6` until 2026-12-08) | ⏳ Planned | `<physical-tv>`, `docs/tv/*`, `main` |
 
@@ -4965,3 +4965,47 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **The fix**: with no piece in flight and bytes left, the loop waits for the next piece's turn.
 * **How it was checked**: a new test reads a paced video whose pieces finish long before the next turn (about 340 KiB in 0.7 s, then a turn every 2 s). The response ended at 13 MB of 40 MiB on the old code. With the fix it ran on, paced at 165 KiB a second for a video of 128. The 54 JVM tests pass.
 * **Next**: the third check's CPU runs and one 4K60 AVC run again on this build.
+
+### [2026-12-12] Task `M18.5`: The Third Device Check, on the Paced Build — Measured
+
+* **Status**: 🔄 In progress: the paced Kotlin ripper meets the bar on Flutter's frames, the main thread, the ripper's CPU, rebuffers at 4K 杜比视界, AV1 and 1080p. UI p90 and 4K's D-pad each meet it in one of two runs. Whether `M18.5` closes with them at the line is the user's call.
+* **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`. No app code.
+* **How it ran**: through Remote Control on the user's Mac, on `<physical-tv>`, on 2026-12-12. Builds:
+  * k3: `main` `839f97a` (the pace) with `tool/tv_m13/logging.patch`, through the whole run list. Its load errors and CPU led to the two fixes above.
+  * k5: `main` `c144887` (both fixes) with the same patch, for the 4K 杜比视界, D-pad, trace, 4K60 AVC and AV1 runs. The Dart code is the same in k3 and k5 (`libapp.so` matches).
+  * At the end, the clean build of `c144887` was installed, with 音视频设置 read back as found (默认画质 1080P 60帧, 线程撕裂者 on), and the TV was put to sleep.
+
+  The other checks:
+  * 无痕模式 was read on before every open.
+  * Health was fine throughout (0.13–0.35 s).
+  * All 18 decoder starts show `hwRender:1, secure:0, gdec:0`.
+  * Every run went under `tool/tv_m17/run.sh`'s guard, and no guard stop fired.
+  * No phone was plugged in, so the phone on mpv still waits.
+* **Against the bar** (4K 杜比视界 with heavy danmaku, ripper on, unless noted):
+
+  | Bar | k5, paced with both fixes | k3, paced | K, second check | |
+  | :--- | :--- | :--- | :--- | :--- |
+  | Flutter ≥ 50 fps | 57.1, 56.7 | 56.2, 56.5 | 54.6, 53.9 | ✓ |
+  | UI p90 < 25 ms | 27.0, 22.9 | 27.8, 25.6 | 26.8, 27.8 | one of two |
+  | Main thread < 25 % of a core | 15.2, 16.5 % | 16.1, 16.7 % | 15.8, 17.0 % | ✓ |
+  | The ripper < 0.3 of a core (its threads, GC, JIT, OkHttp, Okio) | 0.29, 0.27 (its loop thread 6 %) | 0.35, 0.37 (its loop thread 11 %) | 0.32, 0.31 (its loop thread 5 %) | ✓, just under |
+  | The ripper's CPU per MiB | 0.104 s | 0.14 s | 0.096–0.100 s | |
+  | No rebuffer after the first 10 s | 0, 0 (stalls only at the start: 2 for 6.3 s, 1 for 6.4 s) | 0, 0 | 0, 0 | ✓ |
+  | 4K60 AVC, no rebuffer after 10 s | one 3.3 s stall at 11.6 s, 4.6 s into the video, right after a 6.0 s start stall (Wi-Fi 9–15 Mbit/s); 0 in the next run's 147 s | 0 | 0 | ✗ by the rule, at the start |
+  | 4K60 AV1, no rebuffer after 10 s | 0 in 350 s | 0 in 355 s | 0 in 354 s | ✓ |
+  | 4K D-pad step p50 ≤ 64 ms | 60.9, 71.5 ms | 67.6, 70.6 ms | 72.4, 64.5 ms | one of two |
+  | 1080p no worse than `M18.1` | | 58.8 fps, main 14.9 %, none after 10 s | 56.6 fps, none after 10 s | ✓ (k3) |
+  | The pipeline; the starts | not run again: the pace doesn't change them | | `B1` 27 and 32 Mbit/s; resume 8.94 s, 4K 2.42 s | ✗, ✗, ✓ (second check) |
+
+* **Reading it**:
+  * **The pace works.** At 4K 杜比视界 the start's fill runs at 28–49 Mbit/s for 20–30 s, then the TV's Wi-Fi holds 16–26 until Back. The second check's fill ran at 45–64 Mbit/s for the same time, then fell to 10–33 as the buffer filled. At 1080p the pace holds about 6 Mbit/s where the second check filled at 69.5 and then idled. In `W4` (k3, three seeks outside the buffer), each seek got full speed back (46–58 Mbit/s) and nothing rebuffered after.
+  * **A byte costs the same.** The ripper takes less because it fetches less at a time in the window (22–24 Mbit/s against 26–28), not because a MiB is cheaper (0.104 s against 0.096–0.100). k3's one write per read cost about 0.14 s per MiB, and the larger writes took that back.
+  * **The whole TV is lighter.** In the 30 s trace from about 19 s after the first frame, the TV used 314 % of 400 (335 in the second check), the app 117 % (142), and the ripper 24 % (43). The main thread waited for a core 12 % of the time (15 %), and Flutter drew 58.8 fps (56.7).
+  * **UI p90 and the D-pad are at the line.** Each meets the bar in one of two runs, where the second check met neither (its D-pad 64.5 ms was at the line). In the D-pad runs the ripper took 0.27–0.28 of a core, against 0.37.
+  * **4K60 AVC's stall** came 11.6 s after the first frame by the wall clock, but only 4.6 s into the video, right after a 6.0 s start stall while the Wi-Fi ran 9–15 Mbit/s. The pace starts only once the player holds 20 s, so this was the start on a slow network, as the start stalls `M18.3` takes.
+* **More from the runs**:
+  * **The Java heap** fills more slowly: 107–121 MiB at the first read in the 130 s 4K runs, against 137–152. Over 5 minutes of 4K60 AVC it reaches the same level, 158 MiB at +3 minutes, 34 MiB short of the TV's 192 MiB growth limit. In AV1 it stays 16–20 MiB lower than in the second check. `M18.7`'s soak watches it.
+  * **W4**, a seek 10 s back outside the buffer (k3): it plays 5.54 s after the key at the median (3.92–6.78), against `M18.1`'s 4.64 s with the Dart ripper.
+  * **Sockets**: those in `TIME_WAIT` stay flat at 4K and grow 0.6–0.7 a second at 1080p and in AV1, against 0.3–0.4. The open connections fall from 44–65 to 7–13 as the pace holds.
+* **Errors**: nothing uncaught, no session failures, no `FATAL` and no OkHttp or Okio exceptions on k3 or k5. The player's load errors (`unexpected end of stream` from the loopback) were k3's: 5, 146 and 19 in its 4K60 AVC, AV1 and 1080p runs, fixed by the paced response's fix. k5 had none, except one at the AV1 switch, 0.26 s after the key, as the old session closed; k3 had one at the same moment. None started a stall.
+* **Next**: the user's call: close `M18.5` with UI p90 and 4K's D-pad at the line, then `M18.3` for the start at a resume position and the start stalls; or cut the ripper's cost per MiB (about 2.5 times `B1`'s plain JVM fetch) first. The phone on mpv waits for a phone on USB. Whether the Dart ripper goes is the user's call after that.
