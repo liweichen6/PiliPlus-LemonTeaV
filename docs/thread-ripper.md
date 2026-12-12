@@ -177,6 +177,11 @@ mpv 日志先报 `Audio device underrun` 再进入缓冲，与 issue 描述一�
 
 另直接在 Node 中运行原版 `idm-downloader.js`，相同地址/区间/海外八线程、
 启动模式、逐块回调：两次首包 140/39 ms，总耗时 601/260 ms。
+2026-12-12（`M18.5`）：线程撕裂者开始移到 Kotlin（用户在 `M18.2` 的决定）。`cdn_resolver.dart` 和 `auto_concurrency.dart`
+已移植为 `android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt`、`TvRipperAuto.kt`，
+JVM 测试（`TvRipperHostsTest`、`TvRipperAutoTest`）逐步核对同样三份对照数据。Dart 版移除之前，同步上游时两边都要改；
+重新生成的对照数据会让没改的一边测试失败。
+
 这是下载层抽样对照，不是浏览器端到端播放测试；JS 与 Dart 的 HTTP 栈、连接复用
 和缓存预热不同，原版核心测量也不包含原生代理的一次资源长度探测。
 公开接口返回的轨道为 id=32、codec=12、176968 bit/s，未使用用户登录信息。
