@@ -179,7 +179,8 @@ mpv 日志先报 `Audio device underrun` 再进入缓冲，与 issue 描述一�
 启动模式、逐块回调：两次首包 140/39 ms，总耗时 601/260 ms。
 2026-12-12（`M18.5`）：线程撕裂者开始移到 Kotlin（用户在 `M18.2` 的决定）。`cdn_resolver.dart` 和 `auto_concurrency.dart`
 已移植为 `android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt`、`TvRipperAuto.kt`，
-JVM 测试（`TvRipperHostsTest`、`TvRipperAutoTest`）逐步核对同样三份对照数据。Dart 版移除之前，同步上游时两边都要改；
+JVM 测试（`TvRipperHostsTest`、`TvRipperAutoTest`）逐步核对同样三份对照数据。
+`range_proxy.dart` 移植为同目录的 `TvRipperProxy.kt`，`TvRipperProxyTest` 用本地模拟 CDN 逐项对应 Dart 的回环用例。Dart 版移除之前，同步上游时两边都要改；
 重新生成的对照数据会让没改的一边测试失败。
 
 这是下载层抽样对照，不是浏览器端到端播放测试；JS 与 Dart 的 HTTP 栈、连接复用
