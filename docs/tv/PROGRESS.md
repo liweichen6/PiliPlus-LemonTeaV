@@ -4955,3 +4955,13 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **The fix**: once the player holds 10 s, a video's bytes go to it 256 KiB at a time, or at the piece's end, and a copy wakes the loop only when it reaches that much. Below 10 s, and after a seek, every read goes out at once, as before, so the start and a stall get the bytes at once. In the pace's local test the player's reads went from about 18 KiB a write to about 165 KiB, with every byte checked against the source.
 * **How it was checked**: 53 JVM tests pass. With the threshold out of reach, the pace's test fails on its write size (18,116 bytes a write).
 * **Next**: the third check's CPU runs again on this build (4K 杜比视界 ×2, the D-pad ×2, the trace).
+
+### [2026-12-12] Task `M18.5`: A Paced Response Ended Short — Fixed
+
+* **Status**: 🔄 In progress: found in the third device check's 5-minute 4K60 AVC run on `<physical-tv>` (`main` `839f97a`), fixed while the check carries on.
+* **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt`; `android/app/src/test/kotlin/com/example/piliplus/TvRipperProxyTest.kt` (1 test); `docs/tv/PROGRESS.md`.
+* **What**: the player logged 5 load errors from the loopback, `ProtocolException: unexpected end of stream`, at +75 s to +266 s, all once the pace had started. ExoPlayer retried each and none stalled playback. The 130 s runs had none, and the second check had none.
+* **Why**: since the pace (`M18.5`, 2026-12-12), every piece in flight can be passed on before the next one's turn. The serve loop then found no pieces and ended the response, short of its length. Each retry was a new request, which also put the pace back to full speed.
+* **The fix**: with no piece in flight and bytes left, the loop waits for the next piece's turn.
+* **How it was checked**: a new test reads a paced video whose pieces finish long before the next turn (about 340 KiB in 0.7 s, then a turn every 2 s). The response ended at 13 MB of 40 MiB on the old code. With the fix it ran on, paced at 165 KiB a second for a video of 128. The 54 JVM tests pass.
+* **Next**: the third check's CPU runs and one 4K60 AVC run again on this build.
