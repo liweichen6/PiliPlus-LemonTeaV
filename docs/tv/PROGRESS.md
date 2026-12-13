@@ -5140,3 +5140,29 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * A trickling copy (bytes, but slowly) isn't silent, so it keeps its place; the pace and the watchdog's gaps cover it as before.
 * **The trace patch**: `tool/tv_m18/start_trace.patch` applies to the new code, and also logs each third copy (`copy … after 2 silent`). Its ripper half compiles with the JVM stand-ins.
 * **Next**: the session's runs again on `<physical-tv>`, with the patch.
+
+### [2026-12-13] Task `M18.3`: The Third Copy on the TV — Checked
+
+* **Status**: 🔬 Measured on `<physical-tv>`. Markdown only.
+* **Files Changed**: `docs/tv/PLAN.md` (`M18.3`: the check), `docs/tv/PROGRESS.md`.
+* **The session** (t2): `main` `7bbd882` with `tool/tv_m18/start_trace.patch`, the runs of the trace session (t1) again, three each, and one 3-minute 4K 杜比视界 heavy-danmaku run. The TV refused the Mac's adb key first, and the user paired it again. It ended on the clean build of `7bbd882`, with 默认画质 1080P 60帧 and 线程撕裂者 on read back, and the TV asleep. 无痕模式 was on for every run, health never hung, every decoder start was `hwRender:1, secure:0, gdec:0`, and no guard stop fired.
+* **Stalls fell**: after a start or a seek, 9 stalls of 37.2 s in all became 7 of 14.7 s. In `W3`'s first 10 s of play, 4 stalls of 12.0 s became 4 of 8.1 s, and no open stalled after 10 s. The 5.5 s timeouts fell from 29 to 11, and none reached the 15 s limit (t1: 1).
+* **The opens didn't get quicker** (playing, median and range, in s; direct the same day 3.14 against t1's 3.35):
+
+  | Wait | t1 | t2 |
+  | :--- | :--- | :--- |
+  | `W1` 1080p from 0:00 | 2.33 (2.30–2.59) | 2.33 (2.07–3.52) |
+  | `W2` 1080p at 1:30 | 5.94 (5.35–8.62) | 6.78 (4.19–6.79) |
+  | `W3` 4K 杜比视界 from 0:00 | 2.38 (2.36–3.22) | 3.32 (3.12–3.38) |
+  | `W4` −10 s at 1080p | 6.00 (3.55–6.38) | 5.52 (5.32–8.78) |
+  | `W4` −10 s at 4K | 5.48 (3.82–7.50) | 5.22 (4.07–6.43) |
+  | `W5` to 杜比视界 | 4.04 (3.90–4.46) | 4.97 (4.02–6.50) |
+  | `W5` back to 1080p | 3.03 (2.70–3.13) | 4.00 (3.09–4.17) |
+
+  Three runs each don't separate `W2` from the network's noise, but `W3`'s three opens and `W5`'s switches were all at or past t1's slowest.
+* **The third copies**: 96, a median 1.9 s after the piece's first copy (t1's next copy came only after a 5.5 s timeout). The third finished its piece in 53, the first rescue in 36, the first copy in 2, and the next round, after all three failed, in 4 (6.2 s median). A piece was done a median 0.91 s after its third copy went out. In 83 the third replaced a silent first copy or rescue, which had run 0.78–4.61 s.
+* **Where long waits remained**: pieces whose copies were all on slow or silent nodes, the third included. `mirrorhw` was slowest again (second copies' head 2.2 s at the median) and took 16 of the 96 third copies, with a 2.8 s head when it answered. Its cancelled copies took 0.4–3.7 s to end, and 3 failed on `UnknownHostException`, which suggests a slow name lookup, though the trace can't tell it from the connect.
+* **Once the player holds 10 s nothing regressed**: in the heavy run, no rebuffer after the first 10 s, Flutter at 58.1 fps, UI p90 21.8 ms, the main thread at 15.1 % of a core, and the ripper at 0.17 of a core (0.078 s per MiB, over a longer window than the fourth check's, so not a saving).
+* **Errors**: none uncaught, no `FATAL`, no ANR, no ripper errors. Load errors as in t1: `W2` direct's 403s from `mirrorakam`, and `W5`'s pairs as an old session closes (`unexpected end of stream`, then a `ConnectException` to the loopback proxy).
+* **Reading it**: the change does what it was for, the stalls in a start and after a seek, but a start's first seconds were slower in `W3` and `W5`. One likely cause, from the code: each replaced copy also took its node out for 6 s or more, as a failure does, and a node taken out is left out of the rescues and of the next request's nodes. With 83 replacements, that left the rescues to fewer nodes, `mirrorhw` among them.
+* **Next**: the third copy without taking a silent node out, compared on the TV with t1 and t2 in turn.
