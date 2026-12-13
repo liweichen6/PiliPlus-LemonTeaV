@@ -5090,3 +5090,11 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * The Dart ripper stays for platforms other than Android and behind `--dart-define=M18_DART_RIPPER=true`. Whether it goes is the user's call.
   * The ripper's CPU per MiB is now about 2.1–2.3 times `B1`'s plain JVM fetch, most of it in reading the bodies and writing them to the player.
 * **Next**: `M18.3`, which starts by timing the waits again on `main` with the Kotlin ripper: the start at 0:00 and at a resume position, 4K's start, a seek outside the buffer, and a quality switch.
+
+### [2026-12-13] Task `M18.3`: Start-Up and Seeking, the Trace Session — Planned
+
+* **Status**: 🔄 In progress: started 2026-12-13, the user's call as `M18.5` closed.
+* **Files Changed**: `tool/tv_m18/start_trace.patch` (new, a logging patch for device sessions, never shipped); `docs/tv/PLAN.md` (`M18.3`: where the start at a resume position waits, and the session's runs); `docs/tv/PROGRESS.md`.
+* **Why a trace first**: the start at a resume position missed the bar in `M18.5`'s second check (8.9 s against 3.4 s direct), and the wait was in the ripper's start. A local replay of it doesn't show the wait. It used a local CDN with a 40 ms round trip, read both tracks from byte 0 for the index, then from the position. The ripper passed 2 MiB of each track 1.5–2.6 s after the open, and direct took 3.7 s. So the TV's network or Media3 adds it, and the session logs every request to find which.
+* **The patch**: Media3's loads, state changes and first frame, from the open (`TvExoTrace`); the ripper's requests, probe, heads, pieces (host, slot wait, head, time, outcome) and automatic mode's levels (`TvRipperTrace`). The ripper's half compiles with the JVM stand-ins; the Mac's build compiles the rest.
+* **Next**: the session on `<physical-tv>` (`W1`–`W5`, three each, `W2` direct too), then the biggest wait first.
