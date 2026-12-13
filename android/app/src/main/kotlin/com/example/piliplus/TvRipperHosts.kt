@@ -241,6 +241,10 @@ class TvRipperResolver(
     }
 
     private val health = HashMap<TvRipperUrl, Health>()
+
+    // How long each node takes to answer (ms), its silent waits counted
+    // too, by host (M18.3).
+    private val heads = HashMap<String, Double>()
     private val routes = HashMap<String, Measurement>()
     private var cursor = 0
     private var rangeCount = 0
@@ -356,6 +360,28 @@ class TvRipperResolver(
 
     fun failure(url: TvRipperUrl, status: Int = 0, received: Long = 0) {
         bans.failure(url, status, received)
+        avoid(url)
+    }
+
+    /**
+     * A copy that sent nothing for a while and lost its piece to another
+     * copy: its node is avoided as after a failure, but not banned (M18.3).
+     */
+    fun silent(url: TvRipperUrl, ms: Long) {
+        answered(url, ms)
+        avoid(url)
+    }
+
+    /** A copy on [url] answered after [ms], or stayed silent for [ms]. */
+    fun answered(url: TvRipperUrl, ms: Long) {
+        val old = heads[url.host]
+        heads[url.host] = if (old == null) ms.toDouble() else old * .6 + ms * .4
+    }
+
+    /** The node's usual wait for an answer (ms), or [unknown] before its first. */
+    fun answerMs(url: TvRipperUrl, unknown: Double): Double = heads[url.host] ?: unknown
+
+    private fun avoid(url: TvRipperUrl) {
         val old = health.getOrPut(url, ::Health)
         old.failures++
         old.blockedUntil = now() + 3000L * (1 shl old.failures.coerceIn(1, 4))
