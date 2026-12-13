@@ -5165,4 +5165,12 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Once the player holds 10 s nothing regressed**: in the heavy run, no rebuffer after the first 10 s, Flutter at 58.1 fps, UI p90 21.8 ms, the main thread at 15.1 % of a core, and the ripper at 0.17 of a core (0.078 s per MiB, over a longer window than the fourth check's, so not a saving).
 * **Errors**: none uncaught, no `FATAL`, no ANR, no ripper errors. Load errors as in t1: `W2` direct's 403s from `mirrorakam`, and `W5`'s pairs as an old session closes (`unexpected end of stream`, then a `ConnectException` to the loopback proxy).
 * **Reading it**: the change does what it was for, the stalls in a start and after a seek, but a start's first seconds were slower in `W3` and `W5`. One likely cause, from the code: each replaced copy also took its node out for 6 s or more, as a failure does, and a node taken out is left out of the rescues and of the next request's nodes. With 83 replacements, that left the rescues to fewer nodes, `mirrorhw` among them.
-* **Next**: the third copy without taking a silent node out, compared on the TV with t1 and t2 in turn.
+* **Next**: the third copy without taking a silent node out (below), compared on the TV with t1 and t2 in turn.
+
+### [2026-12-13] Task `M18.3`: A Silent Copy No Longer Takes Its Node Out — Built
+
+* **Status**: 🔨 Built, in the Kotlin ripper only. To compare on the TV before it lands.
+* **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt`, `TvRipperHosts.kt`, `docs/thread-ripper.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
+* **What changes**: a copy that sent nothing past three usual heads and lost its piece still counts its wait toward its node's answer time, so the next rescues go to other nodes first. It no longer takes the node out for 6 s or more as a failure does. The third copy and the rescues' order stay as they are.
+* **How it was checked**: all 56 of the ripper's Kotlin tests pass. The local replay of a resume start (ten local nodes, three slow to answer, two often silent, six seeds each) doesn't separate t1, t2 and this: the 3.3 MiB from the position came at a median 1.95, 1.95 and 1.75 s, and 16 MiB at 4.7, 4.6 and 4.9 s, each within the others' ranges. So the TV decides.
+* **Next**: on `<physical-tv>`, t1, t2 and this build in turn, four rounds of `W2`, `W3` and `W5` each, on the same evening's network.

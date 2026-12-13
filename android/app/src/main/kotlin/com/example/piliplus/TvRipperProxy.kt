@@ -488,10 +488,13 @@ class TvRipperProxy(
                 track.resolver.sample(url, call.received * 1_000_000.0 / max(1L, call.elapsedMicros()))
             } else if (call.received == 0L && call.elapsedMicros() / 1000 >= max(1000.0, headMs * 3)) {
                 // Silent past three usual heads when another copy won, or
-                // the player moved on: the next pieces avoid its node for a
-                // while, as the start's copies kept going to silent mirrors
-                // until their timeouts (M18.3's trace on `<physical-tv>`).
-                track.resolver.silent(url, call.elapsedMicros() / 1000)
+                // the player moved on: the wait counts toward its node's
+                // answer time, so the next rescues go elsewhere first. It
+                // doesn't take the node out for a while as a failure does:
+                // with a third copy replacing silent ones, that took a node
+                // out at most of the 96 third copies in M18.3's check, and
+                // the rescues then went to fewer nodes.
+                track.resolver.answered(url, call.elapsedMicros() / 1000)
             }
             throw error
         } finally {
