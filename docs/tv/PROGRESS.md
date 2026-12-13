@@ -170,9 +170,9 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M19: After M17: Fixes Before M18** | — | `M19.16` | Smaller Cleanups and the Review's Leads | ✅ Done 2026-11-30 (from the 2026-11-23 review; each cleanup and lead done, dropped with its reason or moved; `N27` by the user's decision; the FLAC fix and the tail seek checked on `<physical-tv>`) | `lib/tv/*`, `TvBridge.kt`, `TvExoPlayer.kt`, `TvExoAudio.kt`, `lib/utils/connectivity_utils.dart` (one hook) |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.1` | Baseline and What Feels Slow (on the M17 Build) | ✅ Done 2026-12-11 (retargeted to `main` 2026-11-15; after M17 lands and M19, and after M20, the user's order; next since 2026-12-10, when the user moved M21 after M22; started 2026-12-10, the session's runs in the plan; measured on `<physical-tv>` 2026-12-11; the user's concern, the TV's CPU, answered from the runs; the `<phone>` run moved to `M18.2`'s session) | `<physical-tv>`, the M17 build, `tool/tv_m17/`, `tool/tv_m13/` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.1 | `M18.2` | Where the Time Goes, and the Bar (Discussion Gate) | ✅ Done 2026-12-12 (traces, a Dart CPU profile and the Dart-against-JVM benchmark on `<physical-tv>`; the gate, where the ripper lives, the bar, `M18.3` and `M18.4`, is the user's; the ripper moves to Kotlin, the user's choice 2026-12-12; the bar confirmed, `M18.3` only if, `M18.4` dropped, the same day) | `<physical-tv>`, `docs/tv/PLAN.md` |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | ⏳ Only if (`M18.2`'s gate, 2026-12-12: if the starts still miss the bar after `M18.5`) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.3` | Start-Up and Seeking on ExoPlayer | 🔄 In progress (since 2026-12-13, the user's call as `M18.5` closed; only if from `M18.2`'s gate, 2026-12-12: if the starts still miss the bar after `M18.5`; the start at a resume position missed it in `M18.5`'s second check) | `TvExoPlayer.kt`, `lib/tv/tv_exo_player.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⛔ Dropped 2026-12-12 (`M18.2`'s gate, the user's call) | `lib/tv/*` |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate; One Kotlin Service Since 2026-12-12) | 🔄 In progress (in Kotlin since 2026-12-12, the user's choice at `M18.2`'s gate; step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; the spike measured on `<physical-tv>` 2026-12-09; step 2 decided by the user 2026-12-09, levels unchanged; the build started 2026-12-12: hosts, automatic concurrency, the engine, the loopback server and the Dart side done; the device check measured 2026-12-12: the UI's thread back, the downloads slower than the Dart's; the connections, pieces and queue fixed the same day; the device check again the same day: the bar met on frames, the main thread, rebuffers, 4K60, 4K's start and 1080p, missed narrowly on the ripper's CPU, UI p90 and 4K's D-pad while the buffer fills, and on the pipeline and the start at a resume position; the user chose to tune the fill first, built the same day; the third check: the ripper under 0.3 of a core, UI p90 and 4K's D-pad each under the bar in one of two runs; the user chose to cut the ripper's cost per MiB first (2026-12-13), built the same day; closing it is the user's call) | `TvRipper*.kt`, `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate; One Kotlin Service Since 2026-12-12) | ✅ Done 2026-12-13, the user's call, with UI p90 and 4K's D-pad at the line (in Kotlin since 2026-12-12, the user's choice at `M18.2`'s gate; step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; the spike measured on `<physical-tv>` 2026-12-09; step 2 decided by the user 2026-12-09, levels unchanged; the build started 2026-12-12: hosts, automatic concurrency, the engine, the loopback server and the Dart side done; the device check measured 2026-12-12: the UI's thread back, the downloads slower than the Dart's; the connections, pieces and queue fixed the same day; the device check again the same day: the bar met on frames, the main thread, rebuffers, 4K60, 4K's start and 1080p, missed narrowly on the ripper's CPU, UI p90 and 4K's D-pad while the buffer fills, and on the pipeline and the start at a resume position; the user chose to tune the fill first, built the same day; the third check: the ripper under 0.3 of a core, UI p90 and 4K's D-pad each under the bar in one of two runs; the user chose to cut the ripper's cost per MiB first (2026-12-13), built the same day; the fourth check: 10–14 % less CPU per MiB on the TV, the bar as in the third; the user closed it 2026-12-13) | `TvRipper*.kt`, `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.6` | Live Acceleration in the Shared Ripper | ⏳ Planned (added 2026-12-08, the user's yes; after `M18.5`; a benchmark on `<physical-tv>` first) | `lib/services/thread_ripper/`, `TvLiveAccel.kt`, `TvExoPlayer.kt`, `lib/tv/tv_exo_live_source.dart` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.3 | `M18.7` | Device Pass, Soak and Docs (`M18.6` until 2026-12-08) | ⏳ Planned | `<physical-tv>`, `docs/tv/*`, `main` |
 
@@ -5032,3 +5032,61 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * New test: a node that stops sending from 6 MiB on still has each of its pieces copied from the other node within 2.5 s. Without the copy it fails: the piece is fetched again only once the stalled call times out, 5.5 s in.
   * The pace's test now also checks the size of the held pieces. With the change off it fails: 338,603 bytes, against at least 512 KiB.
 * **Next**: the device check again on this build: 4K 杜比视界 ×2, the D-pad ×2, the trace, 4K60 AVC, AV1 and 1080p. It measures the ripper's CPU per MiB, UI p90 and 4K's D-pad.
+
+### [2026-12-13] Task `M18.5`: The Fourth Device Check, on Larger Held Pieces — Measured
+
+* **Status**: 🔄 In progress: on `<physical-tv>` the ripper's CPU per MiB fell 10–14 %, less than the 27 % measured locally, and its loop thread's share halved. The bar's results are as in the third check: UI p90 and 4K's D-pad each meet it in one of two runs. Whether `M18.5` closes is the user's call.
+* **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`. No app code.
+* **How it ran**: through Remote Control on the user's Mac, on `<physical-tv>`, on 2026-12-13 (UTC).
+  * k6: `main` `6af4d2f` (the larger held pieces) with `tool/tv_m13/logging.patch`. Its `libapp.so` matches k5's, so only the Kotlin changed.
+  * The runs were those of the third check: 4K 杜比视界 ×2, the D-pad ×2, the trace, 4K60 AVC, AV1 and 1080p.
+  * At the end, the clean build of `6af4d2f` was installed, with 音视频设置 read back as found (默认画质 1080P 60帧, 线程撕裂者 on), and the TV was put to sleep.
+  * The other checks: 无痕模式 was read on before every open, health was fine throughout (0.13–0.23 s), all 9 decoder starts show `hwRender:1, secure:0, gdec:0`, and no guard stop fired.
+* **Against the third check** (4K 杜比视界 with heavy danmaku, ripper on):
+
+  | | k6, larger held pieces | k5, third check | |
+  | :--- | :--- | :--- | :--- |
+  | Flutter ≥ 50 fps | 56.9, 57.1 | 57.1, 56.7 | ✓ |
+  | UI p90 < 25 ms | 25.9, 24.9 | 27.0, 22.9 | one of two |
+  | Main thread < 25 % of a core | 16.7, 16.5 % | 15.2, 16.5 % | ✓ |
+  | The ripper < 0.3 of a core | 0.27, 0.26 | 0.29, 0.27 | ✓ |
+  | Its loop thread | 3.1, 3.5 % | 6.1, 5.8 % | |
+  | Its io threads | 19.2, 18.1 % | 18.8, 17.1 % | |
+  | Received | 24.1, 24.5 Mbit/s | 23.7, 22.0 Mbit/s | |
+  | The ripper's CPU per MiB | 0.093, 0.089 s | 0.104, 0.104 s | |
+  | Of that, the loop / io | 0.011, 0.012 / 0.067, 0.062 s | 0.022, 0.022 / 0.067, 0.065 s | |
+  | No rebuffer after the first 10 s | 0; 2 (0.8 and 0.7 s, at 12.9 and 16.1 s) | 0, 0 | one of two |
+  | 4K60 AVC, no rebuffer after 10 s | 0 in 295 s | one 3.3 s stall at 11.6 s | ✓ |
+  | 4K60 AV1, no rebuffer after 10 s | 0 in 358 s, apart from the switch's reopen | 0 | ✓ |
+  | 4K D-pad step p50 ≤ 64 ms | 68.7, 57.8 ms | 60.9, 71.5 ms | one of two |
+  | 1080p no worse than `M18.1` | 59.4 fps, main 14.7 %, none after 10 s; UI p90 26.7 ms | (k3) 58.8 fps, 14.9 %; UI p90 13.0 ms | ✓ on frames and the main thread; UI p90 worse, one run each |
+
+* **Reading it**:
+  * **A MiB costs less, mostly on the loop thread.** Its CPU per MiB halved (0.011–0.016 s, against 0.021–0.027), and it carries about 70 % of the saving. In the D-pad runs the ripper took 0.095 and 0.099 s per MiB (0.111 and 0.115), and in 4K60 AVC 0.102 (0.116). In the 30 s trace the ripper took 18.6 % of a core at 18.9 Mbit/s, against 23.9 % at 17.9: 0.083 s per MiB against 0.112, about 26 % less.
+  * **The io threads now carry about 70 % of the cost**, and their CPU per MiB fell only 6–9 %. Reading the bodies and writing them to the player costs about the same per byte whatever the piece size. The local profile showed the same: once pieces were larger, most io time was in the socket's reads and writes. `B1`'s plain JVM fetch took about 0.04 s per MiB with no player to write to, so the ripper is now about 2.1–2.3 times it, against 2.5.
+  * **The whole TV is a little lighter**: in the trace it used 304 % of 400 (314 in the third check), the app 109 % (117), and Flutter drew 59.0 fps (58.8).
+  * **The two short stalls** (0.8 and 0.7 s, in one 4K 杜比视界 run) came 12.9 and 16.1 s after the first frame, in a start that stalled four times in its first 16 s while the TV's Wi-Fi ran 13 Mbit/s. The player held less than 10 s throughout, so the larger pieces weren't in use. Below 10 s the change only checks a piece's copies with one timer instead of one per node, at the same 50 ms. These are start stalls on a slow network, as `M18.3` takes.
+  * **UI p90 and the D-pad stay at the line**: each meets the bar in one of two runs, as in the third check.
+  * **1080p's UI p90** was 26.7 ms, against 13.0 in the third check's one run, with its p50 9.9 ms (9.5) and 59.4 fps (58.8). The ripper took less there (0.11 of a core, against 0.16), so this one run doesn't point at it; a second run would tell whether it holds.
+* **More from the runs**:
+  * **The Java heap** peaked at 148.9 MiB in 4K60 AVC (158.2 in the third check), of the TV's 192 MiB growth limit.
+  * **The AV1 switch** played 6.7 s after the key (4.4 s in the third check, 5.4–5.5 s in the first two). It logged two load errors as the old session closed: `unexpected end of stream`, as before, and a `ConnectException` to the loopback 2 ms later. The first check had the same pair at that moment. A quality switch's wait is `M18.1`'s `W5`, for `M18.3`.
+  * **Sockets**: those in `TIME_WAIT` grow 0.2–0.5 a second, and the open connections fall from 47–61 to 6–14 as the pace holds.
+  * The ripper logs no line per request, so the TV's requests per MiB weren't read.
+* **Errors**: no load errors in any run, apart from the AV1 switch's two. Nothing uncaught, no session failures, no `FATAL` and no OkHttp or Okio exceptions.
+* **Next**: the user's call. Either close `M18.5`, with UI p90 and 4K's D-pad at the line, and go on to `M18.3` for the start at a resume position, the start stalls and the quality switch; or cut the io threads' cost first, which would mean reading and writing past OkHttp's 8 KiB segments, with a smaller gain likely. The phone on mpv waits for a phone on USB. Whether the Dart ripper goes is the user's call after that.
+
+### [2026-12-13] Task `M18.5`: The Thread Ripper's Load, as One Kotlin Service — Done
+
+* **Status**: ✅ Done 2026-12-13, the user's call after the fourth device check ("Close M18.5, then M18.3").
+* **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`. No app code.
+* **Where it closed**, on `<physical-tv>` at 4K 杜比视界 with heavy danmaku and the ripper on, against the bar the user confirmed at `M18.2`'s gate:
+  * Met: Flutter at 57 fps; the main thread at 16–17 % of a core (46–56 % with the Dart ripper); the ripper at 0.26–0.27 of a core; 4K60 AVC and AV1 without a rebuffer after 10 s; 4K playing 2.4 s after the open; 1080p's frames and main thread.
+  * At the line, accepted by the user: UI p90 (24.9 and 25.9 ms) and 4K's D-pad p50 (57.8 and 68.7 ms), each under the bar in one of two runs.
+  * Missed, and left to `M18.3`: the start at a resume position (8.9 s against 3.4 s direct, in the second check), and the start stalls on a slow network (one 4K 杜比视界 run in the fourth check stalled twice briefly at 13 and 16 s).
+  * `B1`'s pipeline (27–32 Mbit/s in the second check) was the network that day: plain JVM fetches got 32–35.
+* **Left from it**:
+  * The run on `<phone>` on mpv waits for a phone on USB and moves to `M18.7`'s device pass.
+  * The Dart ripper stays for platforms other than Android and behind `--dart-define=M18_DART_RIPPER=true`. Whether it goes is the user's call.
+  * The ripper's CPU per MiB is now about 2.1–2.3 times `B1`'s plain JVM fetch, most of it in reading the bodies and writing them to the player.
+* **Next**: `M18.3`, which starts by timing the waits again on `main` with the Kotlin ripper: the start at 0:00 and at a resume position, 4K's start, a seek outside the buffer, and a quality switch.
