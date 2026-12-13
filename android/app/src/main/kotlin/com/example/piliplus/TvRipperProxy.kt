@@ -222,6 +222,28 @@ class TvRipperProxy(
         return copyBps > rate * 1.5 || rate < connectionBps * .6
     }
 
+    /**
+     * Whether every copy of a piece so far is silent: none has a first byte,
+     * or each stopped sending [delayMs] ago, and the latest has waited past
+     * a usual head. A piece and its one copy both silent on slow mirrors
+     * waited for the 5.5 s timeout, while the player waited for them at a
+     * start or a seek (M18.3's trace on `<physical-tv>`).
+     */
+    private fun allSilent(receiving: List<Receiving>, launched: Set<Int>, delayMs: Int): Boolean {
+        val now = System.nanoTime()
+        var latest = 0L
+        for (index in launched) {
+            val copy = receiving[index]
+            val startedAt = copy.startedAt
+            // Still waiting for a connection.
+            if (startedAt == 0L) return false
+            latest = max(latest, startedAt)
+            val ran = (now - startedAt) / 1_000_000
+            if (copy.received > 0 && ran - copy.lastAt < delayMs) return false
+        }
+        return (now - latest) / 1_000_000 >= max(delayMs.toDouble(), headMs * 1.5)
+    }
+
     private fun measure(bytes: Long, elapsedMicros: Long, transferMicros: Long) {
         if (bytes < 48 * 1024 || elapsedMicros <= 0) return
         val ms = elapsedMicros / 1000.0
@@ -417,6 +439,7 @@ class TvRipperProxy(
             }
             val head = call.elapsedMicros() / 1000.0
             headMs = if (headMs == 0.0) head else headMs * .7 + head * .3
+            track.resolver.answered(url, head.toLong())
             status = code
             val match = contentRange?.let { CONTENT_RANGE.matchEntire(it) }
             val reportedStart = match?.groupValues?.get(1)?.toLongOrNull()
@@ -454,6 +477,7 @@ class TvRipperProxy(
             if (error is DeadLink) throw error
             if (receiving != null) resume?.keep(receiving.snapshot())
             if (!job.cancelled) {
+                if (call.received == 0L && call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
                 track.resolver.failure(url, status, call.received)
                 if (status == 412 || status == 429) {
                     auto?.pushback()
@@ -462,6 +486,12 @@ class TvRipperProxy(
                 }
             } else if (call.received >= 48 * 1024) {
                 track.resolver.sample(url, call.received * 1_000_000.0 / max(1L, call.elapsedMicros()))
+            } else if (call.received == 0L && call.elapsedMicros() / 1000 >= max(1000.0, headMs * 3)) {
+                // Silent past three usual heads when another copy won, or
+                // the player moved on: the next pieces avoid its node for a
+                // while, as the start's copies kept going to silent mirrors
+                // until their timeouts (M18.3's trace on `<physical-tv>`).
+                track.resolver.silent(url, call.elapsedMicros() / 1000)
             }
             throw error
         } finally {
@@ -596,6 +626,8 @@ class TvRipperProxy(
         val jobs = ArrayList<Work>()
         val timers = ArrayList<Job>()
         val launched = HashSet<Int>()
+        // The copies still running, by their place in [urls].
+        val copies = HashMap<Int, Work>()
         val receiving = List(urls.size) { Receiving() }
         if (feed != null) receiving.forEach(feed::add)
         var failures = 0
@@ -610,6 +642,7 @@ class TvRipperProxy(
             }
             val job = Work()
             jobs.add(job)
+            copies[index] = job
             parent.children.add(job)
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
@@ -646,6 +679,7 @@ class TvRipperProxy(
                     if (index == 0 && urls.size > 1 && !metadata) go(1)
                     if (failures == urls.size) result.completeExceptionally(error)
                 } finally {
+                    copies.remove(index)
                     if (index in trials) track.trying.remove(urls[index])
                 }
             }
@@ -676,24 +710,44 @@ class TvRipperProxy(
                     delay(delayMs.toLong())
                     val waiting = (1 until urls.size).toMutableList()
                     while (waiting.isNotEmpty() && !result.isCompleted && !parent.cancelled) {
-                        val next = waiting.iterator()
-                        while (next.hasNext()) {
-                            val i = next.next()
-                            if (i in launched) {
-                                next.remove()
-                                continue
+                        waiting.removeAll { it in launched }
+                        // A node not measured yet is tried by one copy at a
+                        // time, which measures it for the rest; every piece in
+                        // flight trying it at once opened a burst of
+                        // connections, cancelled as their first copies
+                        // finished (M18.5's device check). A piece whose
+                        // copies are all silent doesn't wait for that turn.
+                        val i = if (launched.size > 1) {
+                            waiting.firstOrNull()
+                        } else {
+                            waiting.firstOrNull {
+                                !(track.resolver.speed(urls[it]) == 0.0 && urls[it] in track.trying)
                             }
-                            val node = urls[i]
-                            val copyBps = track.resolver.speed(node)
-                            // A node not measured yet is tried by one copy at
-                            // a time, which measures it for the rest; every
-                            // piece in flight trying it at once opened a burst
-                            // of connections, cancelled as their first copies
-                            // finished (M18.5's device check).
-                            val busy = copyBps == 0.0 && node in track.trying
-                            if (!busy && hedgeDue(receiving.first(), delayMs, copyBps)) {
+                        }
+                        if (i != null) {
+                            val copyBps = track.resolver.speed(urls[i])
+                            // The first rescue when upstream's hedgeDue says;
+                            // each further copy only once every copy so far
+                            // is silent (M18.3).
+                            val due = if (launched.size <= 1) {
+                                hedgeDue(receiving.first(), delayMs, copyBps)
+                            } else {
+                                allSilent(receiving, launched, delayMs)
+                            }
+                            if (due) {
+                                // A further copy takes the place of the copy
+                                // silent longest, so the piece keeps its
+                                // connections and the next copy needn't wait
+                                // for one: silent copies held theirs until
+                                // their timeouts (M18.3's trace).
+                                if (launched.size > 1) {
+                                    copies.entries
+                                        .filter { receiving[it.key].received == 0L }
+                                        .minByOrNull { receiving[it.key].startedAt }
+                                        ?.value?.cancel()
+                                }
                                 go(i, trial = copyBps == 0.0)
-                                next.remove()
+                                waiting.remove(i)
                             }
                         }
                         delay(if (!track.isAudio && pace.holds(GATHER_AHEAD)) 250L else 50L)
@@ -752,7 +806,18 @@ class TvRipperProxy(
                 }
                 continue
             }
-            val candidates = track.resolver.pieceCandidates(preferred, pieceIndex, round)
+            val ordered = track.resolver.pieceCandidates(preferred, pieceIndex, round)
+            // While the player holds under [GATHER_AHEAD] seconds it waits
+            // on each piece in line, so a piece's other copies go to the
+            // nodes quickest to answer. By speed alone they went to mirrors
+            // that answered after 1-2.5 s at a start, and two in three
+            // waited over 1 s (M18.3's trace on `<physical-tv>`).
+            val candidates = if (startup || metadata || pace.holds(GATHER_AHEAD) || ordered.size < 3) {
+                ordered
+            } else {
+                val unknown = if (headMs > 0) headMs else 400.0
+                listOf(ordered.first()) + ordered.drop(1).sortedBy { track.resolver.answerMs(it, unknown) }
+            }
             val limit = min(8, candidates.size)
             val tried = HashSet<TvRipperUrl>()
             while (tried.size < limit) {
@@ -760,7 +825,15 @@ class TvRipperProxy(
                 if (track.dead) throw DeadLink()
                 val untried = candidates.filter { it !in tried }
                 val allowed = untried.filter(track.resolver.bans::allows)
-                val pair = allowed.ifEmpty { untried }.take(min(if (startup) limit else 2, limit - tried.size))
+                // While the player holds under [GATHER_AHEAD] seconds, a
+                // start or a seek waits on each piece in line: a third
+                // copy, sent once the first two are silent ([allSilent]).
+                val width = when {
+                    startup -> limit
+                    !pace.holds(GATHER_AHEAD) -> 3
+                    else -> 2
+                }
+                val pair = allowed.ifEmpty { untried }.take(min(width, limit - tried.size))
                 if (pair.isEmpty()) break
                 tried.addAll(pair)
                 try {
