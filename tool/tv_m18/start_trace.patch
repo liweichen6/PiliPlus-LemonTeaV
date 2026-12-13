@@ -76,10 +76,10 @@ index 8adc7f4..c8d45d4 100644
          changedAt = now()
          pressureSince = 0
 diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
-index dca6814..4f80620 100644
+index 658a808..d85f7b0 100644
 --- a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
 +++ b/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
-@@ -250,6 +250,13 @@ class TvRipperProxy(
+@@ -272,6 +272,13 @@ class TvRipperProxy(
          return target.coerceIn(256 * 1024L, 1024 * 1024L)
      }
  
@@ -93,7 +93,7 @@ index dca6814..4f80620 100644
      /** Listens on 127.0.0.1. */
      suspend fun start() = withContext(TvRipperThreads.loop) {
          val server = ServerSocket()
-@@ -385,7 +392,9 @@ class TvRipperProxy(
+@@ -407,7 +414,9 @@ class TvRipperProxy(
      ): Piece {
          var start = first
          var end = last
@@ -103,7 +103,7 @@ index dca6814..4f80620 100644
          val call = Call()
          receiving?.startedAt = call.startedAt
          var watchdog: Job? = null
-@@ -444,6 +453,7 @@ class TvRipperProxy(
+@@ -467,6 +476,7 @@ class TvRipperProxy(
              val offset = prefix?.length ?: 0
              blocking({ call.abort(CANCELLED) }) { readBody(call, dest, offset, count, receiving) }
              completed = true
@@ -111,15 +111,23 @@ index dca6814..4f80620 100644
              measure(call.received, call.elapsedMicros(), (System.nanoTime() - call.headAt) / 1000)
              track.resolver.success(url, call.received, call.elapsedMicros())
              return Piece(dest, dest.size, total, url)
-@@ -452,6 +462,7 @@ class TvRipperProxy(
+@@ -475,6 +485,7 @@ class TvRipperProxy(
          } catch (error: Throwable) {
              // No request was made for a link already found dead.
              if (error is DeadLink) throw error
 +            trace("piece ${tag(track)} $first-$last ${url.host} slot=${slotMs}ms all=${call.elapsedMicros() / 1000}ms bytes=${call.received} status=$status rescue=$rescue ${if (job.cancelled) "cancelled" else error.javaClass.simpleName}")
              if (receiving != null) resume?.keep(receiving.snapshot())
              if (!job.cancelled) {
-                 track.resolver.failure(url, status, call.received)
-@@ -848,6 +859,8 @@ class TvRipperProxy(
+                 if (call.received == 0L && call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
+@@ -741,6 +752,7 @@ class TvRipperProxy(
+                                 // for one: silent copies held theirs until
+                                 // their timeouts (M18.3's trace).
+                                 if (launched.size > 1) {
++                                    trace("copy ${tag(track)} $start-$end #$i ${urls[i].host} after ${launched.size} silent")
+                                     copies.entries
+                                         .filter { receiving[it.key].received == 0L }
+                                         .minByOrNull { receiving[it.key].startedAt }
+@@ -921,6 +933,8 @@ class TvRipperProxy(
          val job = Work()
          jobs.add(job)
          job.listeners.add(client::destroy)
@@ -128,7 +136,7 @@ index dca6814..4f80620 100644
          if (request.method == "GET") {
              // A player reads a track over one connection. Its next request
              // (a seek or a reopen) arrives before it closes the old one; stop
-@@ -873,6 +886,7 @@ class TvRipperProxy(
+@@ -946,6 +960,7 @@ class TvRipperProxy(
                  val fromStart = range == null || range.startsWith("bytes=0-")
                  probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
                  track.total = probe.total
@@ -136,7 +144,7 @@ index dca6814..4f80620 100644
              }
              val total = track.total!!
              val (start, end) = parseRange(range, total)
-@@ -906,11 +920,13 @@ class TvRipperProxy(
+@@ -979,11 +994,13 @@ class TvRipperProxy(
                  )
              }
              job.check()

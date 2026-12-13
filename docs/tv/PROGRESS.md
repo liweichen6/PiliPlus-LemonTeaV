@@ -5138,4 +5138,5 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Sending the third copy on top of the two, past 线程数, was tried first and broke the test that keeps the connections within 线程数, so it takes a silent copy's place instead.
   * `pieceCandidates` stays as upstream's, since the resolver's fixtures check it against upstream; the rescues' order is changed after it, in the proxy.
   * A trickling copy (bytes, but slowly) isn't silent, so it keeps its place; the pace and the watchdog's gaps cover it as before.
-* **Next**: `tool/tv_m18/start_trace.patch` for the new code, then the session's runs again on `<physical-tv>`.
+* **The trace patch**: `tool/tv_m18/start_trace.patch` applies to the new code, and also logs each third copy (`copy … after 2 silent`). Its ripper half compiles with the JVM stand-ins.
+* **Next**: the session's runs again on `<physical-tv>`, with the patch.
