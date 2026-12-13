@@ -1,0 +1,152 @@
+diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt b/android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt
+index d920c07..4685e95 100644
+--- a/android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt
++++ b/android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt
+@@ -328,6 +328,7 @@ class TvExoEngine(
+ 
+         begin()
+         openedAt = SystemClock.elapsedRealtime()
++        Log.i("TvExoTrace", "open startMs=${o.startMs} live=$live")
+         // The decoder names stay: Media3 may keep both codecs for this open,
+         // and then no decoder-initialized event names them (`R39`, `V22`).
+         // A release clears its own name.
+@@ -735,6 +736,7 @@ class TvExoEngine(
+             renderTimeMs: Long,
+         ) {
+             Log.i(TAG, "renderedFirstFrame surface=${TvExoRules.surfaceId(output)} bound=${TvExoRules.surfaceId(bound)}")
++            Log.i("TvExoTrace", "firstFrame +${SystemClock.elapsedRealtime() - openedAt}ms")
+         }
+ 
+         override fun onAudioPositionAdvancing(
+@@ -796,6 +798,44 @@ class TvExoEngine(
+                     "${error.javaClass.simpleName}: ${redact(error.message ?: "")}",
+             )
+         }
++
++        // M18.3's start trace (tool/tv_m18/start_trace.patch), not shipped.
++        private fun load(what: String, info: androidx.media3.exoplayer.source.LoadEventInfo, extra: String = "") {
++            val spec = info.dataSpec
++            val name = (info.uri.lastPathSegment ?: "").take(24)
++            Log.i(
++                "TvExoTrace",
++                "load $what +${SystemClock.elapsedRealtime() - openedAt}ms host=${info.uri.host} " +
++                    "file=$name pos=${spec.position} len=${spec.length}$extra",
++            )
++        }
++
++        override fun onLoadStarted(
++            eventTime: AnalyticsListener.EventTime,
++            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
++            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
++            retryCount: Int,
++        ) = load("start", loadEventInfo, " retry=$retryCount")
++
++        override fun onLoadCompleted(
++            eventTime: AnalyticsListener.EventTime,
++            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
++            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
++        ) = load("done", loadEventInfo, " bytes=${loadEventInfo.bytesLoaded} took=${loadEventInfo.loadDurationMs}ms")
++
++        override fun onLoadCanceled(
++            eventTime: AnalyticsListener.EventTime,
++            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
++            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
++        ) = load("canceled", loadEventInfo, " bytes=${loadEventInfo.bytesLoaded} took=${loadEventInfo.loadDurationMs}ms")
++
++        override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
++            Log.i("TvExoTrace", "state $state +${SystemClock.elapsedRealtime() - openedAt}ms pos=${eventTime.currentPlaybackPositionMs}")
++        }
++
++        override fun onIsLoadingChanged(eventTime: AnalyticsListener.EventTime, isLoading: Boolean) {
++            Log.i("TvExoTrace", "loading $isLoading +${SystemClock.elapsedRealtime() - openedAt}ms buffered=${eventTime.totalBufferedDurationMs}")
++        }
+     }
+ 
+     private fun sendVideoFormat() {
+diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperAuto.kt b/android/app/src/main/kotlin/com/example/piliplus/TvRipperAuto.kt
+index 8adc7f4..c8d45d4 100644
+--- a/android/app/src/main/kotlin/com/example/piliplus/TvRipperAuto.kt
++++ b/android/app/src/main/kotlin/com/example/piliplus/TvRipperAuto.kt
+@@ -66,6 +66,7 @@ open class TvRipperAuto(private val now: () -> Long = TvRipperClock::millis) {
+     }
+ 
+     private fun setLevel(level: Int, trial: Trial?) {
++        android.util.Log.i("TvRipperTrace", "threads ${LADDER[this.level]} -> ${LADDER[level]}${if (trial != null) " (trial)" else ""}")
+         this.level = level
+         changedAt = now()
+         pressureSince = 0
+diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
+index dca6814..4f80620 100644
+--- a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
++++ b/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
+@@ -250,6 +250,13 @@ class TvRipperProxy(
+         return target.coerceIn(256 * 1024L, 1024 * 1024L)
+     }
+ 
++    // M18.3's start trace (tool/tv_m18/start_trace.patch), not shipped.
++    private fun tag(track: Track) = if (track.isAudio) "audio" else "video"
++
++    private fun trace(message: String) {
++        Log.i("TvRipperTrace", message)
++    }
++
+     /** Listens on 127.0.0.1. */
+     suspend fun start() = withContext(TvRipperThreads.loop) {
+         val server = ServerSocket()
+@@ -385,7 +392,9 @@ class TvRipperProxy(
+     ): Piece {
+         var start = first
+         var end = last
++        val asked = System.nanoTime()
+         slot(job, rescue, priority)
++        val slotMs = (System.nanoTime() - asked) / 1_000_000
+         val call = Call()
+         receiving?.startedAt = call.startedAt
+         var watchdog: Job? = null
+@@ -444,6 +453,7 @@ class TvRipperProxy(
+             val offset = prefix?.length ?: 0
+             blocking({ call.abort(CANCELLED) }) { readBody(call, dest, offset, count, receiving) }
+             completed = true
++            trace("piece ${tag(track)} $first-$last ${url.host} slot=${slotMs}ms head=${(call.headAt - call.startedAt) / 1_000_000}ms all=${call.elapsedMicros() / 1000}ms bytes=${call.received} rescue=$rescue ok")
+             measure(call.received, call.elapsedMicros(), (System.nanoTime() - call.headAt) / 1000)
+             track.resolver.success(url, call.received, call.elapsedMicros())
+             return Piece(dest, dest.size, total, url)
+@@ -452,6 +462,7 @@ class TvRipperProxy(
+         } catch (error: Throwable) {
+             // No request was made for a link already found dead.
+             if (error is DeadLink) throw error
++            trace("piece ${tag(track)} $first-$last ${url.host} slot=${slotMs}ms all=${call.elapsedMicros() / 1000}ms bytes=${call.received} status=$status rescue=$rescue ${if (job.cancelled) "cancelled" else error.javaClass.simpleName}")
+             if (receiving != null) resume?.keep(receiving.snapshot())
+             if (!job.cancelled) {
+                 track.resolver.failure(url, status, call.received)
+@@ -848,6 +859,8 @@ class TvRipperProxy(
+         val job = Work()
+         jobs.add(job)
+         job.listeners.add(client::destroy)
++        trace("req ${tag(track)} ${request.method} ${request.range} opened=${track.opened} total=${track.total != null} threads=$concurrency active=$active waiting=${waiters.size}")
++        val served = System.nanoTime()
+         if (request.method == "GET") {
+             // A player reads a track over one connection. Its next request
+             // (a seek or a reopen) arrives before it closes the old one; stop
+@@ -873,6 +886,7 @@ class TvRipperProxy(
+                 val fromStart = range == null || range.startsWith("bytes=0-")
+                 probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
+                 track.total = probe.total
++                trace("probe ${tag(track)} ${(System.nanoTime() - served) / 1_000_000}ms ${probe.url.host}")
+             }
+             val total = track.total!!
+             val (start, end) = parseRange(range, total)
+@@ -906,11 +920,13 @@ class TvRipperProxy(
+                 )
+             }
+             job.check()
++            trace("head ${tag(track)} at=$start ${(System.nanoTime() - served) / 1_000_000}ms ${head.url.host}")
+             sentHeaders = true
+             job.race {
+                 client.write(headBytes(status, end - start + 1, contentRange))
+                 client.write(head.bytes, 0, head.size)
+             }
++            trace("sent ${tag(track)} at=$start ${(System.nanoTime() - served) / 1_000_000}ms")
+             if (!track.isAudio) pace.delivered(head.size.toLong())
+             var cursor = headEnd + 1
+             var index = 1
