@@ -5,6 +5,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -620,7 +621,9 @@ class TvRipperProxyTest {
             Thread.sleep(8000)
             val to = System.nanoTime()
             val perWrite = (read.get() - delivered) / max(1, proxy.writes.get() - writes)
-            val paced = far.requests.filter { it.third in from until to }.sumOf { it.second - it.first + 1 } / 8.0
+            val window = far.requests.filter { it.third in from until to }
+            val paced = window.sumOf { it.second - it.first + 1 } / 8.0
+            val largest = window.maxOfOrNull { it.second - it.first + 1 } ?: 0L
             low.set(true)
             Thread.sleep(500)
             val full = rate(3)
@@ -633,7 +636,76 @@ class TvRipperProxyTest {
             assertTrue("full speed $full B/s against $paced", full > 3 * paced)
             // The CDN sends 16 KiB at a time; held 10 s, they go out together.
             assertTrue("$perWrite bytes a write", perWrite >= 96 * 1024)
+            // Held 10 s, pieces of about 2 s of a connection's transfer
+            // (512 KiB here, against 330 KiB before): a request each cost as
+            // much as its body at 128 KiB.
+            assertTrue("pieces of $largest bytes", largest >= 512 * 1024)
             assertEquals(0, wrong.get())
+        }
+    }
+
+    @Test
+    fun aStalledPieceIsStillCopiedOnceThePlayerHoldsEnough() {
+        // Held 10 s, the copies are checked four times a second. A node that
+        // stops sending from 6 MiB on still has each of its pieces copied
+        // from the other within about a second, not once the stalled call
+        // times out (5.5 s in here).
+        val bytes = source(40 shl 20)
+        val stallAt = 6L shl 20
+        KeepAliveCdn(bytes, connectionBps = 512 * 1024, stallAt = stallAt, stallMs = 10_000, stallEvery = true).use { stuck ->
+            KeepAliveCdn(bytes, connectionBps = 512 * 1024).use { good ->
+                replace(TvRipperProxy(8, userAgent = "test", pace = TvRipperPace(from = 2.0)).also { runBlocking { it.start() } })
+                val url = runBlocking { proxy.registerCandidates(listOf(stuck.endpoint("/v"), good.endpoint("/v"))) }
+                val bps = 256 * 1024.0
+                val read = java.util.concurrent.atomic.AtomicLong()
+                val wrong = AtomicInteger()
+                val stop = AtomicBoolean()
+                val uri = URI(url)
+                val reader = pool.submit {
+                    Socket(uri.host, uri.port).use { socket ->
+                        socket.getOutputStream().write("GET ${uri.path} HTTP/1.1\r\nRange: bytes=0-\r\n\r\n".toByteArray())
+                        val input = BufferedInputStream(socket.getInputStream())
+                        readHead(input)
+                        val buffer = ByteArray(65536)
+                        while (!stop.get()) {
+                            val n = try {
+                                input.read(buffer)
+                            } catch (_: IOException) {
+                                -1
+                            }
+                            if (n < 0) break
+                            val at = read.getAndAdd(n.toLong()).toInt()
+                            for (i in 0 until n) if (buffer[i] != bytes[at + i]) wrong.incrementAndGet()
+                        }
+                    }
+                }
+                val started = System.nanoTime()
+                val signals = pool.submit {
+                    while (!stop.get()) {
+                        proxy.buffer(read.get() / bps - (System.nanoTime() - started) / 1e9, true)
+                        Thread.sleep(100)
+                    }
+                }
+                Thread.sleep(14_000)
+                val cutoff = System.nanoTime() - 3_000_000_000L
+                stop.set(true)
+                proxy.close()
+                signals.get(5, TimeUnit.SECONDS)
+                reader.get(5, TimeUnit.SECONDS)
+                // The stuck node's own pieces, not its copies of the other's.
+                val stalled = stuck.requests.filter { (start, end, at) ->
+                    start >= stallAt && at < cutoff && good.requests.none { it.second == end && it.third < at }
+                }
+                assertTrue("no piece stalled", stalled.isNotEmpty())
+                for ((start, end, at) in stalled) {
+                    val copy = good.requests.firstOrNull { it.second == end && it.third >= at }
+                    assertNotNull("$start-$end was not copied", copy)
+                    val after = (copy!!.third - at) / 1e6
+                    assertTrue("$start-$end copied after $after ms", after < 2500)
+                }
+                assertTrue("read ${read.get()}", read.get() > stallAt + (1L shl 20))
+                assertEquals(0, wrong.get())
+            }
         }
     }
 
@@ -887,7 +959,8 @@ class FakeCdn(@Volatile var source: ByteArray) {
 /**
  * A CDN that keeps its connections open, as Bilibili's do: [headMs] before
  * each answer, at most [connectionBps] on each connection, and the request
- * that covers [stallAt] held [stallMs] before its body. [requests] holds
+ * that covers [stallAt] held [stallMs] before its body (with [stallEvery],
+ * every request from [stallAt] on). [requests] holds
  * each range's start, end and the time it was asked (ns).
  */
 class KeepAliveCdn(
@@ -896,6 +969,7 @@ class KeepAliveCdn(
     private val connectionBps: Int = 0,
     private val stallAt: Long = -1,
     private val stallMs: Long = 0,
+    private val stallEvery: Boolean = false,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"))
     private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -958,7 +1032,12 @@ class KeepAliveCdn(
                         ).toByteArray(),
                 )
                 out.flush()
-                if (stallAt in start..end && stalled.compareAndSet(false, true)) {
+                val stall = if (stallEvery) {
+                    stallAt in 0..start
+                } else {
+                    stallAt in start..end && stalled.compareAndSet(false, true)
+                }
+                if (stall) {
                     Thread.sleep(stallMs)
                     releasedAt = System.nanoTime()
                 }

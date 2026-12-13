@@ -244,6 +244,12 @@ class TvRipperProxy(
         return max(64 * 1024L, min(1024 * 1024L, min(target, spread)))
     }
 
+    /** About [HELD_SECONDS] of a connection's transfer, 256 KiB to 1 MiB. */
+    private fun heldPiece(): Long {
+        val target = floor(connectionBps * HELD_SECONDS / (64 * 1024)).toLong() * 64 * 1024
+        return target.coerceIn(256 * 1024L, 1024 * 1024L)
+    }
+
     /** Listens on 127.0.0.1. */
     suspend fun start() = withContext(TvRipperThreads.loop) {
         val server = ServerSocket()
@@ -646,28 +652,37 @@ class TvRipperProxy(
         }
 
         go(0)
-        for (i in 1 until urls.size) {
-            val delayMs = when {
-                metadata -> if (i == 1) 120 else 300
-                startup -> 0
-                hurry -> min(250, hedgeMs)
-                else -> hedgeMs
-            }
-            if (delayMs == 0) {
-                go(i)
-            } else if (metadata) {
+        if (metadata) {
+            for (i in 1 until urls.size) {
+                val delayMs = if (i == 1) 120L else 300L
                 timers.add(
                     scope.launch {
-                        delay(delayMs.toLong())
+                        delay(delayMs)
                         go(i)
                     },
                 )
-            } else {
-                // Checked every 50 ms like upstream, from the first check due.
-                timers.add(
-                    scope.launch {
-                        delay(delayMs.toLong())
-                        while (!result.isCompleted && !parent.cancelled) {
+            }
+        } else if (startup) {
+            for (i in 1 until urls.size) go(i)
+        } else if (urls.size > 1) {
+            val delayMs = if (hurry) min(250, hedgeMs) else hedgeMs
+            // Checked every 50 ms like upstream, from the first check due,
+            // or every 250 ms once the player holds [GATHER_AHEAD] seconds of
+            // video, when no copy is urgent. One timer checks every other
+            // node: a timer each woke the loop thread 20 times a second for
+            // every node of every piece in flight (M18.5, the cost per MiB).
+            timers.add(
+                scope.launch {
+                    delay(delayMs.toLong())
+                    val waiting = (1 until urls.size).toMutableList()
+                    while (waiting.isNotEmpty() && !result.isCompleted && !parent.cancelled) {
+                        val next = waiting.iterator()
+                        while (next.hasNext()) {
+                            val i = next.next()
+                            if (i in launched) {
+                                next.remove()
+                                continue
+                            }
                             val node = urls[i]
                             val copyBps = track.resolver.speed(node)
                             // A node not measured yet is tried by one copy at
@@ -678,13 +693,13 @@ class TvRipperProxy(
                             val busy = copyBps == 0.0 && node in track.trying
                             if (!busy && hedgeDue(receiving.first(), delayMs, copyBps)) {
                                 go(i, trial = copyBps == 0.0)
-                                break
+                                next.remove()
                             }
-                            delay(50)
                         }
-                    },
-                )
-            }
+                        delay(if (!track.isAudio && pace.holds(GATHER_AHEAD)) 250L else 50L)
+                    }
+                },
+            )
         }
         try {
             return parent.race { result.await() }
@@ -936,15 +951,24 @@ class TvRipperProxy(
                     // 1 Mbit/s on high-latency routes. Pieces of at least
                     // 256 KiB, larger on fast connections (up to 1 MiB),
                     // amortize it.
+                    // Once the player holds [GATHER_AHEAD] seconds, a video
+                    // is fetched in pieces of about [HELD_SECONDS] of a
+                    // connection's transfer, up to 1 MiB: each piece costs a
+                    // request and its own work on the loop thread, as much
+                    // as reading its body when pieces are 128 KiB (M18.5's
+                    // third device check). The player then holds more than
+                    // a piece's time, so none is waited on.
+                    val held = !track.isAudio && pace.holds(GATHER_AHEAD)
+                    val heldPiece = if (held) heldPiece() else 0L
                     val window = min(
                         end - cursor + 1,
-                        if (track.isAudio) {
-                            budget * max(256 * 1024L, minChunk(end - cursor + 1, budget, preferred.size))
-                        } else {
-                            2 * 1024 * 1024L - 64 * 1024
+                        when {
+                            track.isAudio -> budget * max(256 * 1024L, minChunk(end - cursor + 1, budget, preferred.size))
+                            held -> HELD_PIECES * heldPiece
+                            else -> 2 * 1024 * 1024L - 64 * 1024
                         },
                     )
-                    val floor = minChunk(window, budget, preferred.size)
+                    val floor = if (held) heldPiece else minChunk(window, budget, preferred.size)
                     val count = min(budget.toLong(), max(1L, ceil(window.toDouble() / floor).toLong())).toInt()
                     size = ceil(window.toDouble() / count).toLong()
                     primaries = assignments.assign(proven, track.resolver, count)
@@ -1460,6 +1484,8 @@ class TvRipperProxy(
         private const val AHEAD = 12L * 1024 * 1024
         private const val GATHER = 256 * 1024
         private const val GATHER_AHEAD = 10.0
+        private const val HELD_SECONDS = 2.0
+        private const val HELD_PIECES = 4
         private const val AUDIO_AHEAD = 2L * 1024 * 1024
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         private val RANGE = Regex("""bytes=(\d*)-(\d*)""")
