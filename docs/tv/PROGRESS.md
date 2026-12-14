@@ -5190,3 +5190,31 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Reading it**: t2, the third copy as on `main`, keeps its place: fewer timeouts than t3, and its third copies won sooner. PR 115 was closed unmerged. The first check's slower opens were the network's variation, not the change.
 * **What the start at a resume position still waits for**: from the request at 1:30, the head race takes 1.2–1.8 s before any piece starts, about as long as direct's whole 1.4–1.6 s to the first frame. Then about 3.2 MiB comes in pieces of about 330 KiB, each its own request on its own node, and the first frame waits for the slowest. Direct reads the same bytes on one connection in about a second.
 * **Next**: pieces that start with the head instead of after it, and the first bytes streamed from the head's node as direct does, while the pieces work ahead. Measured locally first, then on the TV.
+
+### [2026-12-14] Task `M18.3`: What the Start at a Resume Position Waits For — Measured
+
+* **Status**: 🔬 Measured, from the traces of the two sessions above (t2 and t3, 64 opens). No device was used. Markdown only, in the same commit as the change below.
+* **Per connection** (ok video copies, bytes over the time after their head): 16.2 Mbit/s at the median. A new connection's copies ran at 5.2 Mbit/s with a 1,021 ms head, and a reused one's at 17.7 with a 297 ms head; a 1 MiB piece on a reused connection ran at 18.6. 66 % of all ok copies spent less time transferring than waiting for their head.
+* **Silence is on new connections**: 741 of the 773 video copies silent for 1.5 s or more were on new connections. On reused ones, `estgoss`, `mirrorali`, `mirror14b` and `mirror08c` finished 92–96 % of their copies.
+* **`W2` from a fresh app process** (9 opens): the head's race sent 8 copies to 8 nodes, all on new connections. The winner's head took 0.97–1.56 s, and the head was sent 1.16–1.84 s after the request. The race's other copies were cancelled, closing their connections. The first 12 pieces (331 KiB each) then went out together, all to the winner's node in 9 of 11 opens: one took the head's connection, and the others opened 10–11 new ones (heads 0.95–1.24 s at the median per open). The 13th waited for one of the 16 slots. The first frame came 0.07–0.56 s after the 14th piece.
+* **Warm**: in the same process 26 s later, with the connections still open, the same start had its head in 0.43 s and its first frame 1.97 s after the request, against 3.5 s direct that evening.
+* **The slowest pieces**: in 6 of the 9 fresh starts the last of the first 13 pieces came 2.5–3.8 s after the median one, in 5 of them because first copies on new connections never answered. When `estgoss` won the race, 3–8 of its first copies never answered.
+* **The index read** used `mirrorakam` (an original), whose new connections answered in 236 ms; the head's race never tries the originals.
+
+### [2026-12-14] Task `M18.3`: Connections Opened While the Index Is Read — Built
+
+* **Status**: 🔨 Built, in the Kotlin ripper only (the Dart ripper stays as it was). Not on the TV yet.
+* **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt`, `android/app/src/test/kotlin/com/example/piliplus/TvRipperProxyTest.kt`, `docs/thread-ripper.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
+* **What changes**:
+  * **Connections opened ahead**: as the player opens a track, the ripper opens two connections to each node a start races (up to 9), each with a one-byte request, once per node in a session. They run while the player reads the index, about a second, and take no slot: in a slot they waited behind the index read's pieces until too late. A node's answer time is recorded for the rescues' order.
+  * **The race's answered copies finish**: a start's race no longer cancels the copies that have their response head; they read their 64 KiB, so their connections stay open and their nodes are measured. The first pieces after the head wait up to 0.3 s for them, then spread over those nodes by speed and reuse their connections, instead of all going to the winner's node on new ones.
+* **How it was checked**:
+  * A new test, `aStartAtAResumePositionUsesConnectionsOpenedWhileTheIndexIsRead`: three local nodes where a new connection's first answer takes 500 ms more; the player reads 4 KiB from byte 0, waits 0.7 s, then asks for 2 MiB at 8 MiB. 1.04 s and 4 new connections without the warm-up, 0.20–0.21 s and 0–1 with it, in three runs.
+  * Two tests adjusted for the warm-ups' one-byte requests: `aRequestFromTheFileStartNeedsNoSeparateProbe` runs without them (a separate probe would also be one byte), and `unknownPathsCannotTurnTheListenerIntoAnArbitraryUrlProxy` checks that only the registered node's warm-ups reached the CDN.
+  * All 57 of the ripper's Kotlin tests pass.
+  * The local replay of a resume start, with nine nodes, new connections 0.6 s slower than reused ones and one new connection in ten silent: the head 2.09 → 1.48 s from the open, the 4 MiB after the position 4.19 → 2.57 s (8 seeds each), about a third fewer new connections in all. With the warm-up alone, the 4 MiB came as soon, but the first MiB 0.6 s later, and with more new connections.
+* **Design notes**:
+  * Warm-ups outside the slots raise the session's connections above 线程数 for about a second at an open, by up to 18. They download a byte each.
+  * A node that ignores the range would send the whole file to a warm-up, so only a one-byte 206 answer is read; anything else is closed.
+  * A start from 0:00 doesn't wait for the warm-ups: its probe doubles as the head, as before.
+* **Next**: `tool/tv_m18/start_trace.patch` for the new code (it logs each warm-up and the kept copies), then `W2`, `W3` and `W5` on `<physical-tv>`, the new build against `main`, in turn.
