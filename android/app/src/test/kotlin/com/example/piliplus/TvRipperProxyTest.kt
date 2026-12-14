@@ -58,8 +58,15 @@ class TvRipperProxyTest {
         concurrency: Int = 8,
         auto: TvRipperAuto? = null,
         onActive: ((Int) -> Unit)? = null,
+        warmUp: Boolean = true,
     ): TvRipperProxy {
-        val proxy = TvRipperProxy(concurrency, auto = auto, userAgent = "test", onActiveRequestsChanged = onActive)
+        val proxy = TvRipperProxy(
+            concurrency,
+            auto = auto,
+            userAgent = "test",
+            onActiveRequestsChanged = onActive,
+            warmUp = warmUp,
+        )
         runBlocking { proxy.start() }
         return proxy
     }
@@ -145,6 +152,9 @@ class TvRipperProxyTest {
 
     @Test
     fun aRequestFromTheFileStartNeedsNoSeparateProbe() {
+        // A separate probe would be a one-byte request, as a node's warm-up
+        // is (M18.3).
+        replace(newProxy(4, warmUp = false))
         assertArrayEquals(cdn.source, fetch(register("/good")).body)
         assertEquals(Triple("/good", 0L, 65535L), cdn.requests.first())
         assertTrue(cdn.requests.none { it.second == 0L && it.third == 0L })
@@ -331,7 +341,8 @@ class TvRipperProxyTest {
         val url = URI(register("/good"))
         val result = fetch("http://${url.host}:${url.port}/https://example.com")
         assertEquals(404, result.status)
-        assertTrue(cdn.paths.isEmpty())
+        // Only the registered node's one-byte warm-ups (M18.3) reached the CDN.
+        assertTrue(cdn.requests.all { it == Triple("/good", 0L, 0L) })
     }
 
     @Test
@@ -513,6 +524,46 @@ class TvRipperProxyTest {
             assertArrayEquals(far.source, fetch(again).body)
             assertTrue("${far.accepts.get() - accepts} new connections", far.accepts.get() - accepts <= 2)
         }
+    }
+
+    @Test
+    fun aStartAtAResumePositionUsesConnectionsOpenedWhileTheIndexIsRead() {
+        // On `<physical-tv>` a new connection to a mirror answered in about
+        // 1 s and a reused one in 0.3 s, and a start at a resume position
+        // paid for new ones twice: the head's race, then the pieces after it
+        // (M18.3's trace). Here a new connection costs 500 ms more.
+        fun start(warmUp: Boolean): Pair<Long, Int> {
+            val cdns = List(3) { KeepAliveCdn(source(16 shl 20), headMs = 30, connectionBps = 4 shl 20, connectMs = 500) }
+            try {
+                replace(newProxy(16, warmUp = warmUp))
+                val url = runBlocking { proxy.registerCandidates(cdns.map { it.endpoint("/v") }) }
+                // The player reads the index from byte 0, then asks for the
+                // resume position.
+                val uri = URI(url)
+                Socket(uri.host, uri.port).use { socket ->
+                    socket.soTimeout = 30_000
+                    socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                    val input = BufferedInputStream(socket.getInputStream())
+                    readHead(input)
+                    var read = 0
+                    val buffer = ByteArray(4096)
+                    while (read < 4096) read += input.read(buffer, 0, 4096 - read).also { check(it > 0) }
+                }
+                Thread.sleep(700)
+                val accepts = cdns.sumOf { it.accepts.get() }
+                val began = System.nanoTime()
+                val reply = fetch(url, range = "bytes=${8 shl 20}-${(10 shl 20) - 1}")
+                val took = (System.nanoTime() - began) / 1_000_000
+                assertArrayEquals(cdns[0].source.copyOfRange(8 shl 20, 10 shl 20), reply.body)
+                return took to cdns.sumOf { it.accepts.get() } - accepts
+            } finally {
+                cdns.forEach { it.close() }
+            }
+        }
+        val (cold, coldConnections) = start(warmUp = false)
+        val (warm, warmConnections) = start(warmUp = true)
+        assertTrue("$warm ms against $cold ms", warm < cold - 400)
+        assertTrue("$warmConnections new connections against $coldConnections", warmConnections < coldConnections)
     }
 
     @Test
@@ -1001,6 +1052,7 @@ class KeepAliveCdn(
     private val stallAt: Long = -1,
     private val stallMs: Long = 0,
     private val stallEvery: Boolean = false,
+    private val connectMs: Long = 0,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"))
     private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -1046,12 +1098,16 @@ class KeepAliveCdn(
         try {
             val input = BufferedInputStream(socket.getInputStream())
             val out = socket.getOutputStream()
+            // A new connection's handshakes, on its first answer.
+            var fresh = true
             while (!closed) {
                 val lines = try {
                     TvRipperProxyTest.readHead(input)
                 } catch (_: IOException) {
                     return
                 }
+                if (fresh && connectMs > 0) Thread.sleep(connectMs)
+                fresh = false
                 val range = lines.drop(1).first { it.lowercase().startsWith("range:") }.substringAfter(':').trim()
                 val (start, end) = TvRipperProxy.parseRange(range, source.size.toLong())
                 requests.add(Triple(start, end, System.nanoTime()))

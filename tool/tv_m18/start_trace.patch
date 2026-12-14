@@ -76,10 +76,10 @@ index 8adc7f4..c8d45d4 100644
          changedAt = now()
          pressureSince = 0
 diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
-index 658a808..d85f7b0 100644
+index 1d25371..806be92 100644
 --- a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
 +++ b/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
-@@ -272,6 +272,13 @@ class TvRipperProxy(
+@@ -277,6 +277,13 @@ class TvRipperProxy(
          return target.coerceIn(256 * 1024L, 1024 * 1024L)
      }
  
@@ -93,7 +93,21 @@ index 658a808..d85f7b0 100644
      /** Listens on 127.0.0.1. */
      suspend fun start() = withContext(TvRipperThreads.loop) {
          val server = ServerSocket()
-@@ -407,7 +414,9 @@ class TvRipperProxy(
+@@ -415,10 +422,12 @@ class TvRipperProxy(
+                     code
+                 }
+                 if (code == 206) track.resolver.answered(url, (call.headAt - call.startedAt) / 1_000_000)
++                trace("warm ${tag(track)} ${url.host} code=$code head=${(call.headAt - call.startedAt) / 1_000_000}ms all=${call.elapsedMicros() / 1000}ms")
+             } catch (error: CancellationException) {
+                 throw error
+-            } catch (_: Throwable) {
++            } catch (error: Throwable) {
+                 // Only a head start; a failure here says nothing yet.
++                trace("warm ${tag(track)} ${url.host} all=${call.elapsedMicros() / 1000}ms ${error.javaClass.simpleName}")
+             } finally {
+                 call.done = true
+                 TvRipperThreads.io.execute { call.closeResponse() }
+@@ -462,7 +471,9 @@ class TvRipperProxy(
      ): Piece {
          var start = first
          var end = last
@@ -103,7 +117,7 @@ index 658a808..d85f7b0 100644
          val call = Call()
          receiving?.startedAt = call.startedAt
          var watchdog: Job? = null
-@@ -467,6 +476,7 @@ class TvRipperProxy(
+@@ -523,6 +534,7 @@ class TvRipperProxy(
              val offset = prefix?.length ?: 0
              blocking({ call.abort(CANCELLED) }) { readBody(call, dest, offset, count, receiving) }
              completed = true
@@ -111,7 +125,7 @@ index 658a808..d85f7b0 100644
              measure(call.received, call.elapsedMicros(), (System.nanoTime() - call.headAt) / 1000)
              track.resolver.success(url, call.received, call.elapsedMicros())
              return Piece(dest, dest.size, total, url)
-@@ -475,6 +485,7 @@ class TvRipperProxy(
+@@ -531,6 +543,7 @@ class TvRipperProxy(
          } catch (error: Throwable) {
              // No request was made for a link already found dead.
              if (error is DeadLink) throw error
@@ -119,7 +133,7 @@ index 658a808..d85f7b0 100644
              if (receiving != null) resume?.keep(receiving.snapshot())
              if (!job.cancelled) {
                  if (call.received == 0L && call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
-@@ -741,6 +752,7 @@ class TvRipperProxy(
+@@ -802,6 +815,7 @@ class TvRipperProxy(
                                  // for one: silent copies held theirs until
                                  // their timeouts (M18.3's trace).
                                  if (launched.size > 1) {
@@ -127,7 +141,7 @@ index 658a808..d85f7b0 100644
                                      copies.entries
                                          .filter { receiving[it.key].received == 0L }
                                          .minByOrNull { receiving[it.key].startedAt }
-@@ -921,6 +933,8 @@ class TvRipperProxy(
+@@ -996,6 +1010,8 @@ class TvRipperProxy(
          val job = Work()
          jobs.add(job)
          job.listeners.add(client::destroy)
@@ -136,7 +150,7 @@ index 658a808..d85f7b0 100644
          if (request.method == "GET") {
              // A player reads a track over one connection. Its next request
              // (a seek or a reopen) arrives before it closes the old one; stop
-@@ -946,6 +960,7 @@ class TvRipperProxy(
+@@ -1021,6 +1037,7 @@ class TvRipperProxy(
                  val fromStart = range == null || range.startsWith("bytes=0-")
                  probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
                  track.total = probe.total
@@ -144,7 +158,7 @@ index 658a808..d85f7b0 100644
              }
              val total = track.total!!
              val (start, end) = parseRange(range, total)
-@@ -979,11 +994,13 @@ class TvRipperProxy(
+@@ -1056,18 +1073,22 @@ class TvRipperProxy(
                  )
              }
              job.check()
@@ -156,5 +170,14 @@ index 658a808..d85f7b0 100644
              }
 +            trace("sent ${tag(track)} at=$start ${(System.nanoTime() - served) / 1_000_000}ms")
              if (!track.isAudio) pace.delivered(head.size.toLong())
+             // The race's other answered copies end within moments; their
+             // nodes are then measured, so the first pieces spread over them
+             // and their open connections, instead of all going to the
+             // winner's node on new ones.
+             if (kept.isNotEmpty()) {
++                val waited = System.nanoTime()
+                 job.race { withTimeoutOrNull(KEPT_WAIT_MS) { for (copy in kept) copy.await() } }
++                trace("kept ${tag(track)} at=$start ${kept.size} copies, ${kept.count { it.isCompleted }} done after ${(System.nanoTime() - waited) / 1_000_000}ms")
+             }
              var cursor = headEnd + 1
              var index = 1

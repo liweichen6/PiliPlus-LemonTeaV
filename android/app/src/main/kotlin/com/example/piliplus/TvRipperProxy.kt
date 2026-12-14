@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Connection
 import okhttp3.ConnectionPool
 import okhttp3.EventListener
@@ -137,6 +138,7 @@ class TvRipperProxy(
     val referer: String = "https://www.bilibili.com/",
     private val onActiveRequestsChanged: ((Int) -> Unit)? = null,
     private val pace: TvRipperPace = TvRipperPace(),
+    private val warmUp: Boolean = true,
 ) {
     init {
         require(concurrency in 1..128)
@@ -196,6 +198,9 @@ class TvRipperProxy(
         }
     private var closed = false
     private var server: ServerSocket? = null
+
+    // The nodes this session has opened connections to ahead of a start.
+    private val warmed = HashSet<String>()
     private val token: String = ByteArray(24).also { SecureRandom().nextBytes(it) }
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
@@ -304,11 +309,13 @@ class TvRipperProxy(
         check(!closed && server != null && urls.isNotEmpty()) { "No download session or media candidates" }
         val id = "/$token/${tracks.size}"
         val custom = customHosts.any { TvRipperHosts.normalizeHost(it) != null }
-        tracks[id] = Track(
+        val track = Track(
             TvRipperResolver(urls, bans, overseas || custom, originals),
             isAudio,
             deadlineOf(urls + (originals ?: emptyList())),
         )
+        tracks[id] = track
+        warm(track)
         "http://127.0.0.1:${server.localPort}$id"
     }
 
@@ -370,6 +377,54 @@ class TvRipperProxy(
             waiter.ready.complete(Unit)
         }
         auto?.demand(active, concurrency, waiters.size)
+    }
+
+    /**
+     * Opens connections to the nodes a start races, as the player opens a
+     * track. From `<physical-tv>` a new connection to a mirror took about
+     * 1 s to answer and a reused one 0.3 s, and a start at a resume position
+     * paid that twice: the head's race on 8 new connections, then the pieces
+     * after it on 10–11 more. Nearly every copy that stayed silent was on a
+     * new connection (M18.3's trace). The player reads the index first, which
+     * leaves about a second. Two connections a node serve both tracks' races,
+     * whose copies then reuse them. They take no slot: a one-byte request
+     * downloads nothing, and in a slot it would wait behind the index read's
+     * pieces until too late.
+     */
+    private fun warm(track: Track) {
+        if (!warmUp) return
+        for (url in track.resolver.rescueCandidates().take(WARM_NODES)) {
+            if (warmed.add("${url.host}:${url.port}")) repeat(WARM_PER_NODE) { warmOne(track, url) }
+        }
+    }
+
+    /** One connection: a one-byte request, read so the connection stays open. */
+    private fun warmOne(track: Track, url: TvRipperUrl) {
+        val job = Work()
+        jobs.add(job)
+        val call = Call()
+        job.calls.add(call)
+        scope.launch {
+            try {
+                val code = blocking({ call.abort(CANCELLED) }) {
+                    val code = open(call, url, 0, 0).first
+                    val body = call.response?.body
+                    // Read only a one-byte answer: a node that ignores the
+                    // range would send the whole file.
+                    if (code == 206 && body != null && body.contentLength() in 0..1024) body.bytes()
+                    code
+                }
+                if (code == 206) track.resolver.answered(url, (call.headAt - call.startedAt) / 1_000_000)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                // Only a head start; a failure here says nothing yet.
+            } finally {
+                call.done = true
+                TvRipperThreads.io.execute { call.closeResponse() }
+                jobs.remove(job)
+            }
+        }
     }
 
     private fun release(rescue: Boolean) {
@@ -437,6 +492,7 @@ class TvRipperProxy(
             val (code, contentRange) = blocking({ call.abort(CANCELLED) }) {
                 open(call, url, requestStart, requestEnd)
             }
+            receiving?.answeredAt = call.headAt
             val head = call.elapsedMicros() / 1000.0
             headMs = if (headMs == 0.0) head else headMs * .7 + head * .3
             track.resolver.answered(url, head.toLong())
@@ -621,13 +677,15 @@ class TvRipperProxy(
         hurry: Boolean = false,
         resume: Resume? = null,
         feed: Feed? = null,
+        kept: MutableList<Deferred<Unit>>? = null,
     ): Piece {
         val result = CompletableDeferred<Piece>()
         val jobs = ArrayList<Work>()
         val timers = ArrayList<Job>()
         val launched = HashSet<Int>()
-        // The copies still running, by their place in [urls].
+        // The copies still running, by their place in [urls], and when each ends.
         val copies = HashMap<Int, Work>()
+        val ends = HashMap<Int, CompletableDeferred<Unit>>()
         val receiving = List(urls.size) { Receiving() }
         if (feed != null) receiving.forEach(feed::add)
         var failures = 0
@@ -643,6 +701,8 @@ class TvRipperProxy(
             val job = Work()
             jobs.add(job)
             copies[index] = job
+            val ended = CompletableDeferred<Unit>()
+            ends[index] = ended
             parent.children.add(job)
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
@@ -680,6 +740,7 @@ class TvRipperProxy(
                     if (failures == urls.size) result.completeExceptionally(error)
                 } finally {
                     copies.remove(index)
+                    ended.complete(Unit)
                     if (index in trials) track.trying.remove(urls[index])
                 }
             }
@@ -759,7 +820,19 @@ class TvRipperProxy(
             return parent.race { result.await() }
         } finally {
             for (timer in timers) timer.cancel()
+            // A start's copies that already answered finish their few bytes:
+            // their connections then stay open for the pieces after the
+            // head, and their speeds spread those pieces over the nodes.
+            // Cancelled, each closed its connection, and the pieces opened
+            // new ones to the winner's node (M18.3's trace).
+            val keep = if (kept != null && !parent.cancelled && result.isCompleted) {
+                copies.filter { receiving[it.key].answeredAt != 0L }
+            } else {
+                emptyMap()
+            }
+            for (index in keep.keys) kept?.add(ends.getValue(index))
             for (job in jobs) {
+                if (keep.containsValue(job)) continue
                 job.cancel()
                 parent.children.remove(job)
             }
@@ -778,6 +851,7 @@ class TvRipperProxy(
         startup: Boolean = false,
         hurry: Boolean = false,
         feed: Feed? = null,
+        kept: MutableList<Deferred<Unit>>? = null,
     ): Piece {
         val began = System.nanoTime()
         val resume = Resume(end - start + 1)
@@ -849,6 +923,7 @@ class TvRipperProxy(
                         hurry = hurry,
                         resume = resume,
                         feed = feed,
+                        kept = kept,
                     )
                     job.check()
                     auto?.delivered(piece.size.toLong())
@@ -965,6 +1040,7 @@ class TvRipperProxy(
             // and passed on in file order at the socket's pace. Larger
             // steady pieces amortize overseas latency; the first stays small.
             val headEnd = min(end, start + 64 * 1024 - 1)
+            val kept = ArrayList<Deferred<Unit>>()
             val head = if (probe != null && start == 0L && probe.size > headEnd) {
                 Piece(probe.bytes, (headEnd + 1).toInt(), total, probe.url)
             } else {
@@ -976,6 +1052,7 @@ class TvRipperProxy(
                     preferred = track.resolver.rangeCandidates(),
                     startup = true,
                     priority = 220,
+                    kept = kept,
                 )
             }
             job.check()
@@ -985,6 +1062,13 @@ class TvRipperProxy(
                 client.write(head.bytes, 0, head.size)
             }
             if (!track.isAudio) pace.delivered(head.size.toLong())
+            // The race's other answered copies end within moments; their
+            // nodes are then measured, so the first pieces spread over them
+            // and their open connections, instead of all going to the
+            // winner's node on new ones.
+            if (kept.isNotEmpty()) {
+                job.race { withTimeoutOrNull(KEPT_WAIT_MS) { for (copy in kept) copy.await() } }
+            }
             var cursor = headEnd + 1
             var index = 1
             fun pieceBudget(): Int {
@@ -1265,6 +1349,7 @@ class TvRipperProxy(
         // latest bytes arrived (ms), and how many it received itself (its
         // base excluded).
         @Volatile var startedAt = 0L
+        @Volatile var answeredAt = 0L
         @Volatile var firstAt = 0L
         @Volatile var lastAt = 0L
         @Volatile var received = 0L
@@ -1560,6 +1645,9 @@ class TvRipperProxy(
         private const val HELD_SECONDS = 2.0
         private const val HELD_PIECES = 4
         private const val AUDIO_AHEAD = 2L * 1024 * 1024
+        private const val WARM_NODES = 9
+        private const val WARM_PER_NODE = 2
+        private const val KEPT_WAIT_MS = 300L
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         private val RANGE = Regex("""bytes=(\d*)-(\d*)""")
 
