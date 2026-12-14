@@ -1,0 +1,14 @@
+diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt b/android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt
+index 9b219d5..458437c 100644
+--- a/android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt
++++ b/android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt
+@@ -328,6 +328,9 @@ class TvRipperResolver(
+      */
+     fun startCandidates(): List<TvRipperUrl> {
+         val nodes = rangeCandidates()
++        // M18.3's comparison build (tool/tv_m18/no_opener.patch): the
++        // mirrors only, as before PR 118.
++        if (nodes.isNotEmpty()) return nodes
+         val first = opener?.takeIf { it !in urls && bans.allows(it) && available(it) } ?: return nodes
+         return listOf(first) + nodes
+     }

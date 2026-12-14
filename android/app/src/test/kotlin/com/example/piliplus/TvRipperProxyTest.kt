@@ -770,6 +770,35 @@ class TvRipperProxyTest {
     }
 
     @Test
+    fun aFurtherCopyKeepsTheRescueWhenTheFirstCopyHasEnded() {
+        // From 1 MiB on, the fastest node ends every body halfway, a slower
+        // one answers after 1.5 s, and the slowest after 10 s. A piece whose
+        // first copy ended and whose rescue is still silent gets a third
+        // copy beside the rescue, not in its place: on `<physical-tv>` the
+        // third took the rescue's place and hung alone 6.7 s (M18.3).
+        val bytes = source(8 shl 20)
+        val from = 1L shl 20
+        KeepAliveCdn(bytes, connectionBps = 4 shl 20, cutFrom = from).use { a ->
+            KeepAliveCdn(bytes, connectionBps = 2 shl 20, stallAt = from, stallMs = 1500, stallEvery = true).use { b ->
+                KeepAliveCdn(bytes, connectionBps = 1 shl 20, stallAt = from, stallMs = 10_000, stallEvery = true).use { c ->
+                    replace(newProxy(8, warmUp = false))
+                    val url = runBlocking {
+                        proxy.registerCandidates(listOf(a.endpoint("/v"), b.endpoint("/v"), c.endpoint("/v")))
+                    }
+                    val began = System.nanoTime()
+                    val result = fetch(url, range = "bytes=0-${(3 shl 20) - 1}")
+                    val seconds = (System.nanoTime() - began) / 1e9
+                    assertArrayEquals(bytes.copyOfRange(0, 3 shl 20), result.body)
+                    // Each piece past 1 MiB waits at most for the slower
+                    // node's 1.5 s; one left on the slowest waits for its
+                    // 5.5 s timeout.
+                    assertTrue("3 MiB took $seconds s", seconds < 4.5)
+                }
+            }
+        }
+    }
+
+    @Test
     fun aStalledPieceIsStillCopiedOnceThePlayerHoldsEnough() {
         // Held 10 s, the copies are checked four times a second. A node that
         // stops sending from 6 MiB on still has each of its pieces copied
@@ -1085,7 +1114,8 @@ class FakeCdn(@Volatile var source: ByteArray) {
  * A CDN that keeps its connections open, as Bilibili's do: [headMs] before
  * each answer, at most [connectionBps] on each connection, and the request
  * that covers [stallAt] held [stallMs] before its body (with [stallEvery],
- * every request from [stallAt] on). [requests] holds
+ * every request from [stallAt] on), and each request from [cutFrom] on
+ * closed halfway through its body. [requests] holds
  * each range's start, end and the time it was asked (ns).
  */
 class KeepAliveCdn(
@@ -1096,6 +1126,7 @@ class KeepAliveCdn(
     private val stallMs: Long = 0,
     private val stallEvery: Boolean = false,
     private val connectMs: Long = 0,
+    private val cutFrom: Long = -1,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"))
     private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -1172,7 +1203,8 @@ class KeepAliveCdn(
                     releasedAt = System.nanoTime()
                 }
                 var at = start.toInt()
-                val stop = end.toInt() + 1
+                val cut = cutFrom in 0..start
+                val stop = if (cut) (start + (end - start + 1) / 2).toInt() else end.toInt() + 1
                 while (at < stop) {
                     val n = minOf(16384, stop - at)
                     out.write(source, at, n)
@@ -1180,6 +1212,7 @@ class KeepAliveCdn(
                     at += n
                     if (connectionBps > 0) Thread.sleep(n * 1000L / connectionBps)
                 }
+                if (cut) return
             }
         } catch (_: Exception) {
         } finally {

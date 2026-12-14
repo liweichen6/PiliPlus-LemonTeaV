@@ -800,8 +800,12 @@ class TvRipperProxy(
                                 // silent longest, so the piece keeps its
                                 // connections and the next copy needn't wait
                                 // for one: silent copies held theirs until
-                                // their timeouts (M18.3's trace).
-                                if (launched.size > 1) {
+                                // their timeouts (M18.3's trace). Only while
+                                // two are running: when one has ended, the
+                                // new copy takes its place, and a rescue
+                                // cancelled then left a piece on one silent
+                                // copy for 6.7 s (M18.3's second check).
+                                if (copies.size > 1) {
                                     copies.entries
                                         .filter { receiving[it.key].received == 0L }
                                         .minByOrNull { receiving[it.key].startedAt }
