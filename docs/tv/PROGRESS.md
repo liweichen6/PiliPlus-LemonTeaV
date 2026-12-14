@@ -5166,3 +5166,27 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Errors**: none uncaught, no `FATAL`, no ANR, no ripper errors. Load errors as in t1: `W2` direct's 403s from `mirrorakam`, and `W5`'s pairs as an old session closes (`unexpected end of stream`, then a `ConnectException` to the loopback proxy).
 * **Reading it**: the change does what it was for, the stalls in a start and after a seek, but a start's first seconds were slower in `W3` and `W5`. One likely cause, from the code: each replaced copy also took its node out for 6 s or more, as a failure does, and a node taken out is left out of the rescues and of the next request's nodes. With 83 replacements, that left the rescues to fewer nodes, `mirrorhw` among them.
 * **Next**: the third copy without taking a silent node out, compared on the TV with t1 and t2 in turn.
+
+### [2026-12-13] Task `M18.3`: Three Builds in Turn on the TV — Measured
+
+* **Status**: 🔬 Measured on `<physical-tv>`. Markdown only.
+* **Files Changed**: `docs/tv/PLAN.md` (`M18.3`: the comparison, and what the start at a resume position still waits for), `docs/tv/PROGRESS.md`.
+* **Why**: the first check of the third copy (above) found the opens slower than t1's. A build whose silent copies only count toward their node's answer time, without taking the node out for a while (t3, PR 115 as a draft), was compared with t1 (`2787f75`) and t2 (`7bbd882`), each with the trace patch.
+* **The session**: four rounds, the build order turned each round (t1, t2, t3 / t2, t3, t1 / t3, t1, t2 / t1, t2, t3). Each build ran `W2`, `W3` and `W5` once a round, each in a fresh app process, and `W2` direct ran at the start and the end. It ended on the clean build of `7bbd882`, with 默认画质 1080P 60帧 and 线程撕裂者 on read back, and the TV asleep. 无痕模式 was on for all 38 runs, health never hung, all 62 decoder starts were `hwRender:1, secure:0, gdec:0`, and no guard stop fired.
+* **The waits** (playing, median and range, in s):
+
+  | Wait | t1 | t2 | t3 |
+  | :--- | :--- | :--- | :--- |
+  | `W2` 1080p at 1:30 | 7.65 (6.19–17.56) | 8.72 (7.96–9.72) | 8.06 (6.81–9.94) |
+  | `W3` 4K 杜比视界 from 0:00 | 3.42 (3.27–3.59) | 3.68 (3.17–3.83) | 3.55 (3.37–9.31) |
+  | `W5` to 杜比视界 | 6.52 (4.18–9.35) | 4.80 (3.87–6.31) | 5.34 (4.70–7.99) |
+  | `W5` back to 1080p | 2.94 (2.62–6.09) | 4.05 (2.69–4.58) | 2.92 (2.72–3.84) |
+
+  `W2` direct took 3.48 s at the end (7.27 s at the start, an open that hit 403s on `mirrorakam` and reopened). With four runs each, the rounds vary more than the builds, and no build is clearly quicker to open.
+* **Stalls and timeouts**: in all runs, t1 stalled 8 times (22.1 s), t2 7 times (18.2 s) and t3 4 times (11.2 s), though one t3 open of `W3` waited 6.2 s between its first frame and playing, which isn't counted as a stall. The 5.5 s timeouts were 30, 9 and 21, 13 of t3's in one `W5` run where `mirrorali` and `mirrorhw` were silent at once. In t1, 13 pieces had their first copy and their rescue both time out and started over 5.8–11.0 s after the first copy, the old behaviour the third copy replaced.
+* **The third copies**: t2 115, t3 106. The third finished its piece in 60 (a median 1.01 s after it went out) and 45 (1.79 s); the next round, after all three failed, in 3 and 8.
+* **Taking a silent node out didn't narrow the rescues**: in an open's first 10 s, the rescues went to a median of 10 nodes in each build. Without it (t3), `mirrorhw` got more copies (224 against 181) and more timeouts (8 against 2); its heads were about 1.7 s at the median in every build.
+* **Errors**: none uncaught, no `FATAL`, no ANR, no ripper errors. `W5`'s usual pairs as an old session closes, and in one t2 `W5` a `SocketTimeoutException` during 杜比视界's playback with no stall.
+* **Reading it**: t2, the third copy as on `main`, keeps its place: fewer timeouts than t3, and its third copies won sooner. PR 115 was closed unmerged. The first check's slower opens were the network's variation, not the change.
+* **What the start at a resume position still waits for**: from the request at 1:30, the head race takes 1.2–1.8 s before any piece starts, about as long as direct's whole 1.4–1.6 s to the first frame. Then about 3.2 MiB comes in pieces of about 330 KiB, each its own request on its own node, and the first frame waits for the slowest. Direct reads the same bytes on one connection in about a second.
+* **Next**: pieces that start with the head instead of after it, and the first bytes streamed from the head's node as direct does, while the pieces work ahead. Measured locally first, then on the TV.
