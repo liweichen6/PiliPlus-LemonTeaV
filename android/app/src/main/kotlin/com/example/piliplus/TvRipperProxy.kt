@@ -1021,6 +1021,7 @@ class TvRipperProxy(
                 val fromStart = range == null || range.startsWith("bytes=0-")
                 probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
                 track.total = probe.total
+                track.resolver.opener = probe.url
             }
             val total = track.total!!
             val (start, end) = parseRange(range, total)
@@ -1049,7 +1050,7 @@ class TvRipperProxy(
                     start,
                     headEnd,
                     job,
-                    preferred = track.resolver.rangeCandidates(),
+                    preferred = track.resolver.startCandidates(),
                     startup = true,
                     priority = 220,
                     kept = kept,
@@ -1095,15 +1096,19 @@ class TvRipperProxy(
                 if (cursor > end) return
                 if (batchIndex >= primaries.size) {
                     val startupBatch = index <= budget
-                    preferred = track.resolver.rangeCandidates()
-                    val proven = (
-                        if (startupBatch) {
-                            preferred.filter { it == head.url || track.resolver.speed(it) > 0 }
-                        } else {
-                            preferred
-                        }
-                        ).toMutableList()
-                    if (proven.isEmpty()) proven.add(head.url)
+                    // While the player holds under [GATHER_AHEAD] seconds,
+                    // as at a start or after a seek, the probe's node stays
+                    // among the nodes, weighted by its speed like the rest.
+                    preferred = if (pace.holds(GATHER_AHEAD)) {
+                        track.resolver.rangeCandidates()
+                    } else {
+                        track.resolver.startCandidates()
+                    }
+                    val proven = if (startupBatch) {
+                        listOf(head.url) + preferred.filter { it != head.url && track.resolver.speed(it) > 0 }
+                    } else {
+                        preferred
+                    }
                     // One 64 KiB audio piece per round trip capped audio near
                     // 1 Mbit/s on high-latency routes. Pieces of at least
                     // 256 KiB, larger on fast connections (up to 1 MiB),

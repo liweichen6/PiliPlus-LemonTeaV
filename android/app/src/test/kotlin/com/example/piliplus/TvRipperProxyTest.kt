@@ -139,6 +139,9 @@ class TvRipperProxyTest {
 
     @Test
     fun parallelChunksArriveInExactFileOrderWithSharedConnectionLimit() {
+        // A node's warm-ups take no slot, so they could lift the peak past
+        // the limit for a moment (M18.3).
+        replace(newProxy(4, warmUp = false))
         // Two tracks: a newer request on the same track replaces the older one.
         val whole = async { fetch(register("/good")) }
         val part = async { fetch(register("/good"), range = "bytes=3-800000") }
@@ -564,6 +567,46 @@ class TvRipperProxyTest {
         val (warm, warmConnections) = start(warmUp = true)
         assertTrue("$warm ms against $cold ms", warm < cold - 400)
         assertTrue("$warmConnections new connections against $coldConnections", warmConnections < coldConnections)
+    }
+
+    @Test
+    fun aStartAtAResumePositionRacesTheNodeThatServedTheIndex() {
+        // The play API's own node (`mirrorakam` on `<physical-tv>`) answered
+        // a new connection in about 0.24 s, and the mirrors in about 1 s.
+        // A start from byte 0 already took its first pieces from it through
+        // the probe; a start at a resume position only raced the mirrors
+        // (M18.3). Here each mirror's answer takes 600 ms.
+        KeepAliveCdn(source(16 shl 20), headMs = 600, connectionBps = 4 shl 20).use { a ->
+            KeepAliveCdn(source(16 shl 20), headMs = 600, connectionBps = 4 shl 20).use { b ->
+                KeepAliveCdn(source(16 shl 20), connectionBps = 4 shl 20).use { original ->
+                    replace(newProxy(16, warmUp = false))
+                    val url = runBlocking {
+                        proxy.registerCandidates(
+                            listOf(a.endpoint("/v"), b.endpoint("/v")),
+                            listOf(original.endpoint("/v")),
+                        )
+                    }
+                    val uri = URI(url)
+                    Socket(uri.host, uri.port).use { socket ->
+                        socket.soTimeout = 30_000
+                        socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                        val input = BufferedInputStream(socket.getInputStream())
+                        readHead(input)
+                        var read = 0
+                        val buffer = ByteArray(4096)
+                        while (read < 4096) read += input.read(buffer, 0, 4096 - read).also { check(it > 0) }
+                    }
+                    val began = System.nanoTime()
+                    val reply = fetch(url, range = "bytes=${8 shl 20}-${(10 shl 20) - 1}")
+                    val took = (System.nanoTime() - began) / 1_000_000
+                    assertArrayEquals(a.source.copyOfRange(8 shl 20, 10 shl 20), reply.body)
+                    val served = original.requests.count { it.first >= (8 shl 20) }
+                    assertTrue("the original served $served pieces", original.requests.any { it.first == 8L shl 20 })
+                    // A mirror's head alone takes 600 ms.
+                    assertTrue("$took ms", took < 600)
+                }
+            }
+        }
     }
 
     @Test

@@ -1,8 +1,7 @@
 diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt b/android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt
-index d920c07..4685e95 100644
 --- a/android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt
 +++ b/android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt
-@@ -328,6 +328,7 @@ class TvExoEngine(
+@@ -328,6 +328,7 @@
  
          begin()
          openedAt = SystemClock.elapsedRealtime()
@@ -10,7 +9,7 @@ index d920c07..4685e95 100644
          // The decoder names stay: Media3 may keep both codecs for this open,
          // and then no decoder-initialized event names them (`R39`, `V22`).
          // A release clears its own name.
-@@ -735,6 +736,7 @@ class TvExoEngine(
+@@ -735,6 +736,7 @@
              renderTimeMs: Long,
          ) {
              Log.i(TAG, "renderedFirstFrame surface=${TvExoRules.surfaceId(output)} bound=${TvExoRules.surfaceId(bound)}")
@@ -18,7 +17,7 @@ index d920c07..4685e95 100644
          }
  
          override fun onAudioPositionAdvancing(
-@@ -796,6 +798,44 @@ class TvExoEngine(
+@@ -796,6 +798,44 @@
                      "${error.javaClass.simpleName}: ${redact(error.message ?: "")}",
              )
          }
@@ -64,10 +63,9 @@ index d920c07..4685e95 100644
  
      private fun sendVideoFormat() {
 diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperAuto.kt b/android/app/src/main/kotlin/com/example/piliplus/TvRipperAuto.kt
-index 8adc7f4..c8d45d4 100644
 --- a/android/app/src/main/kotlin/com/example/piliplus/TvRipperAuto.kt
 +++ b/android/app/src/main/kotlin/com/example/piliplus/TvRipperAuto.kt
-@@ -66,6 +66,7 @@ open class TvRipperAuto(private val now: () -> Long = TvRipperClock::millis) {
+@@ -66,6 +66,7 @@
      }
  
      private fun setLevel(level: Int, trial: Trial?) {
@@ -76,10 +74,9 @@ index 8adc7f4..c8d45d4 100644
          changedAt = now()
          pressureSince = 0
 diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
-index 1d25371..806be92 100644
 --- a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
 +++ b/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt
-@@ -277,6 +277,13 @@ class TvRipperProxy(
+@@ -277,6 +277,13 @@
          return target.coerceIn(256 * 1024L, 1024 * 1024L)
      }
  
@@ -93,7 +90,7 @@ index 1d25371..806be92 100644
      /** Listens on 127.0.0.1. */
      suspend fun start() = withContext(TvRipperThreads.loop) {
          val server = ServerSocket()
-@@ -415,10 +422,12 @@ class TvRipperProxy(
+@@ -415,10 +422,12 @@
                      code
                  }
                  if (code == 206) track.resolver.answered(url, (call.headAt - call.startedAt) / 1_000_000)
@@ -107,7 +104,7 @@ index 1d25371..806be92 100644
              } finally {
                  call.done = true
                  TvRipperThreads.io.execute { call.closeResponse() }
-@@ -462,7 +471,9 @@ class TvRipperProxy(
+@@ -462,7 +471,9 @@
      ): Piece {
          var start = first
          var end = last
@@ -117,7 +114,7 @@ index 1d25371..806be92 100644
          val call = Call()
          receiving?.startedAt = call.startedAt
          var watchdog: Job? = null
-@@ -523,6 +534,7 @@ class TvRipperProxy(
+@@ -523,6 +534,7 @@
              val offset = prefix?.length ?: 0
              blocking({ call.abort(CANCELLED) }) { readBody(call, dest, offset, count, receiving) }
              completed = true
@@ -125,7 +122,7 @@ index 1d25371..806be92 100644
              measure(call.received, call.elapsedMicros(), (System.nanoTime() - call.headAt) / 1000)
              track.resolver.success(url, call.received, call.elapsedMicros())
              return Piece(dest, dest.size, total, url)
-@@ -531,6 +543,7 @@ class TvRipperProxy(
+@@ -531,6 +543,7 @@
          } catch (error: Throwable) {
              // No request was made for a link already found dead.
              if (error is DeadLink) throw error
@@ -133,7 +130,7 @@ index 1d25371..806be92 100644
              if (receiving != null) resume?.keep(receiving.snapshot())
              if (!job.cancelled) {
                  if (call.received == 0L && call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
-@@ -802,6 +815,7 @@ class TvRipperProxy(
+@@ -802,6 +815,7 @@
                                  // for one: silent copies held theirs until
                                  // their timeouts (M18.3's trace).
                                  if (launched.size > 1) {
@@ -141,7 +138,7 @@ index 1d25371..806be92 100644
                                      copies.entries
                                          .filter { receiving[it.key].received == 0L }
                                          .minByOrNull { receiving[it.key].startedAt }
-@@ -996,6 +1010,8 @@ class TvRipperProxy(
+@@ -996,6 +1010,8 @@
          val job = Work()
          jobs.add(job)
          job.listeners.add(client::destroy)
@@ -150,15 +147,15 @@ index 1d25371..806be92 100644
          if (request.method == "GET") {
              // A player reads a track over one connection. Its next request
              // (a seek or a reopen) arrives before it closes the old one; stop
-@@ -1021,6 +1037,7 @@ class TvRipperProxy(
-                 val fromStart = range == null || range.startsWith("bytes=0-")
+@@ -1022,6 +1038,7 @@
                  probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
                  track.total = probe.total
+                 track.resolver.opener = probe.url
 +                trace("probe ${tag(track)} ${(System.nanoTime() - served) / 1_000_000}ms ${probe.url.host}")
              }
              val total = track.total!!
              val (start, end) = parseRange(range, total)
-@@ -1056,18 +1073,22 @@ class TvRipperProxy(
+@@ -1057,18 +1074,22 @@
                  )
              }
              job.check()

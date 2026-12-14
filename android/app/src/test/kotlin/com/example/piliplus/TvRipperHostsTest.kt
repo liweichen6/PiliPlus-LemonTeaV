@@ -249,4 +249,25 @@ class TvRipperHostsTest {
         resolver.failure(b, status = 0)
         assertEquals(listOf(a, b), resolver.usable())
     }
+
+    @Test
+    fun aStartLeadsWithTheProbesNodeWhenTheMirrorsLeaveItOut() {
+        var now = 100_000L
+        val a = url("https://a.bilivideo.com/v.m4s?sign=x")
+        val b = url("https://b.bilivideo.com/v.m4s?sign=x")
+        val original = url("https://upos-hz-mirrorakam.akamaized.net/v.m4s?sign=x")
+        // Without an opener, or with one of the mirrors, a start races the mirrors.
+        val resolver = TvRipperResolver(listOf(a, b), originals = listOf(original), now = { now })
+        assertEquals(listOf(a, b), resolver.startCandidates())
+        resolver.opener = b
+        assertEquals(listOf(a, b), resolver.startCandidates())
+        // The play API's own node leads them.
+        resolver.opener = original
+        assertEquals(listOf(original, a, b), resolver.startCandidates())
+        // Not while it rests after a failure.
+        resolver.failure(original, status = 403)
+        assertEquals(listOf(a, b), resolver.startCandidates())
+        now += 6_000
+        assertEquals(listOf(original, a, b), resolver.startCandidates())
+    }
 }

@@ -312,6 +312,27 @@ class TvRipperResolver(
     }
 
     /**
+     * The node that served the track's probe, the first bytes the player
+     * read. It's often the play API's own node, which [urls] leave out
+     * unless it's one of the mode's mirrors.
+     */
+    var opener: TvRipperUrl? = null
+
+    /**
+     * [rangeCandidates], led by [opener] when it's a node they leave out and
+     * it isn't banned or resting. A start then races the opener with the
+     * mirrors and spreads its pieces over it by speed, as a start from byte
+     * 0 already did through the probe. From `<physical-tv>` the play API's
+     * `mirrorakam` answered a new connection in about 0.24 s, the mirrors in
+     * about 1 s (M18.3).
+     */
+    fun startCandidates(): List<TvRipperUrl> {
+        val nodes = rangeCandidates()
+        val first = opener?.takeIf { it !in urls && bans.allows(it) && available(it) } ?: return nodes
+        return listOf(first) + nodes
+    }
+
+    /**
      * The candidates on nodes not banned as broken, or all of them when
      * every node is: a link that all of these refuse is dead (M23.1).
      */
