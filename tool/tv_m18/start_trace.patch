@@ -130,15 +130,17 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              if (receiving != null) resume?.keep(receiving.snapshot())
              if (!job.cancelled) {
                  if (call.received == 0L && call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
-@@ -802,6 +815,7 @@
-                                 // for one: silent copies held theirs until
-                                 // their timeouts (M18.3's trace).
-                                 if (launched.size > 1) {
-+                                    trace("copy ${tag(track)} $start-$end #$i ${urls[i].host} after ${launched.size} silent")
+@@ -805,6 +818,9 @@
+                                 // new copy takes its place, and a rescue
+                                 // cancelled then left a piece on one silent
+                                 // copy for 6.7 s (M18.3's second check).
++                                if (launched.size > 1) {
++                                    trace("copy ${tag(track)} $start-$end #$i ${urls[i].host} after ${launched.size} silent, ${copies.size} running")
++                                }
+                                 if (copies.size > 1) {
                                      copies.entries
                                          .filter { receiving[it.key].received == 0L }
-                                         .minByOrNull { receiving[it.key].startedAt }
-@@ -996,6 +1010,8 @@
+@@ -1000,6 +1016,8 @@
          val job = Work()
          jobs.add(job)
          job.listeners.add(client::destroy)
@@ -147,7 +149,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
          if (request.method == "GET") {
              // A player reads a track over one connection. Its next request
              // (a seek or a reopen) arrives before it closes the old one; stop
-@@ -1022,6 +1038,7 @@
+@@ -1026,6 +1044,7 @@
                  probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
                  track.total = probe.total
                  track.resolver.opener = probe.url
@@ -155,7 +157,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              }
              val total = track.total!!
              val (start, end) = parseRange(range, total)
-@@ -1057,18 +1074,22 @@
+@@ -1061,18 +1080,22 @@
                  )
              }
              job.check()
