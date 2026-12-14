@@ -5140,3 +5140,53 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * A trickling copy (bytes, but slowly) isn't silent, so it keeps its place; the pace and the watchdog's gaps cover it as before.
 * **The trace patch**: `tool/tv_m18/start_trace.patch` applies to the new code, and also logs each third copy (`copy … after 2 silent`). Its ripper half compiles with the JVM stand-ins.
 * **Next**: the session's runs again on `<physical-tv>`, with the patch.
+
+### [2026-12-13] Task `M18.3`: The Third Copy on the TV — Checked
+
+* **Status**: 🔬 Measured on `<physical-tv>`. Markdown only.
+* **Files Changed**: `docs/tv/PLAN.md` (`M18.3`: the check), `docs/tv/PROGRESS.md`.
+* **The session** (t2): `main` `7bbd882` with `tool/tv_m18/start_trace.patch`, the runs of the trace session (t1) again, three each, and one 3-minute 4K 杜比视界 heavy-danmaku run. The TV refused the Mac's adb key first, and the user paired it again. It ended on the clean build of `7bbd882`, with 默认画质 1080P 60帧 and 线程撕裂者 on read back, and the TV asleep. 无痕模式 was on for every run, health never hung, every decoder start was `hwRender:1, secure:0, gdec:0`, and no guard stop fired.
+* **Stalls fell**: after a start or a seek, 9 stalls of 37.2 s in all became 7 of 14.7 s. In `W3`'s first 10 s of play, 4 stalls of 12.0 s became 4 of 8.1 s, and no open stalled after 10 s. The 5.5 s timeouts fell from 29 to 11, and none reached the 15 s limit (t1: 1).
+* **The opens didn't get quicker** (playing, median and range, in s; direct the same day 3.14 against t1's 3.35):
+
+  | Wait | t1 | t2 |
+  | :--- | :--- | :--- |
+  | `W1` 1080p from 0:00 | 2.33 (2.30–2.59) | 2.33 (2.07–3.52) |
+  | `W2` 1080p at 1:30 | 5.94 (5.35–8.62) | 6.78 (4.19–6.79) |
+  | `W3` 4K 杜比视界 from 0:00 | 2.38 (2.36–3.22) | 3.32 (3.12–3.38) |
+  | `W4` −10 s at 1080p | 6.00 (3.55–6.38) | 5.52 (5.32–8.78) |
+  | `W4` −10 s at 4K | 5.48 (3.82–7.50) | 5.22 (4.07–6.43) |
+  | `W5` to 杜比视界 | 4.04 (3.90–4.46) | 4.97 (4.02–6.50) |
+  | `W5` back to 1080p | 3.03 (2.70–3.13) | 4.00 (3.09–4.17) |
+
+  Three runs each don't separate `W2` from the network's noise, but `W3`'s three opens and `W5`'s switches were all at or past t1's slowest.
+* **The third copies**: 96, a median 1.9 s after the piece's first copy (t1's next copy came only after a 5.5 s timeout). The third finished its piece in 53, the first rescue in 36, the first copy in 2, and the next round, after all three failed, in 4 (6.2 s median). A piece was done a median 0.91 s after its third copy went out. In 83 the third replaced a silent first copy or rescue, which had run 0.78–4.61 s.
+* **Where long waits remained**: pieces whose copies were all on slow or silent nodes, the third included. `mirrorhw` was slowest again (second copies' head 2.2 s at the median) and took 16 of the 96 third copies, with a 2.8 s head when it answered. Its cancelled copies took 0.4–3.7 s to end, and 3 failed on `UnknownHostException`, which suggests a slow name lookup, though the trace can't tell it from the connect.
+* **Once the player holds 10 s nothing regressed**: in the heavy run, no rebuffer after the first 10 s, Flutter at 58.1 fps, UI p90 21.8 ms, the main thread at 15.1 % of a core, and the ripper at 0.17 of a core (0.078 s per MiB, over a longer window than the fourth check's, so not a saving).
+* **Errors**: none uncaught, no `FATAL`, no ANR, no ripper errors. Load errors as in t1: `W2` direct's 403s from `mirrorakam`, and `W5`'s pairs as an old session closes (`unexpected end of stream`, then a `ConnectException` to the loopback proxy).
+* **Reading it**: the change does what it was for, the stalls in a start and after a seek, but a start's first seconds were slower in `W3` and `W5`. One likely cause, from the code: each replaced copy also took its node out for 6 s or more, as a failure does, and a node taken out is left out of the rescues and of the next request's nodes. With 83 replacements, that left the rescues to fewer nodes, `mirrorhw` among them.
+* **Next**: the third copy without taking a silent node out, compared on the TV with t1 and t2 in turn.
+
+### [2026-12-13] Task `M18.3`: Three Builds in Turn on the TV — Measured
+
+* **Status**: 🔬 Measured on `<physical-tv>`. Markdown only.
+* **Files Changed**: `docs/tv/PLAN.md` (`M18.3`: the comparison, and what the start at a resume position still waits for), `docs/tv/PROGRESS.md`.
+* **Why**: the first check of the third copy (above) found the opens slower than t1's. A build whose silent copies only count toward their node's answer time, without taking the node out for a while (t3, PR 115 as a draft), was compared with t1 (`2787f75`) and t2 (`7bbd882`), each with the trace patch.
+* **The session**: four rounds, the build order turned each round (t1, t2, t3 / t2, t3, t1 / t3, t1, t2 / t1, t2, t3). Each build ran `W2`, `W3` and `W5` once a round, each in a fresh app process, and `W2` direct ran at the start and the end. It ended on the clean build of `7bbd882`, with 默认画质 1080P 60帧 and 线程撕裂者 on read back, and the TV asleep. 无痕模式 was on for all 38 runs, health never hung, all 62 decoder starts were `hwRender:1, secure:0, gdec:0`, and no guard stop fired.
+* **The waits** (playing, median and range, in s):
+
+  | Wait | t1 | t2 | t3 |
+  | :--- | :--- | :--- | :--- |
+  | `W2` 1080p at 1:30 | 7.65 (6.19–17.56) | 8.72 (7.96–9.72) | 8.06 (6.81–9.94) |
+  | `W3` 4K 杜比视界 from 0:00 | 3.42 (3.27–3.59) | 3.68 (3.17–3.83) | 3.55 (3.37–9.31) |
+  | `W5` to 杜比视界 | 6.52 (4.18–9.35) | 4.80 (3.87–6.31) | 5.34 (4.70–7.99) |
+  | `W5` back to 1080p | 2.94 (2.62–6.09) | 4.05 (2.69–4.58) | 2.92 (2.72–3.84) |
+
+  `W2` direct took 3.48 s at the end (7.27 s at the start, an open that hit 403s on `mirrorakam` and reopened). With four runs each, the rounds vary more than the builds, and no build is clearly quicker to open.
+* **Stalls and timeouts**: in all runs, t1 stalled 8 times (22.1 s), t2 7 times (18.2 s) and t3 4 times (11.2 s), though one t3 open of `W3` waited 6.2 s between its first frame and playing, which isn't counted as a stall. The 5.5 s timeouts were 30, 9 and 21, 13 of t3's in one `W5` run where `mirrorali` and `mirrorhw` were silent at once. In t1, 13 pieces had their first copy and their rescue both time out and started over 5.8–11.0 s after the first copy, the old behaviour the third copy replaced.
+* **The third copies**: t2 115, t3 106. The third finished its piece in 60 (a median 1.01 s after it went out) and 45 (1.79 s); the next round, after all three failed, in 3 and 8.
+* **Taking a silent node out didn't narrow the rescues**: in an open's first 10 s, the rescues went to a median of 10 nodes in each build. Without it (t3), `mirrorhw` got more copies (224 against 181) and more timeouts (8 against 2); its heads were about 1.7 s at the median in every build.
+* **Errors**: none uncaught, no `FATAL`, no ANR, no ripper errors. `W5`'s usual pairs as an old session closes, and in one t2 `W5` a `SocketTimeoutException` during 杜比视界's playback with no stall.
+* **Reading it**: t2, the third copy as on `main`, keeps its place: fewer timeouts than t3, and its third copies won sooner. PR 115 was closed unmerged. The first check's slower opens were the network's variation, not the change.
+* **What the start at a resume position still waits for**: from the request at 1:30, the head race takes 1.2–1.8 s before any piece starts, about as long as direct's whole 1.4–1.6 s to the first frame. Then about 3.2 MiB comes in pieces of about 330 KiB, each its own request on its own node, and the first frame waits for the slowest. Direct reads the same bytes on one connection in about a second.
+* **Next**: pieces that start with the head instead of after it, and the first bytes streamed from the head's node as direct does, while the pieces work ahead. Measured locally first, then on the TV.
