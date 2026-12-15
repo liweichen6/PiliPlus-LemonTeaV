@@ -136,7 +136,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
          val call = Call()
          receiving?.startedAt = call.startedAt
          var watchdog: Job? = null
-@@ -523,6 +534,7 @@
+@@ -531,6 +542,7 @@
              val offset = prefix?.length ?: 0
              blocking({ call.abort(CANCELLED) }) { readBody(call, dest, offset, count, receiving) }
              completed = true
@@ -144,7 +144,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              measure(call.received, call.elapsedMicros(), (System.nanoTime() - call.headAt) / 1000)
              track.resolver.success(url, call.received, call.elapsedMicros())
              return Piece(dest, dest.size, total, url)
-@@ -531,6 +543,7 @@
+@@ -539,6 +551,7 @@
          } catch (error: Throwable) {
              // No request was made for a link already found dead.
              if (error is DeadLink) throw error
@@ -152,7 +152,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              if (receiving != null) resume?.keep(receiving.snapshot())
              if (!job.cancelled) {
                  if (call.received == 0L && call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
-@@ -805,6 +818,9 @@
+@@ -813,6 +826,9 @@
                                  // new copy takes its place, and a rescue
                                  // cancelled then left a piece on one silent
                                  // copy for 6.7 s (M18.3's second check).
@@ -162,7 +162,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
                                  if (copies.size > 1) {
                                      copies.entries
                                          .filter { receiving[it.key].received == 0L }
-@@ -1000,6 +1016,8 @@
+@@ -1008,6 +1024,8 @@
          val job = Work()
          jobs.add(job)
          job.listeners.add(client::destroy)
@@ -171,23 +171,37 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
          if (request.method == "GET") {
              // A player reads a track over one connection. Its next request
              // (a seek or a reopen) arrives before it closes the old one; stop
-@@ -1026,6 +1044,7 @@
-                 probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
-                 track.total = probe.total
-                 track.resolver.opener = probe.url
-+                trace("probe ${tag(track)} ${(System.nanoTime() - served) / 1_000_000}ms ${probe.url.host}")
+@@ -1061,9 +1079,11 @@
+                             copying.onAwait {}
+                         }
+                     }
++                    trace("sized ${tag(track)} ${(System.nanoTime() - served) / 1_000_000}ms")
+                 } else {
+                     probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
+                     track.total = probe.total
++                    trace("probe ${tag(track)} ${(System.nanoTime() - served) / 1_000_000}ms ${probe.url.host}")
+                 }
              }
              val total = track.total!!
-             val (start, end) = parseRange(range, total)
-@@ -1061,18 +1080,22 @@
+@@ -1101,6 +1121,7 @@
+                     job.check()
+                 }
+                 val whole = job.race { probing.await() }
++                trace("probe ${tag(track)} ${(System.nanoTime() - served) / 1_000_000}ms ${whole.url.host}")
+                 if (sent <= headEnd) {
+                     job.race { client.write(whole.bytes, sent.toInt(), (headEnd + 1 - sent).toInt()) }
+                 }
+@@ -1121,6 +1142,7 @@
                  )
              }
              job.check()
 +            trace("head ${tag(track)} at=$start ${(System.nanoTime() - served) / 1_000_000}ms ${head.url.host}")
-             sentHeaders = true
-             job.race {
-                 client.write(headBytes(status, end - start + 1, contentRange))
-                 client.write(head.bytes, 0, head.size)
+             if (probing == null) {
+                 sentHeaders = true
+                 job.race {
+@@ -1128,13 +1150,16 @@
+                     client.write(head.bytes, 0, head.size)
+                 }
              }
 +            trace("sent ${tag(track)} at=$start ${(System.nanoTime() - served) / 1_000_000}ms")
              if (!track.isAudio) pace.delivered(head.size.toLong())
@@ -202,7 +216,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              }
              var cursor = headEnd + 1
              var index = 1
-@@ -1089,6 +1112,14 @@
+@@ -1151,6 +1176,14 @@
              var batchIndex = 0
              var size = 64 * 1024L
              var written = headEnd + 1
@@ -217,7 +231,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              val pieces = ArrayList<Pair<Feed, Deferred<Piece>>>()
              var inFlight = 0
              var paceTimer: Job? = null
-@@ -1239,6 +1270,7 @@
+@@ -1301,6 +1334,7 @@
                          feed.wake = 0
                          job.race { client.write(view.bytes, view.offset, view.count) }
                          written += view.count
@@ -225,7 +239,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
                          if (!track.isAudio) pace.delivered(view.count.toLong())
                      } else {
                          job.race { feed.changed() }
-@@ -1255,6 +1287,7 @@
+@@ -1317,6 +1351,7 @@
                      job.race { client.write(piece.bytes, at, piece.size - at) }
                      if (!track.isAudio) pace.delivered((piece.size - at).toLong())
                      written = pieceEnd

@@ -505,7 +505,10 @@ class TvRipperProxy(
                 // A probe may reach past the end of a file shorter than
                 // itself; the CDN then sends the bytes that exist.
                 val fileEnd = reportedTotal - 1
-                if (reportedEnd == fileEnd && fileEnd < end) end = fileEnd
+                if (reportedEnd == fileEnd && fileEnd < end) {
+                    end = fileEnd
+                    receiving?.prepare((end - start + 1).toInt(), null)
+                }
             }
             if (status in REFUSALS) throw Refused(status)
             if (status != 206 || reportedTotal == null || reportedStart != start || reportedEnd != end) {
@@ -517,7 +520,12 @@ class TvRipperProxy(
                 throw RipperError("Inconsistent CDN resource length")
             }
             // Establish resource identity before retaining a partial response.
-            if (known == null) track.total = total
+            if (known == null) {
+                track.total = total
+                track.sized.complete(Unit)
+                // The node whose probe answered first.
+                if (clip) track.resolver.opener = url
+            }
             val count = (end - start + 1).toInt()
             val dest = receiving?.data ?: ByteArray(count)
             val offset = prefix?.length ?: 0
@@ -716,7 +724,7 @@ class TvRipperProxy(
                         priority = priority + (if (index > 0 && !metadata) 20 else 0),
                         clip = metadata,
                         resume = resume,
-                        receiving = if (metadata) null else receiving[index],
+                        receiving = if (metadata && feed == null) null else receiving[index],
                         primary = if (index > 0) receiving.first() else null,
                     )
                     result.complete(piece)
@@ -874,7 +882,7 @@ class TvRipperProxy(
                 if (urls.isEmpty() && round > 0) urls = track.resolver.ordered(round).take(3)
                 if (urls.isEmpty()) break
                 try {
-                    return race(track, urls, start, end, job, priority = 220, refused = refused, metadata = true)
+                    return race(track, urls, start, end, job, priority = 220, refused = refused, metadata = true, feed = feed)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: DeadLink) {
@@ -1019,13 +1027,44 @@ class TvRipperProxy(
             if (track.dead) throw DeadLink()
             val range = request.range
             var probe: Piece? = null
+            // The probe as the head, with its bytes as they arrive.
+            var probing: Deferred<Piece>? = null
+            val probed = Feed(0)
             if (track.total == null) {
                 // A player opens a track from byte 0. The probe then fetches
                 // the first 64 KiB and doubles as the head, saving a round trip.
                 val fromStart = range == null || range.startsWith("bytes=0-")
-                probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
-                track.total = probe.total
-                track.resolver.opener = probe.url
+                if (fromStart && request.method == "GET") {
+                    // The player reads the index from the first few KiB.
+                    // The file's length comes with the probe's first answer,
+                    // so the response head can go then, and the bytes as they
+                    // arrive: on `<physical-tv>` the 64 KiB took 0.42-0.61 s
+                    // from the play API's node, which answered in about 0.22 s
+                    // (M18.3). The player then moves on, often before the
+                    // 64 KiB are in: the probe finishes them anyway, on work
+                    // of its own, so its connection stays open for the next
+                    // request instead of closing mid-body.
+                    val own = Work()
+                    jobs.add(own)
+                    val copying = scope.async(start = CoroutineStart.UNDISPATCHED) {
+                        try {
+                            download(track, 0, 64 * 1024 - 1L, own, metadata = true, feed = probed)
+                        } finally {
+                            probed.finish()
+                            jobs.remove(own)
+                        }
+                    }
+                    probing = copying
+                    job.race {
+                        select<Unit> {
+                            track.sized.onAwait {}
+                            copying.onAwait {}
+                        }
+                    }
+                } else {
+                    probe = download(track, 0, if (fromStart) 64 * 1024 - 1L else 0L, job, metadata = true)
+                    track.total = probe.total
+                }
             }
             val total = track.total!!
             val (start, end) = parseRange(range, total)
@@ -1046,6 +1085,27 @@ class TvRipperProxy(
             // steady pieces amortize overseas latency; the first stays small.
             val headEnd = min(end, start + 64 * 1024 - 1)
             val kept = ArrayList<Deferred<Unit>>()
+            if (probing != null) {
+                sentHeaders = true
+                job.race { client.write(headBytes(status, end - start + 1, contentRange)) }
+                var sent = 0L
+                while (sent <= headEnd && !probed.done) {
+                    val view = probed.from(sent)
+                    if (view != null) {
+                        val count = min(view.count.toLong(), headEnd + 1 - sent).toInt()
+                        job.race { client.write(view.bytes, view.offset, count) }
+                        sent += count
+                    } else {
+                        job.race { probed.changed() }
+                    }
+                    job.check()
+                }
+                val whole = job.race { probing.await() }
+                if (sent <= headEnd) {
+                    job.race { client.write(whole.bytes, sent.toInt(), (headEnd + 1 - sent).toInt()) }
+                }
+                probe = whole
+            }
             val head = if (probe != null && start == 0L && probe.size > headEnd) {
                 Piece(probe.bytes, (headEnd + 1).toInt(), total, probe.url)
             } else {
@@ -1061,10 +1121,12 @@ class TvRipperProxy(
                 )
             }
             job.check()
-            sentHeaders = true
-            job.race {
-                client.write(headBytes(status, end - start + 1, contentRange))
-                client.write(head.bytes, 0, head.size)
+            if (probing == null) {
+                sentHeaders = true
+                job.race {
+                    client.write(headBytes(status, end - start + 1, contentRange))
+                    client.write(head.bytes, 0, head.size)
+                }
             }
             if (!track.isAudio) pace.delivered(head.size.toLong())
             // The race's other answered copies end within moments; their
@@ -1331,6 +1393,9 @@ class TvRipperProxy(
         var total: Long? = null
         var request: Work? = null
         var opened = false
+
+        // Completed once [total] is known, from a copy's first answer.
+        val sized = CompletableDeferred<Unit>()
 
         // Nodes not measured yet that a copy is trying now.
         val trying = HashSet<TvRipperUrl>()
