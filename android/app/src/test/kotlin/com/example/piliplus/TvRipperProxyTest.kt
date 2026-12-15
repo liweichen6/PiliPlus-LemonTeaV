@@ -76,6 +76,11 @@ class TvRipperProxyTest {
         this.proxy = proxy
     }
 
+    /** A first fetch in the process, so a test that times its own isn't timing class loading. */
+    private fun warmTheJvm() {
+        assertArrayEquals(cdn.source, fetch(register("/warm")).body)
+    }
+
     private fun endpoint(path: String) = TvRipperUrl.parse("http://127.0.0.1:${cdn.port}$path")!!
 
     private fun register(vararg paths: String, isAudio: Boolean = false) =
@@ -189,6 +194,40 @@ class TvRipperProxyTest {
                 read = 0
                 while (read < rest.size) read += input.read(rest, read, rest.size - read).also { check(it > 0) }
                 assertArrayEquals(slow.source.copyOfRange(4096, 64 * 1024), rest)
+            }
+        }
+    }
+
+    @Test
+    fun theProbesCopiesRaceAtOnce() {
+        // Upstream staggers the probe's copies at 0/120/300 ms. On
+        // `<physical-tv>` the second won 19 of 24 probes, after waiting for
+        // its turn while the player waited for the index (M18.3). Here the
+        // first two nodes answer after a second, the third at once.
+        warmTheJvm()
+        KeepAliveCdn(source(1 shl 20), headMs = 1000).use { a ->
+            KeepAliveCdn(source(1 shl 20), headMs = 1000).use { b ->
+                KeepAliveCdn(source(1 shl 20)).use { quick ->
+                    replace(newProxy(4, warmUp = false))
+                    val url = runBlocking {
+                        proxy.registerCandidates(listOf(a.endpoint("/v"), b.endpoint("/v"), quick.endpoint("/v")))
+                    }
+                    val uri = URI(url)
+                    Socket(uri.host, uri.port).use { socket ->
+                        socket.soTimeout = 30_000
+                        val began = System.nanoTime()
+                        socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                        val input = BufferedInputStream(socket.getInputStream())
+                        readHead(input)
+                        val index = ByteArray(4096)
+                        var read = 0
+                        while (read < index.size) read += input.read(index, read, index.size - read).also { check(it > 0) }
+                        val took = (System.nanoTime() - began) / 1_000_000
+                        assertArrayEquals(quick.source.copyOfRange(0, 4096), index)
+                        // The third copy went out 300 ms in.
+                        assertTrue("the first 4 KiB took $took ms", took < 250)
+                    }
+                }
             }
         }
     }
@@ -587,7 +626,9 @@ class TvRipperProxyTest {
         // On `<physical-tv>` a new connection to a mirror answered in about
         // 1 s and a reused one in 0.3 s, and a start at a resume position
         // paid for new ones twice: the head's race, then the pieces after it
-        // (M18.3's trace). Here a new connection costs 500 ms more.
+        // (M18.3's trace). Here a new connection costs 500 ms more. Without
+        // the warm-ups such a start took 0.5-0.7 s here, and 0.4 s once the
+        // probe's copies raced at once, each leaving a connection open.
         fun start(warmUp: Boolean): Pair<Long, Int> {
             val cdns = List(3) { KeepAliveCdn(source(16 shl 20), headMs = 30, connectionBps = 4 shl 20, connectMs = 500) }
             try {
@@ -616,10 +657,10 @@ class TvRipperProxyTest {
                 cdns.forEach { it.close() }
             }
         }
-        val (cold, coldConnections) = start(warmUp = false)
+        warmTheJvm()
         val (warm, warmConnections) = start(warmUp = true)
-        assertTrue("$warm ms against $cold ms", warm < cold - 400)
-        assertTrue("$warmConnections new connections against $coldConnections", warmConnections < coldConnections)
+        assertTrue("$warm ms", warm < 400)
+        assertEquals("new connections", 0, warmConnections)
     }
 
     @Test

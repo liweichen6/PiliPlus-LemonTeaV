@@ -697,8 +697,11 @@ class TvRipperProxy(
         }
     }
 
-    // Equivalent to startupAttempt / downloadPiece's Promise.any: stagger
-    // metadata at 0/120/300 ms, race startup heads immediately, and hedge media.
+    // Equivalent to startupAttempt / downloadPiece's Promise.any: race the
+    // probe's and startup heads' copies at once, and hedge media. Upstream
+    // staggers the probe's at 0/120/300 ms; on `<physical-tv>` the second
+    // copy won 19 of 24 probes, waiting 0.12-0.20 s for its turn while the
+    // player waited for the index (M18.3's fourth check).
     private suspend fun race(
         track: Track,
         urls: List<TvRipperUrl>,
@@ -782,17 +785,7 @@ class TvRipperProxy(
         }
 
         go(0)
-        if (metadata) {
-            for (i in 1 until urls.size) {
-                val delayMs = if (i == 1) 120L else 300L
-                timers.add(
-                    scope.launch {
-                        delay(delayMs)
-                        go(i)
-                    },
-                )
-            }
-        } else if (startup) {
+        if (metadata || startup) {
             for (i in 1 until urls.size) go(i)
         } else if (urls.size > 1) {
             val delayMs = if (hurry) min(250, hedgeMs) else hedgeMs
