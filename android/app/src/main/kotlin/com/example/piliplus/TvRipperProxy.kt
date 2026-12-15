@@ -10,13 +10,18 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.LockSupport
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -33,7 +38,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1049,7 +1053,7 @@ class TvRipperProxy(
             var probe: Piece? = null
             // The probe as the head, with its bytes as they arrive.
             var probing: Deferred<Piece>? = null
-            val probed = Feed(0)
+            val probed = Feed(0, 64 * 1024 - 1L)
             if (track.total == null) {
                 // A player opens a track from byte 0. The probe then fetches
                 // the first 64 KiB and doubles as the head, saving a round trip.
@@ -1107,22 +1111,14 @@ class TvRipperProxy(
             val kept = ArrayList<Deferred<Unit>>()
             if (probing != null) {
                 sentHeaders = true
-                job.race { client.write(headBytes(status, end - start + 1, contentRange)) }
-                var sent = 0L
-                while (sent <= headEnd && !probed.done) {
-                    val view = probed.from(sent)
-                    if (view != null) {
-                        val count = min(view.count.toLong(), headEnd + 1 - sent).toInt()
-                        job.race { client.write(view.bytes, view.offset, count) }
-                        sent += count
-                    } else {
-                        job.race { probed.changed() }
-                    }
-                    job.check()
-                }
+                val sent = AtomicLong()
+                val first = Line().also { it.add(probed) }
+                job.race { client.pass(first, sent, headEnd + 1, head = headBytes(status, end - start + 1, contentRange)) }
+                job.check()
                 val whole = job.race { probing.await() }
-                if (sent <= headEnd) {
-                    job.race { client.write(whole.bytes, sent.toInt(), (headEnd + 1 - sent).toInt()) }
+                val at = sent.get()
+                if (at <= headEnd) {
+                    job.race { client.write(whole.bytes, at.toInt(), (headEnd + 1 - at).toInt()) }
                 }
                 probe = whole
             }
@@ -1143,10 +1139,7 @@ class TvRipperProxy(
             job.check()
             if (probing == null) {
                 sentHeaders = true
-                job.race {
-                    client.write(headBytes(status, end - start + 1, contentRange))
-                    client.write(head.bytes, 0, head.size)
-                }
+                job.race { client.write(head.bytes, 0, head.size, head = headBytes(status, end - start + 1, contentRange)) }
             }
             if (!track.isAudio) pace.delivered(head.size.toLong())
             // The race's other answered copies end within moments; their
@@ -1170,13 +1163,12 @@ class TvRipperProxy(
             var primaries = emptyList<TvRipperUrl>()
             var batchIndex = 0
             var size = 64 * 1024L
-            var written = headEnd + 1
-            val pieces = ArrayList<Pair<Feed, Deferred<Piece>>>()
+            // Passed to the player, by the writer on its out thread.
+            val written = AtomicLong(headEnd + 1)
+            // The pieces in file order, for the writer.
+            val line = Line()
             var inFlight = 0
             var paceTimer: Job? = null
-            // A paced video's next piece may come after the last one in
-            // flight is passed on.
-            val queued = Channel<Unit>(Channel.CONFLATED)
             lateinit var fill: () -> Unit
             fun enqueue() {
                 if (cursor > end) return
@@ -1229,7 +1221,7 @@ class TvRipperProxy(
                 val last = min(end, cursor + size - 1)
                 val primary = primaries[batchIndex++]
                 if (!track.isAudio) pace.take(last - from + 1)
-                val feed = Feed(from)
+                val feed = Feed(from, last)
                 val pieceIndex = index
                 val hurry = index <= budget
                 val priority = if (index <= budget) 120 - min(30, index) else 55 - min(20, index % budget)
@@ -1255,8 +1247,10 @@ class TvRipperProxy(
                         if (!job.cancelled) TvRipperThreads.post { fill() }
                     }
                 }
-                pieces.add(feed to result)
-                queued.trySend(Unit)
+                feed.result = result
+                // A paced video's next piece may come after the last one in
+                // flight is passed on; the writer waits for it.
+                line.add(feed)
                 cursor = last + 1
             }
             // Up to the budget in flight, whichever pieces finished: Dart's
@@ -1268,7 +1262,7 @@ class TvRipperProxy(
                 if (!job.cancelled) {
                     budget = pieceBudget()
                     val ahead = if (track.isAudio) AUDIO_AHEAD else AHEAD
-                    while (inFlight < budget && cursor <= end && cursor - written < ahead) {
+                    while (inFlight < budget && cursor <= end && cursor - written.get() < ahead) {
                         val wait = if (track.isAudio) 0 else pace.waitMs()
                         if (wait > 0) {
                             // Checked again at least four times a second, so
@@ -1289,56 +1283,36 @@ class TvRipperProxy(
             }
 
             fill()
+            // Pass on each piece's bytes as they arrive. Waiting for whole
+            // pieces that share a slow link with the rest in flight starved
+            // playback, audio first: its 64 KiB head lasts about two seconds.
+            // Once the player holds [GATHER_AHEAD] seconds, a video's bytes
+            // go out [GATHER] at a time: the piece at the head arrives in
+            // reads of 8-16 KiB, and one write a read doubled the CPU of the
+            // writes, then the loop's (M18.5's third device check).
+            val gathering = { !track.isAudio && pace.holds(GATHER_AHEAD) }
+            val passed: (Int) -> Unit = { if (!track.isAudio) pace.delivered(it.toLong()) }
+            // Each piece passed on makes room in the window for another.
+            val onPiece = { TvRipperThreads.post { fill() } }
             while (true) {
-                if (pieces.isEmpty()) {
-                    if (cursor > end) break
-                    // Paced, every piece in flight may be passed on before
-                    // the next one's turn. Ending the response here cut it
-                    // short (M18.5's third device check); wait for the turn.
-                    job.race { queued.receive() }
-                    job.check()
-                    continue
-                }
-                val (feed, result) = pieces.first()
-                // Pass on the next piece's bytes as they arrive. Waiting for
-                // whole pieces that share a slow link with the rest in flight
-                // starved playback, audio first: its 64 KiB head lasts about
-                // two seconds.
-                while (!feed.done) {
-                    var view = feed.from(written)
-                    // Once the player holds [GATHER_AHEAD] seconds, a video's
-                    // bytes go out [GATHER] at a time: each write is a hop to
-                    // an io thread, and the piece at the head arrives in
-                    // reads of 8-16 KiB. Paced, that piece is most of what's
-                    // in flight, and one write a read doubled the loop
-                    // thread's CPU (M18.5's third device check).
-                    val gather = !track.isAudio && pace.holds(GATHER_AHEAD)
-                    if (view != null && gather && view.count < GATHER) {
-                        feed.wake = (written - feed.start).toInt() + GATHER
-                        view = feed.from(written)?.takeIf { it.count >= GATHER }
-                    }
-                    if (view != null) {
-                        feed.wake = 0
-                        job.race { client.write(view.bytes, view.offset, view.count) }
-                        written += view.count
-                        if (!track.isAudio) pace.delivered(view.count.toLong())
-                    } else {
-                        job.race { feed.changed() }
-                    }
-                    job.check()
-                }
-                pieces.removeAt(0)
-                val piece = result.await()
+                job.race { client.pass(line, written, end + 1, gathering = gathering, passed = passed, onPiece = onPiece) }
+                job.check()
+                if (written.get() > end) break
+                // A piece that ended without all its bytes in a copy: its
+                // download's error ends the response, or it holds the rest.
+                val feed = line.first() ?: continue
+                val piece = feed.result!!.await()
                 job.check()
                 if (piece.total != total) throw RipperError("Resource changed")
                 val pieceEnd = feed.start + piece.size
-                if (written < pieceEnd) {
-                    val at = (written - feed.start).toInt()
-                    job.race { client.write(piece.bytes, at, piece.size - at) }
-                    if (!track.isAudio) pace.delivered((piece.size - at).toLong())
-                    written = pieceEnd
+                val at = written.get()
+                if (at < pieceEnd) {
+                    val skip = (at - feed.start).toInt()
+                    job.race { client.write(piece.bytes, skip, piece.size - skip) }
+                    written.set(pieceEnd)
+                    passed(piece.size - skip)
                 }
-                job.check()
+                line.next()
                 fill()
             }
             job.race { client.close() }
@@ -1436,7 +1410,8 @@ class TvRipperProxy(
 
     /**
      * One copy of a piece as it arrives. Its io thread writes the bytes, then
-     * publishes [length]; the loop reads up to [length] and never past it.
+     * publishes them as [visible]; a writer reads up to its length and never
+     * past it.
      */
     private class Receiving {
         // From the moment this copy held a connection: when its first and
@@ -1448,8 +1423,16 @@ class TvRipperProxy(
         @Volatile var lastAt = 0L
         @Volatile var received = 0L
         @Volatile var data: ByteArray? = null
-        @Volatile var length = 0
-        @Volatile var onData: (() -> Unit)? = null
+
+        /**
+         * The bytes so far, array and length as one: the response's writer
+         * reads them on another thread, and a probe clipped to a short file
+         * replaces the array.
+         */
+        @Volatile var visible: Prefix? = null
+
+        /** Called with the new length as bytes arrive. */
+        @Volatile var onData: ((Int) -> Unit)? = null
         private var base = 0
 
         fun prepare(size: Int, prefix: Prefix?) {
@@ -1457,54 +1440,58 @@ class TvRipperProxy(
             if (prefix != null) System.arraycopy(prefix.data, 0, bytes, 0, prefix.length)
             base = prefix?.length ?: 0
             data = bytes
-            length = base
+            visible = Prefix(bytes, base)
         }
 
         fun add(newLength: Int, count: Int, atMs: Long) {
             if (received == 0L) firstAt = atMs
             lastAt = atMs
             received += count
-            length = newLength
-            onData?.invoke()
+            visible = Prefix(data!!, newLength)
+            onData?.invoke(newLength)
         }
 
         fun clear() {
-            length = base
+            visible = data?.let { Prefix(it, base) }
         }
 
-        fun snapshot(): Prefix? = data?.let { Prefix(it, length) }
+        fun snapshot(): Prefix? = visible
     }
 
     private class View(val bytes: ByteArray, val offset: Int, val count: Int)
 
     /**
-     * A piece still downloading, readable up to its furthest copy. Every copy
-     * holds a verified prefix of the same bytes.
+     * A piece still downloading, from file offset [start] to [end], readable
+     * up to its furthest copy. Every copy holds a verified prefix of the
+     * same bytes. The loop adds copies; the response's writer reads them on
+     * an out thread.
      */
-    private class Feed(val start: Long) {
-        private val replicas = ArrayList<Receiving>()
-        private val signal = Channel<Unit>(Channel.CONFLATED)
-        var done = false
+    private class Feed(val start: Long, val end: Long) {
+        private val replicas = CopyOnWriteArrayList<Receiving>()
 
-        /** The length a copy must reach to wake the reader; 0 for any. */
+        /** Every copy has ended, with the piece or without. */
+        @Volatile var done = false
+
+        /** The download, for a piece that ends without all its bytes in a copy. */
+        var result: Deferred<Piece>? = null
+
+        /** The length a copy must reach to wake the writer; 0 for any. */
         @Volatile var wake = 0
+
+        /** The writer's thread while it waits for this piece's bytes. */
+        @Volatile var reader: Thread? = null
 
         fun add(replica: Receiving) {
             replicas.add(replica)
-            replica.onData = {
+            replica.onData = { length ->
                 val wake = wake
-                if (wake == 0 || replica.length >= wake) signal.trySend(Unit)
+                if (wake == 0 || length >= wake) reader?.let(LockSupport::unpark)
             }
         }
 
         fun finish() {
             done = true
-            signal.trySend(Unit)
-        }
-
-        /** Returns when a copy receives more or the piece finishes. */
-        suspend fun changed() {
-            signal.receive()
+            reader?.let(LockSupport::unpark)
         }
 
         /** Bytes from file offset [position] on, if any have arrived. */
@@ -1513,13 +1500,36 @@ class TvRipperProxy(
             var best: ByteArray? = null
             var most = offset
             for (replica in replicas) {
-                val length = replica.length
-                if (length > most) {
-                    most = length
-                    best = replica.data
+                val seen = replica.visible ?: continue
+                if (seen.length > most) {
+                    most = seen.length
+                    best = seen.data
                 }
             }
             return best?.let { View(it, offset, most - offset) }
+        }
+    }
+
+    /**
+     * A response's pieces in file order, for its writer ([Client.pass]): the
+     * loop adds each piece as it requests it, and the writer takes it off
+     * once the player has all its bytes.
+     */
+    private class Line {
+        private val feeds = ConcurrentLinkedQueue<Feed>()
+
+        /** The writer's thread while it passes this line on. */
+        @Volatile var writer: Thread? = null
+
+        fun add(feed: Feed) {
+            feeds.add(feed)
+            writer?.let(LockSupport::unpark)
+        }
+
+        fun first(): Feed? = feeds.peek()
+
+        fun next() {
+            feeds.poll()
         }
     }
 
@@ -1638,12 +1648,102 @@ class TvRipperProxy(
             if (peerGone) listener()
         }
 
-        suspend fun write(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
+        /** [bytes] on an out thread, after the response's [head] if given, in one hop. */
+        suspend fun write(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size, head: ByteArray? = null) {
             writes.incrementAndGet()
             blocking(::destroy, TvRipperThreads.out) {
                 val out = socket.getOutputStream()
+                if (head != null) out.write(head)
                 out.write(bytes, offset, count)
                 out.flush()
+            }
+        }
+
+        /**
+         * On an out thread: passes [line]'s pieces to the player as their
+         * bytes arrive, from [written] up to [until], after [head] if given.
+         * Returns there, or at a piece that ended without all its bytes in a
+         * copy, whose result the loop then reads. [gathering] says when to
+         * wait for [GATHER] bytes, or a piece's end, before a write.
+         *
+         * Off the loop thread: on `<physical-tv>` a start keeps all four
+         * cores busy, and with each write a hop from the loop, a 4K start's
+         * video waited 1.1-1.4 s a MiB between arriving and reaching the
+         * player, behind the loop's races and timers (M18.3's fifth check).
+         */
+        suspend fun pass(
+            line: Line,
+            written: AtomicLong,
+            until: Long,
+            head: ByteArray? = null,
+            gathering: () -> Boolean = { false },
+            passed: (Int) -> Unit = {},
+            onPiece: () -> Unit = {},
+        ) {
+            val stopped = AtomicBoolean()
+            blocking(
+                {
+                    stopped.set(true)
+                    destroy()
+                    line.writer?.let(LockSupport::unpark)
+                },
+                TvRipperThreads.out,
+            ) {
+                val me = Thread.currentThread()
+                line.writer = me
+                var feed: Feed? = null
+                try {
+                    val out = socket.getOutputStream()
+                    if (head != null) {
+                        writes.incrementAndGet()
+                        out.write(head)
+                        out.flush()
+                    }
+                    var position = written.get()
+                    while (position < until) {
+                        if (stopped.get()) throw IOException("Cancelled")
+                        // The reader is set before the bytes are read, so a
+                        // copy's next bytes always wake it.
+                        val next = line.first()
+                        if (next !== feed) {
+                            feed?.reader = null
+                            feed = next
+                            next?.reader = me
+                        }
+                        if (feed == null) {
+                            LockSupport.parkNanos(line, WAIT_NANOS)
+                            continue
+                        }
+                        val target = min(feed.end + 1, until)
+                        // Read before the bytes: a piece that has ended has
+                        // all of them in its copies.
+                        val ended = feed.done
+                        val view = feed.from(position)
+                        val count = if (view == null) 0 else min(view.count.toLong(), target - position).toInt()
+                        val gather = if (gathering()) min(GATHER.toLong(), target - position).toInt() else 1
+                        if (view != null && count > 0 && (count >= gather || ended)) {
+                            feed.wake = 0
+                            writes.incrementAndGet()
+                            out.write(view.bytes, view.offset, count)
+                            out.flush()
+                            position += count
+                            written.set(position)
+                            passed(count)
+                            if (position > feed.end) {
+                                line.next()
+                                onPiece()
+                            }
+                        } else if (ended) {
+                            return@blocking
+                        } else {
+                            feed.wake = if (gather > 1) (position - feed.start).toInt() + gather else 0
+                            LockSupport.parkNanos(feed, WAIT_NANOS)
+                        }
+                    }
+                } finally {
+                    feed?.reader = null
+                    line.writer = null
+                }
             }
         }
 
@@ -1735,6 +1835,9 @@ class TvRipperProxy(
         // a minute of audio.
         private const val AHEAD = 12L * 1024 * 1024
         private const val GATHER = 256 * 1024
+
+        // A writer's wait between checks when no bytes wake it.
+        private const val WAIT_NANOS = 250_000_000L
         private const val GATHER_AHEAD = 10.0
         private const val HELD_SECONDS = 2.0
         private const val HELD_PIECES = 4

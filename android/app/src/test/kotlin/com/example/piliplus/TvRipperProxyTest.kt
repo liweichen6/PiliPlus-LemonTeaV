@@ -18,8 +18,10 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -583,6 +585,55 @@ class TvRipperProxyTest {
             }
             assertTrue(early in 0 until 2_000_000_000L)
             assertArrayEquals(cdn.source, body.toByteArray())
+        }
+    }
+
+    @Test
+    fun bytesThatHaveArrivedReachThePlayerWhileTheLoopIsBusy() {
+        // On `<physical-tv>` a start keeps all four cores busy, and each
+        // write waited for the loop, behind its races and timers: a 4K
+        // start's video waited 1.1-1.4 s a MiB between arriving and reaching
+        // the player (M18.3's fifth check). Here the loop is held for 1.5 s
+        // while the first piece after the head arrives at 256 KiB/s.
+        KeepAliveCdn(source(2 shl 20), connectionBps = 256 * 1024).use { slow ->
+            replace(newProxy(4, warmUp = false))
+            val url = runBlocking { proxy.registerCandidates(listOf(slow.endpoint("/v"))) }
+            val uri = URI(url)
+            Socket(uri.host, uri.port).use { socket ->
+                socket.soTimeout = 30_000
+                socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                val input = BufferedInputStream(socket.getInputStream())
+                readHead(input)
+                val body = ByteArrayOutputStream()
+                val buffer = ByteArray(65536)
+                fun read(): Int {
+                    val n = try {
+                        input.read(buffer)
+                    } catch (_: SocketTimeoutException) {
+                        return 0
+                    }
+                    if (n > 0) body.write(buffer, 0, n)
+                    return n
+                }
+                while (body.size() < 64 * 1024 + 16 * 1024) check(read() > 0)
+                val busy = CountDownLatch(1)
+                TvRipperThreads.post {
+                    busy.countDown()
+                    Thread.sleep(1500)
+                }
+                busy.await()
+                val from = body.size()
+                val began = System.nanoTime()
+                socket.soTimeout = 50
+                while (System.nanoTime() - began < 1_000_000_000L) check(read() >= 0)
+                val during = body.size() - from
+                socket.soTimeout = 30_000
+                while (read() >= 0) {
+                    // The rest, to the end.
+                }
+                assertTrue("$during bytes while the loop was busy", during >= 128 * 1024)
+                assertArrayEquals(slow.source, body.toByteArray())
+            }
         }
     }
 

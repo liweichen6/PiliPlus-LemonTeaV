@@ -1,5 +1,6 @@
 package com.example.piliplus
 
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -21,7 +22,8 @@ import kotlin.math.min
  * corrects it: a pace below what the player takes runs the buffer down to
  * [from], where the fill goes back to full speed.
  *
- * Pure JVM, on the ripper's loop thread.
+ * Pure JVM, on the ripper's loop thread, but for [delivered] and [holds],
+ * which the responses' writers call on their own threads (M18.3).
  */
 class TvRipperPace(
     private val from: Double = FROM_SECONDS,
@@ -31,8 +33,8 @@ class TvRipperPace(
     private class Sample(val at: Long, val delivered: Long, val ahead: Double)
 
     private val samples = ArrayDeque<Sample>()
-    private var ahead = 0.0
-    private var delivered = 0L
+    @Volatile private var ahead = 0.0
+    private val delivered = AtomicLong()
     private var pacing = false
     private var tokens = 0.0
     private var tokensAt = 0L
@@ -57,19 +59,19 @@ class TvRipperPace(
         val at = now()
         // A gap in the signals is a pause or a stall, not playing time.
         if (samples.isNotEmpty() && at - samples.last().at > GAP_MS) samples.clear()
-        samples.addLast(Sample(at, delivered, ahead))
+        samples.addLast(Sample(at, delivered.get(), ahead))
         while (at - samples.first().at > WINDOW_MS) samples.removeFirst()
         val first = samples.first()
         val seconds = (at - first.at) / 1000.0
         if (seconds < MIN_SECONDS) return
         val media = seconds + ahead - first.ahead
-        val bytes = delivered - first.delivered
+        val bytes = samples.last().delivered - first.delivered
         if (media >= 1 && bytes > 0) rate = bytes / media
     }
 
     /** Video bytes passed to the player. */
     fun delivered(bytes: Long) {
-        delivered += bytes
+        delivered.addAndGet(bytes)
     }
 
     /**
