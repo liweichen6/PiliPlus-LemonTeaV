@@ -389,9 +389,30 @@ class TvRipperProxyTest {
         assertTrue(response.cut)
         assertTrue(response.body.size < cdn.source.size)
         assertTrue(System.nanoTime() - began < 1_000_000_000L)
-        val count = cdn.paths.size
+        // The pieces after the head go out together, and the CDN may log
+        // one sent before the link was found dead after the player saw the
+        // cut.
+        val count = settledRequests()
         assertEquals(403, fetch(url, range = "bytes=${response.body.size}-").status)
-        assertEquals(count, cdn.paths.size)
+        assertEquals(count, settledRequests())
+    }
+
+    /** How many requests the CDN has logged, once none has come for 200 ms. */
+    private fun settledRequests(): Int {
+        var last = cdn.paths.size
+        var since = System.nanoTime()
+        val deadline = since + 3_000_000_000L
+        while (System.nanoTime() < deadline) {
+            Thread.sleep(20)
+            val now = cdn.paths.size
+            if (now != last) {
+                last = now
+                since = System.nanoTime()
+            } else if (System.nanoTime() - since > 200_000_000L) {
+                break
+            }
+        }
+        return last
     }
 
     @Test
