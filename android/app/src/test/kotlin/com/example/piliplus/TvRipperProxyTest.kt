@@ -194,6 +194,26 @@ class TvRipperProxyTest {
     }
 
     @Test
+    fun theLoopAndTheWritesToThePlayerRunAheadOfTheReads() {
+        // On `<physical-tv>` a start keeps all four cores busy. At the reads'
+        // priority the loop waited for a core 84 % of the time it was ready
+        // to run, and bytes it held reached the player late (M18.3). A new
+        // thread takes its creator's priority, often the loop's, so the
+        // reads' threads set theirs.
+        val url = register("/good")
+        assertArrayEquals(cdn.source, fetch(url).body)
+        val threads = Thread.getAllStackTraces().keys
+        assertEquals(TvRipperThreads.URGENT, threads.single { it.name == "tv-ripper" }.priority)
+        val out = threads.filter { it.name.startsWith("tv-ripper-out-") }
+        val io = threads.filter { it.name.startsWith("tv-ripper-io-") }
+        assertTrue("no thread wrote to the player", out.isNotEmpty())
+        assertTrue("no thread read from the CDN", io.isNotEmpty())
+        for (thread in out) assertEquals(thread.name, TvRipperThreads.URGENT, thread.priority)
+        for (thread in io) assertEquals(thread.name, Thread.NORM_PRIORITY, thread.priority)
+        assertTrue(TvRipperThreads.URGENT > Thread.NORM_PRIORITY)
+    }
+
+    @Test
     fun aFileShorterThanTheProbeIsServedWhole() {
         cdn.source = source(1000) { it % 251 }
         val url = register("/good")

@@ -74,13 +74,25 @@ import okhttp3.Response
  * Threads: the engine's state lives on one thread, [TvRipperThreads.loop],
  * as the Dart's lived on its event loop, so the code between suspensions is
  * as atomic as the Dart's between awaits. Blocking work (connecting,
- * reading a CDN's body, writing to the player) runs on
- * [TvRipperThreads.io]; a body's bytes go straight into the piece's buffer
- * there, and the loop only hears that more arrived.
+ * reading a CDN's body) runs on [TvRipperThreads.io]; a body's bytes go
+ * straight into the piece's buffer there, and the loop only hears that more
+ * arrived. Writes to the player run on [TvRipperThreads.out]. The loop and
+ * the writes run ahead of the reads ([TvRipperThreads.URGENT]).
  */
 
-/** The ripper's two thread pools, shared by every session in the process. */
+/** The ripper's threads, shared by every session in the process. */
 internal object TvRipperThreads {
+    /**
+     * The loop's and the writes' priority, nice −4 on Android (ART maps
+     * Java's 7 to `ANDROID_PRIORITY_NORMAL - 4`), under the UI's threads and
+     * over the reads'. On `<physical-tv>` a start keeps all four cores busy;
+     * at nice 0, beside 30–46 io threads, the loop waited for a core 84 % of
+     * the time it was ready to run, and video it already held reached the
+     * player 1–1.5 s late (M18.3's fourth check). It needs about a tenth of
+     * a core.
+     */
+    const val URGENT = Thread.NORM_PRIORITY + 2
+
     @Volatile private var loopThread: Thread? = null
 
     /** Failures that reached [survive]; the tests expect none. */
@@ -100,6 +112,7 @@ internal object TvRipperThreads {
         Executors.newSingleThreadScheduledExecutor { task ->
             Thread(task, "tv-ripper").also {
                 it.isDaemon = true
+                it.priority = URGENT
                 it.uncaughtExceptionHandler = survive
                 loopThread = it
             }
@@ -110,13 +123,23 @@ internal object TvRipperThreads {
 
     private val count = AtomicInteger()
 
-    /** Connections and socket writes; threads end after 30 s idle. */
-    val io: ExecutorService = ThreadPoolExecutor(0, Int.MAX_VALUE, 30, TimeUnit.SECONDS, SynchronousQueue()) { task ->
-        Thread(task, "tv-ripper-io-${count.incrementAndGet()}").also {
-            it.isDaemon = true
-            it.uncaughtExceptionHandler = survive
+    /**
+     * Connections and the CDNs' bodies; threads end after 30 s idle. A new
+     * thread takes its creator's priority, often the loop's, so each is set.
+     */
+    val io: ExecutorService = pool("tv-ripper-io", Thread.NORM_PRIORITY)
+
+    /** Writes to the players, which wait on them; threads end after 30 s idle. */
+    val out: ExecutorService = pool("tv-ripper-out", URGENT)
+
+    private fun pool(name: String, priority: Int): ExecutorService =
+        ThreadPoolExecutor(0, Int.MAX_VALUE, 30, TimeUnit.SECONDS, SynchronousQueue()) { task ->
+            Thread(task, "$name-${count.incrementAndGet()}").also {
+                it.isDaemon = true
+                it.priority = priority
+                it.uncaughtExceptionHandler = survive
+            }
         }
-    }
 
     val onLoop: Boolean get() = Thread.currentThread() === loopThread
 
@@ -434,10 +457,14 @@ class TvRipperProxy(
         drain()
     }
 
-    private suspend fun <T> blocking(abort: () -> Unit, block: () -> T): T =
+    private suspend fun <T> blocking(
+        abort: () -> Unit,
+        threads: ExecutorService = TvRipperThreads.io,
+        block: () -> T,
+    ): T =
         suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { abort() }
-            TvRipperThreads.io.execute {
+            threads.execute {
                 val result = try {
                     Result.success(block())
                 } catch (error: Throwable) {
@@ -1620,7 +1647,7 @@ class TvRipperProxy(
 
         suspend fun write(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
             writes.incrementAndGet()
-            blocking(::destroy) {
+            blocking(::destroy, TvRipperThreads.out) {
                 val out = socket.getOutputStream()
                 out.write(bytes, offset, count)
                 out.flush()
@@ -1628,7 +1655,7 @@ class TvRipperProxy(
         }
 
         suspend fun close() {
-            blocking(::destroy) {
+            blocking(::destroy, TvRipperThreads.out) {
                 socket.getOutputStream().flush()
                 socket.shutdownOutput()
                 socket.close()
