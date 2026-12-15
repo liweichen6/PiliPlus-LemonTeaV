@@ -164,6 +164,36 @@ class TvRipperProxyTest {
     }
 
     @Test
+    fun theFirstBytesFromTheFileStartReachThePlayerAsTheyArrive() {
+        // The player reads the index from a track's first few KiB. The probe
+        // fetches 64 KiB, which took 0.42-0.61 s on `<physical-tv>` from a
+        // node that answered in about 0.22 s (M18.3). Here 64 KiB take 1 s.
+        KeepAliveCdn(source(1 shl 20), connectionBps = 64 * 1024).use { slow ->
+            replace(newProxy(4, warmUp = false))
+            val url = runBlocking { proxy.registerCandidates(listOf(slow.endpoint("/v"))) }
+            val uri = URI(url)
+            Socket(uri.host, uri.port).use { socket ->
+                socket.soTimeout = 30_000
+                val began = System.nanoTime()
+                socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                val input = BufferedInputStream(socket.getInputStream())
+                readHead(input)
+                val index = ByteArray(4096)
+                var read = 0
+                while (read < index.size) read += input.read(index, read, index.size - read).also { check(it > 0) }
+                val took = (System.nanoTime() - began) / 1_000_000
+                assertArrayEquals(slow.source.copyOfRange(0, 4096), index)
+                assertTrue("the first 4 KiB took $took ms", took < 500)
+                // The rest of the head follows, the same bytes.
+                val rest = ByteArray(64 * 1024 - 4096)
+                read = 0
+                while (read < rest.size) read += input.read(rest, read, rest.size - read).also { check(it > 0) }
+                assertArrayEquals(slow.source.copyOfRange(4096, 64 * 1024), rest)
+            }
+        }
+    }
+
+    @Test
     fun aFileShorterThanTheProbeIsServedWhole() {
         cdn.source = source(1000) { it % 251 }
         val url = register("/good")
@@ -512,8 +542,11 @@ class TvRipperProxyTest {
 
     @Test
     fun connectionsStayOpenForTheNextPieces() {
+        // Without warm-ups: they take no slot, so how many connections each
+        // session holds at its peak, and so how many the next finds idle,
+        // would depend on their timing (M18.3).
         KeepAliveCdn(source(6 shl 20)).use { far ->
-            replace(newProxy(8))
+            replace(newProxy(8, warmUp = false))
             val url = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/v"))) }
             assertArrayEquals(far.source, fetch(url).body)
             val accepts = far.accepts.get()
@@ -522,7 +555,7 @@ class TvRipperProxyTest {
             // so most pieces paid a new TLS handshake on the TV.
             assertTrue("$accepts connections for $requests requests", requests >= 2 * accepts)
             // The next session takes the same idle connections.
-            replace(newProxy(8))
+            replace(newProxy(8, warmUp = false))
             val again = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/w"))) }
             assertArrayEquals(far.source, fetch(again).body)
             assertTrue("${far.accepts.get() - accepts} new connections", far.accepts.get() - accepts <= 2)

@@ -312,9 +312,9 @@ class TvRipperResolver(
     }
 
     /**
-     * The node that served the track's probe, the first bytes the player
-     * read. It's often the play API's own node, which [urls] leave out
-     * unless it's one of the mode's mirrors.
+     * The node whose copy of the track's probe, the first bytes the player
+     * read, answered first. It's often the play API's own node, which
+     * [urls] leave out unless it's one of the mode's mirrors.
      */
     var opener: TvRipperUrl? = null
 
