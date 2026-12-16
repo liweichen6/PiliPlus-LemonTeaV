@@ -178,7 +178,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 ---
 
-### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality and the Docs (Milestones M20–M24) — In Progress
+### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality and the Docs (Milestones M20–M25) — In Progress
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -189,7 +189,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.5` | The Video Layer on a Phone's Pages | ✅ Done (2026-12-06, in code; the stale frame covered, the layer let go under a page, the decoder kept on phones; merged with PR #80 after the pass on `<physical-tv>` and `<phone-2>`, checked on `<phone>` 2026-12-08) | `lib/tv/tv_exo_view.dart`, `lib/tv/tv_exo_player.dart`, `TvExoPlayer.kt` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.6` | HDR on a Phone's Display, and the Words for It | ✅ Done (2026-12-06, in code; 本机 off the TV, the failure screen's taps, ExoPlayer's touch 画质, 解码格式 and 播放信息; the brightness boost studied, the user's call; merged with PR #80, checked on `<phone>` 2026-12-08) | `lib/tv/tv_exo_touch.dart`, `lib/tv/tv_exo_picks.dart`, `lib/tv/tv_exo_view.dart`, `lib/tv/tv_platform.dart`, a hook in `header_control.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.7` | What ExoPlayer Doesn't Do, on a Phone | ✅ Done (2026-12-06, in code; pinch zoom moves the layer every frame without resizing it, touch 画面比例, 截图's tap, mpv's entries marked; merged with PR #80 after the pass on `<physical-tv>` and `<phone-2>`, checked on `<phone>` 2026-12-08) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt`, `lib/tv/tv_exo_settings.dart`, hooks in `view.dart`, `bottom_control.dart`, `pl_player/controller.dart` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.3 | `M20.8` | Tests, Device Pass and Docs | 🔄 In progress (the cloud parts done 2026-12-06: CI checks every changed upstream file, the docs for phones; a device pass on `<physical-tv>` and `<phone-2>` and the user's pinch zoom passed the same day, with black behind the video; the pass on `<phone>` 2026-12-08, with the picture back at once after Home and the fullscreen 画质 on ExoPlayer's sheet fixed and checked there; the user's use for some days remains, and two items of the bar that no pass has run on a phone, found 2026-12-16: a pause past the link's deadline, and a refused host recovering) | `test/tv_exo_*_test.dart`, `.github/workflows/tv-checks.yml`, `<phone>`, `<physical-tv>`, `docs/tv/*` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.3 | `M20.8` | Tests, Device Pass and Docs | 🔄 In progress (the cloud parts done 2026-12-06: CI checks every changed upstream file, the docs for phones; a device pass on `<physical-tv>` and `<phone-2>` and the user's pinch zoom passed the same day, with black behind the video; the pass on `<phone>` 2026-12-08, with the picture back at once after Home and the fullscreen 画质 on ExoPlayer's sheet fixed and checked there; the user's use for some days remains; two items of the bar that no pass had run on a phone, a pause past the link's deadline and a refused host recovering, found 2026-12-16 and moved into `M18.7`'s phone run the same day, the user's pick, with `S19`'s tablet dropped) | `test/tv_exo_*_test.dart`, `.github/workflows/tv-checks.yml`, `<phone>`, `<physical-tv>`, `docs/tv/*` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ✅ Done (2026-12-05; the user's pick: keep `PiliPlus TV` and `com.lemontea.piliplus.tv`; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
 | **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ✅ Done 2026-12-06, on paper ([`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md)) | `docs/tv/M21_PLAYER_STUDY.md`, `docs/tv/PLAN.md` |
 | **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Planned (M21 moved after M22 by the user, 2026-12-10; seven questions in the study's §9 and the heap's; question 4 and the heap decided 2026-12-10, built as `M21.6` and `M21.7`; the rest, with rules the user sets, in `PLAN.md`'s notes; the stable player has the user's yes since 2026-12-08, to confirm here) | `docs/tv/PLAN.md` |
@@ -207,6 +207,10 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M24: The Docs Brought Up to Date** | — | `M24.1` | What No Longer Holds (Discussion Gate) | ⏳ Planned (added 2026-12-08; after M18, the user's ask) | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
 | **M24: The Docs Brought Up to Date** | — | `M24.2` | Archive and Reorganize | ⏳ Planned (`S18`, moved here 2026-12-08) | `docs/tv/archive/`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` |
 | **M24: The Docs Brought Up to Date** | — | `M24.3` | The Live Docs Brought Up to Date | ⏳ Planned | `docs/tv/*`, `README*.md`, `CLAUDE.md`, `.claude/skills/` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.1` | The Gate for Flutter 3.50 (on Paper) | ⏳ Planned (added 2026-12-16, the user's pick: after M18 and before M24) | `docs/tv/PLAN.md` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.2` | The Merge and the Patches on 3.50 | ⏳ Planned | `pubspec.yaml`, `.fvmrc`, upstream hooks, `lib/scripts/tv_*.patch`, `tool/tv_patch.sh`, `.github/workflows/tv-checks.yml` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.3` | Device Pass on the TV and the Phones | ⏳ Planned | `<physical-tv>`, `<phone>`, `lib/tv/` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.4` | Docs | ⏳ Planned | `docs/tv/*`, `CLAUDE.md`, `README*.md` |
 
 ---
 
@@ -5535,7 +5539,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Next**: `W2` on the TV against `61d1e1c`, counting new and reused connections to that node at the start, and `W3` for any cost of the extra connections.
 
 ### [2026-12-16] Phase 6: The Planned Milestones Read Against What Was Built — Plan Updated
-* **Status**: ✅ Done. The user asked for a look at the milestones and tasks not started yet, for any that need updating. Plan text only; no code changed and no device was used.
+* **Status**: ✅ Done. The user asked for a look at the milestones and tasks not started yet, for any that need updating, and made two calls from it. Plan text only; no code changed and no device was used.
 * **Checked** (on `main` at `c7a89d3`): M20's, M21's, M22's and M24's sections and the Roadmap's "Not Scheduled", against the code, the merged pull requests and this log; upstream's `main` fetched and merged on trial. M18's sections are left to M18's thread, which is editing them.
 * **Facts fixed in the plan**:
   1. M20: `M20.5`–`M20.7` still said they waited for a device pass before they merged. They merged with PR #80 on 2026-12-06, after the pass on `<physical-tv>` and `<phone-2>`, and were checked on `<phone>` on 2026-12-08. M20's status, its Roadmap row and the rows above say so, and that all of M20 is in `v2.2.1-fork.6294`.
@@ -5544,6 +5548,8 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   4. M22: it is measured under Impeller; mpv played under it on `<phone-2>` in `M23.2`.
   5. M24: `M24.1` reads `docs/thread-ripper.md` too; `M24.3` names the ripper's Kotlin service, not its isolate; "Known so far" has the docs' sizes of today and four more findings with no task (two focus stops from `M19.3`, frozen danmaku over the failure screen, and Media3 and OkHttp missing from 开源许可).
   6. "Not Scheduled": upstream's `main` moved, 33 commits to `b361d3e` on 2026-12-16 with no release: Flutter 3.50.3, Dart 3.14, AGP 9.3.1, Java 21 and a UI refactor of 385 files. A trial merge conflicts in 4 files, and 16 of the 26 upstream Dart files the fork changes changed there. `M18.5` kept `TvExoHosts` and the ripper's bans apart. `M18.1` didn't find the D-pad's feel was the user's concern, so the TV screens stay there.
-* **The user's calls** (asked 2026-12-16): whether upstream's new `main` gets a milestone, and where in the order; and how M20 closes, with the two open items of its bar.
-* **Files Changed**: `docs/tv/PLAN.md` (the Roadmap's M20 row and "Not Scheduled"; M20's status and `M20.5`–`M20.8`; M21's status, proposal 4 and `M21.2`; M22's "What exists"; M24's "Known so far", `M24.1` and `M24.3`), `docs/tv/PROGRESS.md` (the rows of `M20.5`–`M20.8` and this entry).
-* **Next**: the user's two calls.
+* **The user's calls** (2026-12-16, on two cards, both as recommended):
+  1. Upstream's new `main` becomes M25, after M18 and before M24, so M24 documents the synced app once. The order is M20 (the user's use), M18, M25, M24, M22, then M21. M25 has four tasks: the gate for Flutter 3.50 on paper (`S17`), the merge with the patches on 3.50, a device pass on the TV and the phones, and docs; about 3–5 days.
+  2. `M20.8`'s two phone checks run in `M18.7`'s phone run, on M18's final build and the Kotlin ripper; `S19`'s emulator tablet is dropped; M20 closes when the user says their phone use is fine. `M18.7`'s text is M18's thread's to change.
+* **Files Changed**: `docs/tv/PLAN.md` (the Roadmap's M20 row and "Not Scheduled"; M20's status and `M20.5`–`M20.8`; M21's status, proposal 4 and `M21.2`; M22's "What exists"; M24's "Known so far", `M24.1` and `M24.3`; M25's row and section; the order in Phase 6's notes and M21's, M22's and M24's statuses), `docs/tv/PROGRESS.md` (Phase 6's heading, the rows of `M20.5`–`M20.8`, M25's rows and this entry).
+* **Next**: M18 as planned, with the two phone checks in `M18.7`; then M25.
