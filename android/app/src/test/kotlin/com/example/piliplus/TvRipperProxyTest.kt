@@ -965,6 +965,39 @@ class TvRipperProxyTest {
     }
 
     @Test
+    fun aPieceWhoseCopiesAreAllSilentGoesToTheNextNodes() {
+        // Three fast nodes answer every request from 1 MiB on and then send
+        // nothing; a fourth, slower, works. A piece whose copies all went to
+        // silent nodes moves on after 2 s, not after their timeouts: on
+        // `<physical-tv>` a piece's two rescues sent nothing until their
+        // 5.5 s timeouts, and 4K stalled 4.7 s (M18.3's fifth check).
+        val bytes = source(8 shl 20)
+        val stallAt = 1L shl 20
+        fun silent() = KeepAliveCdn(bytes, connectionBps = 2 shl 20, stallAt = stallAt, stallMs = 10_000, stallEvery = true)
+        silent().use { a ->
+            silent().use { b ->
+                silent().use { c ->
+                    KeepAliveCdn(bytes, connectionBps = 512 * 1024).use { d ->
+                        replace(newProxy(8, warmUp = false))
+                        val url = runBlocking {
+                            proxy.registerCandidates(listOf(a, b, c, d).map { it.endpoint("/v") })
+                        }
+                        val began = System.nanoTime()
+                        val result = fetch(url, range = "bytes=0-${(2 shl 20) - 1}")
+                        val seconds = (System.nanoTime() - began) / 1e9
+                        assertArrayEquals(bytes.copyOfRange(0, 2 shl 20), result.body)
+                        val silent = (a.requests + b.requests + c.requests).count { it.first >= stallAt }
+                        assertTrue("no copy went to a silent node", silent >= 3)
+                        // 7.0 s waiting for the copies' timeouts; 3.5 s
+                        // moving on after 2 s.
+                        assertTrue("2 MiB took $seconds s", seconds < 5.5)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun aStalledPieceIsStillCopiedOnceThePlayerHoldsEnough() {
         // Held 10 s, the copies are checked four times a second. A node that
         // stops sending from 6 MiB on still has each of its pieces copied

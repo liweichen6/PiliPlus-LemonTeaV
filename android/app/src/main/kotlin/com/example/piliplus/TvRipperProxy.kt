@@ -191,6 +191,9 @@ class TvRipperProxy(
     /** The track's link is dead: every CDN refuses it (M23.1). */
     private class DeadLink : RipperError("The CDNs refuse this link")
 
+    /** Every copy of a piece sent nothing for [SILENT_MS]; the next nodes get it. */
+    private class Silent : RipperError("Every copy is silent")
+
     private val scope = CoroutineScope(
         SupervisorJob() + TvRipperThreads.loop + CoroutineExceptionHandler { _, error ->
             // A bug here must cost the stream, never the app.
@@ -802,8 +805,25 @@ class TvRipperProxy(
                 scope.launch {
                     delay(delayMs.toLong())
                     val waiting = (1 until urls.size).toMutableList()
-                    while (waiting.isNotEmpty() && !result.isCompleted && !parent.cancelled) {
+                    while (!result.isCompleted && !parent.cancelled) {
                         waiting.removeAll { it in launched }
+                        if (waiting.isEmpty()) {
+                            // Every node of the race has had a copy. While
+                            // the player waits on each piece in line, one
+                            // whose copies are all silent goes to the next
+                            // nodes ([download]) after [SILENT_MS], not after
+                            // their timeouts: on `<physical-tv>` a piece's
+                            // two rescues sent nothing until their 5.5 s
+                            // timeouts, and 4K stalled 4.7 s (M18.3's fifth
+                            // check).
+                            if (pace.holds(GATHER_AHEAD)) break
+                            if (allSilent(receiving, launched, max(SILENT_MS, headMs * 3).toInt())) {
+                                result.completeExceptionally(Silent())
+                                break
+                            }
+                            delay(250L)
+                            continue
+                        }
                         // A node not measured yet is tried by one copy at a
                         // time, which measures it for the rest; every piece in
                         // flight trying it at once opened a burst of
@@ -1845,6 +1865,10 @@ class TvRipperProxy(
         private const val WARM_NODES = 9
         private const val WARM_PER_NODE = 2
         private const val KEPT_WAIT_MS = 300L
+
+        // How long every copy of a piece may send nothing, while the player
+        // waits on it, before the piece goes to the next nodes.
+        private const val SILENT_MS = 2000.0
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         private val RANGE = Regex("""bytes=(\d*)-(\d*)""")
 
