@@ -40,5 +40,4 @@ here if they are personal):
 
 ## How I like to work
 
-* Hold pushes and pull requests until I ask.
 * <for example: Answer in Chinese / English. Ask before any device run. Keep commits small.>

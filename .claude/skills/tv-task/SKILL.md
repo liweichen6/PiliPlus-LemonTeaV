@@ -37,4 +37,4 @@ Task: $ARGUMENTS
    ```
 4. Re-read the diff for the privacy rule: placeholders for devices, repository-relative paths, no addresses or serials.
 5. One commit with the work and both docs: `fix(tv): …` (or `feat`, `test`, `docs`, `ci`), the task ID and the why in the body.
-6. Don't push or open a pull request. Tell the user the branch is ready, what to check on `<physical-tv>`, and anything left for them to decide.
+6. Push the branch, open a pull request and merge it once the **TV analyze and tests** check is green (`CLAUDE.md` rule 3). Tell the user what landed, what to check on `<physical-tv>`, and anything left for them to decide.
