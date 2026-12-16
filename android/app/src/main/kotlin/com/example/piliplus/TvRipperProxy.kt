@@ -428,6 +428,21 @@ class TvRipperProxy(
         }
     }
 
+    /**
+     * Opens connections to the node whose probe answered first (most often
+     * the play API's own node, which the warm-ups above leave out), while
+     * the player reads the index. A start at a resume position sends it its
+     * head's race and most of its first pieces. On `<physical-tv>` its
+     * copies on new connections were the ones that sat silent: at that
+     * burst, 15 of 16 silent copies were on new connections, which took
+     * 0.62 s to connect against the usual 0.14 s, and 1 of 447 copies on
+     * reused connections was silent (M18.3's seventh check).
+     */
+    private fun warmOpener(track: Track, url: TvRipperUrl) {
+        if (!warmUp || !warmed.add("opener ${url.host}:${url.port}")) return
+        repeat(WARM_OPENER) { warmOne(track, url) }
+    }
+
     /** One connection: a one-byte request, read so the connection stays open. */
     private fun warmOne(track: Track, url: TvRipperUrl) {
         val job = Work()
@@ -558,7 +573,10 @@ class TvRipperProxy(
                 track.total = total
                 track.sized.complete(Unit)
                 // The node whose probe answered first.
-                if (clip) track.resolver.opener = url
+                if (clip) {
+                    track.resolver.opener = url
+                    warmOpener(track, url)
+                }
             }
             val count = (end - start + 1).toInt()
             val dest = receiving?.data ?: ByteArray(count)
@@ -1865,6 +1883,11 @@ class TvRipperProxy(
         private const val AUDIO_AHEAD = 2L * 1024 * 1024
         private const val WARM_NODES = 9
         private const val WARM_PER_NODE = 2
+
+        // Connections opened to the opener; both tracks share them. In the
+        // seventh check a start at a resume position used about 20 to it in
+        // the first second, 7–9 of them reused.
+        private const val WARM_OPENER = 8
         private const val KEPT_WAIT_MS = 300L
 
         // The probe of a track opened from byte 0, which doubles as its
