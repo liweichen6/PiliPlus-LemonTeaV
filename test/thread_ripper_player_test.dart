@@ -153,23 +153,11 @@ void main() {
       ripper.close();
       expect(await third, isNull);
       await pumpEventQueue();
-      expect(calls.map((c) => c.method), [
-        'open',
-        'close',
-        'open',
-        'close',
-        'open',
-        'close',
-      ]);
-      // Only the last, the player's own close, drops its automatic mode.
-      expect(calls.map((c) => args(c)['dispose']), [
-        null,
-        null,
-        null,
-        null,
-        null,
-        true,
-      ]);
+      // Each open's session takes the one before it over in Kotlin, which
+      // ends it once the player asks the new one.
+      expect(calls.map((c) => c.method), ['open', 'open', 'open', 'close']);
+      // The player's own close drops its automatic mode.
+      expect(calls.map((c) => args(c)['dispose']), [null, null, null, true]);
     });
 
     test('a player that opened in Kotlin is dropped there when it closes, '

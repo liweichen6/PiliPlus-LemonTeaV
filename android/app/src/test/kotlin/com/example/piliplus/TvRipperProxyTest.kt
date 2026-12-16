@@ -449,6 +449,44 @@ class TvRipperProxyTest {
         assertEquals(uncaught, TvRipperThreads.uncaught.get())
     }
 
+    @Test
+    fun aSessionThatReplacesAnotherKeepsItServingUntilThePlayerAsksTheNewOne() {
+        // At a switch of quality the player reads the old media until its
+        // open swaps it. A session closed first refused those reads: the
+        // loopback ConnectException at the AV1 switch (M18's code review).
+        val auto = TvRipperAuto()
+        replace(newProxy(4, auto = auto))
+        val old = proxy
+        val oldUrl = register("/good")
+        val next = newProxy(4, auto = auto)
+        try {
+            next.takeOver(old)
+            val newUrl = runBlocking { next.registerCandidates(listOf(endpoint("/good"))) }
+            // The player still reads the old media.
+            val before = fetch(oldUrl, range = "bytes=0-1023")
+            assertEquals(206, before.status)
+            assertArrayEquals(cdn.source.copyOfRange(0, 1024), before.body)
+            // It asks the new session: the old one ends.
+            assertEquals(206, fetch(newUrl, range = "bytes=0-1023").status)
+            val uri = URI(oldUrl)
+            val deadline = System.nanoTime() + 2_000_000_000L
+            var refused = false
+            while (!refused && System.nanoTime() < deadline) {
+                try {
+                    Socket(uri.host, uri.port).close()
+                    Thread.sleep(20)
+                } catch (_: java.net.ConnectException) {
+                    refused = true
+                }
+            }
+            assertTrue("the old session still listens", refused)
+            // The player's automatic mode stays with the new session.
+            assertNotNull(auto.onChanged)
+        } finally {
+            next.close()
+        }
+    }
+
     /** How many requests the CDN has logged, once none has come for 200 ms. */
     private fun settledRequests(): Int {
         var last = cdn.paths.size

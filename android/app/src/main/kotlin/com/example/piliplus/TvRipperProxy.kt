@@ -249,6 +249,18 @@ class TvRipperProxy(
     private var closed = false
     private var server: ServerSocket? = null
 
+    // The session this one replaced, still serving the player until it asks
+    // this one. At a switch of quality the player reads the old media until
+    // its open swaps it, and a session closed before that refused the reads:
+    // the loopback ConnectException at the AV1 switch in M18.5's first and
+    // fourth device checks (M18's code review, 2026-12-16).
+    private var replaced: TvRipperProxy? = null
+
+    // The player's automatic mode reports to one session at a time: the
+    // newest, once it starts. A replaced session leaves it alone.
+    private val onAutoChanged: () -> Unit = ::drain
+    private val ownsAuto: Boolean get() = auto?.onChanged === onAutoChanged
+
     // The nodes this session has opened connections to ahead of a start.
     private val warmed = HashSet<String>()
     private val token: String = ByteArray(24).also { SecureRandom().nextBytes(it) }
@@ -337,7 +349,7 @@ class TvRipperProxy(
         }
         this@TvRipperProxy.server = server
         auto?.newSession()
-        auto?.onChanged = ::drain
+        auto?.onChanged = onAutoChanged
         TvRipperThreads.io.execute { accept(server) }
     }
 
@@ -369,12 +381,38 @@ class TvRipperProxy(
         "http://127.0.0.1:${server.localPort}$id"
     }
 
+    /**
+     * Takes over [old], the player's session before this one: it serves the
+     * player until its first request here, or for [REPLACED_MS], and ends
+     * with this one at the latest.
+     */
+    fun takeOver(old: TvRipperProxy) = TvRipperThreads.post {
+        if (closed) {
+            old.close()
+            return@post
+        }
+        replaced?.close()
+        replaced = old
+        scope.launch {
+            delay(REPLACED_MS)
+            if (replaced === old) endReplaced()
+        }
+    }
+
+    private fun endReplaced() {
+        replaced?.close()
+        replaced = null
+    }
+
     /** Ends every download and the listener at once; safe from any thread. */
     fun close() = TvRipperThreads.post {
+        endReplaced()
         if (closed) return@post
         closed = true
-        auto?.onChanged = null
-        auto?.demand(0, concurrency, 0)
+        if (ownsAuto) {
+            auto?.onChanged = null
+            auto?.demand(0, concurrency, 0)
+        }
         for (job in jobs.toList()) job.cancel()
         try {
             server?.close()
@@ -426,7 +464,7 @@ class TvRipperProxy(
             if (!waiter.rescue) normalActive++
             waiter.ready.complete(Unit)
         }
-        auto?.demand(active, concurrency, waiters.size)
+        if (ownsAuto) auto?.demand(active, concurrency, waiters.size)
     }
 
     /**
@@ -1081,6 +1119,8 @@ class TvRipperProxy(
     }
 
     private suspend fun serve(client: Client, request: Request) {
+        // The player has moved to this session.
+        endReplaced()
         val track = tracks[request.path]
         if (track == null || closed) {
             respond(client, 404)
@@ -1921,6 +1961,9 @@ class TvRipperProxy(
         // the first second, 7–9 of them reused.
         private const val WARM_OPENER = 8
         private const val KEPT_WAIT_MS = 300L
+
+        // How long a replaced session serves the player at most.
+        private const val REPLACED_MS = 10_000L
 
         // The probe of a track opened from byte 0, which doubles as its
         // head. Before it lets go of that request, the player reads a little
