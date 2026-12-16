@@ -147,8 +147,25 @@ internal object TvRipperThreads {
 
     val onLoop: Boolean get() = Thread.currentThread() === loopThread
 
+    /** [block] on the loop: at once when already on it. */
     fun post(block: () -> Unit) {
-        if (onLoop) block() else loopExecutor.execute(block)
+        if (onLoop) block() else loopExecutor.execute(guarded(block))
+    }
+
+    /** [block] on the loop once the turn it's called from has ended. */
+    fun later(block: () -> Unit) {
+        loopExecutor.execute(guarded(block))
+    }
+
+    // The scheduled executor keeps a task's failure in its future, which no
+    // one reads: a failure in a posted block would leave a response waiting
+    // without a trace (M18's code review, 2026-12-16).
+    private fun guarded(block: () -> Unit) = Runnable {
+        try {
+            block()
+        } catch (error: Throwable) {
+            survive.uncaughtException(Thread.currentThread(), error)
+        }
     }
 }
 
@@ -175,6 +192,9 @@ class TvRipperProxy(
 
     /** Writes to the players, for the tests. */
     internal val writes = AtomicInteger()
+
+    /** Pieces requested after the heads, for the tests. */
+    internal val pieces = AtomicInteger()
     val concurrency: Int get() = auto?.threads ?: fixedConcurrency
 
     /** A Range header the track can't answer: 416. */
@@ -453,10 +473,13 @@ class TvRipperProxy(
             try {
                 val code = blocking({ call.abort(CANCELLED) }) {
                     val code = open(call, url, 0, 0).first
-                    val body = call.response?.body
                     // Read only a one-byte answer: a node that ignores the
-                    // range would send the whole file.
-                    if (code == 206 && body != null && body.contentLength() in 0..1024) body.bytes()
+                    // range would send the whole file. Held as a piece's
+                    // read is, so a cancel's close waits for it.
+                    synchronized(call) {
+                        val body = call.response?.body
+                        if (code == 206 && body != null && body.contentLength() in 0..1024) body.bytes()
+                    }
                     code
                 }
                 if (code == 206) track.resolver.answered(url, (call.headAt - call.startedAt) / 1_000_000)
@@ -1261,6 +1284,7 @@ class TvRipperProxy(
                 val primary = primaries[batchIndex++]
                 if (!track.isAudio) pace.take(last - from + 1)
                 val feed = Feed(from, last)
+                pieces.incrementAndGet()
                 val pieceIndex = index
                 val hurry = index <= budget
                 val priority = if (index <= budget) 120 - min(30, index) else 55 - min(20, index % budget)
@@ -1283,7 +1307,13 @@ class TvRipperProxy(
                     } finally {
                         feed.finish()
                         inFlight--
-                        if (!job.cancelled) TvRipperThreads.post { fill() }
+                        // Not inline: a piece of a link found dead fails
+                        // before its first suspension, inside this enqueue,
+                        // whose cursor hasn't moved yet. An inline fill
+                        // requested the same piece again, recursing until
+                        // the stack overflowed (M18's code review,
+                        // 2026-12-16).
+                        if (!job.cancelled) TvRipperThreads.later { fill() }
                     }
                 }
                 feed.result = result
@@ -1301,7 +1331,9 @@ class TvRipperProxy(
                 if (!job.cancelled) {
                     budget = pieceBudget()
                     val ahead = if (track.isAudio) AUDIO_AHEAD else AHEAD
-                    while (inFlight < budget && cursor <= end && cursor - written.get() < ahead) {
+                    // A dead link's pieces would fail at once; the one that
+                    // found it ends the response.
+                    while (inFlight < budget && cursor <= end && cursor - written.get() < ahead && !track.dead) {
                         val wait = if (track.isAudio) 0 else pace.waitMs()
                         if (wait > 0) {
                             // Checked again at least four times a second, so
