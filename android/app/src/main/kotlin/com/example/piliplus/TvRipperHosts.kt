@@ -243,8 +243,12 @@ class TvRipperResolver(
     private val health = HashMap<TvRipperUrl, Health>()
 
     // How long each node takes to answer (ms), its silent waits counted
-    // too, by host (M18.3).
+    // too, by host and port (M18.3).
     private val heads = HashMap<String, Double>()
+
+    // The requests sent to each node and not answered yet, with when each
+    // was sent.
+    private val asking = HashMap<String, HashMap<Any, Long>>()
     private val routes = HashMap<String, Measurement>()
     private var cursor = 0
     private var rangeCount = 0
@@ -395,12 +399,37 @@ class TvRipperResolver(
 
     /** A copy on [url] answered after [ms], or stayed silent for [ms]. */
     fun answered(url: TvRipperUrl, ms: Long) {
-        val old = heads[url.host]
-        heads[url.host] = if (old == null) ms.toDouble() else old * .6 + ms * .4
+        val old = heads[url.authority]
+        heads[url.authority] = if (old == null) ms.toDouble() else old * .6 + ms * .4
     }
 
-    /** The node's usual wait for an answer (ms), or [unknown] before its first. */
-    fun answerMs(url: TvRipperUrl, unknown: Double): Double = heads[url.host] ?: unknown
+    /** [request] went to [url]; [settled] once it answers or ends. */
+    fun asked(url: TvRipperUrl, request: Any) {
+        asking.getOrPut(url.authority, ::HashMap)[request] = now()
+    }
+
+    fun settled(url: TvRipperUrl, request: Any) {
+        val requests = asking[url.authority] ?: return
+        requests.remove(request)
+        if (requests.isEmpty()) asking.remove(url.authority)
+    }
+
+    /** How long the node's oldest unanswered request has waited (ms). */
+    fun waitingMs(url: TvRipperUrl): Long {
+        val oldest = asking[url.authority]?.values?.minOrNull() ?: return 0
+        return now() - oldest
+    }
+
+    /**
+     * The node's usual wait for an answer (ms), or [unknown] before its
+     * first; at least as long as a request of its own has waited. Mirrors
+     * whose warm-ups had waited 2.3–3.9 s without an answer counted as the
+     * session's average, ahead of the play API's node, and a start's
+     * copies went to them and stalled in three of 28 starts (M18.3's
+     * eighth check).
+     */
+    fun answerMs(url: TvRipperUrl, unknown: Double): Double =
+        max(heads[url.authority] ?: unknown, waitingMs(url).toDouble())
 
     private fun avoid(url: TvRipperUrl) {
         val old = health.getOrPut(url, ::Health)

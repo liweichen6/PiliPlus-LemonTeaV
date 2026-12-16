@@ -237,6 +237,30 @@ class TvRipperHostsTest {
     }
 
     @Test
+    fun aNodeStillWaitingOnAnAnswerRanksAsSlowAsItsWait() {
+        // A mirror whose warm-ups hadn't answered in 2.3-3.9 s ranked as
+        // the session's average, ahead of the play API's node, and took a
+        // start's copies that stalled (M18.3's eighth check).
+        var now = 100_000L
+        val mirror = url("https://a.bilivideo.com/v.m4s?sign=x")
+        val opener = url("https://upos-hz-mirrorakam.akamaized.net/v.m4s?sign=x")
+        val resolver = TvRipperResolver(listOf(mirror), now = { now })
+        resolver.answered(opener, 320)
+        assertEquals(300.0, resolver.answerMs(mirror, 300.0), 0.0)
+        val warmUp = Any()
+        resolver.asked(mirror, warmUp)
+        now += 2_300
+        assertEquals(2_300L, resolver.waitingMs(mirror))
+        assertEquals(2_300.0, resolver.answerMs(mirror, 300.0), 0.0)
+        assertEquals(320.0, resolver.answerMs(opener, 300.0), 0.0)
+        // Once it answers, its own wait is what counts.
+        resolver.answered(mirror, 2_400)
+        resolver.settled(mirror, warmUp)
+        assertEquals(0L, resolver.waitingMs(mirror))
+        assertEquals(2_400.0, resolver.answerMs(mirror, 300.0), 0.0)
+    }
+
+    @Test
     fun usableDropsBrokenNodesUnlessAllAre() {
         val a = url("https://a.bilivideo.com/v.m4s?sign=x")
         val b = url("https://b.bilivideo.com/v.m4s?sign=x")
