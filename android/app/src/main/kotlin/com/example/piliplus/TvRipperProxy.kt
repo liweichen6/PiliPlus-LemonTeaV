@@ -492,9 +492,9 @@ class TvRipperProxy(
      * the player reads the index. A start at a resume position sends it its
      * head's race and most of its first pieces. On `<physical-tv>` its
      * copies on new connections were the ones that sat silent: at that
-     * burst, 15 of 16 silent copies were on new connections, which took
-     * 0.62 s to connect against the usual 0.14 s, and 1 of 447 copies on
-     * reused connections was silent (M18.3's seventh check).
+     * burst, 15 of 126 copies on new connections (12 %), most of which took
+     * 0.5–0.86 s to connect against the usual 0.14 s, and one on a reused
+     * connection (M18.3's seventh check).
      */
     private fun warmOpener(track: Track, url: TvRipperUrl) {
         if (!warmUp || !warmed.add("opener ${url.host}:${url.port}")) return

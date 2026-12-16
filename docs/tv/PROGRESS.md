@@ -5502,32 +5502,38 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Status**: 🔬 Measured on `<physical-tv>`.
 * **Files Changed**: `docs/tv/PLAN.md` (`M18.3`: the check of PRs 125 and 127), `docs/tv/PROGRESS.md`.
 * **The session** (`M18.3`'s seventh check, the night of 2026-12-15): h = `61d1e1c` (PR 127, with PR 125) and r = `b592787` (PR 125 alone), both with `61d1e1c`'s `tool/tv_m18/start_trace.patch`, so the trace tells new connections from reused ones on both. Six rounds of `W3` (4K 杜比视界 from 0:00) and `W2` (1080p at 1:30), then four more rounds of `W2`, the order turned each round, each run in a fresh app process.
-  * All 32 runs ended cleanly: 无痕模式 on, every decoder start `hwRender:1, gdec:0`, no guard stop, no error reached the player.
+  * All 32 runs ended cleanly: 无痕模式 read back on before each, every decoder start `hwRender:1, gdec:0`, no guard stop, health quick 0.13–0.21 s, no uncaught error, `FATAL`, ANR or load error, and no stall.
   * It ended on the clean build of `c7a89d3`, with the TV asleep.
-  * These are the run's first figures; the report's cross-check may correct them.
-* **The waits** (median, in s):
+  * The figures are the report's, after two rounds of cross-checks (written 2026-12-16; an earlier draft of this entry had the run's first figures).
+* **The waits** (median and range, in s; `W2` 10 runs and `W3` 6 per build):
 
   | Wait | r | h |
   | :--- | :--- | :--- |
-  | `W3` ready and playing, from the open | 2.44 | 2.19 |
-  | `W2` first frame, from the open | 2.97 | 3.02 |
-  | `W2` first frame, from the request at 1:30 | 1.87 | 2.05 |
-  | `W2` video enabled to the byte-0 load let go | 0.23 | 0.11 |
+  | `W3` first frame, from the open | 1.63 (1.27–1.72) | 1.60 (1.33–1.78) |
+  | `W3` ready and playing, from the open | 2.44 (2.12–2.95) | 2.19 (2.02–2.65) |
+  | `W3` stalls in the first 20 s | none | none |
+  | `W2` first frame, from the open | 2.97 (2.71–4.49) | 3.02 (2.76–4.56) |
+  | `W2` playing, from the open | 3.22 (2.96–4.61) | 3.21 (2.91–4.71) |
+  | `W2` first frame, from the request at 1:30 | 1.87 (1.66–3.09) | 2.05 (1.80–3.58) |
+  | `W2` playing, from the request at 1:30 | 2.15 (1.81–3.21) | 2.24 (1.95–3.73) |
+  | `W2`'s request at 1:30, from the open | 1.15 (0.83–1.40) | 1.00 (0.83–1.14) |
+  | `W2` video enabled to the byte-0 load let go | 0.23 (0.10–0.55) | 0.11 (0.10–0.15) |
 
-* **The probe**: the player let go of its byte-0 video load 0.11 s after enabling video in every h run (direct 0.12–0.14 s), so it asked for 1:30 0.15 s sooner. The extra 64 KiB cost about 0.02–0.04 s before the next pieces.
-* **The play API's node at the resume start**:
-  * `mirrorakam` left 16 copies silent at the start's burst on h, in 6 of 10 `W2` runs, against 4 on r.
-  * 15 of h's 16 were on new connections. Those took a median 0.62 s to connect, against the usual 0.14 s. Of 447 copies on reused connections, one went silent.
-  * In the first second after the request, h opened 13 new connections to that node and reused 7; r opened 9 and reused 9.
-  * So the 0.15 s gained before the request was lost after it, on more new connections.
-* **PR 125**: its `silent` line never fired. No piece's copies were all silent for more than 1.43 s, under its 2 s.
-* **Reading it**: PR 127 stays (the player's first load is let go as soon as direct's, and 4K isn't slower). The resume start's first copies need open connections to the play API's node. Next: connections to that node opened while the index is read.
+* **The probe**: the player let go of its byte-0 video load as soon as direct does (0.12–0.14 s), so it asked for 1:30 0.15 s sooner. The extra 64 KiB cost about 0.03–0.04 s at the median on three tracks, and none on `W2`'s audio.
+* **Where h's `W2` time goes after the request**: both builds skip the same 75 frames, and from the buffer passing 1:30 to the first frame takes the same time (0.13 s against 0.14). The difference comes before that: from the first 5 MiB written to the buffer passing 1:30, 0.19 s on h against 0.06 s (from 4 MiB written, 0.30 against 0.15). That time is on the player's side: every run asks for the same offset, the bytes it needs are in the first 5 MiB, and they are written and flushed by then. The buffer's times come from a 100 ms tick, so the gap is about one tick at the median.
+* **The play API's node at the resume start** (`mirrorakam`, in the 3 s burst):
+  * 16 of h's 577 copies there were silent, in 6 of 10 runs, against 4 of 569 on r (all in one run).
+  * 15 of h's 16 were on new connections: 15 of 126 copies on new connections (12 %), against 4 of 85 on r (5 %). 12 of the 15 took 0.5–0.86 s to connect, against about 0.14 s usually. They came in clusters at +0.36–0.53 s, when 7–11 connections were opening at once, though two runs with as many had none. The 13 copies on reused connections started in the same moments all answered, in 32–193 ms.
+  * In the first second after the request, h opened 13 new connections to that node (8–14) and reused 7 (3–10); r opened 9 (0–13) and reused 9.
+  * Other nodes: 50 silent copies on h and 56 on r in all; `mirrorhw` answered none of its 25 connected copies in the burst.
+* **PR 125**: its `silent` line never fired. R6h's longest all-silent stretch was 1.31 s from the copy's start, under its 2 s.
+* **Reading it**: PR 127 stays (the player's first load is let go as soon as direct's, and 4K is ready sooner). The resume start's copies on new connections to the play API's node are silent far more often than on reused ones. Next: connections to that node opened while the index is read, and a trace of the player's side after the first 5 MiB.
 
 ### [2026-12-16] Task `M18.3`: Connections to the Index's Node While the Index Is Read — Built
 
 * **Status**: 🔨 Built, in the Kotlin ripper only (the Dart ripper stays as it was). Not on the TV yet.
 * **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt`, `android/app/src/test/kotlin/com/example/piliplus/TvRipperProxyTest.kt`, `docs/thread-ripper.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
-* **Why**: in the seventh check the resume start's silent copies on the play API's node were nearly all on new connections (15 of 16), and copies on reused ones almost never went silent (1 of 447). The warm-ups at register (2026-12-14) open two connections to each mirror but none to that node, which a start at a resume position sends its head's race and most of its first pieces: about 20 copies in the first second after the request.
+* **Why**: in the seventh check the resume start's silent copies on the play API's node were nearly all on new connections (15 of 16), and copies on reused ones almost never went silent (12 % of copies on new connections, one on a reused one). The warm-ups at register (2026-12-14) open two connections to each mirror but none to that node, which a start at a resume position sends its head's race and most of its first pieces: about 20 copies in the first second after the request.
 * **What changes**:
   * Once a track's probe first answers, the ripper opens 8 connections (`WARM_OPENER`) to the node that answered, a one-byte request each, outside the slots, as the other warm-ups. The player is reading the index then, and asks for its resume position about a second later.
   * Once a session for each node: the video's and the audio's probes most often answer from the same node, and both tracks share the connections.

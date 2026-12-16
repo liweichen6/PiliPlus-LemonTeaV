@@ -871,10 +871,10 @@ class TvRipperProxyTest {
     fun aStartAtAResumePositionUsesConnectionsToTheIndexsNodeOpenedWhileTheIndexIsRead() {
         // The node that served the index, the play API's own on
         // `<physical-tv>`, takes most of a resume start's first copies. Its
-        // copies on new connections were the ones that sat silent: 15 of 16
-        // at that burst, against 1 of 447 on reused ones (M18.3's seventh
-        // check). Here a new connection to it costs 500 ms, and each mirror's
-        // answer 600 ms.
+        // copies on new connections were the ones that sat silent: 15 of 126
+        // (12 %) at that burst, against one on a reused connection (M18.3's
+        // seventh check). Here a new connection to it costs 500 ms, and each
+        // mirror's answer 600 ms.
         warmTheJvm()
         KeepAliveCdn(source(16 shl 20), headMs = 600, connectionBps = 4 shl 20).use { a ->
             KeepAliveCdn(source(16 shl 20), headMs = 600, connectionBps = 4 shl 20).use { b ->
