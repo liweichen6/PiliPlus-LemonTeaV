@@ -38,6 +38,7 @@ class TvRipperPace(
     private var pacing = false
     private var tokens = 0.0
     private var tokensAt = 0L
+    private var restartedAt = Long.MIN_VALUE / 4
 
     /** The video's bytes per second of media; 0 until measured. */
     var rate = 0.0
@@ -51,6 +52,11 @@ class TvRipperPace(
 
     /** The player's buffer ahead of its position, in seconds. */
     fun buffer(ahead: Double, playing: Boolean) {
+        // A signal the player sent before its new request can come after
+        // it, and would make a seek's start look held: bigger pieces, no
+        // move past silent copies, gathered writes (M18's code review,
+        // 2026-12-16). The player sends ten a second at most.
+        if (now() - restartedAt < SETTLE_MS) return
         this.ahead = ahead
         if (!playing) {
             samples.clear()
@@ -77,11 +83,13 @@ class TvRipperPace(
     /**
      * The player asked for video bytes again (a seek or a reopen): its
      * buffer is unknown until it says, so the fill runs at full speed. The
-     * rate stays, as the video's is the same.
+     * rate stays, as the video's is the same. Its signals count again
+     * [SETTLE_MS] later.
      */
     fun restart() {
         ahead = 0.0
         samples.clear()
+        restartedAt = now()
     }
 
     /** Milliseconds until the next piece may be requested; 0 for now. */
@@ -117,5 +125,6 @@ class TvRipperPace(
         private const val MIN_SECONDS = 4.0
         private const val GAP_MS = 1500L
         private const val MIN_BURST = 256 * 1024L
+        const val SETTLE_MS = 500L
     }
 }

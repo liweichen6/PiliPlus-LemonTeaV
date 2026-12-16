@@ -88,11 +88,26 @@ class TvRipperPaceTest {
         pace.restart()
         assertFalse(pace.paced)
         assertEquals(0, pace.waitMs())
+        clock += TvRipperPace.SETTLE_MS
         pace.buffer(3.0, playing = false)
         assertFalse(pace.paced)
         pace.buffer(21.0, playing = true)
         // The video's rate is the same after a seek.
         assertTrue(pace.paced)
+    }
+
+    @Test
+    fun aSignalSentBeforeASeekDoesNotMakeItLookHeld() {
+        play(1_000_000.0, 25.0, 6.0, gain = 0.0)
+        pace.restart()
+        // The last signal before the seek lands after its request.
+        clock += 80
+        pace.buffer(25.0, playing = true)
+        assertFalse(pace.holds(10.0))
+        assertFalse(pace.paced)
+        clock += TvRipperPace.SETTLE_MS
+        pace.buffer(0.4, playing = false)
+        assertFalse(pace.holds(10.0))
     }
 
     @Test

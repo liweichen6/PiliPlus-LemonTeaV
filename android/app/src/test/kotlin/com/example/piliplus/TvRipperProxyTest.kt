@@ -429,6 +429,26 @@ class TvRipperProxyTest {
         assertEquals(count, settledRequests())
     }
 
+    @Test
+    fun aLinkThatDiesOnALongFileRequestsNoPieceAgain() {
+        // A piece of a link already found dead failed inside the request
+        // for it, whose fill asked for the same piece again until the stack
+        // overflowed: on 40 MiB, 6,374 requests for pieces over 13 starts in
+        // 1.5 s of the loop's time (M18's code review, 2026-12-16). The
+        // 1.1 MB file above asks for all its pieces at once.
+        cdn.source = ByteArray(40 shl 20) { (it % 251).toByte() }
+        val uncaught = TvRipperThreads.uncaught.get()
+        val began = System.nanoTime()
+        val response = fetch(register("/expire"))
+        val took = (System.nanoTime() - began) / 1_000_000
+        assertTrue(response.cut)
+        assertArrayEquals(cdn.source.copyOfRange(0, response.body.size), response.body)
+        assertTrue("$took ms", took < 1000)
+        Thread.sleep(200)
+        assertTrue("${proxy.pieces.get()} pieces", proxy.pieces.get() <= 8)
+        assertEquals(uncaught, TvRipperThreads.uncaught.get())
+    }
+
     /** How many requests the CDN has logged, once none has come for 200 ms. */
     private fun settledRequests(): Int {
         var last = cdn.paths.size
