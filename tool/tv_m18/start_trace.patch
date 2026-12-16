@@ -140,7 +140,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              val offset = prefix?.length ?: 0
              blocking({ call.abort(CANCELLED) }) { readBody(call, dest, offset, count, receiving) }
              completed = true
-+            trace("piece ${tag(track)} $first-$last ${url.host} slot=${slotMs}ms head=${(call.headAt - call.startedAt) / 1_000_000}ms all=${call.elapsedMicros() / 1000}ms bytes=${call.received} rescue=$rescue ok")
++            trace("piece ${tag(track)} $first-$last ${url.host} slot=${slotMs}ms head=${(call.headAt - call.startedAt) / 1_000_000}ms all=${call.elapsedMicros() / 1000}ms bytes=${call.received} rescue=$rescue ${call.connection()} ok")
              measure(call.received, call.elapsedMicros(), (System.nanoTime() - call.headAt) / 1000)
              track.resolver.success(url, call.received, call.elapsedMicros())
              return Piece(dest, dest.size, total, url)
@@ -148,7 +148,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
          } catch (error: Throwable) {
              // No request was made for a link already found dead.
              if (error is DeadLink) throw error
-+            trace("piece ${tag(track)} $first-$last ${url.host} slot=${slotMs}ms all=${call.elapsedMicros() / 1000}ms bytes=${call.received} status=$status rescue=$rescue ${if (job.cancelled) "cancelled" else error.javaClass.simpleName}")
++            trace("piece ${tag(track)} $first-$last ${url.host} slot=${slotMs}ms all=${call.elapsedMicros() / 1000}ms bytes=${call.received} status=$status rescue=$rescue ${call.connection()} ${if (job.cancelled) "cancelled" else error.javaClass.simpleName}")
              if (receiving != null) resume?.keep(receiving.snapshot())
              if (!job.cancelled) {
                  if (call.received == 0L && call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
@@ -179,7 +179,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
          if (request.method == "GET") {
              // A player reads a track over one connection. Its next request
              // (a seek or a reopen) arrives before it closes the old one; stop
-@@ -1105,9 +1124,11 @@ class TvRipperProxy(
+@@ -1106,9 +1125,11 @@ class TvRipperProxy(
                              copying.onAwait {}
                          }
                      }
@@ -191,7 +191,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
                  }
              }
              val total = track.total!!
-@@ -1136,6 +1157,7 @@ class TvRipperProxy(
+@@ -1137,6 +1158,7 @@ class TvRipperProxy(
                  job.race { client.pass(first, sent, headEnd + 1, head = headBytes(status, end - start + 1, contentRange)) }
                  job.check()
                  val whole = job.race { probing.await() }
@@ -199,7 +199,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
                  val at = sent.get()
                  if (at <= headEnd) {
                      job.race { client.write(whole.bytes, at.toInt(), (headEnd + 1 - at).toInt()) }
-@@ -1157,17 +1179,21 @@ class TvRipperProxy(
+@@ -1158,17 +1180,21 @@ class TvRipperProxy(
                  )
              }
              job.check()
@@ -221,7 +221,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              }
              var cursor = headEnd + 1
              var index = 1
-@@ -1185,6 +1211,15 @@ class TvRipperProxy(
+@@ -1186,6 +1212,15 @@ class TvRipperProxy(
              var size = 64 * 1024L
              // Passed to the player, by the writer on its out thread.
              val written = AtomicLong(headEnd + 1)
@@ -237,7 +237,7 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              // The pieces in file order, for the writer.
              val line = Line()
              var inFlight = 0
-@@ -1311,7 +1346,10 @@ class TvRipperProxy(
+@@ -1312,7 +1347,10 @@ class TvRipperProxy(
              // reads of 8-16 KiB, and one write a read doubled the CPU of the
              // writes, then the loop's (M18.5's third device check).
              val gathering = { !track.isAudio && pace.holds(GATHER_AHEAD) }
@@ -249,3 +249,35 @@ diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperProxy.kt b
              // Each piece passed on makes room in the window for another.
              val onPiece = { TvRipperThreads.post { fill() } }
              while (true) {
+@@ -1558,6 +1596,16 @@ class TvRipperProxy(
+     private class Call {
+         val startedAt = System.nanoTime()
+         @Volatile var connectedAt = 0L
++
++        // M18.3's start trace: whether the copy opened its connection, and to which address.
++        @Volatile var connectStartAt = 0L
++        @Volatile var address: String? = null
++
++        fun connection(): String = when {
++            connectedAt == 0L -> "conn=none"
++            connectStartAt != 0L -> "conn=new ${(connectedAt - connectStartAt) / 1_000_000}ms $address"
++            else -> "conn=reused $address"
++        }
+         @Volatile var headAt = 0L
+         @Volatile var lastAt = 0L
+         @Volatile var received = 0L
+@@ -1825,8 +1873,14 @@ class TvRipperProxy(
+         // watchdog's 15 s.
+         private val connected = object : EventListener() {
+             override fun connectionAcquired(call: okhttp3.Call, connection: Connection) {
++                call.request().tag(Call::class.java)?.address = connection.route().socketAddress.address?.hostAddress
+                 call.request().tag(Call::class.java)?.connectedAt = System.nanoTime()
+             }
++
++            override fun connectStart(call: okhttp3.Call, inetSocketAddress: java.net.InetSocketAddress, proxy: java.net.Proxy) {
++                val tagged = call.request().tag(Call::class.java)
++                if (tagged != null && tagged.connectStartAt == 0L) tagged.connectStartAt = System.nanoTime()
++            }
+         }
+ 
+         /**

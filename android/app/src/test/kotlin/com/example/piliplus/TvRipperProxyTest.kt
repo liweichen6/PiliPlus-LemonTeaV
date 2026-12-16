@@ -166,7 +166,7 @@ class TvRipperProxyTest {
         // is (M18.3).
         replace(newProxy(4, warmUp = false))
         assertArrayEquals(cdn.source, fetch(register("/good")).body)
-        assertEquals(Triple("/good", 0L, 65535L), cdn.requests.first())
+        assertEquals(Triple("/good", 0L, 128 * 1024L - 1), cdn.requests.first())
         assertTrue(cdn.requests.none { it.second == 0L && it.third == 0L })
     }
 
@@ -196,6 +196,36 @@ class TvRipperProxyTest {
                 read = 0
                 while (read < rest.size) read += input.read(rest, read, rest.size - read).also { check(it > 0) }
                 assertArrayEquals(slow.source.copyOfRange(4096, 64 * 1024), rest)
+            }
+        }
+    }
+
+    @Test
+    fun theFewBytesThePlayerReadsPastTheIndexComeWithTheProbe() {
+        // Before it lets go of its first request, the player reads a little
+        // past the index: 3,412 bytes past 64 KiB for a 1080p video on
+        // `<physical-tv>`, which with a 64 KiB probe waited for the next
+        // piece's round trip (M18.3's sixth check). Here every head takes
+        // 400 ms.
+        warmTheJvm()
+        KeepAliveCdn(source(4 shl 20), headMs = 400).use { slow ->
+            replace(newProxy(4, warmUp = false))
+            val url = runBlocking { proxy.registerCandidates(listOf(slow.endpoint("/v"))) }
+            val uri = URI(url)
+            Socket(uri.host, uri.port).use { socket ->
+                socket.soTimeout = 30_000
+                val began = System.nanoTime()
+                socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                val input = BufferedInputStream(socket.getInputStream())
+                readHead(input)
+                val index = ByteArray(68_948)
+                var read = 0
+                while (read < index.size) read += input.read(index, read, index.size - read).also { check(it > 0) }
+                val took = (System.nanoTime() - began) / 1_000_000
+                assertArrayEquals(slow.source.copyOfRange(0, index.size), index)
+                // One head (0.4 s) with a 128 KiB probe; two (0.8 s) with
+                // a 64 KiB one.
+                assertTrue("the index took $took ms", took < 600)
             }
         }
     }
@@ -615,7 +645,8 @@ class TvRipperProxyTest {
                     if (n > 0) body.write(buffer, 0, n)
                     return n
                 }
-                while (body.size() < 64 * 1024 + 16 * 1024) check(read() > 0)
+                // Past the head, the probe, into the first piece.
+                while (body.size() < 128 * 1024 + 16 * 1024) check(read() > 0)
                 val busy = CountDownLatch(1)
                 TvRipperThreads.post {
                     busy.countDown()

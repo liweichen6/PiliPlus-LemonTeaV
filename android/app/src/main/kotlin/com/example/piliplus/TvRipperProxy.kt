@@ -1073,10 +1073,11 @@ class TvRipperProxy(
             var probe: Piece? = null
             // The probe as the head, with its bytes as they arrive.
             var probing: Deferred<Piece>? = null
-            val probed = Feed(0, 64 * 1024 - 1L)
+            val probed = Feed(0, PROBE - 1)
             if (track.total == null) {
                 // A player opens a track from byte 0. The probe then fetches
-                // the first 64 KiB and doubles as the head, saving a round trip.
+                // the first [PROBE] bytes and doubles as the head, saving a
+                // round trip.
                 val fromStart = range == null || range.startsWith("bytes=0-")
                 if (fromStart && request.method == "GET") {
                     // The player reads the index from the first few KiB.
@@ -1092,7 +1093,7 @@ class TvRipperProxy(
                     jobs.add(own)
                     val copying = scope.async(start = CoroutineStart.UNDISPATCHED) {
                         try {
-                            download(track, 0, 64 * 1024 - 1L, own, metadata = true, feed = probed)
+                            download(track, 0, PROBE - 1, own, metadata = true, feed = probed)
                         } finally {
                             probed.finish()
                             jobs.remove(own)
@@ -1127,7 +1128,7 @@ class TvRipperProxy(
             // finishes, up to [AHEAD] bytes past what the player has taken,
             // and passed on in file order at the socket's pace. Larger
             // steady pieces amortize overseas latency; the first stays small.
-            val headEnd = min(end, start + 64 * 1024 - 1)
+            val headEnd = if (probing != null) min(end, PROBE - 1) else min(end, start + 64 * 1024 - 1)
             val kept = ArrayList<Deferred<Unit>>()
             if (probing != null) {
                 sentHeaders = true
@@ -1865,6 +1866,14 @@ class TvRipperProxy(
         private const val WARM_NODES = 9
         private const val WARM_PER_NODE = 2
         private const val KEPT_WAIT_MS = 300L
+
+        // The probe of a track opened from byte 0, which doubles as its
+        // head. Before it lets go of that request, the player reads a little
+        // past the index: 3,412 bytes past 64 KiB for a 1080p video on
+        // `<physical-tv>`, so with a 64 KiB probe it waited for the next
+        // piece's round trip, 0.14-0.26 s after its head (M18.3's sixth
+        // check), where direct lets go 0.12-0.14 s after enabling video.
+        private const val PROBE = 128 * 1024L
 
         // How long every copy of a piece may send nothing, while the player
         // waits on it, before the piece goes to the next nodes.
