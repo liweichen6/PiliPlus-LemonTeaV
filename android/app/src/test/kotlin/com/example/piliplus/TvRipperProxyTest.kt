@@ -579,19 +579,22 @@ class TvRipperProxyTest {
         assertTrue("/rescue" in cdn.paths)
     }
 
+    /** The CDN's requests for media, without the warm-ups' one-byte ones. */
+    private fun mediaRequests() = cdn.requests.count { !(it.second == 0L && it.third == 0L) }
+
     @Test
     fun twoMibOfMediaDoesNotBecomeDozensOfTinyRoundTrips() {
         cdn.source = ByteArray(2 * 1024 * 1024)
         replace(newProxy(8))
         assertArrayEquals(cdn.source, fetch(register("/good")).body)
-        assertTrue(cdn.paths.size <= 10)
+        assertTrue(mediaRequests() <= 10)
     }
 
     @Test
     fun audioIsNotFetchedAs64KibRoundTrips() {
         cdn.source = ByteArray(2 * 1024 * 1024)
         assertArrayEquals(cdn.source, fetch(register("/good", isAudio = true)).body)
-        assertTrue(cdn.paths.size <= 10)
+        assertTrue(mediaRequests() <= 10)
     }
 
     @Test
@@ -801,6 +804,52 @@ class TvRipperProxyTest {
                     assertTrue("the original served $served pieces", original.requests.any { it.first == 8L shl 20 })
                     // A mirror's head alone takes 600 ms.
                     assertTrue("$took ms", took < 600)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aStartAtAResumePositionUsesConnectionsToTheIndexsNodeOpenedWhileTheIndexIsRead() {
+        // The node that served the index, the play API's own on
+        // `<physical-tv>`, takes most of a resume start's first copies. Its
+        // copies on new connections were the ones that sat silent: 15 of 16
+        // at that burst, against 1 of 447 on reused ones (M18.3's seventh
+        // check). Here a new connection to it costs 500 ms, and each mirror's
+        // answer 600 ms.
+        warmTheJvm()
+        KeepAliveCdn(source(16 shl 20), headMs = 600, connectionBps = 4 shl 20).use { a ->
+            KeepAliveCdn(source(16 shl 20), headMs = 600, connectionBps = 4 shl 20).use { b ->
+                KeepAliveCdn(source(16 shl 20), connectionBps = 4 shl 20, connectMs = 500).use { original ->
+                    replace(newProxy(16))
+                    val url = runBlocking {
+                        proxy.registerCandidates(
+                            listOf(a.endpoint("/v"), b.endpoint("/v")),
+                            listOf(original.endpoint("/v")),
+                        )
+                    }
+                    val uri = URI(url)
+                    Socket(uri.host, uri.port).use { socket ->
+                        socket.soTimeout = 30_000
+                        socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                        val input = BufferedInputStream(socket.getInputStream())
+                        readHead(input)
+                        var read = 0
+                        val buffer = ByteArray(4096)
+                        while (read < 4096) read += input.read(buffer, 0, 4096 - read).also { check(it > 0) }
+                    }
+                    // The player sets up its decoders.
+                    Thread.sleep(1200)
+                    val accepts = original.accepts.get()
+                    val began = System.nanoTime()
+                    val reply = fetch(url, range = "bytes=${8 shl 20}-${(10 shl 20) - 1}")
+                    val took = (System.nanoTime() - began) / 1_000_000
+                    val opened = original.accepts.get() - accepts
+                    assertArrayEquals(a.source.copyOfRange(8 shl 20, 10 shl 20), reply.body)
+                    // 0.6 s with 3 new connections to it without its
+                    // warm-ups; 0.15 s with none.
+                    assertEquals("new connections to the original", 0, opened)
+                    assertTrue("$took ms", took < 400)
                 }
             }
         }
