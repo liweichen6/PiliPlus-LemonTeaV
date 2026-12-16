@@ -508,6 +508,7 @@ class TvRipperProxy(
         val call = Call()
         job.calls.add(call)
         scope.launch {
+            track.resolver.asked(url, call)
             try {
                 val code = blocking({ call.abort(CANCELLED) }) {
                     val code = open(call, url, 0, 0).first
@@ -524,8 +525,12 @@ class TvRipperProxy(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Throwable) {
-                // Only a head start; a failure here says nothing yet.
+                // No answer at all: a connect that timed out or a lookup
+                // that failed, 8-16 s in on `<physical-tv>`. The wait counts
+                // as the node's answer, so it ranks as slow as it was.
+                if (call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
             } finally {
+                track.resolver.settled(url, call)
                 call.done = true
                 TvRipperThreads.io.execute { call.closeResponse() }
                 jobs.remove(job)
@@ -599,9 +604,11 @@ class TvRipperProxy(
             watchdog = scope.launch { watch(call) }
             val requestStart = start
             val requestEnd = end
+            track.resolver.asked(url, call)
             val (code, contentRange) = blocking({ call.abort(CANCELLED) }) {
                 open(call, url, requestStart, requestEnd)
             }
+            track.resolver.settled(url, call)
             receiving?.answeredAt = call.headAt
             val head = call.elapsedMicros() / 1000.0
             headMs = if (headMs == 0.0) head else headMs * .7 + head * .3
@@ -672,6 +679,7 @@ class TvRipperProxy(
             }
             throw error
         } finally {
+            track.resolver.settled(url, call)
             watchdog?.cancel()
             if (!completed) {
                 call.abort(CANCELLED)
@@ -1282,7 +1290,12 @@ class TvRipperProxy(
                     preferred = if (pace.holds(GATHER_AHEAD)) {
                         track.resolver.rangeCandidates()
                     } else {
-                        track.resolver.startCandidates()
+                        // A node with a request unanswered for long gets
+                        // none of a start's pieces; it stays among their
+                        // last copies (M18.3's eighth check).
+                        val late = max(LATE_MS, headMs * 3)
+                        val nodes = track.resolver.startCandidates()
+                        nodes.filter { track.resolver.waitingMs(it) < late }.ifEmpty { nodes }
                     }
                     val proven = if (startupBatch) {
                         listOf(head.url) + preferred.filter { it != head.url && track.resolver.speed(it) > 0 }
@@ -1961,6 +1974,10 @@ class TvRipperProxy(
         // the first second, 7–9 of them reused.
         private const val WARM_OPENER = 8
         private const val KEPT_WAIT_MS = 300L
+
+        // How long a node's request may wait for an answer before a start's
+        // pieces leave the node out, at least.
+        private const val LATE_MS = 1500.0
 
         // How long a replaced session serves the player at most.
         private const val REPLACED_MS = 10_000L

@@ -914,6 +914,47 @@ class TvRipperProxyTest {
     }
 
     @Test
+    fun aStartsPiecesSkipMirrorsThatHaveNotAnsweredTheirWarmUps() {
+        // Three of 28 starts on `<physical-tv>` stalled on pieces whose
+        // copies went to mirrors that never answered, their warm-ups waiting
+        // since the open, while the index's node sat idle: a node with no
+        // answer yet ranked as the session's average, ahead of it (M18.3's
+        // eighth check). Here two mirrors take connections and never
+        // answer, and a new connection to the index's node costs 400 ms.
+        warmTheJvm()
+        val silent = List(2) { KeepAliveCdn(source(24 shl 20), headMs = 30_000) }
+        try {
+            KeepAliveCdn(source(24 shl 20), connectionBps = 1 shl 20, connectMs = 400).use { original ->
+                replace(newProxy(16))
+                val url = runBlocking {
+                    proxy.registerCandidates(silent.map { it.endpoint("/v") }, listOf(original.endpoint("/v")))
+                }
+                val uri = URI(url)
+                Socket(uri.host, uri.port).use { socket ->
+                    socket.soTimeout = 30_000
+                    socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                    val input = BufferedInputStream(socket.getInputStream())
+                    readHead(input)
+                    var read = 0
+                    val buffer = ByteArray(4096)
+                    while (read < 4096) read += input.read(buffer, 0, 4096 - read).also { check(it > 0) }
+                }
+                // The player sets up its decoders.
+                Thread.sleep(1200)
+                val began = System.nanoTime()
+                val reply = fetch(url, range = "bytes=${8 shl 20}-${(16 shl 20) - 1}")
+                val took = (System.nanoTime() - began) / 1_000_000
+                assertArrayEquals(original.source.copyOfRange(8 shl 20, 16 shl 20), reply.body)
+                // Pieces after the head that went to the silent mirrors.
+                val asked = silent.sumOf { cdn -> cdn.requests.count { it.first > (8 shl 20) } }
+                assertTrue("$took ms, $asked pieces asked of the silent mirrors", took < 1400)
+            }
+        } finally {
+            silent.forEach { it.close() }
+        }
+    }
+
+    @Test
     fun aSlowPieceDoesNotHoldTheOnesBehindIt() {
         // The piece at 1 MiB waits 1.5 s before its body; one node, so no copy.
         KeepAliveCdn(source(8 shl 20), stallAt = 1L shl 20, stallMs = 1500).use { far ->
