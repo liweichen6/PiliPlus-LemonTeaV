@@ -60,7 +60,6 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
                 val userAgent = call.argument<String>("userAgent").orEmpty()
                 scope.launch {
                     val player = players.getOrPut(id, ::Player)
-                    player.proxy?.close()
                     val proxy = TvRipperProxy(
                         concurrency.coerceIn(1, 128),
                         overseas,
@@ -68,6 +67,10 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
                         if (auto) player.auto else null,
                         userAgent,
                     )
+                    // The old session serves the player until it asks the
+                    // new one: at a switch of quality it reads the old media
+                    // until the open swaps it.
+                    player.proxy?.let(proxy::takeOver)
                     player.proxy = proxy
                     try {
                         proxy.start()
