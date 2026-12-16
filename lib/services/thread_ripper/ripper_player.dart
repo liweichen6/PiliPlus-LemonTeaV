@@ -64,11 +64,15 @@ class RipperPlayer {
     List<String>? audioCandidates,
   }) async {
     final generation = ++_generation;
-    _end();
     final direct = (video: video, audio: audio);
-    if (!enabled || videoCandidates == null || videoCandidates.isEmpty) {
-      return direct;
-    }
+    final ripping =
+        enabled && videoCandidates != null && videoCandidates.isNotEmpty;
+    // Kotlin's next session takes the old one over, and ends it once the
+    // player asks the new one: at a switch of quality the player reads the
+    // old media until its open swaps it, and a session closed first refused
+    // those reads (M18's code review, 2026-12-16).
+    _end(replaced: ripping && _kotlin);
+    if (!ripping) return direct;
     final audioTrack = audio != null && audio.isNotEmpty
         ? audioCandidates?.where((url) => url.isNotEmpty).toList()
         : null;
@@ -128,11 +132,12 @@ class RipperPlayer {
     _end(dispose: true);
   }
 
-  // Ends the session, as a new open does too.
-  void _end({bool dispose = false}) {
+  // Ends the session, as a new open does too. [replaced]: Kotlin's next
+  // session ends it.
+  void _end({bool dispose = false, bool replaced = false}) {
     _dart?.close();
     _dart = null;
-    if (_kotlinSession || dispose && _kotlinPlayer) {
+    if (!replaced && (_kotlinSession || dispose && _kotlinPlayer)) {
       _send('close', {if (dispose) 'dispose': true});
     }
     _kotlinSession = false;
