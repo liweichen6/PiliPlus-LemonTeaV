@@ -5758,3 +5758,11 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `M20.11`: the setting reaches ExoPlayer at each open, as one gain (target less Bilibili's `measured_i`) under a limiter. On a phone nothing applies a change at once, as the TV's HUD does (`applyNormalization`), so a change made while a video page is open does nothing until another video opens. 标准's −14 LUFS is often near a video's own loudness. 播放信息 on a phone shows the setting's name, not the gain sent. The task checks these in order on `<phone>`.
 * **Files Changed**: `docs/tv/PLAN.md` (the Roadmap's M20 row, M20's status, a pointer in `M20.8`'s check of the fixes, Epic M20.5 with `M20.10` and `M20.11`, M20's done-when), `docs/tv/PROGRESS.md` (two rows and this entry).
 * **Next**: the user's call on when the two run; M18 goes on meanwhile.
+
+### [2026-12-17] The Handoff to Claude Code on the Mac — Written
+
+* **Status**: ✅ Written. No code changed.
+* **Files Changed**: `docs/tv/HANDOFF.md` (new), `CLAUDE.md` (a pointer to it), `docs/tv/PROGRESS.md` (this entry).
+* **Why**: the user moved the work from the cloud project (a coordinator and one thread per task, with device runs sent to the Mac) to Claude Code on the Mac itself, on 2026-12-17. The cloud sessions kept notes outside the repository: the user's standing rules with their dates, where each milestone stood, the device facts and the housekeeping left undone.
+* **What it holds**: the standing rules; where M18 stands (`M18.3`'s changes and checks, and its next step, the user's call after the starts met the bar at the median), and M25, M24, M22, M21 and M20 in the user's order, with `M20.10` and `M20.11` open; the devices, without their addresses, which go in `CLAUDE.local.md`; the network; branches, workflows and upstreams; and the eleventh check's result.
+* **Next**: the user's call on `M18.3`.
