@@ -1287,15 +1287,17 @@ class TvRipperProxy(
                     // While the player holds under [GATHER_AHEAD] seconds,
                     // as at a start or after a seek, the probe's node stays
                     // among the nodes, weighted by its speed like the rest.
+                    var nodes = 0
                     preferred = if (pace.holds(GATHER_AHEAD)) {
-                        track.resolver.rangeCandidates()
+                        track.resolver.rangeCandidates().also { nodes = it.size }
                     } else {
                         // A node with a request unanswered for long gets
                         // none of a start's pieces; it stays among their
                         // last copies (M18.3's eighth check).
                         val late = max(LATE_MS, headMs * 3)
-                        val nodes = track.resolver.startCandidates()
-                        nodes.filter { track.resolver.waitingMs(it) < late }.ifEmpty { nodes }
+                        val all = track.resolver.startCandidates()
+                        nodes = all.size
+                        all.filter { track.resolver.waitingMs(it) < late }.ifEmpty { all }
                     }
                     val proven = if (startupBatch) {
                         listOf(head.url) + preferred.filter { it != head.url && track.resolver.speed(it) > 0 }
@@ -1313,17 +1315,21 @@ class TvRipperProxy(
                     // as reading its body when pieces are 128 KiB (M18.5's
                     // third device check). The player then holds more than
                     // a piece's time, so none is waited on.
+                    // Sized by all the nodes, the late ones too: sized by
+                    // the rest, a start's pieces grew from about 0.29 MB to
+                    // 0.33-0.5 MB, and resume starts reached their first
+                    // frame about 0.4 s later (M18.3's ninth check).
                     val held = !track.isAudio && pace.holds(GATHER_AHEAD)
                     val heldPiece = if (held) heldPiece() else 0L
                     val window = min(
                         end - cursor + 1,
                         when {
-                            track.isAudio -> budget * max(256 * 1024L, minChunk(end - cursor + 1, budget, preferred.size))
+                            track.isAudio -> budget * max(256 * 1024L, minChunk(end - cursor + 1, budget, nodes))
                             held -> HELD_PIECES * heldPiece
                             else -> 2 * 1024 * 1024L - 64 * 1024
                         },
                     )
-                    val floor = if (held) heldPiece else minChunk(window, budget, preferred.size)
+                    val floor = if (held) heldPiece else minChunk(window, budget, nodes)
                     val count = min(budget.toLong(), max(1L, ceil(window.toDouble() / floor).toLong())).toInt()
                     size = ceil(window.toDouble() / count).toLong()
                     primaries = assignments.assign(proven, track.resolver, count)

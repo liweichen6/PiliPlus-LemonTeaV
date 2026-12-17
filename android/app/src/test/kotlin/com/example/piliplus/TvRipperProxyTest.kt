@@ -915,7 +915,7 @@ class TvRipperProxyTest {
 
     @Test
     fun aStartsPiecesSkipMirrorsThatHaveNotAnsweredTheirWarmUps() {
-        // Three of 28 starts on `<physical-tv>` stalled on pieces whose
+        // Three of 34 starts on `<physical-tv>` stalled on pieces whose
         // copies went to mirrors that never answered, their warm-ups waiting
         // since the open, while the index's node sat idle: a node with no
         // answer yet ranked as the session's average, ahead of it (M18.3's
@@ -951,6 +951,46 @@ class TvRipperProxyTest {
             }
         } finally {
             silent.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun aStartsPiecesKeepTheirSizeWhenMirrorsAreLeftOut() {
+        // Sized by the nodes that were left, a start's pieces grew from
+        // about 0.29 MB to 0.33-0.5 MB on `<physical-tv>`, and resume starts
+        // reached their first frame about 0.4 s later (M18.3's ninth check).
+        // Here two of six mirrors never answer.
+        warmTheJvm()
+        val silent = List(2) { KeepAliveCdn(source(24 shl 20), headMs = 30_000) }
+        val answering = List(4) { KeepAliveCdn(source(24 shl 20), connectionBps = 1 shl 20, connectMs = 400) }
+        try {
+            KeepAliveCdn(source(24 shl 20), connectionBps = 1 shl 20, connectMs = 400).use { original ->
+                replace(newProxy(16))
+                val url = runBlocking {
+                    proxy.registerCandidates((silent + answering).map { it.endpoint("/v") }, listOf(original.endpoint("/v")))
+                }
+                val uri = URI(url)
+                Socket(uri.host, uri.port).use { socket ->
+                    socket.soTimeout = 30_000
+                    socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                    val input = BufferedInputStream(socket.getInputStream())
+                    readHead(input)
+                    var read = 0
+                    val buffer = ByteArray(4096)
+                    while (read < 4096) read += input.read(buffer, 0, 4096 - read).also { check(it > 0) }
+                }
+                Thread.sleep(1200)
+                val reply = fetch(url, range = "bytes=${8 shl 20}-${(16 shl 20) - 1}")
+                assertArrayEquals(original.source.copyOfRange(8 shl 20, 16 shl 20), reply.body)
+                val pieces = (answering + original).flatMap { cdn -> cdn.requests.map { it.first to it.second } }
+                    .filter { it.first in (8 shl 20) + 1 until (10 shl 20) }
+                    .distinct()
+                    .sortedBy { it.first }
+                val largest = pieces.maxOf { it.second - it.first + 1 }
+                assertTrue("a start's piece of $largest bytes", largest <= 300_000)
+            }
+        } finally {
+            (silent + answering).forEach { it.close() }
         }
     }
 

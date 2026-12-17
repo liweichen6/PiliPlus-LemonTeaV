@@ -425,7 +425,7 @@ class TvRipperResolver(
      * first; at least as long as a request of its own has waited. Mirrors
      * whose warm-ups had waited 2.3–3.9 s without an answer counted as the
      * session's average, ahead of the play API's node, and a start's
-     * copies went to them and stalled in three of 28 starts (M18.3's
+     * copies went to them and stalled in three of 34 starts (M18.3's
      * eighth check).
      */
     fun answerMs(url: TvRipperUrl, unknown: Double): Double =
