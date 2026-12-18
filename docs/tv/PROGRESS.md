@@ -1894,3 +1894,9 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * 123 relative links in the changed and new files, none broken;
   * `./tool/privacy_check.sh --range origin/main` passes.
 * **Next**: M18, in the plan's order. `M24.1` reads every doc and decides the layout of the studies and of `rearchitecture/`.
+
+### [2026-12-17] Task `M24.2`: The Archive's Date Corrected — Fixed
+
+* **Status**: ✅ Fixed. Docs only.
+* **Files Changed**: `AGENTS.md`, `docs/tv/HANDOFF.md`, `docs/tv/INDEX.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` and the eleven files in `docs/tv/archive/`.
+* **Why**: `M24.2` landed on 2026-12-17 (America/New_York), but its docs said 2026-12-18: the coordinator gave the worker the wrong date. Every `2026-12-18` that `M24.2` wrote now reads `2026-12-17`.
