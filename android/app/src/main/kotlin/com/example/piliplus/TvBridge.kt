@@ -87,6 +87,7 @@ class TvBridge private constructor(
                             "hasLeanbackFeature" to false,
                             "hasTouchscreen" to true,
                             "smallestScreenWidthDp" to 0,
+                            "isDevBuild" to false,
                         ),
                     )
                     return
@@ -107,6 +108,7 @@ class TvBridge private constructor(
                         "hasLeanbackFeature" to hasLeanbackFeature,
                         "hasTouchscreen" to hasTouchscreen,
                         "smallestScreenWidthDp" to smallestScreenWidthDp,
+                        "isDevBuild" to isDevPackage(act.packageName),
                     ),
                 )
             }
@@ -263,6 +265,9 @@ class TvBridge private constructor(
 
     companion object {
         private const val CHANNEL_NAME = "com.example.piliplus/tv"
+
+        internal fun isDevPackage(packageName: String): Boolean =
+            packageName.endsWith(".dev") || packageName.endsWith(".debug")
 
         fun register(flutterEngine: FlutterEngine, activity: Activity) {
             MethodChannel(

@@ -3,8 +3,13 @@ import 'dart:io' show Platform;
 
 import 'package:PiliPlus/common/widgets/flutter/text_field/editable_text.dart'
     as rich;
+import 'package:PiliPlus/http/init.dart';
+import 'package:PiliPlus/models/common/account_type.dart';
+import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_test_page.dart';
+import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -39,13 +44,25 @@ abstract final class TvPlatform {
       bool.fromEnvironment('PILI_FORCE_TV') ||
       bool.fromEnvironment('PILIPLUS_TV');
 
+  static const bool _devIncognitoFromEnv = bool.fromEnvironment(
+    'TV_DEV_INCOGNITO',
+    defaultValue: true,
+  );
+
   static final _TvTextInputGateControl _gateControl = _TvTextInputGateControl();
 
   static bool _initialized = false;
   static bool _isTv = false;
   static bool _hasTouchscreen = true;
+  static bool _isDevBuild = false;
   static bool _gateInstalled = false;
   static FocusNode? _unlockedNode;
+
+  @visibleForTesting
+  static bool? androidForTesting;
+
+  static bool get _isAndroid =>
+      androidForTesting ?? (!kIsWeb && Platform.isAndroid);
 
   /// When the last Select went down, while no other key has gone down
   /// since: see [noteKeyDown].
@@ -107,6 +124,9 @@ abstract final class TvPlatform {
   /// Returns `true` when the device reports a physical touchscreen.
   static bool get hasTouchscreen => _hasTouchscreen;
 
+  /// Returns `true` when running a `.dev` or `.debug` Android package.
+  static bool get isDevBuild => _isDevBuild;
+
   /// Returns `true` when the currently focused `EditableText` has been
   /// explicitly unlocked by the user pressing `Select`/`Enter`.
   static bool get isSoftKeyboardAllowed => _unlockedNode != null;
@@ -120,25 +140,32 @@ abstract final class TvPlatform {
     if (_forceTvFromEnv) {
       _isTv = true;
       _hasTouchscreen = false;
-    } else if (!kIsWeb && Platform.isAndroid) {
+    }
+    if (_isAndroid) {
       try {
         final Map<Object?, Object?>? env = await _channel
             .invokeMethod<Map<Object?, Object?>>('getTvEnvironment');
-        if (env != null) {
-          final bool isTvUi = env['isTelevisionUiMode'] == true;
-          final bool hasLeanback = env['hasLeanbackFeature'] == true;
-          final bool hasTouch = env['hasTouchscreen'] != false;
-          _isTv = isTvUi || hasLeanback;
-          _hasTouchscreen = hasTouch;
-        } else {
-          final bool? legacyResult = await _channel.invokeMethod<bool>(
-            'isTelevision',
-          );
-          _isTv = legacyResult ?? false;
-          _hasTouchscreen = !_isTv;
+        _isDevBuild = env?['isDevBuild'] == true;
+        if (!_forceTvFromEnv) {
+          if (env != null) {
+            final bool isTvUi = env['isTelevisionUiMode'] == true;
+            final bool hasLeanback = env['hasLeanbackFeature'] == true;
+            final bool hasTouch = env['hasTouchscreen'] != false;
+            _isTv = isTvUi || hasLeanback;
+            _hasTouchscreen = hasTouch;
+          } else {
+            final bool? legacyResult = await _channel.invokeMethod<bool>(
+              'isTelevision',
+            );
+            _isTv = legacyResult ?? false;
+            _hasTouchscreen = !_isTv;
+          }
         }
       } catch (_) {
-        _isTv = false;
+        _isDevBuild = false;
+        if (!_forceTvFromEnv) {
+          _isTv = false;
+        }
       }
     }
 
@@ -155,10 +182,41 @@ abstract final class TvPlatform {
       _installSoftKeyboardGate();
       // The dev build's Media3 test page (M17.7), when launched for it.
       TvExoTestPage.openIfAsked();
-    } else if (!kIsWeb && Platform.isAndroid) {
+    } else if (_isAndroid) {
       // The same on a phone or tablet, where 播放器内核 can pick ExoPlayer
       // (M20.4).
       unawaited(TvExoSettings.load());
+    }
+  }
+
+  /// Applies dev-build defaults on cold launch without writing Hive storage.
+  /// On `.dev`/`.debug` builds, puts signed-in accounts in in-memory 无痕模式
+  /// so accidental playback does not touch watch history; tapping `退出无痕模式`
+  /// restores `Accounts.main` for the rest of the session.
+  static void applyDevDefaults({
+    @visibleForTesting bool? signedInForTest,
+    @visibleForTesting void Function(Account)? onActivate,
+  }) {
+    if (!_isDevBuild || !_devIncognitoFromEnv) return;
+    final bool signedIn = signedInForTest ?? _hasSignedInAccount();
+    if (!signedIn) return;
+    final anon = AnonymousAccount();
+    Accounts.accountMode[AccountType.heartbeat.index] = anon;
+    MineController.anonymity.value = true;
+    if (!anon.activated) {
+      if (onActivate != null) {
+        onActivate(anon);
+      } else {
+        unawaited(Request.buvidActive(anon));
+      }
+    }
+  }
+
+  static bool _hasSignedInAccount() {
+    try {
+      return Accounts.account.isNotEmpty;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -415,10 +473,26 @@ abstract final class TvPlatform {
   }
 
   @visibleForTesting
+  static void setDevBuildForTesting(bool value) => _isDevBuild = value;
+
+  @visibleForTesting
+  static void resetForTesting() {
+    _initialized = false;
+    _isTv = false;
+    _hasTouchscreen = true;
+    _isDevBuild = false;
+    androidForTesting = null;
+    _uninstallSoftKeyboardGate();
+  }
+
+  @visibleForTesting
   static void setTvModeForTesting(bool value) {
     _isTv = value;
     _hasTouchscreen = !value;
     _initialized = true;
+    if (!value) {
+      _isDevBuild = false;
+    }
     if (value) {
       _installSoftKeyboardGate();
     } else {

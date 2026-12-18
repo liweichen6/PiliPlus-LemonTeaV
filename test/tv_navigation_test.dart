@@ -8,16 +8,21 @@ import 'package:PiliPlus/common/widgets/radio_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_pinned_header.dart';
+import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/pages/login/controller.dart';
+import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/pages/setting/widgets/dual_slider_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/tv/tv_app_exit.dart';
 import 'package:PiliPlus/tv/tv_navigation.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
+import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/rendering.dart';
@@ -210,6 +215,156 @@ void main() {
         );
       }
     });
+  });
+
+  group('TvPlatform.initialize getTvEnvironment isDevBuild', () {
+    const MethodChannel channel = MethodChannel('com.example.piliplus/tv');
+    late Map<String, Object?> envReply;
+
+    setUp(() {
+      envReply = const <String, Object?>{};
+      TvPlatform.resetForTesting();
+      TvPlatform.androidForTesting = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+            if (call.method == 'getTvEnvironment') return envReply;
+            return null;
+          });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      TvPlatform.resetForTesting();
+    });
+
+    test('sets isDevBuild true when getTvEnvironment reports it', () async {
+      envReply = const <String, Object?>{
+        'isTelevisionUiMode': false,
+        'hasLeanbackFeature': false,
+        'hasTouchscreen': true,
+        'isDevBuild': true,
+      };
+      await TvPlatform.initialize();
+      expect(TvPlatform.isDevBuild, isTrue);
+      expect(TvPlatform.isTv, isFalse);
+    });
+
+    test('sets isDevBuild false when getTvEnvironment omits or clears it', () async {
+      envReply = const <String, Object?>{
+        'isTelevisionUiMode': true,
+        'hasLeanbackFeature': true,
+        'hasTouchscreen': false,
+        'isDevBuild': false,
+      };
+      await TvPlatform.initialize();
+      expect(TvPlatform.isDevBuild, isFalse);
+      expect(TvPlatform.isTv, isTrue);
+    });
+  });
+
+  group('TvPlatform.applyDevDefaults', () {
+    late Directory tempDir;
+    late Account savedHeartbeat;
+    late bool savedAnonymity;
+
+    LoginAccount makeDummyAccount({Set<AccountType>? type}) => LoginAccount(
+      BiliCookieJar.fromJson(<String, String>{
+        'DedeUserID': '123',
+        'bili_jct': 'csrf',
+      }),
+      'access-key',
+      'refresh-token',
+      type,
+    );
+
+    setUpAll(() async {
+      tempDir = await Directory.systemTemp.createTemp(
+        'pili_dev_incognito_test_',
+      );
+      Hive.init(tempDir.path);
+      GStorage.regAdapter();
+      Accounts.account = await Hive.openBox<LoginAccount>('account');
+    });
+
+    tearDownAll(() async {
+      await Accounts.account.close();
+      await Hive.close();
+      if (tempDir.existsSync()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    setUp(() {
+      savedHeartbeat = Accounts.accountMode[AccountType.heartbeat.index];
+      savedAnonymity = MineController.anonymity.value;
+    });
+
+    tearDown(() async {
+      Accounts.accountMode[AccountType.heartbeat.index] = savedHeartbeat;
+      MineController.anonymity.value = savedAnonymity;
+      TvPlatform.setDevBuildForTesting(false);
+      await Accounts.account.clear();
+    });
+
+    test('does nothing when isDevBuild is false (release build)', () {
+      final dummy = makeDummyAccount();
+      Accounts.accountMode[AccountType.heartbeat.index] = dummy;
+      MineController.anonymity.value = false;
+      TvPlatform.setDevBuildForTesting(false);
+      bool activated = false;
+
+      TvPlatform.applyDevDefaults(
+        signedInForTest: true,
+        onActivate: (_) => activated = true,
+      );
+
+      expect(Accounts.accountMode[AccountType.heartbeat.index], same(dummy));
+      expect(MineController.anonymity.value, isFalse);
+      expect(activated, isFalse);
+    });
+
+    test('does nothing when isDevBuild is true and signedInForTest is false', () {
+      final dummy = makeDummyAccount();
+      Accounts.accountMode[AccountType.heartbeat.index] = dummy;
+      MineController.anonymity.value = false;
+      TvPlatform.setDevBuildForTesting(true);
+      bool activated = false;
+
+      TvPlatform.applyDevDefaults(
+        signedInForTest: false,
+        onActivate: (_) => activated = true,
+      );
+
+      expect(Accounts.accountMode[AccountType.heartbeat.index], same(dummy));
+      expect(MineController.anonymity.value, isFalse);
+      expect(activated, isFalse);
+    });
+
+    test(
+      'sets in-memory AnonymousAccount and anonymity without touching Hive when dev build is signed in',
+      () {
+        final dummy = makeDummyAccount(
+          type: <AccountType>{AccountType.main, AccountType.heartbeat},
+        );
+        Accounts.accountMode[AccountType.heartbeat.index] = dummy;
+        MineController.anonymity.value = false;
+        TvPlatform.setDevBuildForTesting(true);
+
+        TvPlatform.applyDevDefaults(
+          signedInForTest: true,
+          onActivate: (_) {},
+        );
+
+        expect(
+          Accounts.accountMode[AccountType.heartbeat.index],
+          isA<AnonymousAccount>(),
+        );
+        expect(MineController.anonymity.value, isTrue);
+        expect(dummy.type, contains(AccountType.heartbeat));
+        expect(Accounts.account.isEmpty, isTrue);
+      },
+    );
   });
 
   group('leaving and restarting the app on a TV', () {
