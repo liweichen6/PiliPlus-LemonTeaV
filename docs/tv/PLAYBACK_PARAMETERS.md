@@ -137,6 +137,6 @@ SECS=120 ./tool/tv_m16/sweep.sh <video url> base= 'queue=mpv.vd-queue-enable=yes
 git apply -R tool/tv_m16/logging.patch
 ```
 
-* The stream has to be 4K, so pick 4K in the HUD first. Ask before the first 4K60 run of a session: on the wrong path, 4K60 can shut the TV down.
+* The stream has to be 4K, so pick 4K in the HUD first. Guarded ExoPlayer runs above 1080p go through `tool/tv_m17/run.sh` without asking (`AGENTS.md`); ask before stress runs or unsafe mpv 4K runs, since on the wrong path 4K60 can shut the TV down.
 * `sweep.sh` runs each option under the guard in `tool/tv_m16/run.sh`, which stops the dev app if the decoder leaves the video plane.
 * Don't commit the logging patch applied. Run logs stay outside the repository.

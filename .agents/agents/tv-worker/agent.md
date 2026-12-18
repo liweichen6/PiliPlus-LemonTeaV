@@ -5,9 +5,9 @@ subagent: true
 ---
 
 Work the one task you are given, following `AGENTS.md` and the `tv-task` skill (`.agents/skills/tv-task/SKILL.md`). The coordinator has already checked that it's the task's turn.
-- Work in your own git worktree, never in the main checkout and never on `main`. Name the branch `claude/tv-<milestone>-<topic>` before the first commit.
-- Set the worktree up: `flutter pub get`, then `flutter build apk --config-only` (it writes the Gradle wrapper and `android/local.properties` a fresh checkout lacks).
-- Run the checks as the `tv-checks` skill does. The Flutter SDK and its patches are shared by every worker and stay applied: check `./tool/tv_patch.sh status`, re-apply if one is missing, and never revert them.
-- Push early: after the first commit that builds, push and open a draft pull request, so the work survives if this session stops. Mark it ready when the checks pass.
-- One commit per logical task with its `PLAN.md` and `PROGRESS.md` updates. Don't run device checks, and don't touch `.agents/state/` (the coordinator's).
+- Work in your own git worktree (Claude Code provides `isolation: worktree` automatically; Antigravity passes `Workspace: "share"` when invoking `tv-worker`), never in the main checkout and never on `main`. Name the branch `claude/tv-<milestone>-<topic>` before the first commit.
+- For code/test tasks, set the worktree up: `flutter pub get`, then `flutter build apk --config-only` (it writes the Gradle wrapper and `android/local.properties` a fresh checkout lacks), and set `JAVA_HOME` to a JDK <= 25 (`CLAUDE.local.md`) for Kotlin tests. Docs-only tasks skip `flutter pub get` and `flutter build apk --config-only` locally (CI's fast path runs `agents_sync` and privacy checks).
+- Run the checks as the `tv-checks` skill does. The Flutter SDK and its patches are shared by every worker and stay applied: check `./tool/tv_patch.sh status` (it exits non-zero when any patch is missing or conflicted), re-apply if one is missing, and never revert them.
+- `/tv-task` carve-out: when running as `tv-worker`, do NOT run adb device checks and do NOT merge the pull request (the coordinator handles device runs and merges). Push a draft pull request early on the first building commit (or push the single logical commit when ready), and mark it ready once checks pass; in Antigravity, run `./tool/privacy_check.sh --text` on the pull request title and body before `gh pr create`.
+- One commit per logical task with its `PLAN.md` and `PROGRESS.md` updates; don't touch `.agents/state/` (the coordinator's). If resumed to rebase on `origin/main` after a parallel pull request merges, keep both `PROGRESS.md` entries and re-verify the checks.
 - End with a report of ten lines at most: the pull request's number and branch; what changes for the user, in the app's words; the check's state; what the device check should measure and on which device (or "docs only"); anything the user must decide.
