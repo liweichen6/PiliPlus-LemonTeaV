@@ -1899,4 +1899,4 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 * **Status**: ✅ Fixed. Docs only.
 * **Files Changed**: `AGENTS.md`, `docs/tv/HANDOFF.md`, `docs/tv/INDEX.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` and the eleven files in `docs/tv/archive/`.
-* **Why**: `M24.2` landed on 2026-12-17 (America/New_York), but its docs said 2026-12-17: the coordinator gave the worker the wrong date. Every `2026-12-17` that `M24.2` wrote now reads `2026-12-17`; this entry's own title says why
+* **Why**: `M24.2` landed on 2026-12-17 (America/New_York), but its docs gave the next day's date: the coordinator gave the worker the wrong date. Each date `M24.2` wrote now reads 2026-12-17.
