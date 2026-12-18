@@ -213,6 +213,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.2` | The Merge and the Patches on 3.50 | ⏳ Planned | `pubspec.yaml`, `.fvmrc`, upstream hooks, `lib/scripts/tv_*.patch`, `tool/tv_patch.sh`, `.github/workflows/tv-checks.yml` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.3` | Device Pass on the TV and the Phones | ⏳ Planned | `<physical-tv>`, `<phone>`, `lib/tv/` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.4` | Docs | ⏳ Planned | `docs/tv/*`, `CLAUDE.md`, `README*.md` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ⏳ Planned (added 2026-12-17, the user's ask; after `M25.4`) | `.github/workflows/tv-sync-build.yml`, `tv-release.yml`, `tv-variant-build.yml`, `AGENTS.md`, `docs/tv/PLAN.md`, `docs/tv/README*.md` |
 
 ---
 
@@ -5818,3 +5819,15 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **What was wrong**: PR #142's hook looked for its trigger words anywhere in a command. A script that only wrote a local notes file, and named the GitHub CLI's api command in its text, was checked as a post and blocked for the local path it held.
 * **What changed**: the hook now acts only where a commit or a post starts a command: at a line's start, or after `;`, `&`, `&&`, `|`, `||` or `(`. A `cd` to a folder that doesn't exist falls back to the tool call's folder instead of passing.
 * **Verification**: seven cases. A post with a private address inline, or after a `cd … &&`, is blocked, and so is a commit message with one. Text that only names the commands passes, as do a pull request view and a clean `git -C` commit.
+
+### [2026-12-17] Task `M25.5`: The Workflows Made Manual — Added
+
+* **Status**: ⏳ Planned. Docs only: no workflow changed, no app code changed, no device was used.
+* **Files Changed**: `docs/tv/PLAN.md` (the Roadmap's M25 row; the Not Scheduled row "Upstream syncs as pull requests, with a hook audit"; M25's tasks, **Done when** and **Size**), `docs/tv/PROGRESS.md` (the status row and this entry).
+* **Why**: the user decided on 2026-12-17 that the cleanup of the sync, release and retired-variant workflows becomes a task in M25, and they expect these actions to stay manual. It goes last in M25, after `M25.4`; the order inside M25 stays the user's. The task:
+  * deletes `tv-variant-build.yml`, since the 4K variant is retired;
+  * deletes `tv-sync-build.yml` and writes the manual sync down (recommended), or keeps it as a manual-only helper that opens a pull request instead of pushing `main` (`S26`); the user picks at the task's start;
+  * makes `tv-release.yml` tag only after its checks pass and remove the tag when they fail (`M19.15`'s finding);
+  * leaves every workflow running only by hand, and working with the ruleset on `main` that requires a pull request and the **TV analyze and tests** check, which the user is adding (2026-12-17);
+  * updates `AGENTS.md`'s rule 2 and its line on upstream's workflows, the plan's Execution Rule 5, and the READMEs where they describe the workflows.
+* **Next**: M25 runs after M18, in the plan's order; `M25.5` runs after `M25.4`.
