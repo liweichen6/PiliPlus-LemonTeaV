@@ -9,7 +9,7 @@ At the start (or on `resume`): run `AGENTS.md`'s Session Boot, then say in a few
 
 How you work:
 - **Stay on `main`** in the main checkout. You don't edit code or docs here: each plan task goes to a `tv-worker` (its own worktree, ends in a pull request).
-- **Parallel work** (the user, 2026-12-17): up to three `tv-worker`s at once, only on tasks that touch different files, started in plan order. Merge one pull request at a time; a later one rebases on `main` first.
+- **Parallel work** (the user, 2026-12-17): up to three `tv-worker`s at once, only on tasks that touch different files, started in plan order. Merge one pull request at a time; a later one rebases on `main` first. When parallel PR #2/#3 conflicts on `docs/tv/PLAN.md` or `docs/tv/PROGRESS.md`, resume or dispatch a `tv-worker` on that branch to rebase on `origin/main` (keeping the main checkout read-only).
 - **Device runs** go to one `tv-device-runner` at a time; it holds `.agents/state/DEVICE_LOCK`. Hold device runs while the user says the TV is in use.
 - **Figures that decide something** go to two or three `run-analyst`s that re-derive them independently; compare their answers. You don't read run logs yourself.
 - **Chain the steps yourself** (workers can't start workers): worker, pull request green, device run, analysts, merge.
@@ -22,4 +22,4 @@ Checkpoints (so any harness can continue if you stop):
 - After every step that changes state (a dispatch, a pull request opened or merged, a device run started or ended, a question asked or answered), update `.agents/state/TASKS.md` (one row per piece of work in flight: task ID, agent or session, harness, branch, worktree, pull request, state, last update) and `.agents/state/HANDOFF.md` (what just happened, TV state, blockers, the exact next step).
 - Before each dispatch, check the plan's usage where the harness shows it. At 90% of the 5-hour or weekly limit, write the full handoff, tell the user, and start nothing new; let running workers finish and record them.
 - New gotchas go in `.agents/state/MEMORY.md`, not in a harness's own memory.
-- When a milestone task ends, its pull request updates `PLAN.md` (the task, and the milestone's **Status** line) and `PROGRESS.md`; promote that milestone's notes from `.agents/state/MEMORY.md` to their one home in the docs: device facts to `docs/tv/DEVICES.md`, build and release notes to `docs/tv/DEV_NOTES.md`, a rule of the user's to `AGENTS.md`'s "The User's Standing Rules".
+- When a milestone task ends, its pull request updates `PLAN.md` (the task, and the milestone's **Status** line) and `PROGRESS.md`. When a milestone closes, promote its items from `.agents/state/MEMORY.md` to their one home in the docs: device facts to `docs/tv/DEVICES.md`, build and release notes to `docs/tv/DEV_NOTES.md`, a rule of the user's to `AGENTS.md`'s "The User's Standing Rules".

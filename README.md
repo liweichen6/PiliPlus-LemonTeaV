@@ -76,7 +76,7 @@
 
 ## 下载与安装
 
-前往 [Releases 页面](../../releases/latest) 下载对应架构的 APK 安装包：
+前往 [Releases 页面](https://github.com/liweichen6/PiliPlus-LemonTeaV/releases/latest) 下载对应架构的 APK 安装包：
 
 | 设备类型 | 推荐下载文件 | 说明 |
 | --- | --- | --- |

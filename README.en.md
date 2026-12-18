@@ -76,7 +76,7 @@ Located under **Settings → Audio & Video Settings** (changes take effect on th
 
 ## Download & Installation
 
-Download the APK matching your device's CPU architecture from [Releases](../../releases/latest):
+Download the APK matching your device's CPU architecture from [Releases](https://github.com/liweichen6/PiliPlus-LemonTeaV/releases/latest):
 
 | Device Type | Recommended APK | Notes |
 | --- | --- | --- |

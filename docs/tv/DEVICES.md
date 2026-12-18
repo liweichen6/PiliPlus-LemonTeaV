@@ -6,7 +6,7 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 
 ## 1. Every Device
 
-* **Pin the device.** Set `ANDROID_SERIAL` in every helper: a phone on USB and the TV can both be in `adb devices`, and a run never touches the other one. `tool/tv_m12/`, `tool/tv_m13/`, `tool/tv_m17/` and `tool/tv_codecs.sh` read it.
+* **Pin the device.** Set `ANDROID_SERIAL` in every helper: a phone on USB and the TV can both be in `adb devices`, and a run never touches the other one. `tool/tv_m12/`, `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m20/phone_facts.sh` and `tool/tv_codecs.sh` read it.
 * **Signed in means 无痕模式.** `<physical-tv>` and `<phone>` are signed in to the user's account. Before anything plays, 无痕模式 is on and read back (`退出无痕模式` on 我的 means it's on). Playing with it off changes the user's watch history: on M13.0a (2026-10-31) a show from 最近追剧 opened from the top, moved its saved position from 35:19 to 1:39 and jumped to the front of the list. While signed in, move with arrow keys and screenshot before every Select: a Select on `×` in 稍后再看 removes the video from the user's real list, and 设置's `退出登录` sits two rows below `WebDAV 设置`.
 * **Quality the HUD saves.** A pick in the HUD's 画质 or 音质, a phone's fullscreen 画质 popup or its 选择画质 sheet saves 默认画质 or 默认音质, so the next video opens at it. Put the user's values back in 音视频设置 after a pick and read them back. On `<physical-tv>` (2026-12-04): 默认画质 1080P 60帧 (116), 默认音质 Hi-Res无损, 蜂窝 1080P 高清 and 192K. On `<phone>`: 默认画质 8K 超高清.
 * **Resume positions.** The app resumes from the account's saved position, so a video can start seconds from its end. At the end it leaves fullscreen, and later keys land on the page behind it.
@@ -33,7 +33,7 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 * adb runs over 无线调试; the address is in `CLAUDE.local.md`. The port changes whenever 无线调试 is turned back on. Toggling the TV's Wi-Fi turns 无线调试 off, and so does waking the TV with the remote after a sleep.
 * Find the new port with `adb mdns services`. If it lists nothing: `dns-sd -B _adb-tls-connect._tcp local.`, then `dns-sd -L <instance> _adb-tls-connect._tcp local.` and `dscacheutil -q host -a name <host>`. A port scan finds other open TV ports (HTTP services), so test the adb handshake, not just TCP. Keep a found address in `.scratch/`, never in a report.
 * adb dropping isn't always a crash. `adbd` once restarted by itself mid-run, with the video still playing, and came back on a new port. On 2026-12-01 the user turned 无线调试 off with the remote (logcat showed remote keys in 开发者选项 → 无线调试). Check `uptime` on reconnect. `Connection refused` with ping answering means the TV is up. A dead ping suggests a shutdown, but not always (section 6): ask what's on screen before calling it a crash.
-* `adb shell settings put` is denied in `.claude/settings.json`, and `setprop log.tag.*` was refused by the Mac's permission check: the user runs those by hand.
+* `adb shell settings put` is denied in `.claude/settings.json`, and `setprop log.tag.*` was refused by Claude's auto-mode check (`DEV_NOTES.md` §7): the user runs those by hand.
 * The TV has no curl or wget. Pushing a downloaded binary was refused; a self-written `HttpURLConnection` tester run with `app_process` was allowed (2026-12-02).
 
 ### Sleep and Wake
@@ -56,7 +56,7 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 * Every run above 1080p, video or live, goes through `tool/tv_m17/run.sh NAME SECS URL|-`, whose guard stops the dev app if video leaves the video plane. Check the decoder logs read `hwRender:1, gdec:0`, and run `./tool/tv_m17/health.sh quick` between heavy runs. `PKG=` points the scripts at another package.
 * On 2026-10-31 a 2K live room seemed to shut the TV down. The crash track never tested 1440p, and live rooms had no guard then; before the first live run above 1080p, confirm the guard covers live. A live room's default 原画 can be above 1080p.
 * `run.sh`'s sampler (from `tool/tv_m12/`) sends a wake key every 30 s, so the TV can't sleep while a run records. Stop a run with `kill -TERM` on the `tv_m12/run.sh` PID only: a broad `pkill -f` orphans the guard's logcat. It pushes `sampler.sh` to `/data/local/tmp/m12/`; remove that at the end.
-* The guard dies with adb ("media.player: no answer over adb") and then nothing stops the video: on 2026-12-12 a bench build played 4K unguarded for 4 min. During long guarded runs, watch `runs/m17-guard-NAME.txt` for "no answer" and stop playback as soon as adb is back.
+* The guard dies with adb (`GUARD: logcat stream ended (adb dropped?)` or `GUARD: dumpsys SurfaceFlinger no answer over adb` mid-run, and `media.player: no answer over adb` at cleanup) and then nothing stops the video: on 2026-12-12 a bench build played 4K unguarded for 4 min. During long guarded runs, watch `${M12_RUNS}/m17-guard-NAME.txt` for `logcat stream ended` or `no answer` and stop playback as soon as adb is back.
 * `C2BqBuffer failures` in `run.sh`'s count can be a stale thread in the codec service, not the run: read the `consecutive failures` line's "last successful dequeue" age.
 * **The media service hang** (`M16.3`, again on 2026-11-19 and `M19.6`). `dumpsys -t 6 media.player` answers in about 0.15 s when healthy; a timeout means the media service is stuck and every new process hangs on the codec list. While hung, 解码能力 ANRs (it builds a `MediaCodecList` on the main thread, which blocks in `getCodecList`). ANR traces come from `adb bugreport` (`FS/data/anr/`). Only a TV restart clears it, and that's the user's: stop and tell them.
 * A kernel panic shuts the TV down; it doesn't reboot. Tell the user at once (power on, turn 无线调试 back on).
@@ -106,7 +106,7 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 
 * Xiaomi, HyperOS, Android 17 (API 37), arm64, 1440x3200 at 120 Hz. Dolby Vision, HDR10, HLG and HDR10+ (`c2.qti.dv.decoder`). Signed in. Pick it from `adb devices -l` by model.
 * Every decoder reports `feature-detached-surface = 0`, so `M20.5`'s detached surface never applies: Home releases the decoder, and the picture waits for the next keyframe (0.4–4.2 s).
-* 无痕模式 isn't reliably on: HyperOS kills the app in the background and the user uses the phone. Check 我的 after every app start. For a run, tap 进入无痕模式 and let the dialog time out (仅本次); a force-stop ends it.
+* The user manually set `保存为永久` on `<phone>`'s dev build, though HyperOS kills the app in the background and the user uses the phone. Agents still check 我的 for 无痕模式 after every app start and never press `保存为永久` themselves: if off, tap `进入无痕模式` and let the dialog time out (`仅本次`); a force-stop ends that temporary mode.
 * 默认画质 is 8K 超高清, so a plain open plays 4K. Set 1080P 60帧 for a run and put 8K back after.
 * Videos open straight into fullscreen. Controls hide in about 3 s: send the tap that shows them and the button's tap in one `adb shell` call. In landscape the side sheet scrolls only with slow swipes (900 ms), and 播放信息 only with a fling.
 * The screen locks with a PIN: ask the user to unlock it and turn on Keep screen on, and to turn it off after.
@@ -117,12 +117,13 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 ## 4. `<phone-2>`
 
 * nubia RedMagic, RedMagicOS 11, Android 16, arm64, 1216x2688 at 144 Hz (panel 120 Hz in the frame checks: one missed vsync is a 16.6 ms interval). HDR10 and HLG only: no Dolby Vision display or decoder.
-* RedMagic OS sets `log.tag=S`, so logcat shows nothing from any app. The user runs `adb -d shell setprop log.tag.flutter V` and `setprop log.tag.TvExoPlayer V` by hand (the Mac's check refuses them); give them the commands, and to undo `setprop log.tag.flutter "''"` (or a restart). Every other tag stays silent and the drop box is empty, so a crash shows only as a pid change.
+* RedMagic OS sets `log.tag=S`, so logcat shows nothing from any app. The user runs `adb -d shell setprop log.tag.flutter V` and `setprop log.tag.TvExoPlayer V` by hand (Claude's auto-mode check refuses them, `DEV_NOTES.md` §7); give them the commands, and to undo `setprop log.tag.flutter "''"` (or a restart). Every other tag stays silent and the drop box is empty, so a crash shows only as a pid change.
 * Without logs: 更多设置 → 播放信息 names the player and the decoder; a play link's `deadline` (fetch time + 2 h) shows whether a fresh link was fetched; the Java heap in `dumpsys meminfo` shows the buffer cap; `dumpsys gpu` shows `createdVulkanSwapchain` 1 under Impeller on Vulkan.
 * `dumpsys SurfaceFlinger --latency` needs the layer's name with its hex prefix, as `--list` prints it (e.g. `34e15bd SurfaceView[…](BLAST)#N`); without it the dump is empty.
 * Tapping the inline player's upper half can open a danmaku's 点赞/举报 popup: tap low on the video (about y=735) to show the controls.
 * The screen locks after 2 min; the user turns on 保持唤醒 for a run.
 * The M13 step probe logs nothing on a phone: it hangs off `TvNavigation`, which mounts on the TV only.
+* The user manually set `保存为永久` on `<phone-2>`'s dev build; agents still verify 无痕模式 on 我的 before runs and never press `保存为永久` themselves.
 
 ## 5. `<vm-tv>`
 
