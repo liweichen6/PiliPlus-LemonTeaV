@@ -38,6 +38,26 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
 
+      - name: Detect docs-only pull request
+        id: scope
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "docs_only=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          changed="$(git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD")"
+          if [ -z "${changed}" ]; then
+            echo "docs_only=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          doc_re='^(README(\.[A-Za-z0-9_-]+)?\.md|AGENTS\.md|CLAUDE\.md|docs/.*\.md|\.agents/(skills|agents)/.*\.md|\.agents/agents/[^/]+/claude\.yml|\.claude/agents/.*\.md)$'
+          if printf '%s\n' "${changed}" | grep -qvE "${doc_re}"; then
+            echo "docs_only=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "docs_only=true" >> "${GITHUB_OUTPUT}"
+          fi
+
       # Claude Code's agent files are written from .agents/agents/ by
       # tool/agents_sync.sh, so the harnesses can't drift apart.
       - name: Check the agent files are in step
@@ -56,9 +76,10 @@ jobs:
         run: |
           ./tool/privacy_check.sh --range "${{ github.event.pull_request.base.sha }}"
           printf '%s\n%s\n' "${PR_TITLE}" "${PR_BODY}" > "${RUNNER_TEMP}/pr_text.txt"
-          ./tool/privacy_check.sh --message "${RUNNER_TEMP}/pr_text.txt"
+          ./tool/privacy_check.sh --text "${RUNNER_TEMP}/pr_text.txt"
 
       - name: Setup Flutter
+        if: steps.scope.outputs.docs_only != 'true'
         uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -68,6 +89,7 @@ jobs:
       # Also runs `flutter pub get`. A patch that no longer applies (for example
       # after a Flutter bump) fails this step.
       - name: Apply project Flutter & TV patches
+        if: steps.scope.outputs.docs_only != 'true'
         shell: pwsh
         run: lib/scripts/patch.ps1 android
 
@@ -79,6 +101,7 @@ jobs:
       # Infos are not fatal, so an upstream lint info in a hook file cannot
       # block a release; errors and warnings are.
       - name: Analyze TV code
+        if: steps.scope.outputs.docs_only != 'true'
         shell: bash
         run: |
           flutter analyze --no-pub --no-fatal-infos \
@@ -125,18 +148,21 @@ jobs:
       # upstream is on the list above, whoever changed it: the TV's hooks,
       # ExoPlayer's, the thread ripper's and lemonteaau's (S9, M20.8).
       - name: Check every changed upstream file is analyzed
+        if: steps.scope.outputs.docs_only != 'true'
         shell: bash
         run: ./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml
 
       # flutter test builds native assets for the Linux host; the cnativeapi
       # build hook needs the GTK 3, X11 and Xi development packages.
       - name: Install Linux build dependencies
+        if: steps.scope.outputs.docs_only != 'true'
         shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libx11-dev libxi-dev
 
       - name: Run TV tests
+        if: steps.scope.outputs.docs_only != 'true'
         shell: bash
         run: |
           flutter test --no-pub \
@@ -150,22 +176,25 @@ jobs:
             test/thread_ripper_player_test.dart \
             test/video_utils_test.dart
 
-      # The bridge's JVM tests (TvExoRulesTest, TvExoAudioTest; M17.11). The
-      # build compiles all of the app's Kotlin against Media3, which nothing
-      # else here does. `--config-only` writes the Gradle wrapper and
+      # The app's JVM unit tests under android/app/src/test/ (the Media3 bridge,
+      # ripper, live acceleration and IME rules; M17.11, M18.5). The build
+      # compiles all of the app's Kotlin against Media3, which nothing else
+      # here does. `--config-only` writes the Gradle wrapper and
       # local.properties, which the repository ignores; the Dart build is
       # skipped, since the unit tests don't need it (M19.15, R34).
       - name: Setup Java
+        if: steps.scope.outputs.docs_only != 'true'
         uses: actions/setup-java@v5
         with:
           distribution: zulu
           java-version: "17"
           cache: gradle
           cache-dependency-path: |
-            android/*.gradle*
+            android/**/*.gradle*
             android/**/gradle-wrapper.properties
 
       - name: Run TV Kotlin tests
+        if: steps.scope.outputs.docs_only != 'true'
         shell: bash
         run: |
           flutter build apk --config-only --no-pub

@@ -96,12 +96,12 @@ finish() {
   kill "${PIDS[@]}" 2>/dev/null || true
   wait 2>/dev/null || true
   local c2 detile last
-  c2=$(grep -c 'consecutive failures' "${OUT}/logcat.txt" 2>/dev/null || true)
-  detile=$(grep -c 'Detile' "${OUT}/logcat.txt" 2>/dev/null || true)
+  c2=$(grep -a -c 'consecutive failures' "${OUT}/logcat.txt" 2>/dev/null || true)
+  detile=$(grep -a -c 'Detile' "${OUT}/logcat.txt" 2>/dev/null || true)
   last=""
-  [[ -f "${OUT}/player.txt" ]] && last="$(grep -E '^(END|STALL|t=)' "${OUT}/player.txt" | tail -n 1 || true)"
+  [[ -f "${OUT}/player.txt" ]] && last="$(grep -a -E '^(END|STALL|t=)' "${OUT}/player.txt" | tail -n 1 || true)"
   # The probe app prints the same lines to logcat (tag System.out).
-  [[ -z "${last}" ]] && last="$(grep -oE 'System.out: (END|STALL|t=).*' "${OUT}/logcat.txt" | tail -n 1 | sed 's/^System.out: //' || true)"
+  [[ -z "${last}" ]] && last="$(grep -a -oE 'System.out: (END|STALL|t=).*' "${OUT}/logcat.txt" | tail -n 1 | sed 's/^System.out: //' || true)"
   echo "${NAME}: ${RESULT} after ${elapsed}s, C2BqBuffer failures ${c2:-0}, Detile ${detile:-0}; ${last}" | tee "${OUT}/summary.txt"
   echo "output: ${OUT}"
 }

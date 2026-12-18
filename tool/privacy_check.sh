@@ -8,6 +8,7 @@
 #
 #   --staged          the lines a commit adds (.githooks/pre-commit)
 #   --message FILE    a commit message (.githooks/commit-msg)
+#   --text FILE       arbitrary text such as PR title/body (no # stripping)
 #   --worktree        changes to tracked files and untracked files that aren't
 #                     ignored (Claude Code's hook, before `git add && commit`)
 #   --range BASE      every line and commit message from BASE to HEAD (CI)
@@ -53,7 +54,9 @@ case "${1:-}" in
   --staged)
     hits="$(git diff --cached -U0 --no-color | added_lines)" ;;
   --message)
-    hits="$(grep -v '^#' "${2:?message file}" | scan | sed 's/^/message: /')" ;;
+    hits="$(awk '/^# Please enter the commit message|^# -+ >8 -+/{exit} {print}' "${2:?message file}" | scan | sed 's/^/message: /')" ;;
+  --text)
+    hits="$(scan < "${2:?text file}" | sed 's/^/text: /')" ;;
   --worktree)
     hits="$(
       git diff HEAD -U0 --no-color 2>/dev/null | added_lines
@@ -70,7 +73,7 @@ case "${1:-}" in
       git log --format='%B' "${base}..HEAD" | scan | sed 's/^/commit message: /'
     )" ;;
   *)
-    echo "usage: $0 --staged | --message FILE | --worktree | --range BASE" >&2
+    echo "usage: $0 --staged | --message FILE | --text FILE | --worktree | --range BASE" >&2
     exit 2 ;;
 esac
 

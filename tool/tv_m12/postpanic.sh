@@ -26,8 +26,8 @@ adb shell dumpsys dropbox --print SYSTEM_BOOT > "${OUT}/system_boot.txt"
 adb shell dumpsys activity exit-info > "${OUT}/exit_info.txt" 2>&1 || true
 
 echo "panics in the saved kernel logs:"
-grep -E '\[MIUP\]\[HIT\]|Kernel panic|vdec_fb ' "${OUT}/last_kmsg.txt" \
-  | awk '/MIUP\]\[HIT\]/ { hit = $0 } /Kernel panic/ { print hit; n = 0 } /vdec_fb / { n++ } END { }' \
+{ grep -a -E '\[MIUP\]\[HIT\]|Kernel panic|vdec_fb ' "${OUT}/last_kmsg.txt" || true; } \
+  | awk '/MIUP\]\[HIT\]/ { hit = $0 } /Kernel panic/ { print hit }' \
   | sed 's/^/  /'
-grep -c 'vdec_fb ' "${OUT}/last_kmsg.txt" | sed 's/^/  vdec_fb lines (all panics): /'
+{ grep -a -c 'vdec_fb ' "${OUT}/last_kmsg.txt" || true; } | sed 's/^/  vdec_fb lines (all panics): /'
 echo "output: ${OUT}"
