@@ -5791,3 +5791,22 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Claude Code's hook blocks a planted private address in a worktree and passes a clean commit run with `git -C`.
   * The `SessionStart` hook prints the handoff where `.agents/state/` exists and nothing in a worktree.
 * **Next**: the rest of the setup plan, in order. A docs-only pull request moves the device facts, build notes and standing rules out of `docs/tv/HANDOFF.md` and the harnesses' private memories into `AGENTS.md`, `docs/tv/DEVICES.md` and `docs/tv/DEV_NOTES.md`. Then `M24.2`, moved up by the user on 2026-12-17.
+
+### [2026-12-17] The Privacy Check Covers Posts and Private Strings — Set Up
+
+* **Status**: ✅ Set up. No app code changed; no device was used.
+* **Files Changed**: `tool/privacy_check.sh`, `.claude/hooks/privacy_check.sh`, `.github/workflows/tv-checks.yml`, `AGENTS.md` ("Local files", "Toolchain and patches"), `.agents/skills/tv-checks/SKILL.md`, `.agents/agents/tv-worker/agent.md`, `.claude/agents/tv-worker.md`, `docs/tv/PROGRESS.md` (this entry).
+* **Why**: the user asked whether the new setup could leak anything private. The repository is public. Three gaps remained in the check:
+  * The patterns knew addresses, local paths and file URLs, but not the serials, account names and UIDs the rule also names.
+  * Pull request descriptions, comments and release notes went to GitHub unchecked.
+  * Only commits were checked in CI.
+* **What changed**:
+  * `tool/privacy_check.sh` also looks for the literal strings in `.git/info/privacy-denylist`. That file is local to the clone, shared by its worktrees, and never committed.
+  * Claude Code's hook checks `gh pr|issue create|edit|comment|review`, `gh release create|edit` and `gh api` before they run, including the files they post from.
+  * CI checks each pull request's title and description too.
+* **Verification**:
+  * A denied string and a private address in a message are both caught.
+  * The hook blocks a `gh pr create` with a private address in its body, and one whose `--body-file` names a local path. It passes a clean one, `gh pr view`, and a clean `git -C` commit.
+  * `--range origin/main` passes on this branch.
+* **The patches stay applied** (the user, 2026-12-17): this repository is the only Flutter project on the Mac, so the SDK on `PATH` is its own and the 39 patches stay on. Parallel workers no longer revert them under each other. `AGENTS.md`, the `tv-checks` skill and `tv-worker` say so; another machine whose SDK other projects share still applies and reverts.
+* **Next**: the rest of the setup plan's step 3, on this Mac only.

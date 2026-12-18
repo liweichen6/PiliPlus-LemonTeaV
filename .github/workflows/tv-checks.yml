@@ -45,12 +45,18 @@ jobs:
         run: ./tool/agents_sync.sh --check
 
       # The privacy rule (AGENTS.md rule 1) for every harness: no private
-      # addresses, local paths or file URLs in the lines and messages a pull
-      # request adds.
+      # addresses, local paths or file URLs in the lines and commit messages a
+      # pull request adds, or in its title and description.
       - name: Check the privacy rule
         if: github.event_name == 'pull_request'
         shell: bash
-        run: ./tool/privacy_check.sh --range "${{ github.event.pull_request.base.sha }}"
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          ./tool/privacy_check.sh --range "${{ github.event.pull_request.base.sha }}"
+          printf '%s\n%s\n' "${PR_TITLE}" "${PR_BODY}" > "${RUNNER_TEMP}/pr_text.txt"
+          ./tool/privacy_check.sh --message "${RUNNER_TEMP}/pr_text.txt"
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
