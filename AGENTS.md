@@ -116,7 +116,7 @@ Device addresses live in `CLAUDE.local.md` (gitignored) or in the session's inst
 
 Start with `docs/tv/HANDOFF.md`: where the work stands, the user's standing rules with their dates, and the device facts, as the cloud project left them on 2026-12-17 when the work moved to Claude Code on the Mac.
 
-`docs/tv/PLAN.md` (about 570 KB) and `docs/tv/PROGRESS.md` (about 970 KB) are too big to read whole. Read the Roadmap table near the top of `PLAN.md`, then grep for the task ID (`M19.4`) and read that section. In `PROGRESS.md`, read the status table and the latest dated entries for the milestone.
+`docs/tv/PLAN.md` (about 215 KB) and `docs/tv/PROGRESS.md` (about 340 KB) are too big to read whole. They hold the roadmap and the open milestones; the finished milestones' sections and log entries are in `docs/tv/archive/` since `M24.2` (2026-12-18), and `docs/tv/INDEX.md` lists every doc. Read the Roadmap table near the top of `PLAN.md`, then find the task ID with `grep -rn 'M19.4' docs/tv/` and read that section. In `PROGRESS.md`, read the status table and the latest dated entries for the milestone.
 
 * Other docs in `docs/tv/`: `ARCHITECTURE.md` (design and the invariants `C1`–`C30`; `C24` was the retired variant's), `REVIEW.md` (findings `R1`–`R41`), `TV_PHONE_REVIEW.md` (the TV and phone review, suggestions `S1`–`S26`), `PLAYBACK_PARAMETERS.md` (ExoPlayer's buffer and retry defaults), and studies (`M12_CRASH_DEBUG.md`, `M13_BASELINE.md`, `M17_MEDIA3_STUDY.md`, `M20_PHONE_STUDY.md`, `M21_PLAYER_STUDY.md`). The thread ripper's own log, in Chinese, is `docs/thread-ripper.md`. `M24` brings all of them up to date after M18.
 * `docs/tv/rearchitecture/` is parked by the user. Don't act on it unless asked.
