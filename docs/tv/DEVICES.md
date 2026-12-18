@@ -46,7 +46,8 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 
 ### 无痕模式
 
-* On the TV only the temporary form (仅本次) exists: the dialog can't be confirmed with the D-pad, since Select on 保存为永久 goes to the icon behind it and turns the mode off again. Never press 保存为永久: it's a lasting setting of the user's account. A force-stop ends the mode.
+* Dev builds (`.dev`/`.debug`, e.g., `com.lemontea.piliplus.tv.dev`) default to in-memory 无痕模式 on every cold launch without touching Hive account storage, so tapping `退出无痕模式` still works in-session when signed-in live qualities are needed (release builds default off). Agents still read back the mode on 我的 before playing a video.
+* On the TV only the temporary form (仅本次) exists: the dialog can't be confirmed with the D-pad, since Select on 保存为永久 goes to the icon behind it and turns the mode off again. Never press 保存为永久: it's a lasting setting of the user's account. A force-stop ends an in-session toggle.
 * A tap can silently fail. On 2026-12-09 taps on 我的's header icons (无痕模式, 设置) stopped working while taps on the rail and in settings lists still worked, and a run played twice on the user's account with 无痕 off. Read the icon's state back after every tap, install and restart, and refuse to open a video unless it reads on.
 * The D-pad path works: from 我的, `DOWN, RIGHT, UP×5` reaches the header row (focus on 评论记录), `RIGHT` to 无痕; check the yellow focus ring in a screenshot, then `CENTER`. Another path seen on 2026-12-02: from the avatar, `DOWN×5, Select`; `RIGHT, UP×5, RIGHT` is the icon.
 * `adb shell input tap` at a node's dumped bounds works on the rail, settings rows and lists (2026-12-06). Read a fresh dump before each tap.
@@ -106,7 +107,7 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 
 * Xiaomi, HyperOS, Android 17 (API 37), arm64, 1440x3200 at 120 Hz. Dolby Vision, HDR10, HLG and HDR10+ (`c2.qti.dv.decoder`). Signed in. Pick it from `adb devices -l` by model.
 * Every decoder reports `feature-detached-surface = 0`, so `M20.5`'s detached surface never applies: Home releases the decoder, and the picture waits for the next keyframe (0.4–4.2 s).
-* The user manually set `保存为永久` on `<phone>`'s dev build, though HyperOS kills the app in the background and the user uses the phone. Agents still check 我的 for 无痕模式 after every app start and never press `保存为永久` themselves: if off, tap `进入无痕模式` and let the dialog time out (`仅本次`); a force-stop ends that temporary mode.
+* Dev builds (`.dev`/`.debug`, e.g., `com.lemontea.piliplus.tv.dev`) default to in-memory 无痕模式 on every cold launch without touching Hive account storage, so tapping `退出无痕模式` still works in-session when signed-in live qualities are needed (release builds default off). The user also manually set `保存为永久` on `<phone>`'s dev build, though HyperOS kills the app in the background and the user uses the phone. Agents still read back 我的 for 无痕模式 after every app start before playing a video and never press `保存为永久` themselves: if off, tap `进入无痕模式` and let the dialog time out (`仅本次`); a force-stop ends that temporary mode.
 * 默认画质 is 8K 超高清, so a plain open plays 4K. Set 1080P 60帧 for a run and put 8K back after.
 * Videos open straight into fullscreen. Controls hide in about 3 s: send the tap that shows them and the button's tap in one `adb shell` call. In landscape the side sheet scrolls only with slow swipes (900 ms), and 播放信息 only with a fling.
 * The screen locks with a PIN: ask the user to unlock it and turn on Keep screen on, and to turn it off after.
@@ -123,7 +124,7 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 * Tapping the inline player's upper half can open a danmaku's 点赞/举报 popup: tap low on the video (about y=735) to show the controls.
 * The screen locks after 2 min; the user turns on 保持唤醒 for a run.
 * The M13 step probe logs nothing on a phone: it hangs off `TvNavigation`, which mounts on the TV only.
-* The user manually set `保存为永久` on `<phone-2>`'s dev build; agents still verify 无痕模式 on 我的 before runs and never press `保存为永久` themselves.
+* Dev builds (`.dev`/`.debug`, e.g., `com.lemontea.piliplus.tv.dev`) default to in-memory 无痕模式 on every cold launch without touching Hive account storage, so tapping `退出无痕模式` still works in-session when signed-in live qualities are needed (release builds default off). The user also manually set `保存为永久` on `<phone-2>`'s dev build; agents still read back 无痕模式 on 我的 before playing a video and never press `保存为永久` themselves.
 
 ## 5. `<vm-tv>`
 
