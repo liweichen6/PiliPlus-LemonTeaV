@@ -5795,7 +5795,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 ### [2026-12-17] The Privacy Check Covers Posts and Private Strings — Set Up
 
 * **Status**: ✅ Set up. No app code changed; no device was used.
-* **Files Changed**: `tool/privacy_check.sh`, `.claude/hooks/privacy_check.sh`, `.github/workflows/tv-checks.yml`, `AGENTS.md` ("Local files"), `docs/tv/PROGRESS.md` (this entry).
+* **Files Changed**: `tool/privacy_check.sh`, `.claude/hooks/privacy_check.sh`, `.github/workflows/tv-checks.yml`, `AGENTS.md` ("Local files", "Toolchain and patches"), `.agents/skills/tv-checks/SKILL.md`, `.agents/agents/tv-worker/agent.md`, `.claude/agents/tv-worker.md`, `docs/tv/PROGRESS.md` (this entry).
 * **Why**: the user asked whether the new setup could leak anything private. The repository is public. Three gaps remained in the check:
   * The patterns knew addresses, local paths and file URLs, but not the serials, account names and UIDs the rule also names.
   * Pull request descriptions, comments and release notes went to GitHub unchecked.
@@ -5808,4 +5808,5 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * A denied string and a private address in a message are both caught.
   * The hook blocks a `gh pr create` with a private address in its body, and one whose `--body-file` names a local path. It passes a clean one, `gh pr view`, and a clean `git -C` commit.
   * `--range origin/main` passes on this branch.
+* **The patches stay applied** (the user, 2026-12-17): this repository is the only Flutter project on the Mac, so the SDK on `PATH` is its own and the 39 patches stay on. Parallel workers no longer revert them under each other. `AGENTS.md`, the `tv-checks` skill and `tv-worker` say so; another machine whose SDK other projects share still applies and reverts.
 * **Next**: the rest of the setup plan's step 3, on this Mac only.
