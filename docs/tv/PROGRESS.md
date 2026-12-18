@@ -2050,3 +2050,28 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Status**: ✅ Done 2026-12-18 (the user's call).
 * **Summary**: Starts met `M18.2`'s bar at the median on 2026-12-17, and the remaining tails landed and passed analyst-verified `<physical-tv>` checks on 2026-12-18 in PR #152 (`ef9d348e9`, Phase 1 ripper start tails) and PR #153 (`e95076399`, Phase 2 seek open-load unblock, paused wake recovery & `health.sh` fix). Verified results were recorded in PR #154 (`9e73a7c08`).
 * **Next**: `M18.6` (live acceleration in the shared Kotlin ripper).
+
+### [2026-12-18] Antigravity Hooks & Handoff Hardening — Done
+
+* **Status**: ✅ Done, on `claude/tv-antigravity-hooks`. No device was used.
+* **Files Changed**:
+  * `.agents/hooks.json`
+  * `.agents/hooks/pre_tool_use.sh`
+  * `.agents/hooks/session_start.sh`
+  * `.agents/hooks/stop.sh`
+  * `.claude/hooks/handoff_reminder.sh`
+  * `AGENTS.md`
+  * `docs/tv/PROGRESS.md` (this entry)
+* **What Changed**:
+  * **Antigravity hook config and guardrails**: added `.agents/hooks.json` wiring `SessionStart`, `PreToolUse` (`run_command`, `read_file|view_file`), and `Stop` to three executable scripts under `.agents/hooks/`.
+  * **`pre_tool_use.sh`**: always exits `0` with strict JSON (`deny`, `force_ask`, or `{}`). Denies reading `android/key.properties`, `*.jks`, or `*.keystore` via `read_file`/`view_file` or shell readers (`cat|head|tail|less|more|sed|awk|cp|mv|base64|xxd|od|strings|pbcopy|tee`), denies `git push` targeting `main` or `refs/heads/main` (including flag parsing, `-C`, `cd`, refspecs, and bare push on `main`), and denies `adb ... shell ... settings put`. Prompts with `force_ask` on `adb uninstall`, `adb shell pm (uninstall|clear)`, `adb reboot`, `adb shell reboot`, `gh workflow run`, and `gh release (create|edit|delete|delete-asset|upload|download)`. Delegates `run_command` privacy checks to `.claude/hooks/privacy_check.sh` and lets `deny` win over `force_ask`. Per the user's confirmation, `tool/tv_m17/run.sh`, `tool/tv_m12/run.sh`, and `gh pr merge` stay unprompted.
+  * **`session_start.sh` and `stop.sh`**: `session_start.sh` injects `HANDOFF.md`, `TASKS.md`, and `DEVICE_LOCK` when `.agents/state/HANDOFF.md` exists (otherwise returns `{}`). `stop.sh` reminds on `NO_TOOL_CALL` when `TASKS.md` is more than 2 s newer than `HANDOFF.md` (unless `continuationActive` is true), and writes or replaces a zero-token `<!-- auto-cutoff-snapshot -->` block in `HANDOFF.md` on non-normal, non-canceled termination reasons.
+  * **`handoff_reminder.sh` and `AGENTS.md`**: added the same 2-second grace window to `.claude/hooks/handoff_reminder.sh` and updated `AGENTS.md` to document `.agents/hooks.json` / `.agents/hooks/`, same-batch `TASKS.md` + `HANDOFF.md` updates, and the Antigravity privacy gate.
+* **Verification**:
+  * `python3 -m json.tool .agents/hooks.json`, `bash -n`, and executable checks passed on all four scripts.
+  * Functional temp-directory smoke tests passed: 28 `deny`, 13 `force_ask`, and 15 `{}` cases on `pre_tool_use.sh` (including a dynamically constructed private IP check), `session_start.sh` empty vs populated workspace, `stop.sh` 1 s grace / 5 s `continue` / `continuationActive` / `USER_CANCELED` / double `ERROR` replacement, and `handoff_reminder.sh` exit `0` at 1 s vs exit `2` at 5 s.
+  * `./tool/tv_patch.sh status` (`39` `[APPLIED]`), `./tool/agents_sync.sh --check`, `./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml`, and `./tool/privacy_check.sh --worktree` passed.
+  * CI `flutter analyze --no-pub --no-fatal-infos`: 0 errors, 0 warnings, 2 pre-existing infos in `lib/utils/update.dart`.
+  * CI `flutter test --no-pub`: 569/569 passed.
+  * Kotlin `:app:testDebugUnitTest -x compileFlutterBuildDebug`: 154/154 passed across 11 files.
+* **Next**: Coordinator watches CI and merges PR.
