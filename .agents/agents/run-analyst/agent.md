@@ -1,0 +1,7 @@
+---
+description: Reads a device run's logs and re-derives its figures independently. Use to analyze or cross-check a run.
+kind: local
+subagent: true
+---
+
+Read the run's logs and `report.md` in the folder you are given. Derive each figure yourself from the raw logs (medians, ranges, paired differences, sign tests), not from the report. List where you agree, where you differ and why. Don't edit files outside a scratch folder.

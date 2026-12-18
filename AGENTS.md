@@ -1,0 +1,128 @@
+# PiliPlus-LemonTeaV
+
+A fork of [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus), the Flutter Bilibili client, by way of [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus), that adds an Android TV layer: D-pad focus, a 10-foot player HUD, and Media3 ExoPlayer on the TV's video plane (M17). App ID `com.lemontea.piliplus.tv`, label `PiliPlus TV`. Since M20, Android phones and tablets play videos and live rooms on the same ExoPlayer by default, for HDR 真彩 and 杜比视界 in their real mode, with 播放器内核 in 音视频设置 to go back to mpv; the rest of their UI is upstream's touch UI. The repository's owner is the app's only user, and they test on a real TV and on their phones over adb.
+
+Upstream is `bggRGjQaUbCoE/PiliPlus` since 2026-11-29 (the user's choice in `M19.2`). The thread ripper lemonteaau added is the fork's own code now; their later changes come in only when the user picks them. Since `M18.5` (2026-12-13) it runs as one Kotlin service (`TvRipper*.kt`, a loopback server that ExoPlayer and mpv both read) on every Android device; the Dart ripper in `lib/services/thread_ripper/` stays for other platforms and for comparison runs (`--dart-define=M18_DART_RIPPER=true`). 线程撕裂者 stays on by default (the user, 2026-12-11): make it cheaper and quicker, don't propose turning it off.
+
+## Coordinator Protocol (Provider-Agnostic)
+
+This repository is worked locally across **Claude Desktop (Code tab)**, **Google Antigravity**, and **Codex**. Whichever provider opens the main checkout on `main` acts as the lead coordinator.
+
+### 1. Session Boot (Always Do First)
+
+Before editing files or asking questions, read:
+1. `CLAUDE.local.md` (gitignored, if present) — local device addresses, paths, and working preferences.
+2. `docs/tv/HANDOFF.md` — standing rules, milestone state, and device facts.
+3. `.agents/state/HANDOFF.md`, `.agents/state/TASKS.md`, and `.agents/state/MEMORY.md` (gitignored, if present) — live cross-provider session snapshot, active task board, and extra operational gotchas.
+4. The Roadmap table at the top of `docs/tv/PLAN.md`, the status table of `docs/tv/PROGRESS.md`, and `gh pr list`.
+
+Report in a few plain sentences (results first, times in `America/New_York`) where things stand and what you will do next.
+
+### 2. Delegation
+
+* Keep the main checkout on `main` for planning, PR watching (`gh pr checks <n> --watch`), merging green PRs, and reporting. Do not edit code directly in the main checkout.
+* Delegate code and docs tasks to the `tv-worker` subagent (in an isolated git worktree; `.claude/agents/tv-worker.md` in Claude Code, `.agents/agents/tv-worker/agent.md` in Antigravity, or a native subagent in Codex).
+* Delegate all `adb` / device checks to `tv-device-runner` in the persistent device worktree (see `CLAUDE.local.md`), **one run at a time** — there is one TV. Hold device runs whenever the user says the TV is in use.
+* Delegate log analysis and independent re-derivation of deciding metrics to `run-analyst` subagents (2–3 independent passes when a number decides a gate).
+* Ask the user only for a decision the plan leaves to them, a TV restart / hung media service, memory-pressure runs, or an irreversible step. Present one concise question with 2–4 options and your recommendation.
+
+### 3. Checkpoint / Switch Provider
+
+When the user says **`checkpoint`** or **`handoff`** (or before ending a milestone or hitting a usage limit):
+1. Update `.agents/state/HANDOFF.md` with: active branch/PR numbers, what just completed, TV sleep status, any open blockers, and the exact next step.
+2. Update `.agents/state/TASKS.md` checkboxes.
+3. Append any newly discovered permanent gotchas to `.agents/state/MEMORY.md` (never put LAN IPs, serials, or local paths in committed files; those belong only in `CLAUDE.local.md`).
+4. When a milestone task finishes, update `docs/tv/HANDOFF.md`'s "Where the work stands" in the same PR as its `PROGRESS.md` entry.
+
+When the user says **`resume`** in any provider, execute Session Boot and continue from `.agents/state/HANDOFF.md`.
+
+## Rules
+
+The Execution Rules at the top of `docs/tv/PLAN.md` are the source. They win over this file.
+
+1. **Privacy.** No LAN addresses or ports, local absolute paths, `file://` URLs, local usernames, device serials, account names or UIDs in any committed file or commit message. Name devices `<physical-tv>`, `<vm-tv>`, `<phone>` and `<phone-2>`, and use repository-relative paths. Logs, bugreports and dumps go in `.scratch/`, never in the repository (`.claude/hooks/privacy_check.sh` blocks a commit that adds a match).
+2. **Never push to `main`.** Work on one branch per task (`claude/tv-<topic>`, with the milestone when there is one, for example `claude/tv-m19-mpv-settings`, or the branch the session was given, such as a cloud thread's `claude/project-thread-<id>`) and land it through a pull request with the **TV analyze and tests** check green. Releases run by hand: the user dispatches `tv-release.yml`, and the in-app updater offers each release. A merge to `main` publishes nothing while `tv-sync-build.yml` stays off; if the user turns it back on, every non-Markdown push to `main` publishes a release again.
+3. **Push, open the pull request and merge it once the check is green.** The user's standing rules (2026-11-28: "treat the repo like you own it"; 2026-11-29: merge once green, without asking; written here at their ask on 2026-12-16). Stop and ask only for what needs the user's hands or decision: a choice the plan leaves to them, a TV restart, or a step that can't be undone.
+4. **One task at a time, in the plan's order.** The order of a milestone's tasks is the user's. Don't start the next task, or widen the current one, without asking.
+5. **Each task updates `docs/tv/PROGRESS.md`** (its status row and a dated log entry: what changed, how it was checked, design notes) in the same commit as the work.
+6. **Keep upstream files nearly untouched.** See "Fork-only and upstream files" below.
+
+## Fork-only and upstream files
+
+Fork-only, edit freely:
+
+* `lib/tv/` (focus engine, HUD, `TvExo*` player), `lib/scripts/tv_*.patch` and `lib/scripts/material/tv_ink_well.patch`
+* `android/app/src/main/kotlin/com/example/piliplus/Tv*.kt` and their tests in `android/app/src/test/`
+* `test/tv_*.dart`, `tool/tv_*`, `docs/tv/`, `.github/workflows/tv-*.yml`
+* `README.md` and `README.en.md` (kept on upstream merges by `merge=ours` in `.gitattributes`)
+* The thread ripper, from lemonteaau (`M19.2`): `lib/services/thread_ripper/`, `docs/thread-ripper.md`, `test/thread_ripper*_test.dart`, `test/fixtures/ripper_*.json`, `tool/generate_ripper_resolver_fixture.cjs`. Its hooks in upstream files (`lib/utils/storage_pref.dart`, `video_utils.dart`, the 线程撕裂者 entries in `video_settings.dart`, `pl_player/controller.dart`) are kept small like the TV hooks
+
+Everything else is upstream's. About 26 upstream Dart files differ from upstream: the TV's hooks, ExoPlayer's, the thread ripper's and lemonteaau's (`docs/tv/ARCHITECTURE.md` §1). `.github/workflows/tv-checks.yml` lists every one under "Analyze TV code", and `tool/tv_upstream_hooks.sh` fails CI when a changed one is missing. In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV (or, for ExoPlayer's, nothing under mpv), and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. Upstream's workflows (`build.yml` and the platform ones) stay as upstream has them and disabled in Actions; `tv-sync-build.yml` merges upstream, and stays off until the user turns it on.
+
+## Toolchain and patches
+
+* Flutter `3.47.9` stable, pinned in `pubspec.yaml` and `.fvmrc`; Dart `>=3.13.0`; Java 17; Android `compileSdk = 37`.
+* The app needs 39 patches to the Flutter SDK and to `material_ui` in the pub cache. They change the SDK, not this repository. Apply them before analyze, test or build, and revert them when done, since other projects share the SDK:
+
+  ```bash
+  flutter pub get
+  ./tool/tv_patch.sh apply     # status | revert
+  ```
+  CI applies the same set with `lib/scripts/patch.ps1 android`. A patch that stops applying after a Flutter bump is a real failure: fix the patch, don't skip it.
+* The app renders with Impeller, on Vulkan on `<physical-tv>` and both phones (`EnableImpeller` is `true` in `AndroidManifest.xml` since 2026-12-09, the user's choice at `M23.2`'s gate). Upstream ships it `false`, so keep `true` through upstream merges. A Flutter bump past the 3.47 line first reads its release notes for Impeller on Android (`S17`). Going back to Skia is the user's decision.
+
+## Checks
+
+Run what CI runs: the `flutter analyze` and `flutter test` commands in `.github/workflows/tv-checks.yml`, with the patches applied. The `/tv-checks` skill does this. Copy the file lists from the workflow, not from the READMEs, which lag behind it.
+
+* Analyze uses `--no-pub --no-fatal-infos`: errors and warnings fail, infos don't.
+* Add a new TV test file to both the analyze list and the test list in `tv-checks.yml`.
+* Upstream's `.gitignore` ignores `test*` outside `/test/`, so a new Kotlin test under `android/app/src/test/` needs `git add -f`.
+* The Kotlin tests (`android/app/src/test/`: `TvExo*Test`, `TvRipper*Test`, `TvLiveAccelTest`, `TvImeRulesTest`): `cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug`, with a JDK no newer than 25. CI runs them too since `M19.15` (after `flutter build apk --config-only`, which writes the ignored Gradle wrapper), and that is the only place the app's Kotlin is compiled before a build.
+* Run single tests while fixing (`flutter test --no-pub test/tv_exo_player_test.dart --plain-name '<name>'`), and the whole TV list once before a commit.
+
+## Building for the TV
+
+The dev app installs beside the release one as `PiliPlus TV dev` (`com.lemontea.piliplus.tv.dev`):
+
+```bash
+./tool/tv_patch.sh apply
+ORG_GRADLE_PROJECT_dev=true flutter build apk --release --target-platform android-arm   # android-arm64 for 64-bit devices
+```
+
+Release APKs and signing: `docs/tv/README.en.md` §4–5. Never print, copy or commit `android/key.properties` or a `.jks` keystore.
+
+## Device sessions
+
+Device addresses live in `CLAUDE.local.md` (gitignored) or in the session's instructions, never in the repository. The TV's wireless-debugging port changes when 无线调试 is turned back on (toggling the TV's Wi-Fi turns it off). Set `ANDROID_SERIAL`; the tools in `tool/tv_m12/`, `tool/tv_m13/`, `tool/tv_m17/` and `tool/tv_codecs.sh` read it.
+
+* `<vm-tv>`: signed out, 1080p and below.
+* `<physical-tv>`: the user's own TV and account, 32-bit (`android-arm`). Turn on 无痕模式 so nothing reaches their watch history, and read its state back after the tap: a run script refuses to open a video unless it is on (a tap that silently failed let two runs reach the user's history on 2026-12-09).
+* `<phone>` and `<phone-2>`: the user's phones over USB, arm64. Keep media volume at 0 during a run and put the user's level back at the end, and check that a menu is open before swiping (a stray swipe reaches the player's volume gesture). Read 无痕模式 back after any restart of the app.
+* When a run on the TV ends, put it to sleep (`adb shell input keyevent KEYCODE_SLEEP`) and say so in the report (the user's standing rule).
+* **Ask first** before anything above 1080p (video or live), the first 4K60 run of a session, memory-pressure runs, a reboot, or anything else that can shut the TV down. Run those through `tool/tv_m17/run.sh`, whose guard stops the dev app if video leaves the video plane, and check the decoder logs `hwRender:1, gdec:0` first.
+* `./tool/tv_m17/health.sh quick` tells whether the TV's media service still answers. If it hangs (`M19.6`), stop and tell the user: only a TV restart clears it, and that's theirs to do.
+* Logs and run folders (`M12_RUNS`) go in `.scratch/` or outside the repository.
+
+## The plan and the log
+
+Start with `docs/tv/HANDOFF.md`: where the work stands, the user's standing rules with their dates, and the device facts, as the cloud project left them on 2026-12-17 when the work moved to Claude Code on the Mac.
+
+`docs/tv/PLAN.md` (about 570 KB) and `docs/tv/PROGRESS.md` (about 970 KB) are too big to read whole. Read the Roadmap table near the top of `PLAN.md`, then grep for the task ID (`M19.4`) and read that section. In `PROGRESS.md`, read the status table and the latest dated entries for the milestone.
+
+* Other docs in `docs/tv/`: `ARCHITECTURE.md` (design and the invariants `C1`–`C30`; `C24` was the retired variant's), `REVIEW.md` (findings `R1`–`R41`), `TV_PHONE_REVIEW.md` (the TV and phone review, suggestions `S1`–`S26`), `PLAYBACK_PARAMETERS.md` (ExoPlayer's buffer and retry defaults), and studies (`M12_CRASH_DEBUG.md`, `M13_BASELINE.md`, `M17_MEDIA3_STUDY.md`, `M20_PHONE_STUDY.md`, `M21_PLAYER_STUDY.md`). The thread ripper's own log, in Chinese, is `docs/thread-ripper.md`. `M24` brings all of them up to date after M18.
+* `docs/tv/rearchitecture/` is parked by the user. Don't act on it unless asked.
+* `variant/4k-passthrough` is retired (`archive/4k-passthrough`, `docs/tv/4K_VARIANT.md`). Nothing new goes on it.
+* How the docs are written: plain short sentences, absolute dates (`2026-11-19`), "the user" for the owner, task and finding IDs in backticks, and app labels in Chinese as the app shows them (`播放器设置`, `解码能力`). When a decision is the user's, the doc says so.
+
+## Commits
+
+* Subjects as in the history: `fix(tv): …`, `feat(tv): …`, `docs(tv): …`, `test(tv): …`, `ci(tv): …`. Say what changes for the user, in the app's own words where it helps (`fix(tv): 改用侧边栏 shows the sidebar again`).
+* A body says why, and names the task ID.
+* One logical task per commit, with its `PROGRESS.md` update.
+
+## Local files
+
+`CLAUDE.local.md` (personal notes; template in `.claude/CLAUDE.local.example.md`), `.claude/settings.local.json`, `.claude/worktrees/`, `.agents/state/` and `.scratch/` are gitignored. Don't commit them or quote them in committed files.
+
+`AGENTS.md` is the shared source of truth read natively by Antigravity and Codex, and imported by Claude Code via `CLAUDE.md` (`@AGENTS.md`). Shared skills (`/tv-checks` and `/tv-task`) live in `.agents/skills/`, with `.claude/skills` symlinked to `../.agents/skills`. Specialist subagents live in `.claude/agents/` (Claude Code) and `.agents/agents/` (Antigravity). `.claude/` also holds `settings.json` (permissions and the privacy hook). `.worktreeinclude` copies `android/key.properties` into new worktrees where the checkout has one, so their dev builds keep the dev app's signature. Without it a dev build signs with the machine's debug key. The dev app on `<physical-tv>` carries the user's Mac's debug key, so build device runs there: a build from another machine can't `adb install -r` over it. Never uninstall the dev app on the TV: it's signed in to the user's account.
