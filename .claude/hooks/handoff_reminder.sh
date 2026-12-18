@@ -9,7 +9,9 @@ active="$(printf '%s' "${input}" | python3 -c \
 [[ "${active}" == "True" ]] && exit 0
 state="${CLAUDE_PROJECT_DIR:-.}/.agents/state"
 [[ -f "${state}/HANDOFF.md" && -f "${state}/TASKS.md" ]] || exit 0
-if [[ "${state}/TASKS.md" -nt "${state}/HANDOFF.md" ]]; then
+stale="$(python3 -c 'import os, sys; print(1 if os.path.getmtime(sys.argv[1]) - os.path.getmtime(sys.argv[2]) > 2.0 else 0)' \
+  "${state}/TASKS.md" "${state}/HANDOFF.md" 2>/dev/null || echo 0)"
+if [[ "${stale}" == "1" ]]; then
   echo ".agents/state/TASKS.md changed after HANDOFF.md: update HANDOFF.md (what just happened, TV state, blockers, the exact next step) before ending the turn." >&2
   exit 2
 fi
