@@ -13,24 +13,31 @@ This repository is worked locally across **Claude Desktop (Code tab)**, **Google
 Before editing files or asking questions, read:
 1. `CLAUDE.local.md` (gitignored, if present) — local device addresses, paths, and working preferences.
 2. `docs/tv/HANDOFF.md` — standing rules, milestone state, and device facts.
-3. `.agents/state/HANDOFF.md`, `.agents/state/TASKS.md`, and `.agents/state/MEMORY.md` (gitignored, if present) — live cross-provider session snapshot, active task board, and extra operational gotchas.
+3. `.agents/state/HANDOFF.md`, `.agents/state/TASKS.md`, `.agents/state/MEMORY.md` and `.agents/state/DEVICE_LOCK` (gitignored, if present) — the live snapshot, the board of work in flight, operational gotchas, and who holds the devices.
 4. The Roadmap table at the top of `docs/tv/PLAN.md`, the status table of `docs/tv/PROGRESS.md`, and `gh pr list`.
+5. `git config core.hooksPath` says `.githooks`; if not, set it (once per clone), so this harness's commits get the privacy check.
 
 Report in a few plain sentences (results first, times in `America/New_York`) where things stand and what you will do next.
 
 ### 2. Delegation
 
-* Keep the main checkout on `main` for planning, PR watching (`gh pr checks <n> --watch`), merging green PRs, and reporting. Do not edit code directly in the main checkout.
-* Delegate code and docs tasks to the `tv-worker` subagent (in an isolated git worktree; `.claude/agents/tv-worker.md` in Claude Code, `.agents/agents/tv-worker/agent.md` in Antigravity, or a native subagent in Codex).
-* Delegate all `adb` / device checks to `tv-device-runner` in the persistent device worktree (see `CLAUDE.local.md`), **one run at a time** — there is one TV. Hold device runs whenever the user says the TV is in use.
+The user talks only to the coordinator; workers do the work and report back in a few lines, so the coordinator's context stays small. The agents are written once, in `.agents/agents/<name>/agent.md`; `tool/agents_sync.sh` writes Claude Code's copies in `.claude/agents/`, and CI fails when they differ. Codex, without these files, follows the same roles.
+
+* Keep the main checkout on `main` for planning, PR watching (`gh pr checks <n> --watch`), merging, and reporting. Do not edit code directly in the main checkout.
+* Delegate code and docs tasks to `tv-worker` (its own git worktree; it pushes early as a draft PR). **Up to three at once, only on tasks that touch different files**, started in plan order (the user, 2026-12-17). Merge one PR at a time; a later one rebases on `main` first.
+* Delegate all `adb` / device checks to `tv-device-runner` in the persistent device worktree (see `CLAUDE.local.md`), **one run at a time** — there is one TV, and the runner holds `.agents/state/DEVICE_LOCK`. Hold device runs whenever the user says the TV is in use.
 * Delegate log analysis and independent re-derivation of deciding metrics to `run-analyst` subagents (2–3 independent passes when a number decides a gate).
+* Workers can't start workers: the coordinator chains worker → PR green → device run → analysts → merge.
+* Background subagents by default; a visible session of its own only for a big task the user wants to steer (for example `M25.2`), with their yes.
 * Ask the user only for a decision the plan leaves to them, a TV restart / hung media service, memory-pressure runs, or an irreversible step. Present one concise question with 2–4 options and your recommendation.
 
 ### 3. Checkpoint / Switch Provider
 
-When the user says **`checkpoint`** or **`handoff`** (or before ending a milestone or hitting a usage limit):
+A harness can stop at any moment (a usage limit), and it can't write a handoff after that. So the coordinator checkpoints **after every step that changes state**: a dispatch, a PR opened or merged, a device run started or ended, a question asked or answered. Before each dispatch it checks usage where the harness shows it; **at 90% of the 5-hour or weekly limit** it writes the full handoff, tells the user and starts nothing new, letting running workers finish (the user, 2026-12-17). In Claude Code, a `SessionStart` hook prints the handoff into a new session and a `Stop` hook asks for it when `TASKS.md` is newer.
+
+At each checkpoint, and when the user says **`checkpoint`** or **`handoff`**:
 1. Update `.agents/state/HANDOFF.md` with: active branch/PR numbers, what just completed, TV sleep status, any open blockers, and the exact next step.
-2. Update `.agents/state/TASKS.md` checkboxes.
+2. Update `.agents/state/TASKS.md`: one row per piece of work in flight (task ID, agent or session, harness, branch, worktree, PR, state, last update). The milestone list stays in `PLAN.md`.
 3. Append any newly discovered permanent gotchas to `.agents/state/MEMORY.md` (never put LAN IPs, serials, or local paths in committed files; those belong only in `CLAUDE.local.md`).
 4. When a milestone task finishes, update `docs/tv/HANDOFF.md`'s "Where the work stands" in the same PR as its `PROGRESS.md` entry.
 
@@ -42,8 +49,8 @@ The Execution Rules at the top of `docs/tv/PLAN.md` are the source. They win ove
 
 1. **Privacy.** No LAN addresses or ports, local absolute paths, `file://` URLs, local usernames, device serials, account names or UIDs in any committed file or commit message. Name devices `<physical-tv>`, `<vm-tv>`, `<phone>` and `<phone-2>`, and use repository-relative paths. Logs, bugreports and dumps go in `.scratch/`, never in the repository (`.claude/hooks/privacy_check.sh` blocks a commit that adds a match).
 2. **Never push to `main`.** Work on one branch per task (`claude/tv-<topic>`, with the milestone when there is one, for example `claude/tv-m19-mpv-settings`, or the branch the session was given, such as a cloud thread's `claude/project-thread-<id>`) and land it through a pull request with the **TV analyze and tests** check green. Releases run by hand: the user dispatches `tv-release.yml`, and the in-app updater offers each release. A merge to `main` publishes nothing while `tv-sync-build.yml` stays off; if the user turns it back on, every non-Markdown push to `main` publishes a release again.
-3. **Push, open the pull request and merge it once the check is green.** The user's standing rules (2026-11-28: "treat the repo like you own it"; 2026-11-29: merge once green, without asking; written here at their ask on 2026-12-16). Stop and ask only for what needs the user's hands or decision: a choice the plan leaves to them, a TV restart, or a step that can't be undone.
-4. **One task at a time, in the plan's order.** The order of a milestone's tasks is the user's. Don't start the next task, or widen the current one, without asking.
+3. **Push, open the pull request and merge it once it passes.** The user's standing rules (2026-11-28: "treat the repo like you own it"; 2026-11-29: merge without asking; written here at their ask on 2026-12-16). A PR that changes app code merges once **TV analyze and tests** is green *and* its device check passed; a docs-only PR once the check is green (the user, 2026-12-17). Stop and ask only for what needs the user's hands or decision: a choice the plan leaves to them, a TV restart, or a step that can't be undone.
+4. **Tasks in the plan's order.** The order of a milestone's tasks is the user's. Since 2026-12-17 up to three tasks may run at once when they touch different files, started in that order. Don't start a task out of order, or widen one, without asking.
 5. **Each task updates `docs/tv/PROGRESS.md`** (its status row and a dated log entry: what changed, how it was checked, design notes) in the same commit as the work.
 6. **Keep upstream files nearly untouched.** See "Fork-only and upstream files" below.
 
@@ -100,7 +107,8 @@ Device addresses live in `CLAUDE.local.md` (gitignored) or in the session's inst
 * `<physical-tv>`: the user's own TV and account, 32-bit (`android-arm`). Turn on 无痕模式 so nothing reaches their watch history, and read its state back after the tap: a run script refuses to open a video unless it is on (a tap that silently failed let two runs reach the user's history on 2026-12-09).
 * `<phone>` and `<phone-2>`: the user's phones over USB, arm64. Keep media volume at 0 during a run and put the user's level back at the end, and check that a menu is open before swiping (a stray swipe reaches the player's volume gesture). Read 无痕模式 back after any restart of the app.
 * When a run on the TV ends, put it to sleep (`adb shell input keyevent KEYCODE_SLEEP`) and say so in the report (the user's standing rule).
-* **Ask first** before anything above 1080p (video or live), the first 4K60 run of a session, memory-pressure runs, a reboot, or anything else that can shut the TV down. Run those through `tool/tv_m17/run.sh`, whose guard stops the dev app if video leaves the video plane, and check the decoder logs `hwRender:1, gdec:0` first.
+* **Above 1080p, video or live, needs no ask** (the user, 2026-12-17). Every such run goes through `tool/tv_m17/run.sh`, whose guard stops the dev app if video leaves the video plane, after the decoder logs read `hwRender:1, gdec:0`, with `health.sh quick` between heavy runs. Before the first live run above 1080p, confirm the guard covers live (a 2K live room seemed to shut the TV down on 2026-10-31). If the TV shuts down, tell the user at once.
+* **Ask first** before memory-pressure runs, a reboot, or anything else meant to stress the TV.
 * `./tool/tv_m17/health.sh quick` tells whether the TV's media service still answers. If it hangs (`M19.6`), stop and tell the user: only a TV restart clears it, and that's theirs to do.
 * Logs and run folders (`M12_RUNS`) go in `.scratch/` or outside the repository.
 
@@ -125,4 +133,6 @@ Start with `docs/tv/HANDOFF.md`: where the work stands, the user's standing rule
 
 `CLAUDE.local.md` (personal notes; template in `.claude/CLAUDE.local.example.md`), `.claude/settings.local.json`, `.claude/worktrees/`, `.agents/state/` and `.scratch/` are gitignored. Don't commit them or quote them in committed files.
 
-`AGENTS.md` is the shared source of truth read natively by Antigravity and Codex, and imported by Claude Code via `CLAUDE.md` (`@AGENTS.md`). Shared skills (`/tv-checks` and `/tv-task`) live in `.agents/skills/`, with `.claude/skills` symlinked to `../.agents/skills`. Specialist subagents live in `.claude/agents/` (Claude Code) and `.agents/agents/` (Antigravity). `.claude/` also holds `settings.json` (permissions and the privacy hook). `.worktreeinclude` copies `android/key.properties` into new worktrees where the checkout has one, so their dev builds keep the dev app's signature. Without it a dev build signs with the machine's debug key. The dev app on `<physical-tv>` carries the user's Mac's debug key, so build device runs there: a build from another machine can't `adb install -r` over it. Never uninstall the dev app on the TV: it's signed in to the user's account.
+The privacy rule is checked three ways: `.claude/hooks/privacy_check.sh` before Claude Code's commits, `.githooks/` (`pre-commit`, `commit-msg`) for every harness once `git config core.hooksPath .githooks` is set, and CI on every pull request. All three run `tool/privacy_check.sh`.
+
+`AGENTS.md` is the shared source of truth read natively by Antigravity and Codex, and imported by Claude Code via `CLAUDE.md` (`@AGENTS.md`). Shared skills (`/tv-checks` and `/tv-task`) live in `.agents/skills/`, with `.claude/skills` symlinked to `../.agents/skills`. Specialist subagents are written in `.agents/agents/` (Antigravity reads them there) and copied to `.claude/agents/` by `tool/agents_sync.sh`: edit the source, then run the script. `.claude/` also holds `settings.json` (permissions and the privacy hook). `.worktreeinclude` copies `android/key.properties` into new worktrees where the checkout has one, so their dev builds keep the dev app's signature. Without it a dev build signs with the machine's debug key. The dev app on `<physical-tv>` carries the user's Mac's debug key, so build device runs there: a build from another machine can't `adb install -r` over it. Never uninstall the dev app on the TV: it's signed in to the user's account.

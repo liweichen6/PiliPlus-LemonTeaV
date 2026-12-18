@@ -2,7 +2,7 @@
 
 From 2026-11-28 to 2026-12-17 the work ran in a cloud project: a coordinator that talked with the user and one thread per task, with device runs sent to a Claude Code session on the user's Mac through Remote Control. From 2026-12-17 the work runs in Claude Code on the Mac itself, which has adb, Flutter and the clone. This file says where things stand and what the cloud sessions knew that the rest of the repository doesn't say in one place.
 
-Read `CLAUDE.md` first. It and `docs/tv/PLAN.md`'s Execution Rules are the rules; this file doesn't change them. Addresses, serials and anything else the privacy rule keeps out of the repository go in `CLAUDE.local.md` (template: `.claude/CLAUDE.local.example.md`).
+Read `AGENTS.md` first (`CLAUDE.md` imports it). It and `docs/tv/PLAN.md`'s Execution Rules are the rules; this file doesn't change them. Addresses, serials and anything else the privacy rule keeps out of the repository go in `CLAUDE.local.md` (template: `.claude/CLAUDE.local.example.md`).
 
 ## 1. The User's Standing Rules
 
@@ -12,7 +12,8 @@ These are the user's own words or decisions, with their dates. `CLAUDE.md` carri
 * **Merge once the check is green, without asking** (2026-11-29). Never push to `main`.
 * **Run the TV's tests yourself, waking the TV as needed** (2026-11-29). If the TV can't be found (off, or 无线调试 dropped), hold and ask the user.
 * **Put the TV to sleep when a run ends** (2026-11-29): `adb shell input keyevent KEYCODE_SLEEP`, and say so in the report. A background chain of runs must end with the sleep itself: on 2026-12-16 a chain finished and the TV stayed awake 5 h until the session came back.
-* **The TV is free for tests, 4K included, until the user says it's in use** (2026-12-12). Still stop for a TV restart, a hung media service and memory-pressure runs.
+* **The TV is free for tests, 4K included, until the user says it's in use** (2026-12-12). Still stop for a TV restart, a hung media service and memory-pressure runs. Since 2026-12-17 runs above 1080p, video or live, need no ask (guarded, `AGENTS.md`).
+* **One coordinator, parallel workers, merge after the device check** (2026-12-17): `AGENTS.md`'s Coordinator Protocol and rules 3–4.
 * **线程撕裂者 stays on** (2026-12-11): "the only possible method to prevent vids from buffering every second". Make it cheaper and quicker; don't propose turning it off.
 * **No hard limits on what users can pick** (2026-11-30): safe defaults, try once, and a clear failure screen, never a crash.
 * **When the user is away from the TV**, fix several tasks in code together and hold the device checks until they're back (2026-11-28). This matters only when they say the TV is in use.

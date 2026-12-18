@@ -3,53 +3,50 @@
 # PiliPlus-LemonTeaV: Keep Private Details Out of Commits (Claude Code hook)
 # ==============================================================================
 # A PreToolUse hook for Bash (.claude/settings.json). When Claude runs a
-# `git commit`, it checks the commit message and every line the commit could
-# add (changes to tracked files and untracked files that aren't ignored) for
-# what the privacy rule in docs/tv/PLAN.md keeps out of the repository:
-# private and CGNAT IPv4 addresses, local absolute paths and local file URLs.
-# A match blocks the commit (exit 2), and Claude sees why. Any other command,
-# or a machine without python3, passes untouched.
+# `git commit`, it runs tool/privacy_check.sh --worktree in the repository the
+# commit happens in (the command's `git -C`/`cd` target, else the tool call's
+# cwd, so a worktree checks its own changes) and checks the command itself (the
+# message), less the directory it names. A match blocks the commit (exit 2) and Claude
+# sees why. Other harnesses get the same check from .githooks/, and CI runs it
+# on every pull request. Any other command, or no python3, passes untouched.
 # ==============================================================================
 
 set -u
 
 input="$(cat)"
 cmd="$(printf '%s' "${input}" | python3 -c \
-  'import json, sys; print(json.load(sys.stdin).get("tool_input", {}).get("command", ""))' \
-  2>/dev/null)" || exit 0
+  'import json, sys; print(json.load(sys.stdin).get("tool_input", {}).get("command", ""))' 2>/dev/null)" || exit 0
+cwd="$(printf '%s' "${input}" | python3 -c \
+  'import json, sys; print(json.load(sys.stdin).get("cwd", ""))' 2>/dev/null)"
 
 case "${cmd}" in
   *"git commit"* | *"git -C "*" commit"*) ;;
   *) exit 0 ;;
 esac
 
-cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
+dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
+target="$(printf '%s\n' "${cmd}" | sed -nE 's/.*git -C ([^ ;&|]+) .*commit.*/\1/p; s/^cd ([^ ;&|]+) *&&.*/\1/p' | head -n 1)"
+msg_text="${cmd}"
+if [[ -n "${target}" ]]; then
+  msg_text="${cmd//"${target}"/<dir>}"
+  target="${target/#\~/${HOME}}"
+  [[ "${target}" == /* ]] || target="${dir}/${target}"
+  dir="${target}"
+fi
+cd "${dir}" 2>/dev/null || exit 0
 git rev-parse --verify -q HEAD >/dev/null || exit 0
+check="$(git rev-parse --show-toplevel)/tool/privacy_check.sh"
+[[ -x "${check}" ]] || check="${CLAUDE_PROJECT_DIR:-.}/tool/privacy_check.sh"
 
-octet='[0-9]{1,3}'
-private_ip="(10\.${octet}|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.${octet}\.${octet}"
-local_path="(^|[^A-Za-z0-9._/-])/(Users|Volumes|home)/[A-Za-z0-9._-]+"
-pattern="(^|[^0-9.])${private_ip}([^0-9]|$)|${local_path}|[A-Za-z]:\\\\Users\\\\|file:/{3}"
+status=0
+"${check}" --worktree || status=1
+msg="$(mktemp)"
+printf '%s\n' "${msg_text}" >"${msg}"
+"${check}" --message "${msg}" || status=1
+rm -f "${msg}"
 
-hits="$(
-  git diff HEAD -U0 --no-color 2>/dev/null |
-    awk '/^\+\+\+ /{ f = substr($0, 7); next } /^\+/{ print f ": " substr($0, 2) }' |
-    grep -E -- "${pattern}"
-  git ls-files --others --exclude-standard -z 2>/dev/null |
-    while IFS= read -r -d '' f; do
-      grep -nIHE -- "${pattern}" "${f}" </dev/null 2>/dev/null
-    done
-  printf '%s\n' "${cmd}" | grep -E -- "${pattern}" | sed 's/^/commit command: /'
-)"
-
-[[ -z "${hits}" ]] && exit 0
-
-{
-  echo "Blocked by .claude/hooks/privacy_check.sh: this commit would add details that the"
-  echo "privacy rule in docs/tv/PLAN.md keeps out of the repository:"
-  printf '%s\n' "${hits}" | cut -c1-200 | head -n 20
-  echo
-  echo "Use <physical-tv> / <vm-tv> and repository-relative paths, and keep logs in .scratch/."
-  echo "If a match is harmless, tell the user and let them make the commit themselves."
-} >&2
-exit 2
+if [[ "${status}" -ne 0 ]]; then
+  echo "Blocked by .claude/hooks/privacy_check.sh. If a match is harmless, tell the user and let them commit it themselves." >&2
+  exit 2
+fi
+exit 0

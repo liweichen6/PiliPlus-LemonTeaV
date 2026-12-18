@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The privacy rule for commits from any harness. Turn on once per clone:
+#   git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/tool/privacy_check.sh" --staged

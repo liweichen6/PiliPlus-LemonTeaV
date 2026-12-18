@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# PiliPlus-LemonTeaV: Keep Private Details Out of the Repository
+# ==============================================================================
+# The privacy rule (AGENTS.md rule 1): no private or CGNAT IPv4 addresses,
+# local absolute paths or local file URLs in a committed file or a commit
+# message. One check, used by every harness:
+#
+#   --staged          the lines a commit adds (.githooks/pre-commit)
+#   --message FILE    a commit message (.githooks/commit-msg)
+#   --worktree        changes to tracked files and untracked files that aren't
+#                     ignored (Claude Code's hook, before `git add && commit`)
+#   --range BASE      every line and commit message from BASE to HEAD (CI)
+#
+# Prints the matches and exits 1 when there are any.
+# ==============================================================================
+
+set -u
+
+octet='[0-9]{1,3}'
+private_ip="(10\.${octet}|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.${octet}\.${octet}"
+local_path="(^|[^A-Za-z0-9._/-])/(Users|Volumes|home)/[A-Za-z0-9._-]+"
+pattern="(^|[^0-9.])${private_ip}([^0-9]|$)|${local_path}|[A-Za-z]:\\\\Users\\\\|file:/{3}"
+
+added_lines() {
+  awk '/^\+\+\+ /{ f = substr($0, 7); next } /^\+/{ print f ": " substr($0, 2) }' |
+    grep -E -- "${pattern}"
+}
+
+case "${1:-}" in
+  --staged)
+    hits="$(git diff --cached -U0 --no-color | added_lines)" ;;
+  --message)
+    hits="$(grep -v '^#' "${2:?message file}" | grep -E -- "${pattern}" | sed 's/^/commit message: /')" ;;
+  --worktree)
+    hits="$(
+      git diff HEAD -U0 --no-color 2>/dev/null | added_lines
+      git ls-files --others --exclude-standard -z 2>/dev/null |
+        while IFS= read -r -d '' f; do
+          grep -nIHE -- "${pattern}" "${f}" </dev/null 2>/dev/null
+        done
+    )" ;;
+  --range)
+    base="${2:?base commit}"
+    hits="$(
+      git diff "${base}...HEAD" -U0 --no-color | added_lines
+      git log --format='%B' "${base}..HEAD" | grep -E -- "${pattern}" | sed 's/^/commit message: /'
+    )" ;;
+  *)
+    echo "usage: $0 --staged | --message FILE | --worktree | --range BASE" >&2
+    exit 2 ;;
+esac
+
+[[ -z "${hits}" ]] && exit 0
+
+{
+  echo "The privacy rule (AGENTS.md rule 1) keeps these out of the repository:"
+  printf '%s\n' "${hits}" | cut -c1-200 | head -n 20
+  echo
+  echo "Use <physical-tv> / <vm-tv> / <phone> and repository-relative paths; logs go in .scratch/."
+} >&2
+exit 1

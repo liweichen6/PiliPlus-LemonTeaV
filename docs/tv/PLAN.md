@@ -1,7 +1,7 @@
 # PiliPlus-LemonTeaV: TV Control Layer Implementation & Optimization Plan
 
 > **Execution Rules**:
-> 1. Execute strictly one task at a time in Milestone → Epic → Task order.
+> 1. Execute tasks in Milestone → Epic → Task order. Since 2026-12-17 (the user) up to three may run at once when they touch different files, started in that order; `AGENTS.md`'s Coordinator Protocol says how.
 > 2. After completing each task, update [`docs/tv/PROGRESS.md`](./PROGRESS.md) with what changed, verification results, and design notes.
 > 3. Create an atomic Git commit after each logical milestone/task (including the updated `docs/tv/PROGRESS.md`).
 > 4. **Privacy & Sanitization Rule**: Never include LAN IP addresses/ports, local machine absolute paths, file-scheme URLs, local usernames, or device serials in committed files or commit messages. Always use relative repository paths and generic placeholders (`<vm-tv>`, `<physical-tv>`).

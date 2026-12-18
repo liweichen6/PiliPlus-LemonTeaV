@@ -5766,3 +5766,28 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Why**: the user moved the work from the cloud project (a coordinator and one thread per task, with device runs sent to the Mac) to Claude Code on the Mac itself, on 2026-12-17. The cloud sessions kept notes outside the repository: the user's standing rules with their dates, where each milestone stood, the device facts and the housekeeping left undone.
 * **What it holds**: the standing rules; where M18 stands (`M18.3`'s changes and checks, and its next step, the user's call after the starts met the bar at the median), and M25, M24, M22, M21 and M20 in the user's order, with `M20.10` and `M20.11` open; the devices, without their addresses, which go in `CLAUDE.local.md`; the network; branches, workflows and upstreams; and the eleventh check's result.
 * **Next**: the user's call on `M18.3`.
+
+### [2026-12-17] One Coordinator for Every Harness — Set Up
+
+* **Status**: ✅ Set up. No app code changed; no device was used.
+* **Files Changed**: `AGENTS.md` (new: the rules for Claude Code, Antigravity and Codex, with the Coordinator Protocol), `CLAUDE.md` (now imports `AGENTS.md`), `.agents/skills/` (the skills, moved from `.claude/skills/`, which links to them), `.agents/agents/` (the coordinator, `tv-worker`, `tv-device-runner` and `run-analyst`, written once), `.claude/agents/` (written from them), `tool/agents_sync.sh`, `tool/privacy_check.sh`, `.githooks/`, `.claude/hooks/` (`privacy_check.sh` rewritten, `session_start.sh`, `handoff_reminder.sh`), `.claude/settings.json`, `.github/workflows/tv-checks.yml`, `docs/tv/PLAN.md` (Execution Rule 1), `docs/tv/HANDOFF.md`, `.gitignore`, `docs/tv/PROGRESS.md` (this entry).
+* **Why**: the work moved from the cloud project to the Mac on 2026-12-17, where the user works in three harnesses that can each run out of usage. The user wants to talk only to a coordinator that hands tasks to workers, keeping its context small, and to continue in another harness where one stops.
+* **The user's decisions** (2026-12-17):
+  * Runs above 1080p, video or live, need no ask; they stay behind `tool/tv_m17/run.sh`'s guard, and the first live one checks that the guard covers live.
+  * A pull request with app code merges after its check is green and its device check passed; docs only, after the check.
+  * Up to three workers at once on tasks that touch different files, started in plan order, merged one at a time.
+  * Workers are background subagents; a visible session only for a big task the user steers.
+  * Pushing a task branch, opening and merging its pull request no longer prompt (`.claude/settings.json`).
+  * At 90% of a usage limit the coordinator writes the full handoff and starts nothing new.
+  * The agents have one source in `.agents/agents/`.
+* **What changed for the harnesses**:
+  * The coordinator checkpoints `.agents/state/` after every step that changes state, and `tv-device-runner` holds `.agents/state/DEVICE_LOCK`.
+  * Workers push early as draft pull requests and report in ten lines or fewer.
+  * Phone runs build `android-arm64`.
+  * The privacy check runs from one script in three places: Claude Code's hook (now in the repository a commit happens in, so a worktree's commits are checked), git hooks for any harness, and CI on every pull request. CI also fails when the agent files drift.
+* **Verification**:
+  * `./tool/agents_sync.sh --check` passes.
+  * `./tool/privacy_check.sh --range origin/main` passes on this branch.
+  * Claude Code's hook blocks a planted private address in a worktree and passes a clean commit run with `git -C`.
+  * The `SessionStart` hook prints the handoff where `.agents/state/` exists and nothing in a worktree.
+* **Next**: the rest of the setup plan, in order. A docs-only pull request moves the device facts, build notes and standing rules out of `docs/tv/HANDOFF.md` and the harnesses' private memories into `AGENTS.md`, `docs/tv/DEVICES.md` and `docs/tv/DEV_NOTES.md`. Then `M24.2`, moved up by the user on 2026-12-17.
