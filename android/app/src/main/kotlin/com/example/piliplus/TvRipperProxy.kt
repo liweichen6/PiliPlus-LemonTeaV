@@ -306,7 +306,11 @@ class TvRipperProxy(
             if (startedAt == 0L) return false
             latest = max(latest, startedAt)
             val ran = (now - startedAt) / 1_000_000
-            if (copy.received > 0 && ran - copy.lastAt < delayMs) return false
+            val moving = ran - copy.firstAt
+            val trickling = moving >= max(delayMs, 750) &&
+                connectionBps > 0.0 &&
+                copy.received * 1000.0 / moving < min(TRICKLE_MAX_BPS, connectionBps * TRICKLE_SHARE)
+            if (copy.received > 0 && ran - copy.lastAt < delayMs && !trickling) return false
         }
         return (now - latest) / 1_000_000 >= max(delayMs.toDouble(), headMs * 1.5)
     }
@@ -481,6 +485,9 @@ class TvRipperProxy(
      */
     private fun warm(track: Track) {
         if (!warmUp) return
+        track.resolver.originals
+            .firstOrNull { it !in track.resolver.urls && !TvRipperHosts.isRelay(it) }
+            ?.let { warmOpener(track, it) }
         for (url in track.resolver.rescueCandidates().take(WARM_NODES)) {
             if (warmed.add("${url.host}:${url.port}")) repeat(WARM_PER_NODE) { warmOne(track, url) }
         }
@@ -509,7 +516,12 @@ class TvRipperProxy(
         job.calls.add(call)
         scope.launch {
             track.resolver.asked(url, call)
+            var watchdog: Job? = null
             try {
+                watchdog = scope.launch {
+                    delay(WARM_TIMEOUT_MS)
+                    call.abort(TIMEOUT)
+                }
                 val code = blocking({ call.abort(CANCELLED) }) {
                     val code = open(call, url, 0, 0).first
                     // Read only a one-byte answer: a node that ignores the
@@ -530,6 +542,7 @@ class TvRipperProxy(
                 // as the node's answer, so it ranks as slow as it was.
                 if (call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
             } finally {
+                watchdog?.cancel()
                 track.resolver.settled(url, call)
                 call.done = true
                 TvRipperThreads.io.execute { call.closeResponse() }
@@ -945,10 +958,16 @@ class TvRipperProxy(
                                 // cancelled then left a piece on one silent
                                 // copy for 6.7 s (M18.3's second check).
                                 if (copies.size > 1) {
-                                    copies.entries
+                                    val now = System.nanoTime()
+                                    val victim = copies.entries
                                         .filter { receiving[it.key].received == 0L }
                                         .minByOrNull { receiving[it.key].startedAt }
-                                        ?.value?.cancel()
+                                        ?: copies.entries.minByOrNull {
+                                            val copy = receiving[it.key]
+                                            val ran = (now - copy.startedAt) / 1_000_000
+                                            copy.received * 1000.0 / max(1L, ran - copy.firstAt)
+                                        }
+                                    victim?.value?.cancel()
                                 }
                                 go(i, trial = copyBps == 0.0)
                                 waiting.remove(i)
@@ -1297,9 +1316,9 @@ class TvRipperProxy(
                         val late = max(LATE_MS, headMs * 3)
                         val all = track.resolver.startCandidates()
                         nodes = all.size
-                        all.filter { track.resolver.waitingMs(it) < late }.ifEmpty { all }
+                        all.filter { track.resolver.answerMs(it, 0.0) < late }.ifEmpty { all }
                     }
-                    val proven = if (startupBatch) {
+                    val proven = if (startupBatch || !pace.holds(GATHER_AHEAD)) {
                         listOf(head.url) + preferred.filter { it != head.url && track.resolver.speed(it) > 0 }
                     } else {
                         preferred
@@ -1940,7 +1959,7 @@ class TvRipperProxy(
 
         /**
          * One client for every session, whose pool keeps each idle connection
-         * 30 s, as Dart's kept them 15 s. Android's HttpURLConnection keeps 5
+         * 120 s, as Dart's kept them 15 s. Android's HttpURLConnection keeps 5
          * idle connections for the whole app, a limit set before the app
          * starts, so on `<physical-tv>` most pieces paid a new TLS handshake
          * (M18.5's device check). HTTP/1.1 only: the ripper's speed comes from
@@ -1949,7 +1968,7 @@ class TvRipperProxy(
         private val client: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .protocols(listOf(Protocol.HTTP_1_1))
-                .connectionPool(ConnectionPool(256, 30, TimeUnit.SECONDS))
+                .connectionPool(ConnectionPool(256, 120, TimeUnit.SECONDS))
                 .connectTimeout(5_500, TimeUnit.MILLISECONDS)
                 .readTimeout(15_000, TimeUnit.MILLISECONDS)
                 .eventListener(connected)
@@ -1972,8 +1991,9 @@ class TvRipperProxy(
         private const val HELD_SECONDS = 2.0
         private const val HELD_PIECES = 4
         private const val AUDIO_AHEAD = 2L * 1024 * 1024
-        private const val WARM_NODES = 9
+        private const val WARM_NODES = 3
         private const val WARM_PER_NODE = 2
+        private const val WARM_TIMEOUT_MS = 3_000L
 
         // Connections opened to the opener; both tracks share them. In the
         // seventh check a start at a resume position used about 20 to it in
@@ -1999,6 +2019,8 @@ class TvRipperProxy(
         // How long every copy of a piece may send nothing, while the player
         // waits on it, before the piece goes to the next nodes.
         private const val SILENT_MS = 2000.0
+        private const val TRICKLE_MAX_BPS = 96 * 1024.0
+        private const val TRICKLE_SHARE = 0.15
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         private val RANGE = Regex("""bytes=(\d*)-(\d*)""")
 
