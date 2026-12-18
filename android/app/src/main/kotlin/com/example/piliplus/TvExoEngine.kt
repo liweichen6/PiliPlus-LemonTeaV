@@ -101,6 +101,9 @@ class TvExoEngine(
     private var dynamic = TvExoDynamicNormalizer()
 
     private var live = false
+    private var usingRipper = false
+    @Volatile
+    private var lastSeekAt = 0L
 
     /** A live room's segment fetcher (`M19.2`), for HLS fMP4 with 直播加速 on. */
     private var liveAccel: TvLiveAccel? = null
@@ -160,6 +163,7 @@ class TvExoEngine(
      * bind seeks to where it plays ([bind], `M20.8`).
      */
     private var surfaceLost = false
+    private var lostWhileOpen = false
 
     /** The surface the player draws into, from [TvExoSurfaceHost]. */
     private var bound: Surface? = null
@@ -278,6 +282,9 @@ class TvExoEngine(
         val video = o.video
         val audio = o.audio
         live = o.live
+        usingRipper = !live && (video.startsWith("http://127.0.0.1:") || audio?.startsWith("http://127.0.0.1:") == true)
+        lastSeekAt = 0L
+        lostWhileOpen = false
         // A new media decodes from its own start's keyframe: no seek on the
         // next bind (`M20.8`).
         surfaceLost = false
@@ -364,6 +371,10 @@ class TvExoEngine(
     }
 
     fun seek(ms: Long) {
+        if (!live && usingRipper) {
+            lastSeekAt = System.nanoTime()
+            TvRipperBridge.nudgeForSeek()
+        }
         player?.seekTo(ms)
     }
 
@@ -376,6 +387,9 @@ class TvExoEngine(
     }
 
     fun stop() {
+        usingRipper = false
+        lastSeekAt = 0L
+        lostWhileOpen = false
         player?.stop()
         player?.clearMediaItems()
     }
@@ -409,6 +423,9 @@ class TvExoEngine(
     fun release() {
         main.removeCallbacks(ticker)
         frameWatch.reset()
+        usingRipper = false
+        lastSeekAt = 0L
+        lostWhileOpen = false
         liveAccel?.close()
         liveAccel = null
         player?.let {
@@ -574,6 +591,25 @@ class TvExoEngine(
 
         // Dart's "caught up" signal for the thread ripper reads `loading`.
         override fun onIsLoadingChanged(isLoading: Boolean) = sendState()
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+            val seekAt = lastSeekAt
+            lastSeekAt = 0L
+            val p = player
+            if (seekAt > 0L && p != null &&
+                TvExoRules.shouldAbortStaleLoad(live, usingRipper, p.playbackState, p.totalBufferedDuration)
+            ) {
+                // On TV (keepDecoder == false), backward out-of-buffer seeks cancel both tracks;
+                // on forward seeks or phones (keepKeyframe), audio may still hit its buffer.
+                val videoOnly = keepDecoder || newPosition.positionMs >= oldPosition.positionMs
+                TvRipperBridge.abortStaleLoad(seekAt, videoOnly)
+            }
+        }
 
         override fun onVideoSizeChanged(size: VideoSize) {
             send(
@@ -1026,6 +1062,8 @@ class TvExoEngine(
         bound = surface
         val p = player
         p?.setVideoSurface(surface)
+        val afterLoss = lostWhileOpen
+        lostWhileOpen = false
         // A phone whose decoder went with the surface (Home, split screen):
         // the new decoder would show nothing until the next keyframe, up to
         // 4.2 s on `<phone>` (`M20.8`). A seek to where it plays decodes from
@@ -1035,7 +1073,8 @@ class TvExoEngine(
             TvExoRules.seekOnRebind(keepDecoder, detachedSurface, live, p.playbackState)
         surfaceLost = false
         if (seek) p?.let { it.seekTo(it.currentPosition) }
-        Log.i(TAG, "surfaceBound player=${p != null} seek=$seek surface=${TvExoRules.surfaceId(surface)}")
+        Log.i(TAG, "surfaceBound player=${p != null} seek=$seek afterLoss=$afterLoss surface=${TvExoRules.surfaceId(surface)}")
+        if (p != null) send("surfaceBound", mapOf("afterLoss" to afterLoss))
     }
 
     override fun lose(surface: Surface, others: Boolean): Boolean {
@@ -1045,11 +1084,15 @@ class TvExoEngine(
         bound = null
         surfaceLost = !others &&
             TvExoRules.seekOnRebind(keepDecoder, detachedSurface, live, player?.playbackState)
+        val p = player
+        if (!others && p != null && p.playbackState != Player.STATE_IDLE) lostWhileOpen = true
         return true
     }
 
     override fun drop() {
-        bound?.let { player?.clearVideoSurface(it) }
+        val p = player
+        if (p != null && p.playbackState != Player.STATE_IDLE) lostWhileOpen = true
+        bound?.let { p?.clearVideoSurface(it) }
         bound = null
     }
 

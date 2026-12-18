@@ -151,6 +151,20 @@ object TvExoRules {
         keepDecoder && !detached && !live &&
             (state == STATE_BUFFERING || state == STATE_READY)
 
+    /**
+     * Whether a seek discontinuity left Media3's buffer empty and cancelled its
+     * pre-seek load (`M18.3`): Media3 sets `STATE_BUFFERING` on every seek,
+     * including in-buffer seeks where `totalBufferedMs > 0` and the open load
+     * stays active; only out-of-buffer seeks reset `bufferedPositionUs` to the
+     * seek target (`totalBufferedMs <= 0`) and call `loader.cancelLoading()`.
+     */
+    fun shouldAbortStaleLoad(
+        live: Boolean,
+        usingRipper: Boolean,
+        state: Int,
+        totalBufferedMs: Long,
+    ): Boolean = !live && usingRipper && state == STATE_BUFFERING && totalBufferedMs <= 0L
+
     // Media3's `Player.STATE_*`, here so the JVM tests need no player.
     const val STATE_BUFFERING = 2
     const val STATE_READY = 3

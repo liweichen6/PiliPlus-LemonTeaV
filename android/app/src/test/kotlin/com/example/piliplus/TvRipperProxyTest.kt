@@ -1499,6 +1499,168 @@ class TvRipperProxyTest {
         }
     }
 
+    @Test
+    fun nudgeForSeekFlushesGatheredBytesImmediatelyWithoutBreakingDelivery() {
+        warmTheJvm()
+        val bytes = source(4 shl 20)
+        KeepAliveCdn(bytes, connectionBps = 2 shl 20, trickleFrom = 512 * 1024L, trickleBps = 32 * 1024).use { cdn ->
+            replace(newProxy(4, warmUp = false))
+            val url = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v"))) }
+            val uri = URI(url)
+            Socket(uri.host, uri.port).use { socket ->
+                socket.soTimeout = 30_000
+                socket.getOutputStream().write(
+                    "GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\nRange: bytes=0-\r\n\r\n".toByteArray(),
+                )
+                val input = BufferedInputStream(socket.getInputStream())
+                readHead(input)
+                val buf = ByteArray(65536)
+                var totalRead = 0
+                while (totalRead < 512 * 1024) {
+                    val n = input.read(buf, 0, minOf(buf.size, 512 * 1024 - totalRead))
+                    check(n > 0)
+                    totalRead += n
+                }
+                // Past TvRipperPace.SETTLE_MS (500 ms) so buffer(30.0, true) engages GATHER_AHEAD.
+                Thread.sleep(600)
+                proxy.buffer(30.0, true)
+                // Drain any bytes sent before gathering kicked in until the writer parks on GATHER (256 KiB).
+                socket.soTimeout = 50
+                while (true) {
+                    val n = try {
+                        input.read(buf)
+                    } catch (_: SocketTimeoutException) {
+                        break
+                    }
+                    check(n > 0)
+                    totalRead += n
+                }
+                // Let < 256 KiB trickle into the proxy, confirming it stays held by gathering.
+                Thread.sleep(200)
+                try {
+                    val n = input.read(buf)
+                    fail("expected bytes < 256 KiB to stay gathered, but read $n bytes")
+                } catch (_: SocketTimeoutException) {
+                }
+
+                // nudgeForSeek() must flush the gathered bytes in < 200 ms with no IOException.
+                socket.soTimeout = 200
+                val nudgeAt = System.nanoTime()
+                proxy.nudgeForSeek()
+                val flushed = input.read(buf)
+                val tookMs = (System.nanoTime() - nudgeAt) / 1_000_000
+                assertTrue("expected gathered bytes after nudgeForSeek(), got $flushed", flushed > 0)
+                assertTrue("expected < 256 KiB flushed, got $flushed", flushed < 256 * 1024)
+                assertTrue("nudgeForSeek took $tookMs ms", tookMs < 200)
+                assertArrayEquals(bytes.copyOfRange(totalRead, totalRead + flushed), buf.copyOfRange(0, flushed))
+                totalRead += flushed
+
+                // Subsequent delivery continues uninterrupted without IOException.
+                socket.soTimeout = 5_000
+                proxy.buffer(0.0, true)
+                val next = input.read(buf)
+                assertTrue("expected uninterrupted subsequent delivery, got $next", next > 0)
+                assertArrayEquals(bytes.copyOfRange(totalRead, totalRead + next), buf.copyOfRange(0, next))
+            }
+        }
+    }
+
+    @Test
+    fun abortStaleLoadCancelsPreSeekGetImmediatelyAndRespectsBeforeNanosAndVideoOnly() {
+        warmTheJvm()
+        val bytes = source(2 shl 20)
+        KeepAliveCdn(bytes, stallAt = 128 * 1024L, stallMs = 10_000, stallEvery = true).use { cdn ->
+            replace(newProxy(4, warmUp = false))
+
+            fun openAndReadHeadBytes(url: String): Pair<Socket, BufferedInputStream> {
+                val uri = URI(url)
+                val socket = Socket(uri.host, uri.port)
+                socket.soTimeout = 5_000
+                socket.getOutputStream().write(
+                    "GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\nRange: bytes=0-\r\n\r\n".toByteArray(),
+                )
+                val input = BufferedInputStream(socket.getInputStream())
+                readHead(input)
+                val buf = ByteArray(128 * 1024)
+                var read = 0
+                while (read < buf.size) {
+                    val n = input.read(buf, read, buf.size - read)
+                    check(n > 0)
+                    read += n
+                }
+                return socket to input
+            }
+
+            fun assertClosedWithin200ms(input: BufferedInputStream, socket: Socket) {
+                socket.soTimeout = 200
+                val began = System.nanoTime()
+                val closed = try {
+                    val buf = ByteArray(1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                    }
+                    true
+                } catch (_: SocketTimeoutException) {
+                    false
+                } catch (_: IOException) {
+                    true
+                }
+                val tookMs = (System.nanoTime() - began) / 1_000_000
+                assertTrue("expected stalled GET to close within 200 ms", closed)
+                assertTrue("stalled GET took $tookMs ms to close", tookMs < 200)
+            }
+
+            fun assertStillOpen(input: BufferedInputStream, socket: Socket) {
+                socket.soTimeout = 250
+                val timedOut = try {
+                    val n = input.read(ByteArray(1024))
+                    fail("expected stalled GET to remain open, but read returned $n")
+                    false
+                } catch (_: SocketTimeoutException) {
+                    true
+                } catch (e: IOException) {
+                    fail("expected stalled GET to remain open, but threw $e")
+                    false
+                }
+                assertTrue(timedOut)
+            }
+
+            // 1. Pre-seek GET is cancelled in < 200 ms; post-beforeNanos GET stays open.
+            val staleUrl = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v1"))) }
+            val freshUrl = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v2"))) }
+            val (staleSocket, staleInput) = openAndReadHeadBytes(staleUrl)
+            Thread.sleep(10)
+            val beforeNanos = System.nanoTime()
+            Thread.sleep(10)
+            val (freshSocket, freshInput) = openAndReadHeadBytes(freshUrl)
+            try {
+                proxy.abortStaleLoad(beforeNanos, videoOnly = false)
+                assertClosedWithin200ms(staleInput, staleSocket)
+                assertStillOpen(freshInput, freshSocket)
+            } finally {
+                staleSocket.close()
+                freshSocket.close()
+            }
+
+            // 2. videoOnly = true cancels pre-seek video GET while leaving audio GET intact.
+            val videoUrl = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v3")), isAudio = false) }
+            val audioUrl = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/a3")), isAudio = true) }
+            val (videoSocket, videoInput) = openAndReadHeadBytes(videoUrl)
+            val (audioSocket, audioInput) = openAndReadHeadBytes(audioUrl)
+            Thread.sleep(10)
+            val videoOnlyCutoff = System.nanoTime()
+            try {
+                proxy.abortStaleLoad(videoOnlyCutoff, videoOnly = true)
+                assertClosedWithin200ms(videoInput, videoSocket)
+                assertStillOpen(audioInput, audioSocket)
+            } finally {
+                videoSocket.close()
+                audioSocket.close()
+            }
+        }
+    }
+
     companion object {
         fun readHead(input: InputStream): List<String> {
             val lines = ArrayList<String>()
