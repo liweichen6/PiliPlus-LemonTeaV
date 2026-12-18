@@ -133,6 +133,11 @@ Start with `docs/tv/HANDOFF.md`: where the work stands, the user's standing rule
 
 `CLAUDE.local.md` (personal notes; template in `.claude/CLAUDE.local.example.md`), `.claude/settings.local.json`, `.claude/worktrees/`, `.agents/state/` and `.scratch/` are gitignored. Don't commit them or quote them in committed files.
 
-The privacy rule is checked three ways: `.claude/hooks/privacy_check.sh` before Claude Code's commits, `.githooks/` (`pre-commit`, `commit-msg`) for every harness once `git config core.hooksPath .githooks` is set, and CI on every pull request. All three run `tool/privacy_check.sh`.
+The privacy rule is checked three ways, all with `tool/privacy_check.sh`:
+* `.claude/hooks/privacy_check.sh`, before Claude Code's commits and before its `gh` commands that post (pull requests, issues, comments, releases, `gh api`).
+* `.githooks/` (`pre-commit`, `commit-msg`), for every harness, once `git config core.hooksPath .githooks` is set.
+* CI, on every pull request's lines, commit messages, title and description.
+
+The patterns catch private addresses, local paths and file URLs. Serials, account names, UIDs and the Mac's user and disk names go in `.git/info/privacy-denylist`, one literal string a line, which every worktree of the clone shares and no commit carries. The repository is public: a pull request's text is public the moment it's posted, so the hook checks it before then.
 
 `AGENTS.md` is the shared source of truth read natively by Antigravity and Codex, and imported by Claude Code via `CLAUDE.md` (`@AGENTS.md`). Shared skills (`/tv-checks` and `/tv-task`) live in `.agents/skills/`, with `.claude/skills` symlinked to `../.agents/skills`. Specialist subagents are written in `.agents/agents/` (Antigravity reads them there) and copied to `.claude/agents/` by `tool/agents_sync.sh`: edit the source, then run the script. `.claude/` also holds `settings.json` (permissions and the privacy hook). `.worktreeinclude` copies `android/key.properties` into new worktrees where the checkout has one, so their dev builds keep the dev app's signature. Without it a dev build signs with the machine's debug key. The dev app on `<physical-tv>` carries the user's Mac's debug key, so build device runs there: a build from another machine can't `adb install -r` over it. Never uninstall the dev app on the TV: it's signed in to the user's account.
