@@ -2075,3 +2075,22 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * CI `flutter test --no-pub`: 569/569 passed.
   * Kotlin `:app:testDebugUnitTest -x compileFlutterBuildDebug`: 154/154 passed across 11 files.
 * **Next**: Coordinator watches CI and merges PR.
+
+### [2026-12-18] Claude Code Permission Rules Updated — Done
+
+* **Status**: ✅ Done, on `claude/tv-claude-settings-permissions`. No device was used.
+* **Files Changed**:
+  * `.claude/settings.json`
+  * `docs/tv/PROGRESS.md` (this entry)
+* **What Changed**:
+  * Applied the user-approved `.claude/settings.json` permission update (drafted `2026-12-18`, aligned with the `2026-12-17` standing rules and background subagent commands); `hooks` and all other keys remain unchanged.
+  * **`permissions.allow`**: allowed guarded `./tool/tv_m12/run.sh` and `./tool/tv_m17/run.sh` (with and without `ANDROID_SERIAL=*`), safe `-s`/`ANDROID_SERIAL=` `adb` forms (`install -r`, `logcat`, `exec-out screencap`, `shell input keyevent`, `shell input tap`, `shell getprop`, `shell dumpsys`, `shell pidof`, `shell am start`, `shell am force-stop`, `shell uiautomator`), `adb mdns services`, `JAVA_HOME=*` Gradle unit tests, git/gh workflow commands (`branch`, `switch`, `checkout`, `rebase`, `pull`, `merge`, `worktree`, `gh pr ready`, `gh pr edit`, `gh pr comment`), local helper scripts (`./tool/agents_sync.sh`, `./tool/privacy_check.sh`, `./tool/tv_upstream_hooks.sh`), `python3`, and `awk`.
+  * **`permissions.ask`**: removed `./tool/tv_m12/run.sh *` and `./tool/tv_m17/run.sh *`, and expanded `-s`/`ANDROID_SERIAL=` variants for `adb uninstall`, `adb reboot`, `adb shell pm clear`, `adb shell reboot`, and `adb shell pm uninstall`.
+  * **`permissions.deny`**: expanded `-s`/`ANDROID_SERIAL=` variants for `adb shell settings put`, and added `Bash(adb * input swipe *)` and `Bash(* adb * input swipe *)` to enforce the no-swipe rule.
+  * **Local cleanup**: the user also removed blanket `Bash(adb *)` from the gitignored local `.claude/settings.local.json`.
+* **Verification**:
+  * `python3 -m json.tool .claude/settings.json > /dev/null` passed.
+  * `./tool/agents_sync.sh --check` passed.
+  * `./tool/privacy_check.sh --worktree` passed.
+  * `./tool/tv_patch.sh status`: 39 `[APPLIED]`, exit 0.
+* **Next**: Coordinator watches CI and merges PR (no app code changed; no device check needed).
