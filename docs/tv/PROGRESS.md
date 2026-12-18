@@ -1932,3 +1932,10 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `.agents/state/MEMORY.md`'s "Build, Test & Code Gotchas": `DEV_NOTES.md` §2–4. Its "Device & Media Quirks": `DEVICES.md` §2–3.
   * `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --worktree` pass. No reference to `docs/tv/HANDOFF.md` is left outside `docs/tv/archive/`, this log's older entries and this entry. `.claude/hooks/*.sh` name `.agents/state/HANDOFF.md`, which stays.
 * **Next**: the coordinator prunes the memory files and `.agents/state/MEMORY.md`'s moved sections after the merge. New facts go to their home here, not to a harness's memory.
+
+### [2026-12-18] Antigravity Subagent Discovery Note in `AGENTS.md` — Done
+
+* **Status**: ✅ Done. Docs only: no app code changed, no device was used.
+* **Files Changed**: `AGENTS.md` ("Local files"), `docs/tv/PROGRESS.md` (this entry).
+* **Why**: setup plan step 6 checked `resume` in Antigravity on 2026-12-18. Antigravity loads `AGENTS.md` and `.agents/skills/` automatically, but does not auto-load `.agents/agents/`; it registers each role from its `agent.md` with `define_subagent` when needed.
+* **Verification**: `./tool/agents_sync.sh --check`, `./tool/privacy_check.sh --range origin/main`, and CI's **TV analyze and tests** check.
