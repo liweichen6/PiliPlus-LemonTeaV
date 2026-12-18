@@ -12,7 +12,7 @@ This repository is worked locally across **Claude Desktop (Code tab)**, **Google
 
 Before editing files or asking questions, read:
 1. `CLAUDE.local.md` (gitignored, if present) — local device addresses, paths, and working preferences.
-2. `docs/tv/HANDOFF.md` — standing rules, milestone state, and device facts.
+2. `docs/tv/INDEX.md` — every doc and what it's for; this file's "The User's Standing Rules"; and, before any device work, `docs/tv/DEVICES.md`.
 3. `.agents/state/HANDOFF.md`, `.agents/state/TASKS.md`, `.agents/state/MEMORY.md` and `.agents/state/DEVICE_LOCK` (gitignored, if present) — the live snapshot, the board of work in flight, operational gotchas, and who holds the devices.
 4. The Roadmap table at the top of `docs/tv/PLAN.md`, the status table of `docs/tv/PROGRESS.md`, and `gh pr list`.
 5. `git config core.hooksPath` says `.githooks`; if not, set it (once per clone), so this harness's commits get the privacy check.
@@ -39,7 +39,7 @@ At each checkpoint, and when the user says **`checkpoint`** or **`handoff`**:
 1. Update `.agents/state/HANDOFF.md` with: active branch/PR numbers, what just completed, TV sleep status, any open blockers, and the exact next step.
 2. Update `.agents/state/TASKS.md`: one row per piece of work in flight (task ID, agent or session, harness, branch, worktree, PR, state, last update). The milestone list stays in `PLAN.md`.
 3. Append any newly discovered permanent gotchas to `.agents/state/MEMORY.md` (never put LAN IPs, serials, or local paths in committed files; those belong only in `CLAUDE.local.md`).
-4. When a milestone task finishes, update `docs/tv/HANDOFF.md`'s "Where the work stands" in the same PR as its `PROGRESS.md` entry.
+4. When a milestone task finishes, update the milestone's **Status** line in `docs/tv/PLAN.md` in the same PR as its `PROGRESS.md` entry.
 
 When the user says **`resume`** in any provider, execute Session Boot and continue from `.agents/state/HANDOFF.md`.
 
@@ -53,6 +53,42 @@ The Execution Rules at the top of `docs/tv/PLAN.md` are the source. They win ove
 4. **Tasks in the plan's order.** The order of a milestone's tasks is the user's. Since 2026-12-17 up to three tasks may run at once when they touch different files, started in that order. Don't start a task out of order, or widen one, without asking.
 5. **Each task updates `docs/tv/PROGRESS.md`** (its status row and a dated log entry: what changed, how it was checked, design notes) in the same commit as the work.
 6. **Keep upstream files nearly untouched.** See "Fork-only and upstream files" below.
+
+## The User's Standing Rules
+
+The user's own words or decisions, with their dates. Rules stated elsewhere in this file aren't repeated here:
+
+* Push, open the pull request and merge it once it passes (2026-11-28, 2026-11-29), with the merge gate of 2026-12-17: rule 3. Never push to `main`: rule 2.
+* The order of milestones and tasks is the user's, and up to three workers run at once (2026-12-17): rule 4 and "Delegation".
+* 线程撕裂者 stays on (2026-12-11): the top of this file, and below.
+* The Flutter patches stay applied on the user's Mac (2026-12-17): "Toolchain and patches". `EnableImpeller` stays `true` (2026-12-09): the same section.
+* Runs above 1080p, video or live, need no ask but run guarded (2026-12-17); ask before memory-pressure runs or a reboot; sleep the TV after a run (2026-11-29): "Device sessions".
+
+**Working**
+
+* **The user is the app's only user** (2026-11-14: "there're no other users than me on this repo, so the rollout can be much more aggressive"). A new screen or player becomes the default as soon as it passes its device gate, and what it replaces goes in the same milestone. No opt-in switches, hidden-switch releases or migrations for other users. The app may be released publicly later, for TVs only (the user, the same day); ask again if it has been shared. Device gates still apply: they protect the TV.
+* **No hard limits on what users can pick** (2026-11-30): safe defaults, one try, and a clear failure screen, never a crash.
+* **线程撕裂者 stays on** (2026-12-11: "the only possible method to prevent vids from buffering every second"). Never propose turning it off, or making it optional, to fix frames, starts or seeks: make it cheaper and quicker with it on. Runs with it off are a measuring baseline only; turn it back on and read it back after them.
+* **Gates are the user's.** Put a gate's decision to them with your recommendation.
+* **This repository's own oversight rules** (rule 3, the permissions in `.claude/settings.json`) change only at the user's own ask. A harness never loosens its own permissions: it drafts the change, and the user applies it (2026-12-04).
+* **Times** for the user are in America/New_York.
+
+**The devices**
+
+* **The TV is free for tests, 4K included, until the user says it's in use** (2026-12-12). Don't ask whether it's free. When they say it's in use, stop at once and touch nothing more until they say it's free again. While they're away from the TV, fix several tasks in code together and hold the device checks until they're back (2026-11-28).
+* **Run the TV's tests yourself, waking it as needed** (2026-11-29). If it can't be found (off, or 无线调试 dropped), hold and ask the user.
+* **A chain of runs ends with its own end steps**, the sleep included (2026-12-16, after a chain left the TV awake 5 h): `docs/tv/DEVICES.md` §9.
+* **A TV that shuts down**: a kernel panic powers it off; it doesn't reboot. Tell the user at once, with a notification and not only in a closing message, and say "shuts down", not "reboots": nothing continues until they turn it on and turn 无线调试 back on.
+* **The user's TV and accounts** (by 2026-10-31):
+  * Never swipe on a player screen: a vertical swipe changes the volume.
+  * Every run stops what it started, and files pushed to a device come off at the end of the session.
+  * Leave the user's own apps alone: the release app and the rest (MiXplorer is theirs and stays).
+  * The user changes the TV's system settings, not adb.
+  * Downloads need the user's approval first.
+  * Never enter the user's credentials. In Downloads, list only files with video extensions; nothing else there is read, copied or named.
+  * Reports to upstream or to the TV's maker need the user's approval first.
+  * 无痕模式 on before anything plays while signed in, read back; never press 保存为永久, a lasting setting of their account. Never uninstall the dev app on the TV: it's signed in.
+* **Never patch, repack or re-sign the official TV app** (云视听小电视, `com.xiaodianshi.tv.yst`), or install such a copy (2026-11-13: "You should not patch and resign apk"). Reading its APK and watching it passively are fine.
 
 ## Fork-only and upstream files
 
@@ -101,12 +137,12 @@ Release APKs and signing: `docs/tv/README.en.md` §4–5. Never print, copy or c
 
 ## Device sessions
 
-Device addresses live in `CLAUDE.local.md` (gitignored) or in the session's instructions, never in the repository. The TV's wireless-debugging port changes when 无线调试 is turned back on (toggling the TV's Wi-Fi turns it off). Set `ANDROID_SERIAL`; the tools in `tool/tv_m12/`, `tool/tv_m13/`, `tool/tv_m17/` and `tool/tv_codecs.sh` read it.
+Device addresses live in `CLAUDE.local.md` (gitignored) or in the session's instructions, never in the repository. Set `ANDROID_SERIAL`; the tools in `tool/tv_m12/`, `tool/tv_m13/`, `tool/tv_m17/` and `tool/tv_codecs.sh` read it. Each device's facts and quirks, adb's trouble on the Mac, the HUD's key traps, the network and the end of a run are in `docs/tv/DEVICES.md`.
 
 * `<vm-tv>`: signed out, 1080p and below.
-* `<physical-tv>`: the user's own TV and account, 32-bit (`android-arm`). Turn on 无痕模式 so nothing reaches their watch history, and read its state back after the tap: a run script refuses to open a video unless it is on (a tap that silently failed let two runs reach the user's history on 2026-12-09).
+* `<physical-tv>`: the user's own TV and account, 32-bit (`android-arm`). Turn on 无痕模式 so nothing reaches their watch history, and read its state back after the tap: a run script refuses to open a video unless it is on.
 * `<phone>` and `<phone-2>`: the user's phones over USB, arm64. Keep media volume at 0 during a run and put the user's level back at the end, and check that a menu is open before swiping (a stray swipe reaches the player's volume gesture). Read 无痕模式 back after any restart of the app.
-* When a run on the TV ends, put it to sleep (`adb shell input keyevent KEYCODE_SLEEP`) and say so in the report (the user's standing rule).
+* When a run on the TV ends, put it to sleep (`adb shell input keyevent KEYCODE_SLEEP`) and say so in the report (the user's standing rule, 2026-11-29).
 * **Above 1080p, video or live, needs no ask** (the user, 2026-12-17). Every such run goes through `tool/tv_m17/run.sh`, whose guard stops the dev app if video leaves the video plane, after the decoder logs read `hwRender:1, gdec:0`, with `health.sh quick` between heavy runs. Before the first live run above 1080p, confirm the guard covers live (a 2K live room seemed to shut the TV down on 2026-10-31). If the TV shuts down, tell the user at once.
 * **Ask first** before memory-pressure runs, a reboot, or anything else meant to stress the TV.
 * `./tool/tv_m17/health.sh quick` tells whether the TV's media service still answers. If it hangs (`M19.6`), stop and tell the user: only a TV restart clears it, and that's theirs to do.
@@ -114,7 +150,7 @@ Device addresses live in `CLAUDE.local.md` (gitignored) or in the session's inst
 
 ## The plan and the log
 
-Start with `docs/tv/HANDOFF.md`: where the work stands, the user's standing rules with their dates, and the device facts, as the cloud project left them on 2026-12-17 when the work moved to Claude Code on the Mac.
+Start with `docs/tv/INDEX.md`, which lists every doc. Where a milestone stands is its **Status** line in `PLAN.md`; the user's standing rules are above; the devices are in `docs/tv/DEVICES.md`, and building, testing and releasing in `docs/tv/DEV_NOTES.md`. Each fact has one home: change it there, and point to it from elsewhere.
 
 `docs/tv/PLAN.md` (about 215 KB) and `docs/tv/PROGRESS.md` (about 340 KB) are too big to read whole. They hold the roadmap and the open milestones; the finished milestones' sections and log entries are in `docs/tv/archive/` since `M24.2` (2026-12-17), and `docs/tv/INDEX.md` lists every doc. Read the Roadmap table near the top of `PLAN.md`, then find the task ID with `grep -rn 'M19.4' docs/tv/` and read that section. In `PROGRESS.md`, read the status table and the latest dated entries for the milestone.
 

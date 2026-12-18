@@ -24,7 +24,7 @@ Task: $ARGUMENTS
 ## Finishing
 
 1. Run `/tv-checks`.
-2. `docs/tv/PLAN.md`: set the task's marker (`⏳ Planned` → `✅ Done`, with the date) and add a short **Result** line. Update the milestone's row in the Roadmap table if the milestone's status changed.
+2. `docs/tv/PLAN.md`: set the task's marker (`⏳ Planned` → `✅ Done`, with the date) and add a short **Result** line. Update the milestone's **Status** line, and its row in the Roadmap table if the milestone's status changed.
 3. `docs/tv/PROGRESS.md`: update the task's status row, and add a dated entry after the latest one in the same form as the others:
 
    ```

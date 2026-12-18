@@ -1900,3 +1900,35 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Status**: ✅ Fixed. Docs only.
 * **Files Changed**: `AGENTS.md`, `docs/tv/HANDOFF.md`, `docs/tv/INDEX.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` and the eleven files in `docs/tv/archive/`.
 * **Why**: `M24.2` landed on 2026-12-17 (America/New_York), but its docs gave the next day's date: the coordinator gave the worker the wrong date. Each date `M24.2` wrote now reads 2026-12-17.
+
+### [2026-12-17] One Home for Each Fact — Done
+
+* **Status**: ✅ Done. Docs only: no app code changed, no device was used.
+* **Files Changed**: new `docs/tv/DEVICES.md` and `docs/tv/DEV_NOTES.md`; `AGENTS.md` (new "The User's Standing Rules"; Session Boot step 2, Checkpoint step 4, "Device sessions" and "The plan and the log" point to the new homes); `docs/tv/HANDOFF.md` (removed); `docs/tv/PLAN.md` (M18's and M24's **Status** lines, `M18.3`'s **Next**, `M18.6`'s note, `M18.7`'s carried items); `docs/tv/INDEX.md`; `.agents/agents/coordinator/agent.md` and `.agents/agents/tv-device-runner/agent.md`, with their copies in `.claude/agents/`; `.agents/skills/tv-task/SKILL.md` (the milestone's **Status** line); `docs/tv/PROGRESS.md` (this entry).
+* **Why**: step 4 of the user's setup plan (2026-12-17). The same rules and device facts sat in `docs/tv/HANDOFF.md`, in `AGENTS.md`, and in notes only one harness could read (Claude's memory files and `.agents/state/MEMORY.md`). Now each fact has one committed home that every harness reads.
+* **What moved where**:
+  * The user's standing rules, with their dates: `AGENTS.md`, "The User's Standing Rules". Rules `AGENTS.md` already stated are pointed to, not repeated.
+  * Device facts and quirks, adb's trouble on the Mac, the run traps, the network, the CDN, test content and the end of a run: `docs/tv/DEVICES.md`, by device, then by topic.
+  * Build and test gotchas, the SDK, pull requests, releases, the upstream sync, upstreams, permissions and housekeeping: `docs/tv/DEV_NOTES.md`.
+  * `docs/tv/HANDOFF.md` §1 to `AGENTS.md`; §2 to the milestones' **Status** and **Next** lines in `PLAN.md` (what they didn't already say: M18's current status, `M18.3`'s smaller tails, `M18.6`'s note, `M18.7`'s carried items, M24's status), its tools note to `DEV_NOTES.md`; §3–4 to `DEVICES.md`; §5 to `DEV_NOTES.md`; §6 was already this log's entry "The Starts Against the Bar".
+  * Where a memory disagreed with `AGENTS.md`, `AGENTS.md`'s decisions of 2026-12-17 won: no ask above 1080p (guarded), app-code pull requests merge after their device check, up to three workers at once.
+* **Verification**: each source note and where it went.
+  * `tv-device-test-rules`: `AGENTS.md`'s standing rules ("The user's TV and accounts"). Dropped: "the user sends the new port", stale since `adb mdns services` (`DEVICES.md` §2).
+  * `tv-free-until-user-says`: `AGENTS.md`. Dropped: "ask before anything above 1080p", replaced by the user's decision of 2026-12-17.
+  * `sole-user-no-staged-rollout`, `official-tv-app-no-patch-resign`, `ripper-must-stay-on`: `AGENTS.md`.
+  * `tv-crash-needs-power-on-ping-user`: `AGENTS.md` ("A TV that shuts down"). Dropped: sending the port, as above.
+  * `merge-when-green`: already `AGENTS.md` rule 3; its devices half in the standing rules. Dropped: "this overrides CLAUDE.md's rule 3", stale since rule 3 says it.
+  * `live-above-1080p-panics-gpu-path`: `AGENTS.md`'s "Device sessions" already holds the guard and the 2026-10-31 event; `DEVICES.md` §2 the history. Dropped: the ask, as above, and the notes about `variant/4k-passthrough`'s exemptions (retired).
+  * `tv-device-run-notes`: `DEVICES.md` §1–5, §7–8. Dropped: `tool/tv_m16/run.sh`'s package (the tool is gone), the guard's whole-run `Detile` count (`tool/tv_m17/run.sh` counts per 5 s window), `<vm-tv>`'s old QR login, the spike build's `incognito=1` file, and the 5–6 Mbit/s cap's diagnosis (kept only as the Wi-Fi glitch it turned out to be).
+  * `tv-adb-server-outside-sandbox`: `DEVICES.md` §2 and §6.
+  * `phone-xiaomi-device-notes`: `DEVICES.md` §3. `phone2-device-notes`: `DEVICES.md` §4. `physical-tv-ime-needs-text-editor-view`: `DEVICES.md` §2, "The Keyboard".
+  * `bilibili-cdn-567-needs-range`: `DEVICES.md` §7.
+  * `official-tv-app-btr-lan-proxy`: `DEVICES.md` §2, "The Official TV App", without the local folder, the repository's owner and the gateway's details.
+  * `flutter-sdk-location`: `DEV_NOTES.md` §1, without the path (`CLAUDE.local.md` has it).
+  * `tv-release-includes-upstream-sync`: `DEV_NOTES.md` §5, as things stand: the sync off since 2026-11-16, releases by hand, `M25.5` planned. Dropped: the second run behind the sync's bot push and `variant/4k-passthrough` falling a merge behind (the sync is off and the variant retired).
+  * `tv-docs-update-status-tables`: `DEV_NOTES.md` §4.
+  * `claude-permission-prompts`: `DEV_NOTES.md` §7. Dropped: PR 70's state (merged on 2026-12-04; `.claude/settings.json` is the source).
+  * `m17-spike-stash`: not read; dropped as stale (its stashes are gone).
+  * `.agents/state/MEMORY.md`'s "Build, Test & Code Gotchas": `DEV_NOTES.md` §2–4. Its "Device & Media Quirks": `DEVICES.md` §2–3.
+  * `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --worktree` pass. No reference to `docs/tv/HANDOFF.md` is left outside `docs/tv/archive/`, this log's older entries and this entry. `.claude/hooks/*.sh` name `.agents/state/HANDOFF.md`, which stays.
+* **Next**: the coordinator prunes the memory files and `.agents/state/MEMORY.md`'s moved sections after the merge. New facts go to their home here, not to a harness's memory.

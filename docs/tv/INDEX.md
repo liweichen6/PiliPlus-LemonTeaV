@@ -1,10 +1,11 @@
 # The TV Docs: an Index
 
-Every doc in `docs/tv/`, `docs/tv/archive/` and `docs/tv/rearchitecture/`, and the thread ripper's own log, one line each: what it's for, and whether it's live, archived, a study or parked. Written on 2026-12-17 by `M24.2`; `M24.1` may still change the layout. To find a task, grep the folder: `grep -rn 'M19.4' docs/tv/`.
+Every doc in `docs/tv/`, `docs/tv/archive/` and `docs/tv/rearchitecture/`, and the thread ripper's own log, one line each: what it's for, and whether it's live, archived, a study or parked. Written on 2026-12-17 by `M24.2`; `M24.1` may still change the layout. The user's standing rules are in `AGENTS.md`, and where each milestone stands is its **Status** line in `PLAN.md` (`docs/tv/HANDOFF.md` was retired on 2026-12-17). To find a task, grep the folder: `grep -rn 'M19.4' docs/tv/`.
 
 ## Live
 
-* [`HANDOFF.md`](./HANDOFF.md): where the work stands, the user's standing rules with their dates, and the device facts. Read first. Live.
+* [`DEVICES.md`](./DEVICES.md): running on the TV and the phones: each device's facts and quirks, adb's trouble on the Mac, the traps of a run, the network and the CDN, test content, and how a run ends. Read before any device work. Live.
+* [`DEV_NOTES.md`](./DEV_NOTES.md): building, testing and releasing: the SDK and its patches, test and Kotlin gotchas, pull requests, releases, the upstream sync, and housekeeping. Live.
 * [`PLAN.md`](./PLAN.md): the Execution Rules, the Roadmap tables, "Not Scheduled", and the sections of the open milestones (M18, M20, M21, M22, M24, M25). Live.
 * [`PROGRESS.md`](./PROGRESS.md): the status tables of Phases 5 and 6, and the dated log entries of the open milestones. Live.
 * [`ARCHITECTURE.md`](./ARCHITECTURE.md): the design, the upstream files the fork hooks, and the invariants `C1`–`C30`. Live.
