@@ -27,13 +27,17 @@ field() {
 cmd="$(field 'd.get("tool_input", {}).get("command", "")')" || exit 0
 cwd="$(field 'd.get("cwd", "")')"
 
-case "${cmd}" in
-  *"git commit"* | *"git -C "*" commit"*) mode=commit ;;
-  *"gh pr create"* | *"gh pr edit"* | *"gh pr comment"* | *"gh pr review"* | \
-    *"gh issue create"* | *"gh issue edit"* | *"gh issue comment"* | \
-    *"gh release create"* | *"gh release edit"* | *"gh api"*) mode=post ;;
-  *) exit 0 ;;
-esac
+# Only where a command starts (a line's start, or after ; & && | || or (),
+# not where the words sit inside other text, such as a file being written.
+start='(^|[;&|(]|&&|\|\|)[[:space:]]*'
+if printf '%s\n' "${cmd}" | grep -Eq -- "${start}git( -C [^ ;&|]+)? commit"; then
+  mode=commit
+elif printf '%s\n' "${cmd}" | grep -Eq -- \
+  "${start}gh (pr (create|edit|comment|review)|issue (create|edit|comment)|release (create|edit)|api)( |$)"; then
+  mode=post
+else
+  exit 0
+fi
 
 dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
 msg_text="${cmd}"
@@ -44,7 +48,7 @@ if [[ -n "${target}" ]]; then
   [[ "${target}" == /* ]] || target="${dir}/${target}"
   dir="${target}"
 fi
-cd "${dir}" 2>/dev/null || exit 0
+cd "${dir}" 2>/dev/null || cd "${cwd:-${CLAUDE_PROJECT_DIR:-.}}" 2>/dev/null || exit 0
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 check="${top}/tool/privacy_check.sh"
 [[ -x "${check}" ]] || check="${CLAUDE_PROJECT_DIR:-.}/tool/privacy_check.sh"

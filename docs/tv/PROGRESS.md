@@ -5810,3 +5810,11 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `--range origin/main` passes on this branch.
 * **The patches stay applied** (the user, 2026-12-17): this repository is the only Flutter project on the Mac, so the SDK on `PATH` is its own and the 39 patches stay on. Parallel workers no longer revert them under each other. `AGENTS.md`, the `tv-checks` skill and `tv-worker` say so; another machine whose SDK other projects share still applies and reverts.
 * **Next**: the rest of the setup plan's step 3, on this Mac only.
+
+### [2026-12-17] The Privacy Hook Matches Commands, Not Text — Fixed
+
+* **Status**: ✅ Fixed. No app code changed; no device was used.
+* **Files Changed**: `.claude/hooks/privacy_check.sh`, `docs/tv/PROGRESS.md` (this entry).
+* **What was wrong**: PR #142's hook looked for its trigger words anywhere in a command. A script that only wrote a local notes file, and named the GitHub CLI's api command in its text, was checked as a post and blocked for the local path it held.
+* **What changed**: the hook now acts only where a commit or a post starts a command: at a line's start, or after `;`, `&`, `&&`, `|`, `||` or `(`. A `cd` to a folder that doesn't exist falls back to the tool call's folder instead of passing.
+* **Verification**: seven cases. A post with a private address inline, or after a `cd … &&`, is blocked, and so is a commit message with one. Text that only names the commands passes, as do a pull request view and a clean `git -C` commit.
