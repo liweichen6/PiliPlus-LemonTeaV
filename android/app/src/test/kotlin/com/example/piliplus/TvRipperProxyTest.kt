@@ -1336,6 +1336,169 @@ class TvRipperProxyTest {
         }
     }
 
+    @Test
+    fun warmUpTimesOutHangingMirrorsAndExcludesThemAtStart() {
+        // Hanging mirrors whose warm-ups never answer are aborted by the 3 s
+        // watchdog and recorded with ~3 s latency; answerMs keeps them
+        // excluded from start pieces even after settled() clears asking.
+        warmTheJvm()
+        val silent = List(2) { KeepAliveCdn(source(24 shl 20), headMs = 30_000) }
+        try {
+            KeepAliveCdn(source(24 shl 20), connectionBps = 2 shl 20, connectMs = 200).use { original ->
+                replace(newProxy(16))
+                val url = runBlocking {
+                    proxy.registerCandidates(silent.map { it.endpoint("/v") }, listOf(original.endpoint("/v")))
+                }
+                val uri = URI(url)
+                Socket(uri.host, uri.port).use { socket ->
+                    socket.soTimeout = 30_000
+                    socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\n\r\n".toByteArray())
+                    val input = BufferedInputStream(socket.getInputStream())
+                    readHead(input)
+                    var read = 0
+                    val buffer = ByteArray(4096)
+                    while (read < 4096) read += input.read(buffer, 0, 4096 - read).also { check(it > 0) }
+                }
+                // Wait past the 3 s warm-up watchdog so settled() has cleared asking.
+                Thread.sleep(3500)
+                val began = System.nanoTime()
+                val reply = fetch(url, range = "bytes=${8 shl 20}-${(16 shl 20) - 1}")
+                val took = (System.nanoTime() - began) / 1_000_000
+                assertArrayEquals(original.source.copyOfRange(8 shl 20, 16 shl 20), reply.body)
+                assertTrue("warm-up never ran", silent.all { cdn -> cdn.requests.any { it.first == 0L && it.second == 0L } })
+                val primarySilent = silent.sumOf { cdn ->
+                    cdn.requests.count { req ->
+                        req.first > (8 shl 20) &&
+                            original.requests.none { orig ->
+                                orig.first <= req.first && orig.second == req.second && orig.third <= req.third
+                            }
+                    }
+                }
+                assertEquals("silent mirrors chosen as primary after warm-up timeout", 0, primarySilent)
+                assertTrue("$took ms", took < 2000)
+            }
+        } finally {
+            silent.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun aStartWarmsThePlayApisOwnNodeAtRegistration() {
+        // A non-relay originals URL outside urls is warmed at
+        // registerCandidates(), before the player's first GET; relays in
+        // originals are skipped, and the probe's later warmOpener deduplicates.
+        warmTheJvm()
+        KeepAliveCdn(source(2 shl 20), connectionBps = 2 shl 20).use { mirror ->
+            KeepAliveCdn(source(2 shl 20), connectionBps = 2 shl 20).use { relay ->
+                KeepAliveCdn(source(2 shl 20), connectionBps = 2 shl 20).use { original ->
+                    replace(newProxy(8))
+                    val url = runBlocking {
+                        proxy.registerCandidates(
+                            listOf(mirror.endpoint("/v")),
+                            listOf(relay.endpoint("/v?os=mcdn"), original.endpoint("/v")),
+                        )
+                    }
+                    val deadline = System.nanoTime() + 2_000_000_000L
+                    while (original.requests.count { it.first == 0L && it.second == 0L } < 8 && System.nanoTime() < deadline) {
+                        Thread.sleep(20)
+                    }
+                    assertEquals(8, original.requests.count { it.first == 0L && it.second == 0L })
+                    assertEquals(0, relay.requests.size)
+                    assertArrayEquals(original.source, fetch(url).body)
+                    assertEquals(8, original.requests.count { it.first == 0L && it.second == 0L })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aStartSendsNoTrialPieceToUnmeasuredMirrorsBeforeHoldingEnough() {
+        // Batches beyond the first budget stay off unmeasured mirrors while
+        // !pace.holds(GATHER_AHEAD), and resume exploring once the player
+        // signals it holds enough.
+        warmTheJvm()
+        val bytes = source(28 shl 20)
+        KeepAliveCdn(bytes, connectionBps = 6 shl 20).use { original ->
+            KeepAliveCdn(bytes, headMs = 400, connectionBps = 6 shl 20).use { m1 ->
+                KeepAliveCdn(bytes, headMs = 400, connectionBps = 6 shl 20).use { m2 ->
+                    replace(newProxy(8, warmUp = false))
+                    val url = runBlocking {
+                        proxy.registerCandidates(
+                            listOf(original.endpoint("/v"), m1.endpoint("/v"), m2.endpoint("/v")),
+                            listOf(original.endpoint("/v")),
+                        )
+                    }
+                    val uri = URI(url)
+                    Socket(uri.host, uri.port).use { socket ->
+                        socket.soTimeout = 30_000
+                        socket.getOutputStream().write(
+                            "GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\nRange: bytes=0-\r\n\r\n".toByteArray(),
+                        )
+                        val input = BufferedInputStream(socket.getInputStream())
+                        readHead(input)
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(65536)
+                        while (out.size() < (1 shl 20)) {
+                            val n = input.read(buf, 0, minOf(buf.size, (1 shl 20) - out.size()))
+                            check(n > 0)
+                            out.write(buf, 0, n)
+                        }
+                        // Past TvRipperPace.SETTLE_MS (500 ms) while AHEAD (12 MiB) fills.
+                        Thread.sleep(700)
+                        val fillDeadline = System.nanoTime() + 2_000_000_000L
+                        while ((original.requests.maxOfOrNull { it.second } ?: 0L) < (12L shl 20) && System.nanoTime() < fillDeadline) {
+                            Thread.sleep(20)
+                        }
+                        assertEquals(
+                            "unmeasured mirrors asked before holding enough",
+                            0,
+                            (m1.requests + m2.requests).count { it.first > 0 },
+                        )
+                        proxy.buffer(12.0, true)
+                        Thread.sleep(100)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                        }
+                        assertArrayEquals(bytes, out.toByteArray())
+                        assertTrue(
+                            "unmeasured mirrors never explored after holding enough",
+                            (m1.requests + m2.requests).any { it.first >= (12L shl 20) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aPieceWhoseCopiesTrickleGetsAThirdCopyAndEscapesAtAStart() {
+        // Two fast nodes trickle at 24 KiB/s from 1 MiB on (still answering
+        // every ~42 ms so they are not silent); allSilent detects the trickle
+        // against the 1 MiB/s route, replaces the slower trickling copy, and
+        // launches a 3rd copy on c so the start finishes fast.
+        val bytes = source(8 shl 20)
+        val trickleFrom = 1L shl 20
+        KeepAliveCdn(bytes, connectionBps = 1 shl 20, trickleFrom = trickleFrom, trickleBps = 24 * 1024).use { a ->
+            KeepAliveCdn(bytes, connectionBps = 1 shl 20, trickleFrom = trickleFrom, trickleBps = 24 * 1024).use { b ->
+                KeepAliveCdn(bytes, connectionBps = 512 * 1024).use { c ->
+                    replace(newProxy(8))
+                    val url = runBlocking {
+                        proxy.registerCandidates(listOf(a.endpoint("/v"), b.endpoint("/v"), c.endpoint("/v")))
+                    }
+                    val began = System.nanoTime()
+                    val result = fetch(url, range = "bytes=0-${(3 shl 20) - 1}")
+                    val seconds = (System.nanoTime() - began) / 1e9
+                    assertArrayEquals(bytes.copyOfRange(0, 3 shl 20), result.body)
+                    assertTrue("no copy went to a trickling node", (a.requests + b.requests).any { it.first >= trickleFrom })
+                    assertTrue("3rd copy never tried c", c.requests.any { it.first >= trickleFrom })
+                    assertTrue("3 MiB took $seconds s", seconds < 6.0)
+                }
+            }
+        }
+    }
+
     companion object {
         fun readHead(input: InputStream): List<String> {
             val lines = ArrayList<String>()
@@ -1545,6 +1708,8 @@ class KeepAliveCdn(
     private val stallEvery: Boolean = false,
     private val connectMs: Long = 0,
     private val cutFrom: Long = -1,
+    private val trickleFrom: Long = -1,
+    private val trickleBps: Int = 0,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"))
     private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -1625,14 +1790,16 @@ class KeepAliveCdn(
                 val stop = if (cut) (start + (end - start + 1) / 2).toInt() else end.toInt() + 1
                 val streamStart = System.nanoTime()
                 var sent = 0L
+                val rate = if (trickleFrom in 0..start && trickleBps > 0) trickleBps else connectionBps
+                val chunk = if (trickleFrom in 0..start && trickleBps > 0) 1024 else 16384
                 while (at < stop) {
-                    val n = minOf(16384, stop - at)
+                    val n = minOf(chunk, stop - at)
                     out.write(source, at, n)
                     out.flush()
                     at += n
                     sent += n
-                    if (connectionBps > 0) {
-                        val sleepMs = (streamStart + sent * 1_000_000_000L / connectionBps - System.nanoTime()) / 1_000_000L
+                    if (rate > 0) {
+                        val sleepMs = (streamStart + sent * 1_000_000_000L / rate - System.nanoTime()) / 1_000_000L
                         if (sleepMs > 0L) Thread.sleep(sleepMs)
                     }
                 }
