@@ -50,12 +50,12 @@
       "Bash(adb start-server)",
       "Bash(adb logcat *)",
       "Bash(adb exec-out screencap *)",
-      "Bash(adb shell input keyevent *)"
-    ],
-    "ask": [
+      "Bash(adb shell input keyevent *)",
       "Bash(git push *)",
       "Bash(gh pr create *)",
-      "Bash(gh pr merge *)",
+      "Bash(gh pr merge *)"
+    ],
+    "ask": [
       "Bash(gh workflow run *)",
       "Bash(adb uninstall *)",
       "Bash(adb reboot *)",
@@ -89,6 +89,26 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/privacy_check.sh"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session_start.sh"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/handoff_reminder.sh"
           }
         ]
       }

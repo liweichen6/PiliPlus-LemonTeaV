@@ -38,6 +38,20 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
 
+      # Claude Code's agent files are written from .agents/agents/ by
+      # tool/agents_sync.sh, so the harnesses can't drift apart.
+      - name: Check the agent files are in step
+        shell: bash
+        run: ./tool/agents_sync.sh --check
+
+      # The privacy rule (AGENTS.md rule 1) for every harness: no private
+      # addresses, local paths or file URLs in the lines and messages a pull
+      # request adds.
+      - name: Check the privacy rule
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: ./tool/privacy_check.sh --range "${{ github.event.pull_request.base.sha }}"
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:

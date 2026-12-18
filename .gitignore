@@ -154,6 +154,7 @@ test*
 !/test/**
 
 # PiliPlus TV fork: Claude Code's personal notes and the local scratch folder
-# (logs, bugreports, review notes). See CLAUDE.md, "Local files".
+# (logs, bugreports, review notes). See AGENTS.md, "Local files".
 CLAUDE.local.md
+/.agents/state/
 /.scratch/

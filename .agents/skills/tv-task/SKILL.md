@@ -11,14 +11,14 @@ Task: $ARGUMENTS
 ## Before any code
 
 1. **Read the task, not the whole plan.** `grep -n 'Task <ID>' docs/tv/PLAN.md` and read that task's block, plus its milestone's **Goal** and **Status** lines. Grep `docs/tv/PROGRESS.md` for the ID: its row in the status table and any dated entries. Grep `docs/tv/REVIEW.md` for the `R…` findings and review IDs (`F…`, `V…`, `N…`) it cites.
-2. **Check that it's this task's turn.** Tasks run one at a time, and the order inside a milestone is the user's. If the user didn't name this task, or another task is in progress, ask.
+2. **Check that it's this task's turn.** The order inside a milestone is the user's. Up to three tasks may run at once when they touch different files (the user, 2026-12-17). If the user or the coordinator didn't name this task, ask.
 3. **Decisions first.** If the task lists options (A, B, C), says it starts with a discussion, or its **Done when** says "the user has picked", lay out the options with a recommendation and wait for the user's choice before building.
 4. **Branch** from an up-to-date `main`: `git fetch origin main && git switch -c claude/tv-<milestone>-<topic> origin/main`. A session that was given a branch (a cloud thread's `claude/project-thread-<id>`) uses that one, started from `origin/main`.
 
 ## The work
 
-* Keep changes in fork-only files where possible, and hooks in upstream files to a few lines (`CLAUDE.md`, "Fork-only and upstream files").
-* Device steps follow `CLAUDE.md`'s "Device sessions": ask before anything above 1080p or anything that can shut the TV down, use 无痕模式 on the user's account and read it back before a video opens, keep logs in `.scratch/`, and put the TV to sleep when the run ends.
+* Keep changes in fork-only files where possible, and hooks in upstream files to a few lines (`AGENTS.md`, "Fork-only and upstream files").
+* Device steps follow `AGENTS.md`'s "Device sessions": runs above 1080p go through `tool/tv_m17/run.sh`'s guard, ask before anything meant to stress the TV, use 无痕模式 on the user's account and read it back before a video opens, keep logs in `.scratch/`, and put the TV to sleep when the run ends.
 * A new Kotlin test under `android/app/src/test/` needs `git add -f`: upstream's `.gitignore` ignores `test*` outside `/test/`.
 
 ## Finishing
@@ -37,4 +37,4 @@ Task: $ARGUMENTS
    ```
 4. Re-read the diff for the privacy rule: placeholders for devices, repository-relative paths, no addresses or serials.
 5. One commit with the work and both docs: `fix(tv): …` (or `feat`, `test`, `docs`, `ci`), the task ID and the why in the body.
-6. Push the branch, open a pull request and merge it once the **TV analyze and tests** check is green (`CLAUDE.md` rule 3). Tell the user what landed, what to check on `<physical-tv>`, and anything left for them to decide.
+6. Push the branch, open a pull request and merge it once the **TV analyze and tests** check is green and, for app code, the device check passed (`AGENTS.md` rule 3). Tell the user what landed, what to check on `<physical-tv>`, and anything left for them to decide.
