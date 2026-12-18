@@ -116,4 +116,12 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
             else -> result.notImplemented()
         }
     }
+
+    fun nudgeForSeek() = TvRipperThreads.post {
+        for (player in players.values) player.proxy?.nudgeForSeek()
+    }
+
+    fun abortStaleLoad(beforeNanos: Long, videoOnly: Boolean = false) = TvRipperThreads.post {
+        for (player in players.values) player.proxy?.abortStaleLoad(beforeNanos, videoOnly)
+    }
 }

@@ -25,7 +25,7 @@ timeouts="$(printf '%s\n' "${out}" | tr -d '\r' | grep -c 'TIMEOUT' || true)"
 if [[ "${timeouts}" -gt 0 ]]; then
   echo "media.player: HANG (timed out, ${secs} s); the TV needs a restart"
   rc=1
-elif [[ "${adb_rc}" -ne 0 || -z "${out//[[:space:]]/}" ]]; then
+elif [[ "${adb_rc}" -ne 0 || ! "${out}" =~ [^[:space:]] ]]; then
   echo "media.player: no answer over adb after ${secs} s (asleep, shut down, or adb dropped)"
   rc=1
 else

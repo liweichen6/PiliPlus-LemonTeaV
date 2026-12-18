@@ -25,6 +25,7 @@ import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:flutter/material.dart' show CircularProgressIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -3995,6 +3996,199 @@ void main() {
       await player.play();
       expect(fetched, 0);
       expect(bridge.methods.last, 'play');
+      await player.dispose();
+    });
+
+    testWidgets('surfaceBound(afterLoss: true) while paused past deadline '
+        'refetches immediately and drives recovering state until firstFrame', (
+      tester,
+    ) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      final gate = Completer<void>();
+      hooks(() async {
+        fetched++;
+        await gate.future;
+        await player.open(
+          fresh,
+          play: TvExoPlayer.refetchAutoplay(player) ?? false,
+        );
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      await bridge.state(_ready, play: false);
+      expect(player.recovering.value, isNull);
+
+      now = deadline.add(const Duration(minutes: 10));
+      final beforeCalls = bridge.calls.length;
+      await bridge.send('surfaceBound', {'afterLoss': true});
+      await tester.pump();
+      expect(fetched, 1);
+      expect(bridge.methods.sublist(beforeCalls), contains('stop'));
+      expect(player.recovering.value, '正在刷新链接…');
+
+      gate.complete();
+      await tester.pump();
+      expect(bridge.lastOpen['video'], fresh.uri);
+      expect(bridge.lastOpen['play'], isFalse);
+      expect(player.recovering.value, '正在恢复画面…');
+
+      await bridge.send('firstFrame', {'ms': 180});
+      expect(player.recovering.value, isNull);
+      await player.dispose();
+    });
+
+    testWidgets('surfaceBound(afterLoss: true) with fresh link and '
+        'surfaceBound(afterLoss: false) with expired link do not refetch', (
+      tester,
+    ) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var fetched = 0;
+      hooks(() async {
+        fetched++;
+        await player.open(fresh);
+      });
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      await bridge.state(_ready, play: false);
+
+      // Fresh link + afterLoss: true -> no refetch, recovering stays null.
+      await bridge.send('surfaceBound', {'afterLoss': true});
+      await tester.pump();
+      expect(fetched, 0);
+      expect(player.recovering.value, isNull);
+
+      // Expired link + afterLoss: false -> ignored, no refetch.
+      now = deadline.add(const Duration(minutes: 10));
+      await bridge.send('surfaceBound', {'afterLoss': false});
+      await tester.pump();
+      expect(fetched, 0);
+      expect(player.recovering.value, isNull);
+      await player.dispose();
+    });
+
+    testWidgets('play() and fatal failure clear recovering.value to null', (
+      tester,
+    ) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var linkDeadline = deadline;
+      final h = TvExoHudHooks(
+        lowerQuality: () => null,
+        refetch: () => () async {
+          linkDeadline = now.add(const Duration(hours: 2));
+          await player.open(
+            fresh,
+            play: TvExoPlayer.refetchAutoplay(player) ?? false,
+          );
+        },
+        linkDeadline: () => linkDeadline,
+      );
+      TvExoPlayer.addHooks(h);
+      addTearDown(() => TvExoPlayer.removeHooks(h));
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      await bridge.state(_ready, play: false);
+
+      // Enter '正在恢复画面…', then play() clears it immediately.
+      now = deadline.add(const Duration(minutes: 10));
+      await bridge.send('surfaceBound', {'afterLoss': true});
+      await tester.pump();
+      expect(player.recovering.value, '正在恢复画面…');
+      await player.play();
+      expect(player.recovering.value, isNull);
+
+      // Enter '正在恢复画面…' again, then _fail() clears it.
+      await player.pause();
+      await bridge.state(_ready, play: false);
+      now = linkDeadline.add(const Duration(minutes: 10));
+      await bridge.send('surfaceBound', {'afterLoss': true});
+      await tester.pump();
+      expect(player.recovering.value, '正在恢复画面…');
+      await bridge.error('decoder', code: 'DECODING_FAILED');
+      expect(player.failed.value, isNotNull);
+      expect(player.recovering.value, isNull);
+      await player.dispose();
+    });
+
+    testWidgets('TvExoView shows recovery overlay under Directionality only '
+        'and hides it on firstFrame or failure', (tester) async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      var linkDeadline = deadline;
+      Completer<void>? gate;
+      final h = TvExoHudHooks(
+        lowerQuality: () => null,
+        refetch: () => () async {
+          await gate?.future;
+          linkDeadline = now.add(const Duration(hours: 2));
+          await player.open(
+            fresh,
+            play: TvExoPlayer.refetchAutoplay(player) ?? false,
+          );
+        },
+        linkDeadline: () => linkDeadline,
+      );
+      TvExoPlayer.addHooks(h);
+      addTearDown(() => TvExoPlayer.removeHooks(h));
+      await player.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      await player.pause();
+      await bridge.state(_ready, play: false);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 640,
+            height: 360,
+            child: TvExoView(
+              player: player,
+              videoFit: VideoFitType.contain,
+              alignment: Alignment.center,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      gate = Completer<void>();
+      now = deadline.add(const Duration(minutes: 10));
+      await bridge.send('surfaceBound', {'afterLoss': true});
+      await tester.pump();
+      expect(find.text('正在刷新链接…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      gate.complete();
+      await tester.pump();
+      expect(find.text('正在恢复画面…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      await bridge.send('firstFrame', {'ms': 120});
+      await tester.pump();
+      expect(find.text('正在恢复画面…'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      // Failure hides the recovery overlay even if recovering was active.
+      await bridge.state(_ready, play: false);
+      gate = null;
+      now = linkDeadline.add(const Duration(minutes: 10));
+      await bridge.send('surfaceBound', {'afterLoss': true});
+      await tester.pump();
+      expect(find.text('正在恢复画面…'), findsOneWidget);
+      await bridge.error('decoder', code: 'DECODING_FAILED');
+      await tester.pump();
+      expect(find.text('正在恢复画面…'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.textContaining('解码器出错'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
       await player.dispose();
     });
   });

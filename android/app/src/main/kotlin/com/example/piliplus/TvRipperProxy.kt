@@ -439,6 +439,33 @@ class TvRipperProxy(
         if (!closed) auto?.stall()
     }
 
+    /** Flushes any gathered bytes on active lines so a pending seek unblocks without breaking in-buffer seeks. */
+    fun nudgeForSeek() = TvRipperThreads.post {
+        if (closed) return@post
+        for (t in tracks.values) {
+            val line = t.line ?: continue
+            line.flush = true
+            line.writer?.let(LockSupport::unpark)
+        }
+    }
+
+    /**
+     * Cancels any GET request started strictly before [beforeNanos] once Media3
+     * entered buffering for a seek (so its ExtractingLoadable already set
+     * loadCanceled=true and exits cleanly with onLoadCanceled instead of waiting
+     * for the next paced write). When [videoOnly] is true, audio tracks stay open.
+     */
+    fun abortStaleLoad(beforeNanos: Long, videoOnly: Boolean = false) = TvRipperThreads.post {
+        if (closed) return@post
+        for (t in tracks.values) {
+            if (videoOnly && t.isAudio) continue
+            val req = t.request
+            if (req != null && t.requestStartedAt > 0L && t.requestStartedAt < beforeNanos) {
+                req.cancel()
+            }
+        }
+    }
+
     private suspend fun slot(job: Work, rescue: Boolean, priority: Int) {
         job.check()
         if (closed) throw RipperError("Download session closed")
@@ -1165,7 +1192,10 @@ class TvRipperProxy(
             // (a seek or a reopen) arrives before it closes the old one; stop
             // the old one now.
             track.request?.cancel()
+            track.paceTimer?.cancel()
+            track.paceTimer = null
             track.request = job
+            track.requestStartedAt = System.nanoTime()
             // A player only asks again for bytes its cache lacks, i.e.
             // upstream's seek outside the buffer.
             if (track.opened) auto?.newSession()
@@ -1296,8 +1326,8 @@ class TvRipperProxy(
             val written = AtomicLong(headEnd + 1)
             // The pieces in file order, for the writer.
             val line = Line()
+            track.line = line
             var inFlight = 0
-            var paceTimer: Job? = null
             lateinit var fill: () -> Unit
             fun enqueue() {
                 if (cursor > end) return
@@ -1417,11 +1447,13 @@ class TvRipperProxy(
                             // Checked again at least four times a second, so
                             // a buffer that falls below the pace's level gets
                             // full speed back at once.
-                            if (paceTimer?.isActive != true) {
-                                paceTimer = scope.launch {
+                            if (track.paceTimer?.isActive != true) {
+                                track.paceTimer = scope.launch {
                                     delay(min(wait, 250L))
-                                    paceTimer = null
-                                    fill()
+                                    if (track.request === job) {
+                                        track.paceTimer = null
+                                        fill()
+                                    }
                                 }
                             }
                             break
@@ -1496,7 +1528,13 @@ class TvRipperProxy(
         } finally {
             job.cancel()
             jobs.remove(job)
-            if (track.request === job) track.request = null
+            if (track.request === job) {
+                track.request = null
+                track.requestStartedAt = 0L
+                track.line = null
+                track.paceTimer?.cancel()
+                track.paceTimer = null
+            }
         }
     }
 
@@ -1535,6 +1573,9 @@ class TvRipperProxy(
         var dead = false
         var total: Long? = null
         var request: Work? = null
+        var requestStartedAt = 0L
+        var line: Line? = null
+        var paceTimer: Job? = null
         var opened = false
 
         // Completed once [total] is known, from a copy's first answer.
@@ -1669,6 +1710,9 @@ class TvRipperProxy(
 
         /** The writer's thread while it passes this line on. */
         @Volatile var writer: Thread? = null
+
+        /** Set by [nudgeForSeek] to flush gathered bytes without waiting for [GATHER]. */
+        @Volatile var flush = false
 
         fun add(feed: Feed) {
             feeds.add(feed)
@@ -1869,8 +1913,10 @@ class TvRipperProxy(
                         val ended = feed.done
                         val view = feed.from(position)
                         val count = if (view == null) 0 else min(view.count.toLong(), target - position).toInt()
-                        val gather = if (gathering()) min(GATHER.toLong(), target - position).toInt() else 1
+                        val flush = line.flush
+                        val gather = if (!flush && gathering()) min(GATHER.toLong(), target - position).toInt() else 1
                         if (view != null && count > 0 && (count >= gather || ended)) {
+                            if (flush) line.flush = false
                             feed.wake = 0
                             writes.incrementAndGet()
                             out.write(view.bytes, view.offset, count)

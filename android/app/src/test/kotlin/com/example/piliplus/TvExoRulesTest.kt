@@ -412,4 +412,21 @@ class TvExoRulesTest {
         assertFalse(TvExoRules.seekOnRebind(true, false, false, Player.STATE_ENDED))
         assertFalse(TvExoRules.seekOnRebind(true, false, false, null))
     }
+
+    @Test
+    fun shouldAbortStaleLoadOnlyForOutOfBufferRipperVideoSeeks() {
+        val buffering = Player.STATE_BUFFERING
+        // Out-of-buffer seek on a ripper-backed video leaves totalBufferedMs <= 0.
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L))
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, -1L))
+        // In-buffer seeks still enter STATE_BUFFERING momentarily with totalBufferedMs > 0.
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 1L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 15_000L))
+        // Only when Media3 is buffering, not live, and using the ripper.
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_READY, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_IDLE, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_ENDED, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(true, true, buffering, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, false, buffering, 0L))
+    }
 }

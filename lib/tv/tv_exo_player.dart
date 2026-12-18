@@ -324,6 +324,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// hole is painted over.
   final ValueNotifier<bool> covered = ValueNotifier<bool>(true);
 
+  /// Status text shown over the paused video hole while refreshing an expired
+  /// link or waiting for the first frame after recovery, or `null`.
+  final ValueNotifier<String?> recovering = ValueNotifier<String?>(null);
+
   /// 听视频's switch: the video track is off until the next open.
   bool _videoOff = false;
 
@@ -331,13 +335,15 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   Object? _openedContent = _unknown;
   static const Object _unknown = Object();
 
-  /// [videoSize], [failed] and [covered], merged once for the view. A merge
-  /// made in each build subscribed again on every rebuild, which asserted
-  /// once [dispose] had run under a view still mounted (`M19.16`, lead 9).
+  /// [videoSize], [failed], [covered] and [recovering], merged once for the
+  /// view. A merge made in each build subscribed again on every rebuild, which
+  /// asserted once [dispose] had run under a view still mounted (`M19.16`,
+  /// lead 9).
   late final Listenable viewState = Listenable.merge([
     videoSize,
     failed,
     covered,
+    recovering,
   ]);
 
   /// What Media3 reports about the playing streams, for 播放信息 and the
@@ -361,6 +367,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// loopback proxy, so retrying the same link can't help (M17.11 review).
   int _refetches = 0;
   bool _refetching = false;
+  bool _awaitingRecoveryFrame = false;
 
   /// Fresh links a stream may fetch before it plays again when each was
   /// refused by a host not seen refusing before (M19.4). On 备用URL the next
@@ -466,6 +473,19 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         facts.setFirstFrame(args['ms']);
         videoController.markFirstFrame();
         covered.value = false;
+        _awaitingRecoveryFrame = false;
+        _updateRecovering();
+      case 'surfaceBound':
+        if (args['afterLoss'] == true &&
+            failed.value == null &&
+            _exoState != _idle &&
+            _exoState != _ended &&
+            _linkExpiring &&
+            _canRefetch) {
+          _log('surfaceBound: the link is past its deadline');
+          _lastError = _expired;
+          unawaited(_refetch(_expired));
+        }
       case 'dropped':
         facts.setDropped(args['count']);
       case 'frameRate':
@@ -583,6 +603,21 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       state.completed = completed;
       completedController.add(completed);
     }
+    _updateRecovering();
+  }
+
+  void _updateRecovering() {
+    final String? text;
+    if (failed.value != null || state.playing) {
+      text = null;
+    } else if (_refetching) {
+      text = '正在刷新链接…';
+    } else if (_retryTimer != null || _awaitingRecoveryFrame) {
+      text = '正在恢复画面…';
+    } else {
+      text = null;
+    }
+    if (recovering.value != text) recovering.value = text;
   }
 
   void _onError(Map args) {
@@ -685,6 +720,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _refetches++;
     _cancelRetry();
     _refetching = true;
+    _awaitingRecoveryFrame = true;
     _refetchPlay = _playWhenReady;
     failed.value = null;
     // The failing open's events are dropped from here on.
@@ -747,6 +783,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   void _retry() {
     _retryTimer = null;
     if (disposed || current.isEmpty) return;
+    if (!_playWhenReady) _awaitingRecoveryFrame = true;
     unawaited(
       _openMedia(current.last, play: _playWhenReady, at: state.position),
     );
@@ -763,6 +800,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     if (_tryingAnyway) text = '仍要尝试失败：$text';
     _log('failed: $text');
     _cancelRetry();
+    _awaitingRecoveryFrame = false;
     failed.value = text;
     _emitState();
     errorController.add(failureErrorText(text));
@@ -847,6 +885,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     // refetch's own open isn't one: its link failing again ends on the
     // failure screen, not in a loop of fetches.
     if (!same && !_refetching) _refetches = 0;
+    if (!_refetching) _awaitingRecoveryFrame = false;
     _cancelRetry();
     current
       ..clear()
@@ -1102,6 +1141,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// screen reaches here through upstream's play and pause toggle).
   @override
   Future<void> play({bool synchronized = true}) async {
+    _awaitingRecoveryFrame = false;
     if (failed.value != null || _retryTimer != null) {
       final error = failed.value != null ? _lastError : null;
       _attempts = 0;
@@ -1266,6 +1306,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   @override
   Future<void> stop({bool open = false, bool synchronized = true}) async {
     _cancelRetry();
+    _awaitingRecoveryFrame = false;
+    _updateRecovering();
     _gen = ++_gens;
     await _invoke('stop');
   }
@@ -1287,6 +1329,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     failed.dispose();
     videoSize.dispose();
     covered.dispose();
+    recovering.dispose();
     facts.dispose();
     await super.dispose();
   }

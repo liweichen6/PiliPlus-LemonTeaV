@@ -166,6 +166,7 @@ class TvExoView extends StatelessWidget {
             final video = player.videoSize.value;
             final failed = player.failed.value;
             final covered = player.covered.value;
+            final recovering = player.recovering.value;
             return Stack(
               children: [
                 Positioned.fromRect(
@@ -184,6 +185,12 @@ class TvExoView extends StatelessWidget {
                     covered: covered,
                   ),
                 ),
+                if (failed == null && recovering != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: _RecoveringOverlay(text: recovering),
+                    ),
+                  ),
                 if (failed != null)
                   Positioned.fill(
                     child: _FailureScreen(
@@ -195,6 +202,49 @@ class TvExoView extends StatelessWidget {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _RecoveringOverlay extends StatelessWidget {
+  const _RecoveringOverlay({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: Color(0xB3000000),
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                text,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  decoration: TextDecoration.none,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
