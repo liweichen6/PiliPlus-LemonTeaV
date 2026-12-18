@@ -1,6 +1,6 @@
 # Plan archive: Milestone M23
 
-Archived from [`PLAN.md`](../PLAN.md) on 2026-12-18 by `M24.2`: the section of M23 (dead links answered at once, and the Impeller check) from the Phase 6 breakdown, done.
+Archived from [`PLAN.md`](../PLAN.md) on 2026-12-17 by `M24.2`: the section of M23 (dead links answered at once, and the Impeller check) from the Phase 6 breakdown, done.
 
 ### Milestone M23: Dead Links Answered at Once, and the Impeller Check
 * **Goal**: two small tasks, each a day or less, that the user took from the fresh-start designs on 2026-12-08 to do soon. A play link the CDNs refuse reaches the player as a refusal within a second or two, so a fresh link comes at once on either player. And how the app does under Impeller on both devices is known before a Flutter bump forces it.

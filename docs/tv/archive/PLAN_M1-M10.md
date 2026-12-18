@@ -1,6 +1,6 @@
 # Plan archive: Feature Inventory and Milestones M1–M10
 
-Archived from [`PLAN.md`](../PLAN.md) on 2026-12-18 by `M24.2`: the Feature Inventory and the Detailed Milestone Breakdowns of Phases 2–4 (M1–M10), all done.
+Archived from [`PLAN.md`](../PLAN.md) on 2026-12-17 by `M24.2`: the Feature Inventory and the Detailed Milestone Breakdowns of Phases 2–4 (M1–M10), all done.
 
 ## Feature Inventory (Optimization Phase)
 

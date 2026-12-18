@@ -1,6 +1,6 @@
 # Plan archive: Milestones M11–M16
 
-Archived from [`PLAN.md`](../PLAN.md) on 2026-12-18 by `M24.2`: the sections of M11, M12, M16, M13, M14 and M15 from the Phase 5 breakdown, in the plan's order, all done.
+Archived from [`PLAN.md`](../PLAN.md) on 2026-12-17 by `M24.2`: the sections of M11, M12, M16, M13, M14 and M15 from the Phase 5 breakdown, in the plan's order, all done.
 
 ### Milestone M11: TV Checks in CI
 * **Goal**: catch a broken TV layer, patch drift on a Flutter bump, or silent upstream breakage before an APK ships. Today `tv-sync-build.yml` merges upstream, builds and releases without running analyze or any TV test.

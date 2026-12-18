@@ -1,6 +1,6 @@
 # Progress archive: Milestones M14–M16
 
-Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-18 by `M24.2`: the Phase 5 task log's entries for M14, M15 and M16 (M16 ran between M12 and M13), and the entries without a milestone that follow one of them, in their original order.
+Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-17 by `M24.2`: the Phase 5 task log's entries for M14, M15 and M16 (M16 ran between M12 and M13), and the entries without a milestone that follow one of them, in their original order.
 
 ### [2026-10-30] Milestone M16 (Planning): Moved Ahead of M13, Plan Checked Against the Code, Release Unblocked
 * **Status**: `M16.1` ⏳ is next. Option A is released in `v2.1.6.2-fork.5863`, so `M12.5` can run.

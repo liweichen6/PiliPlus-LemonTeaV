@@ -1,6 +1,6 @@
 # Progress archive: Phases 1–4 (Milestones 0–6 and M1–M10)
 
-Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-18 by `M24.2`: the Phase 1–4 tables of the Task Status Matrix, the Phase 2–4 task logs, the Performance & Quality Metrics Summary and the Dual-Device Verification Log, in their original order.
+Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-17 by `M24.2`: the Phase 1–4 tables of the Task Status Matrix, the Phase 2–4 task logs, the Performance & Quality Metrics Summary and the Dual-Device Verification Log, in their original order.
 
 ### Phase 1: Foundation & Initial TV Port (Milestones 0–6) — Completed
 

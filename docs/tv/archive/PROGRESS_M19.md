@@ -1,6 +1,6 @@
 # Progress archive: Milestone M19
 
-Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-18 by `M24.2`: the Phase 5 task log's entries for M19, in their original order.
+Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-17 by `M24.2`: the Phase 5 task log's entries for M19, in their original order.
 
 ### [2026-11-23] Milestone M19 (Planning): A Code Review of the Fork's Changes, Planned as `M19.7`–`M19.16`
 * **Status**: ⏳ Planned. No code changed.

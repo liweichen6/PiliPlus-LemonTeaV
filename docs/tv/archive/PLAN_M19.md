@@ -1,6 +1,6 @@
 # Plan archive: Milestone M19
 
-Archived from [`PLAN.md`](../PLAN.md) on 2026-12-18 by `M24.2`: the section of M19 (fixes after M17, before M18) from the Phase 5 breakdown, done.
+Archived from [`PLAN.md`](../PLAN.md) on 2026-12-17 by `M24.2`: the section of M19 (fixes after M17, before M18) from the Phase 5 breakdown, done.
 
 ### Milestone M19: After M17: Fixes Before M18
 * **Goal**: fix four issues that `M17.12`'s device pass found and two found after M17 landed (`M19.5`, `M19.6`), each as its own task, branch and device check, after M17 lands on `main` and before M18, as M16 ran between M12 and M13.

@@ -1,6 +1,6 @@
 # Progress archive: Milestone M17
 
-Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-18 by `M24.2`: the Phase 5 task log's entries for M17, in their original order.
+Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-17 by `M24.2`: the Phase 5 task log's entries for M17, in their original order.
 
 ### [2026-11-11] Milestone M17: Tasks Detailed
 * **Status**: ⏳ Planned, not started. No code. The plan had two tasks for M17 (`M17.1` F1 spike, `M17.2` F2 player); it now has twelve, in three epics.

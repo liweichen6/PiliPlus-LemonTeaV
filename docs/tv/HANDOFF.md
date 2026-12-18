@@ -49,7 +49,7 @@ Upstream's `main` moved to `b361d3e` (2026-12-16) without a release: 33 commits,
 
 ### M24: The Docs Brought Up to Date (after M25)
 
-`M24.2` is done (2026-12-18, moved ahead by the user on 2026-12-17): the finished milestones' sections of `PLAN.md` and `PROGRESS.md` are in `docs/tv/archive/`, and `docs/tv/INDEX.md` lists every doc. Find a task with `grep -rn '<ID>' docs/tv/`.
+`M24.2` is done (2026-12-17, moved ahead by the user on 2026-12-17): the finished milestones' sections of `PLAN.md` and `PROGRESS.md` are in `docs/tv/archive/`, and `docs/tv/INDEX.md` lists every doc. Find a task with `grep -rn '<ID>' docs/tv/`.
 
 `M24.1` is a gate. Its "Known so far" list in `PLAN.md` holds findings no task took: 发评论's FAB out of the D-pad's reach, a live room's 发送弹幕 bar never a focus stop, a held Select on a 搜索历史 chip running its search, danmaku frozen over the failure screen, and Media3 and OkHttp missing from 开源许可.
 
