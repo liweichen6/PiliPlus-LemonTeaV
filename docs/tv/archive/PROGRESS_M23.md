@@ -1,6 +1,6 @@
 # Progress archive: Milestone M23
 
-Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-18 by `M24.2`: the Phase 6 task log's entries for M23, in their original order.
+Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-17 by `M24.2`: the Phase 6 task log's entries for M23, in their original order.
 
 ### [2026-12-09] Task `M23.1`: A Dead Link Answered at Once — In Code
 

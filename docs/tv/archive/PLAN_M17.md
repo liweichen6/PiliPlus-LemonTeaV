@@ -1,6 +1,6 @@
 # Plan archive: Milestone M17
 
-Archived from [`PLAN.md`](../PLAN.md) on 2026-12-18 by `M24.2`: the section of M17 (ExoPlayer for HDR and Dolby Vision) from the Phase 5 breakdown, done.
+Archived from [`PLAN.md`](../PLAN.md) on 2026-12-17 by `M24.2`: the section of M17 (ExoPlayer for HDR and Dolby Vision) from the Phase 5 breakdown, done.
 
 ### Milestone M17: ExoPlayer for HDR and Dolby Vision
 * **Goal**: real HDR and Dolby Vision on the panel through a second player, option F of M12. It also brings 4K to the normal app, where M16 only brought it to the variant.

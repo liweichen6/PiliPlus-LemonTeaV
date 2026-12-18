@@ -1,6 +1,6 @@
 # Progress archive: Milestones M11–M13
 
-Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-18 by `M24.2`: the Phase 5 task log's entries for M11, M12 and M13, and the entries without a milestone that follow one of them, in their original order. M16's entries of the same weeks are in [`PROGRESS_M14-M16.md`](./PROGRESS_M14-M16.md).
+Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-17 by `M24.2`: the Phase 5 task log's entries for M11, M12 and M13, and the entries without a milestone that follow one of them, in their original order. M16's entries of the same weeks are in [`PROGRESS_M14-M16.md`](./PROGRESS_M14-M16.md).
 
 ### [2026-10-26] Phase 5 Planning: Objectives Alignment for M11–M15
 * **Status**: ✅ Completed (planning only; no code changed)

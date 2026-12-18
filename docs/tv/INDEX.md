@@ -1,6 +1,6 @@
 # The TV Docs: an Index
 
-Every doc in `docs/tv/`, `docs/tv/archive/` and `docs/tv/rearchitecture/`, and the thread ripper's own log, one line each: what it's for, and whether it's live, archived, a study or parked. Written on 2026-12-18 by `M24.2`; `M24.1` may still change the layout. To find a task, grep the folder: `grep -rn 'M19.4' docs/tv/`.
+Every doc in `docs/tv/`, `docs/tv/archive/` and `docs/tv/rearchitecture/`, and the thread ripper's own log, one line each: what it's for, and whether it's live, archived, a study or parked. Written on 2026-12-17 by `M24.2`; `M24.1` may still change the layout. To find a task, grep the folder: `grep -rn 'M19.4' docs/tv/`.
 
 ## Live
 
@@ -23,7 +23,7 @@ Every doc in `docs/tv/`, `docs/tv/archive/` and `docs/tv/rearchitecture/`, and t
 * [`M20_PHONE_STUDY.md`](./M20_PHONE_STUDY.md): what a phone needs, from `M20.1` and `M20.2`. Study (`M24.1` decides whether it's archived).
 * [`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md): `M21.1`'s reading of where upstream assumes one player. Study (`M24.1` decides whether it's archived).
 
-## Archived (`M24.2`, 2026-12-18)
+## Archived (`M24.2`, 2026-12-17)
 
 * [`archive/PLAN_M1-M10.md`](./archive/PLAN_M1-M10.md): `PLAN.md`'s Feature Inventory and the Phase 2–4 breakdowns, M1–M10. Archived.
 * [`archive/PLAN_M11-M16.md`](./archive/PLAN_M11-M16.md): `PLAN.md`'s sections of M11, M12, M16, M13, M14 and M15. Archived.
