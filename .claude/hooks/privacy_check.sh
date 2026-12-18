@@ -30,10 +30,12 @@ cwd="$(field 'd.get("cwd", "")')"
 # Only where a command starts (a line's start, or after ; & && | || or (),
 # not where the words sit inside other text, such as a file being written.
 start='(^|[;&|(]|&&|\|\|)[[:space:]]*'
-if printf '%s\n' "${cmd}" | grep -Eq -- "${start}git( -C [^ ;&|]+)? commit"; then
+env_prefix='([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]+[[:space:]]+)*'
+git_flag='(-C[[:space:]]+[^ ;&|]+|-c[[:space:]]+[^ ;&|]+|--no-pager|--git-dir[= ][^ ;&|]+|--work-tree[= ][^ ;&|]+)'
+if printf '%s\n' "${cmd}" | grep -Eq -- "${start}${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit"; then
   mode=commit
 elif printf '%s\n' "${cmd}" | grep -Eq -- \
-  "${start}gh (pr (create|edit|comment|review)|issue (create|edit|comment)|release (create|edit)|api)( |$)"; then
+  "${start}${env_prefix}gh[[:space:]]+(pr[[:space:]]+(create|edit|comment|review|merge)|issue[[:space:]]+(create|edit|comment)|release[[:space:]]+(create|edit)|api)( |$)"; then
   mode=post
 else
   exit 0
@@ -41,7 +43,7 @@ fi
 
 dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
 msg_text="${cmd}"
-target="$(printf '%s\n' "${cmd}" | sed -nE 's/.*git -C ([^ ;&|]+) .*commit.*/\1/p; s/^cd ([^ ;&|]+) *&&.*/\1/p' | head -n 1)"
+target="$(printf '%s\n' "${cmd}" | sed -nE 's/.*git( [^ ;&|]+)* -C ([^ ;&|]+) .*commit.*/\2/p; s/^cd ([^ ;&|]+) *&&.*/\1/p' | head -n 1)"
 if [[ -n "${target}" ]]; then
   msg_text="${cmd//"${target}"/<dir>}"
   target="${target/#\~/${HOME}}"
@@ -55,22 +57,50 @@ check="${top}/tool/privacy_check.sh"
 [[ -x "${check}" ]] || exit 0
 
 msg="$(mktemp)"
-trap 'rm -f "${msg}"' EXIT
-printf '%s\n' "${msg_text}" >"${msg}"
+file_body="$(mktemp)"
+trap 'rm -f "${msg}" "${file_body}"' EXIT
 
 status=0
 if [[ "${mode}" == commit ]]; then
   git rev-parse --verify -q HEAD >/dev/null && { "${check}" --worktree || status=1; }
+  while IFS= read -r tok; do
+    [[ -z "${tok}" ]] && continue
+    f="${tok}"
+    f="${f%\"}"; f="${f#\"}"; f="${f%\'}"; f="${f#\'}"
+    f="${f/#\~/${HOME}}"
+    [[ "${f}" == /* ]] || f="${dir}/${f}"
+    if [[ -f "${f}" ]]; then
+      cat "${f}" >>"${file_body}"
+      printf '\n' >>"${file_body}"
+      msg_text="${msg_text//"${tok}"/<file>}"
+    fi
+  done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--file[ =]|-F[ =]?)("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--file|-F)[ =]?//')
 else
-  # Files a gh command posts from: --body-file X, --notes-file X, --input X, -F X.
-  printf '%s\n' "${cmd}" | grep -oE -- '(--body-file|--notes-file|--input|-F)[ =][^ ;&|]+' |
-    sed -E 's/^[^ =]+[ =]//' | while IFS= read -r f; do
-      f="${f%\"}"; f="${f#\"}"; f="${f%\'}"; f="${f#\'}"
-      [[ "${f}" == /* ]] || f="${dir}/${f}"
-      [[ -f "${f}" ]] && cat "${f}"
-    done >>"${msg}"
+  # Files a gh command posts from: --body-file X, --notes-file X, --input X, -F X, -f X.
+  while IFS= read -r tok; do
+    [[ -z "${tok}" ]] && continue
+    f="${tok}"
+    if [[ "${f}" =~ ^[^=]+=@(.*)$ ]]; then
+      f="${BASH_REMATCH[1]}"
+    fi
+    f="${f%\"}"; f="${f#\"}"; f="${f%\'}"; f="${f#\'}"
+    f="${f/#\~/${HOME}}"
+    [[ "${f}" == /* ]] || f="${dir}/${f}"
+    if [[ -f "${f}" ]]; then
+      cat "${f}" >>"${file_body}"
+      printf '\n' >>"${file_body}"
+      msg_text="${msg_text//"${tok}"/<file>}"
+    fi
+  done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--body-file|--notes-file|--input|-F|-f)[ =]("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--body-file|--notes-file|--input|-F|-f)[ =]//')
 fi
-"${check}" --message "${msg}" || status=1
+
+printf '%s\n' "${msg_text}" >"${msg}"
+cat "${file_body}" >>"${msg}"
+if [[ "${mode}" == commit ]]; then
+  "${check}" --message "${msg}" || status=1
+else
+  "${check}" --text "${msg}" || status=1
+fi
 
 if [[ "${status}" -ne 0 ]]; then
   echo "Blocked by .claude/hooks/privacy_check.sh. If a match is harmless, tell the user and let them run it themselves." >&2

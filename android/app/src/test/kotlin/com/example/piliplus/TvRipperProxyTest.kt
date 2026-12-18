@@ -1050,10 +1050,10 @@ class TvRipperProxyTest {
 
     @Test
     fun aVideoIsFilledAtThePlayersPaceOnceItHoldsEnough() {
-        // 8 connections at 256 KiB/s each, for a video of 256 KiB a second:
-        // full speed fills about 7 seconds a second. A pace from 2 s ahead
+        // 8 connections at 280 KiB/s each, for a video of 256 KiB a second:
+        // full speed fills about 7.7 seconds a second. A pace from 2 s ahead
         // (20 s in the app) is reached within the rate's first 4 s.
-        KeepAliveCdn(source(40 shl 20), connectionBps = 256 * 1024).use { far ->
+        KeepAliveCdn(source(40 shl 20), connectionBps = 280 * 1024).use { far ->
             replace(TvRipperProxy(8, userAgent = "test", pace = TvRipperPace(from = 2.0)).also { runBlocking { it.start() } })
             val url = runBlocking { proxy.registerCandidates(listOf(far.endpoint("/v"))) }
             val bps = 256 * 1024.0
@@ -1623,12 +1623,18 @@ class KeepAliveCdn(
                 var at = start.toInt()
                 val cut = cutFrom in 0..start
                 val stop = if (cut) (start + (end - start + 1) / 2).toInt() else end.toInt() + 1
+                val streamStart = System.nanoTime()
+                var sent = 0L
                 while (at < stop) {
                     val n = minOf(16384, stop - at)
                     out.write(source, at, n)
                     out.flush()
                     at += n
-                    if (connectionBps > 0) Thread.sleep(n * 1000L / connectionBps)
+                    sent += n
+                    if (connectionBps > 0) {
+                        val sleepMs = (streamStart + sent * 1_000_000_000L / connectionBps - System.nanoTime()) / 1_000_000L
+                        if (sleepMs > 0L) Thread.sleep(sleepMs)
+                    }
                 }
                 if (cut) return
             }

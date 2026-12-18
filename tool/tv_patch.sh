@@ -32,7 +32,7 @@ fi
 
 # 2. Resolve PUB_CACHE and the material_ui that pubspec.lock locks. The cache
 # can hold other versions (another project's), which this app never builds
-# with (docs/tv/PLAN.md, M19.15, V28). patch.ps1 deletes every cached copy
+# with (docs/tv/archive/PLAN_M19.md, M19.15, V28). patch.ps1 deletes every cached copy
 # before `flutter pub get`, so CI's only copy is the locked one.
 PUB_CACHE_DIR="${PUB_CACHE:-${HOME}/.pub-cache}"
 MATERIAL_UI_VERSION="$(awk '
@@ -139,8 +139,10 @@ status_one() {
     echo "[APPLIED]     ${patch_rel}"
   elif git -C "${target_dir}" apply --check "${patch_file}" >/dev/null 2>&1; then
     echo "[NOT APPLIED] ${patch_rel}"
+    status_rc=1
   else
     echo "[CONFLICT]    ${patch_rel}"
+    status_rc=1
   fi
 }
 
@@ -162,12 +164,14 @@ case "${ACTION}" in
     done
     ;;
   status)
+    status_rc=0
     for p in "${FLUTTER_PATCHES[@]}"; do
       status_one "${FLUTTER_ROOT}" "${p}"
     done
     for p in "${MATERIAL_PATCHES[@]}"; do
       status_one "${MATERIAL_UI_DIR}" "${p}"
     done
+    exit "${status_rc}"
     ;;
   *)
     echo "Usage: $0 {apply|revert|status}" >&2

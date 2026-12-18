@@ -17,17 +17,22 @@ set -uo pipefail
 PKG="${PKG:-com.lemontea.piliplus.tv.dev}"
 
 t0=$(perl -MTime::HiRes=time -e 'print time')
-out="$(timeout 15 adb shell 'dumpsys -t 6 media.player 2>&1 | grep -c TIMEOUT' 2>/dev/null | tr -d '\r ')"
+out="$(timeout 15 adb shell 'dumpsys -t 6 media.player 2>&1' 2>&1)"
+adb_rc=$?
 t1=$(perl -MTime::HiRes=time -e 'print time')
 secs="$(perl -e "printf '%.2f', ${t1} - ${t0}")"
-if [[ "${out}" == 0 ]]; then
-  echo "media.player: ok, ${secs} s"
-elif [[ -z "${out}" ]]; then
-  echo "media.player: no answer over adb after ${secs} s (asleep, shut down, or adb dropped)"
-else
+timeouts="$(printf '%s\n' "${out}" | tr -d '\r' | grep -c 'TIMEOUT' || true)"
+if [[ "${timeouts}" -gt 0 ]]; then
   echo "media.player: HANG (timed out, ${secs} s); the TV needs a restart"
+  rc=1
+elif [[ "${adb_rc}" -ne 0 || -z "${out//[[:space:]]/}" ]]; then
+  echo "media.player: no answer over adb after ${secs} s (asleep, shut down, or adb dropped)"
+  rc=1
+else
+  echo "media.player: ok, ${secs} s"
+  rc=0
 fi
-[[ "${1:-}" == quick ]] && exit 0
+[[ "${1:-}" == quick ]] && exit "${rc}"
 
 up="$(adb shell 'read up rest < /proc/uptime; echo ${up%.*}' 2>/dev/null | tr -d '\r')"
 [[ -n "${up}" ]] && echo "uptime: $((up / 86400))d $((up % 86400 / 3600))h $((up % 3600 / 60))m, boot reason $(adb shell getprop sys.boot.reason | tr -d '\r')"

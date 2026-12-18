@@ -2,10 +2,12 @@
 # ==============================================================================
 # PiliPlus-LemonTeaV: Keep Claude Code's Agent Files in Step
 # ==============================================================================
-# The agents are written once, in .agents/agents/<name>/agent.md (the copy
-# Antigravity reads). This script writes .claude/agents/<name>.md for Claude
-# Code from it: Claude's frontmatter is `name`, the source's `description`,
-# and the lines of .agents/agents/<name>/claude.yml; the body is the same.
+# The agents are written once, in .agents/agents/<name>/agent.md (Antigravity
+# registers roles from those files via define_subagent). This script writes
+# .claude/agents/<name>.md for Claude Code from them (including
+# coordinator.md, so Claude Code can run `claude --agent coordinator`):
+# Claude's frontmatter is `name`, the source's `description`, and the lines
+# of .agents/agents/<name>/claude.yml; the body is the same.
 #
 #   ./tool/agents_sync.sh          write .claude/agents/
 #   ./tool/agents_sync.sh --check  fail if .claude/agents/ differs (CI)

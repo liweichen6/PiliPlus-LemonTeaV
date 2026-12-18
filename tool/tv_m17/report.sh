@@ -17,13 +17,18 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for name in "$@"; do
   r="$(ls -td "${M12_RUNS}"/*-"${name}" 2>/dev/null | grep -v -- '-samples$' | head -n 1)"
   s="${M12_RUNS}/${name}-samples"
-  echo "=== ${name}: $(cat "${r}/summary.txt" 2>/dev/null || echo 'no summary')"
-  grep -a -E '^GUARD|^media.player' "${M12_RUNS}/m17-guard-${name}.txt" 2>/dev/null
-  grep -a -E ' TvExoPlayer: ' "${r}/logcat.txt" 2>/dev/null \
-    | grep -a -E 'open gen|videoFormat|firstFrame|refused|loadError|error kind|declared|released' \
-    | sed -E 's/^([0-9-]+ [0-9:.]+) .* TvExoPlayer: /\1 /' | cut -c1-${COLS:-200} | tail -n "${LINES_MAX:-40}"
-  echo "decoder starts: $(grep -a -oE 'hwRender:[0-9], *secure:[0-9], *gdec:[0-9]' "${r}/logcat.txt" 2>/dev/null | sort | uniq -c | tr '\n' ';')"
-  echo "fatal: $(grep -a -cE 'FATAL|ANR in com\.lemontea' "${r}/logcat.txt" 2>/dev/null)"
+  if [[ -z "${r}" ]]; then
+    echo "=== ${name}: no run folder found"
+    grep -a -E '^GUARD|^media.player' "${M12_RUNS}/m17-guard-${name}.txt" 2>/dev/null
+  else
+    echo "=== ${name}: $(cat "${r}/summary.txt" 2>/dev/null || echo 'no summary')"
+    grep -a -E '^GUARD|^media.player' "${M12_RUNS}/m17-guard-${name}.txt" 2>/dev/null
+    grep -a -E ' TvExoPlayer: ' "${r}/logcat.txt" 2>/dev/null \
+      | grep -a -E 'open gen|videoFormat|firstFrame|refused|loadError|error kind|declared|released' \
+      | sed -E 's/^([0-9-]+ [0-9:.]+) .* TvExoPlayer: /\1 /' | cut -c1-${COLS:-200} | tail -n "${LINES_MAX:-40}"
+    echo "decoder starts: $(grep -a -oE 'hwRender:[0-9], *secure:[0-9], *gdec:[0-9]' "${r}/logcat.txt" 2>/dev/null | sort | uniq -c | tr '\n' ';')"
+    echo "fatal: $(grep -a -cE 'FATAL|ANR in com\.lemontea' "${r}/logcat.txt" 2>/dev/null)"
+  fi
   for id in $(ls "${s}"/latency-*-*.txt 2>/dev/null | sed -E 's/.*latency-([0-9]+)-[0-9]+\.txt/\1/' | sort -u); do
     python3 -I "${HERE}/layer.py" "${s}" "${id}" "${FIRST:-1}"
   done
