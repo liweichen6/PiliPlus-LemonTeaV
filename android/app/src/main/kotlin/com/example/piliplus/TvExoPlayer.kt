@@ -136,8 +136,6 @@ class TvExoPlayer private constructor(
             bufferBytes = call.argument<Number>("bufferBytes")!!.toLong(),
             bufferMs = call.argument<Number>("bufferMs")!!.toLong(),
             headers = call.argument<Map<String, String>>("headers") ?: emptyMap(),
-            liveAccel = call.argument<Boolean>("liveAccel") == true,
-            liveHosts = call.argument<List<String>>("liveHosts") ?: emptyList(),
             startMs = call.argument<Number>("startMs")?.toLong() ?: 0L,
             play = call.argument<Boolean>("play") ?: true,
             gen = call.argument<Int>("gen")!!,

@@ -7,6 +7,7 @@
 // `initLiveUrl` calls [TvExoLiveSource.onTv] before the URL is built.
 import 'package:PiliPlus/models_new/live/live_room_play_info/codec.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/stream.dart';
+import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 
 /// Indices into a live room's `stream` list: protocol, format and codec, as
@@ -20,12 +21,18 @@ abstract final class TvExoLiveSource {
   static const String hevc = 'hevc';
 
   /// The hook in `initLiveUrl`: [resolve] where the player is ExoPlayer
-  /// (`TvExoChoice.active`); `null` elsewhere, so mpv keeps upstream's
-  /// choice.
+  /// (`TvExoChoice.active`); [resolveForLiveAccel] on mpv when
+  /// [preferLiveAccel] is true and [RipperPlayer.liveAccelActive]; `null`
+  /// elsewhere, so mpv keeps upstream's choice.
   static TvExoLiveChoice? onTv(
     List<Stream> streams,
-    TvExoLiveChoice choice,
-  ) => TvExoChoice.active ? resolve(streams, choice) : null;
+    TvExoLiveChoice choice, {
+    bool preferLiveAccel = false,
+  }) => TvExoChoice.active
+      ? resolve(streams, choice)
+      : preferLiveAccel && RipperPlayer.liveAccelActive
+      ? resolveForLiveAccel(streams, choice)
+      : null;
 
   /// Whether Media3 can't read this stream: FLV with HEVC.
   static bool unreadable(String? formatName, String? codecName) =>
@@ -53,13 +60,44 @@ abstract final class TvExoLiveSource {
     if (!unreadable(formats[f].formatName, picked.codecName)) {
       return (stream: s, format: f, codec: c);
     }
+    return _findHlsFmp4(streams, hevc, picked);
+  }
+
+  /// Switches an `flv` choice to `http_hls` `fmp4` with the same codec (and
+  /// same quality when offered) so mpv can use live acceleration. Non-`flv`
+  /// choices stay unchanged; `null` when no matching `http_hls`/`fmp4` stream
+  /// exists.
+  static TvExoLiveChoice? resolveForLiveAccel(
+    List<Stream> streams,
+    TvExoLiveChoice choice,
+  ) {
+    if (streams.isEmpty) return null;
+    final s = _index(streams.length, choice.stream);
+    final formats = streams[s].format;
+    if (formats.isEmpty) return null;
+    final f = _index(formats.length, choice.format);
+    final codecs = formats[f].codec;
+    if (codecs.isEmpty) return null;
+    final c = _index(codecs.length, choice.codec);
+    final picked = codecs[c];
+    if (formats[f].formatName != flv) {
+      return (stream: s, format: f, codec: c);
+    }
+    return _findHlsFmp4(streams, picked.codecName, picked);
+  }
+
+  static TvExoLiveChoice? _findHlsFmp4(
+    List<Stream> streams,
+    String? codecName,
+    CodecItem picked,
+  ) {
     TvExoLiveChoice? any;
     for (final (i, stream) in streams.indexed) {
       if (stream.protocolName != hls) continue;
       for (final (j, format) in stream.format.indexed) {
         if (format.formatName != fmp4) continue;
         for (final (k, codec) in format.codec.indexed) {
-          if (codec.codecName != hevc) continue;
+          if (codec.codecName != codecName) continue;
           if (_sameQuality(codec, picked)) {
             return (stream: i, format: j, codec: k);
           }

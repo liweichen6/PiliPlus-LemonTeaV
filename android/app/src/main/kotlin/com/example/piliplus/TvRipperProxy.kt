@@ -169,6 +169,11 @@ internal object TvRipperThreads {
     }
 }
 
+/** A loopback ripper session (VOD range proxy or live HLS accelerator). */
+internal interface TvRipperSession {
+    fun close()
+}
+
 /**
  * One loopback session, as the Dart's `RipperRangeProxy`: one per open of
  * the player, closed with it. [auto] is the player's, and outlives it.
@@ -183,7 +188,7 @@ class TvRipperProxy(
     private val onActiveRequestsChanged: ((Int) -> Unit)? = null,
     private val pace: TvRipperPace = TvRipperPace(),
     private val warmUp: Boolean = true,
-) {
+) : TvRipperSession {
     init {
         require(concurrency in 1..128)
     }
@@ -254,7 +259,7 @@ class TvRipperProxy(
     // its open swaps it, and a session closed before that refused the reads:
     // the loopback ConnectException at the AV1 switch in M18.5's first and
     // fourth device checks (M18's code review, 2026-12-16).
-    private var replaced: TvRipperProxy? = null
+    private var replaced: TvRipperSession? = null
 
     // The player's automatic mode reports to one session at a time: the
     // newest, once it starts. A replaced session leaves it alone.
@@ -390,7 +395,7 @@ class TvRipperProxy(
      * player until its first request here, or for [REPLACED_MS], and ends
      * with this one at the latest.
      */
-    fun takeOver(old: TvRipperProxy) = TvRipperThreads.post {
+    internal fun takeOver(old: TvRipperSession) = TvRipperThreads.post {
         if (closed) {
             old.close()
             return@post
@@ -409,7 +414,7 @@ class TvRipperProxy(
     }
 
     /** Ends every download and the listener at once; safe from any thread. */
-    fun close() = TvRipperThreads.post {
+    override fun close() = TvRipperThreads.post {
         endReplaced()
         if (closed) return@post
         closed = true
@@ -2018,6 +2023,16 @@ class TvRipperProxy(
                 .connectTimeout(5_500, TimeUnit.MILLISECONDS)
                 .readTimeout(15_000, TimeUnit.MILLISECONDS)
                 .eventListener(connected)
+                .build()
+        }
+
+        /** Shared OkHttp client for live playlists and segments, reusing [client]'s connection pool. */
+        internal val liveClient: OkHttpClient by lazy {
+            client.newBuilder()
+                .connectTimeout(TvLiveAccel.FIRST_BYTE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .readTimeout(TvLiveAccel.FIRST_BYTE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .followRedirects(true)
+                .eventListener(EventListener.NONE)
                 .build()
         }
         private const val TIMEOUT = 1

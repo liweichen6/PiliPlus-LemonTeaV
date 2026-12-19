@@ -19,6 +19,8 @@ import 'package:PiliPlus/pages/setting/models/play_settings.dart';
 import 'package:PiliPlus/pages/setting/models/video_settings.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/services/account_service.dart';
+import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
+import 'package:PiliPlus/services/thread_ripper/ripper_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_capabilities.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
@@ -177,9 +179,84 @@ void main() {
   group('off TV, every hook is inert', () {
     setUp(() => TvPlatform.setTvModeForTesting(false));
 
-    test('the live source rule keeps upstream\'s choice', () {
+    test('the live source rule keeps upstream\'s choice', () async {
       expect(
         TvExoLiveSource.onTv(_room(), (stream: 0, format: 0, codec: 1)),
+        isNull,
+      );
+      // With liveAccelActive + preferLiveAccel, mpv switches FLV to HLS fMP4
+      // of the same codec/quality; manual picks (preferLiveAccel: false) stay.
+      RipperPlayer.kotlinForTesting = true;
+      addTearDown(() => RipperPlayer.kotlinForTesting = null);
+      expect(
+        TvExoLiveSource.onTv(_room(), (stream: 0, format: 0, codec: 0)),
+        isNull,
+      );
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 0),
+      );
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 1),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 1),
+      );
+      // Already non-FLV stays unchanged.
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 1, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 0),
+      );
+      // No matching HLS fMP4 codec returns null.
+      final flvOnly = [
+        Stream(
+          protocolName: 'http_stream',
+          format: [
+            Format(formatName: 'flv', codec: [_codec('avc', 10000)]),
+          ],
+        ),
+      ];
+      expect(
+        TvExoLiveSource.onTv(
+          flvOnly,
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        isNull,
+      );
+      // Off when 直播加速 is disabled.
+      await GStorage.setting.put(RipperSettings.liveAccelKey, false);
+      addTearDown(() => GStorage.setting.delete(RipperSettings.liveAccelKey));
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        isNull,
+      );
+      // Off when 线程撕裂者 is disabled.
+      await GStorage.setting.put(RipperSettings.liveAccelKey, true);
+      await GStorage.setting.put(SettingBoxKey.threadRipperEnabled, false);
+      addTearDown(
+        () => GStorage.setting.delete(SettingBoxKey.threadRipperEnabled),
+      );
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
         isNull,
       );
     });
@@ -698,7 +775,7 @@ void main() {
         '线程撕裂者：并发数',
         '线程撕裂者：自动并发数（推荐）',
         '线程撕裂者：自定义节点',
-        TvExoSettings.liveAccelTitle,
+        RipperSettings.liveAccelTitle,
         '直播 CDN 设置',
         'CDN 测速',
         '音频不跟随 CDN 设置',
@@ -753,9 +830,9 @@ void main() {
       for (final t in TvExoSettings.mpvOnly) {
         expect(all, contains(t), reason: t);
       }
-      // 直播加速 (M19.2) follows an entry that exists, and only on TV.
-      expect(all, contains(TvExoSettings.liveAccelAfter));
-      expect(all, isNot(contains(TvExoSettings.liveAccelTitle)));
+      // 直播加速 (M18.6) lives in RipperSettings for both players.
+      expect(all, contains('线程撕裂者：自定义节点'));
+      expect(all, contains(RipperSettings.liveAccelTitle));
     });
   });
 
@@ -845,8 +922,8 @@ void main() {
         containsAll(['开启硬解', '硬解模式', '自动同步', '视频同步']),
       );
       expect(
-        video.indexOf(TvExoSettings.liveAccelTitle),
-        video.indexOf(TvExoSettings.liveAccelAfter) + 1,
+        video.indexOf(RipperSettings.liveAccelTitle),
+        video.indexOf('线程撕裂者：自定义节点') + 1,
       );
       expect(titles(playSettings), containsAll(['超分辨率', '全屏显示截图按钮']));
       expect(TvExoSettings.bufferSize, startsWith('当前：100MB。'));
@@ -951,6 +1028,63 @@ void main() {
       expect(TvExoNormalization.loudnessExtras(volume), isEmpty);
       expect(
         TvExoLiveSource.onTv(_room(), (stream: 0, format: 0, codec: 1)),
+        isNull,
+      );
+      // With liveAccelActive + preferLiveAccel, mpv switches FLV to HLS fMP4
+      // of the same codec/quality; manual picks (preferLiveAccel: false) stay.
+      RipperPlayer.kotlinForTesting = true;
+      addTearDown(() => RipperPlayer.kotlinForTesting = null);
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 0),
+      );
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 1),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 1),
+      );
+      // Already non-FLV stays unchanged.
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 1, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 0),
+      );
+      // No matching HLS fMP4 codec returns null.
+      final flvOnly = [
+        Stream(
+          protocolName: 'http_stream',
+          format: [
+            Format(formatName: 'flv', codec: [_codec('avc', 10000)]),
+          ],
+        ),
+      ];
+      expect(
+        TvExoLiveSource.onTv(
+          flvOnly,
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        isNull,
+      );
+      // Off when 直播加速 is disabled.
+      await GStorage.setting.put(RipperSettings.liveAccelKey, false);
+      addTearDown(() => GStorage.setting.delete(RipperSettings.liveAccelKey));
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
         isNull,
       );
     });

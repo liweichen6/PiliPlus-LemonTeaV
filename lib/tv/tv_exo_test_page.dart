@@ -36,7 +36,6 @@ import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/data.dart';
 import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
-import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -290,7 +289,7 @@ class _TvExoTestPageState extends State<TvExoTestPage>
     return null;
   }
 
-  Map<String, Object?>? _pickLive(RoomPlayInfoData info) {
+  Future<Map<String, Object?>?> _pickLive(RoomPlayInfoData info) async {
     if (info.liveStatus != 1) {
       _status.value = '未开播';
       return null;
@@ -321,22 +320,33 @@ class _TvExoTestPageState extends State<TvExoTestPage>
           final liveBytes = Pref.liveBufferSize > 0
               ? Pref.liveBufferSize
               : Pref.bufferSize * 2;
+          final rawUrl = VideoUtils.getLiveCdnUrl(c);
+          var url = rawUrl;
+          final bool hls = s.protocolName == 'http_hls';
+          if (hls) {
+            // 直播加速 (`M18.6`), via the shared Kotlin ripper so it can be
+            // measured signed in without a heartbeat or a watch-history entry.
+            final tracks = await _ripper.open(
+              enabled:
+                  spec['accel'] == '1' ||
+                  (spec['accel'] != '0' && Pref.threadRipperEnabled),
+              live: true,
+              liveAccel: switch (spec['accel']) {
+                '1' => true,
+                '0' => false,
+                _ => null,
+              },
+              video: rawUrl,
+            );
+            if (tracks == null) return null;
+            url = tracks.video;
+          }
           return <String, Object?>{
-            'video': VideoUtils.getLiveCdnUrl(c),
+            'video': url,
             'live': true,
-            'hls': s.protocolName == 'http_hls',
+            'hls': hls,
             'bufferBytes': (liveBytes * 0x100000).round(),
             'bufferMs': (Pref.liveBufferSec * 1000).round(),
-            // 直播加速 (`M19.2`), so it can be measured signed in without a
-            // heartbeat or a watch-history entry.
-            ...switch (spec['accel']) {
-              '1' => <String, Object?>{
-                'liveAccel': true,
-                'liveHosts': Pref.threadRipperCustomHosts,
-              },
-              '0' => const <String, Object?>{'liveAccel': false},
-              _ => TvExoSettings.liveAccelArgs(),
-            },
           };
         }
       }

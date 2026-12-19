@@ -956,7 +956,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
     final network = dataSource is NetworkSource ? dataSource : null;
     final tracks = await _ripper.open(
-      enabled: !isLive && Pref.threadRipperEnabled,
+      enabled: Pref.threadRipperEnabled,
+      live: isLive,
       video: dataSource.videoSource,
       audio: dataSource.audioSource,
       videoCandidates: network?.videoCandidates,

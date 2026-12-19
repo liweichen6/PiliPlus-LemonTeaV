@@ -1005,8 +1005,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         'bufferMs': buffer.ms,
         'maxPixels': maxPixels,
         'tryAnyway': _tryingAnyway,
-        // 直播加速 (`M19.2`); the bridge takes it for HLS fMP4 only.
-        if (_live) ...TvExoSettings.liveAccelArgs(),
       });
     } on PlatformException catch (e) {
       // Fail closed: nothing else opens this media.
