@@ -20,19 +20,21 @@ abstract final class TvExoLiveSource {
   static const String hls = 'http_hls';
   static const String hevc = 'hevc';
 
-  /// The hook in `initLiveUrl`: [resolve] where the player is ExoPlayer
-  /// (`TvExoChoice.active`); [resolveForLiveAccel] on mpv when
-  /// [preferLiveAccel] is true and [RipperPlayer.liveAccelActive]; `null`
-  /// elsewhere, so mpv keeps upstream's choice.
+  /// The hook in `initLiveUrl`: prefers [resolveForLiveAccel] on both
+  /// ExoPlayer and mpv when [preferLiveAccel] is true and
+  /// [RipperPlayer.liveAccelActive]; otherwise falls back to [resolve] on
+  /// ExoPlayer (`TvExoChoice.active`) or `null` on mpv.
   static TvExoLiveChoice? onTv(
     List<Stream> streams,
     TvExoLiveChoice choice, {
     bool preferLiveAccel = false,
-  }) => TvExoChoice.active
-      ? resolve(streams, choice)
-      : preferLiveAccel && RipperPlayer.liveAccelActive
-      ? resolveForLiveAccel(streams, choice)
-      : null;
+  }) {
+    if (preferLiveAccel && RipperPlayer.liveAccelActive) {
+      final accel = resolveForLiveAccel(streams, choice);
+      if (accel != null) return accel;
+    }
+    return TvExoChoice.active ? resolve(streams, choice) : null;
+  }
 
   /// Whether Media3 can't read this stream: FLV with HEVC.
   static bool unreadable(String? formatName, String? codecName) =>
@@ -64,9 +66,9 @@ abstract final class TvExoLiveSource {
   }
 
   /// Switches an `flv` choice to `http_hls` `fmp4` with the same codec (and
-  /// same quality when offered) so mpv can use live acceleration. Non-`flv`
-  /// choices stay unchanged; `null` when no matching `http_hls`/`fmp4` stream
-  /// exists.
+  /// same quality when offered) so ExoPlayer and mpv can both use live
+  /// acceleration. Non-`flv` choices stay unchanged; `null` when no matching
+  /// `http_hls`/`fmp4` stream exists.
   static TvExoLiveChoice? resolveForLiveAccel(
     List<Stream> streams,
     TvExoLiveChoice choice,

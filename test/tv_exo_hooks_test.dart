@@ -1199,6 +1199,114 @@ void main() {
       );
     });
 
+    test('ExoPlayer also prefers HLS fMP4 when live accel is active and no '
+        'manual pick is saved (M18.6)', () async {
+      RipperPlayer.kotlinForTesting = true;
+      addTearDown(() => RipperPlayer.kotlinForTesting = null);
+      addTearDown(
+        () => GStorage.setting.deleteAll([
+          RipperSettings.liveAccelKey,
+          SettingBoxKey.threadRipperEnabled,
+        ]),
+      );
+
+      // Default (liveAccelActive + preferLiveAccel: true): both AVC and HEVC
+      // FLV switch to HLS fMP4.
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 0),
+      );
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 1),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 1),
+      );
+
+      // Manual pick (preferLiveAccel: false): AVC stays FLV, HEVC still
+      // switches to HLS fMP4 for Media3.
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: false,
+        ),
+        (stream: 0, format: 0, codec: 0),
+      );
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 1),
+          preferLiveAccel: false,
+        ),
+        (stream: 1, format: 0, codec: 1),
+      );
+
+      // 直播加速 off: AVC stays FLV, HEVC still switches to HLS fMP4.
+      await GStorage.setting.put(RipperSettings.liveAccelKey, false);
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        (stream: 0, format: 0, codec: 0),
+      );
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 1),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 1),
+      );
+
+      // 线程撕裂者 off: AVC stays FLV, HEVC still switches to HLS fMP4.
+      await GStorage.setting.put(RipperSettings.liveAccelKey, true);
+      await GStorage.setting.put(SettingBoxKey.threadRipperEnabled, false);
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        (stream: 0, format: 0, codec: 0),
+      );
+      expect(
+        TvExoLiveSource.onTv(
+          _room(),
+          (stream: 0, format: 0, codec: 1),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 1),
+      );
+
+      // FLV-only room (no HLS fMP4 AVC): falls back cleanly to (0, 0, 0).
+      await GStorage.setting.put(SettingBoxKey.threadRipperEnabled, true);
+      final flvOnly = [
+        Stream(
+          protocolName: 'http_stream',
+          format: [
+            Format(formatName: 'flv', codec: [_codec('avc', 10000)]),
+          ],
+        ),
+      ];
+      expect(
+        TvExoLiveSource.onTv(
+          flvOnly,
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        (stream: 0, format: 0, codec: 0),
+      );
+    });
+
     test('the TV defaults are ExoPlayer\'s buffer, as doubles', () {
       const d = TvPlatform.defaultTvSettings;
       expect(d[SettingBoxKey.bufferSize], 100.0);
