@@ -10,6 +10,28 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class RipperSettings {
+  static const String liveAccelTitle = '线程撕裂者：直播加速';
+  static const String liveAccelKey = 'tvExoLiveAccel';
+
+  static bool get liveAccelEnabled {
+    try {
+      return GStorage.setting.get(liveAccelKey, defaultValue: true) as bool;
+    } catch (_) {
+      // GStorage.setting may not be initialized in isolated widget tests.
+      return true;
+    }
+  }
+
+  static SettingsModel get liveAccelEntry => const SwitchModel(
+    title: liveAccelTitle,
+    subtitle:
+        '直播为 HLS fMP4 时，在多个 B 站节点间竞速下载分片，并预取已公布的分片；'
+        '支持 ExoPlayer 和 mpv，需开启线程撕裂者，下次进入直播间生效',
+    leading: Icon(Icons.live_tv_rounded),
+    setKey: liveAccelKey,
+    defaultVal: true,
+  );
+
   static List<SettingsModel> get entries => [
     const SwitchModel(
       title: '线程撕裂者',
@@ -140,5 +162,6 @@ abstract final class RipperSettings {
         }
       },
     ),
+    liveAccelEntry,
   ];
 }

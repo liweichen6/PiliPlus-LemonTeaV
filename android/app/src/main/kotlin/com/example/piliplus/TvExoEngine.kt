@@ -49,7 +49,6 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.ParsingLoadable
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
-import java.io.InterruptedIOException
 
 /**
  * The Media3 player behind [TvExoPlayer] (split out in `M21.3`, `S5`): the
@@ -85,8 +84,6 @@ class TvExoEngine(
         val bufferBytes: Long,
         val bufferMs: Long,
         val headers: Map<String, String>,
-        val liveAccel: Boolean,
-        val liveHosts: List<String>,
         val startMs: Long,
         val play: Boolean,
         val gen: Int,
@@ -104,9 +101,6 @@ class TvExoEngine(
     private var usingRipper = false
     @Volatile
     private var lastSeekAt = 0L
-
-    /** A live room's segment fetcher (`M19.2`), for HLS fMP4 with 直播加速 on. */
-    private var liveAccel: TvLiveAccel? = null
     private var openedAt = 0L
     private var videoDecoder: String? = null
     private var audioDecoder: String? = null
@@ -294,34 +288,18 @@ class TvExoEngine(
         loadControl?.configure(o.bufferBytes, o.bufferMs)
 
         val headers = HashMap(o.headers)
-        val wantAccel = live && hls && o.liveAccel
-        // A reopen of the same room keeps its accelerator, nodes and cache.
-        val kept = liveAccel?.takeIf { wantAccel && it.serves(video) }
-        if (kept == null) liveAccel?.close()
-        val accel = kept ?: if (wantAccel) {
-            TvLiveAccel(
-                TvLiveHttp(HashMap(headers)) { SystemClock.elapsedRealtime() },
-                o.liveHosts,
-                now = { SystemClock.elapsedRealtime() },
-                log = { Log.i(TAG, "liveAccel $it") },
-            )
-        } else {
-            null
-        }
-        liveAccel = accel
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
         headers.remove("User-Agent")?.let { http.setUserAgent(it) }
         http.setDefaultRequestProperties(headers)
         val isLive = live
         val upstream = DataSource.Factory {
-            val direct = RangeZeroDataSource(http.createDataSource(), isLive)
-            if (accel == null) direct else LiveAccelDataSource(direct, accel)
+            RangeZeroDataSource(http.createDataSource(), isLive)
         }
         val data = DefaultDataSource.Factory(context, upstream)
 
         val source: MediaSource = if (hls) {
             HlsMediaSource.Factory(data)
-                .apply { if (live) setPlaylistParserFactory(LiveEdgePlaylistParserFactory(accel)) }
+                .apply { if (live) setPlaylistParserFactory(LiveEdgePlaylistParserFactory()) }
                 .createMediaSource(MediaItem.fromUri(video))
         } else {
             val progressive = ProgressiveMediaSource.Factory(data)
@@ -359,7 +337,7 @@ class TvExoEngine(
             opening = false
         }
         sendState()
-        Log.i(TAG, "open gen=${o.gen} live=$live hls=$hls audio=${audio != null} maxPixels=$maxPixels tryAnyway=$tryAnyway liveAccel=${accel != null}")
+        Log.i(TAG, "open gen=${o.gen} live=$live hls=$hls audio=${audio != null} maxPixels=$maxPixels tryAnyway=$tryAnyway liveAccel=${live && video.startsWith("http://127.0.0.1:")}")
     }
 
     fun play() {
@@ -426,8 +404,6 @@ class TvExoEngine(
         usingRipper = false
         lastSeekAt = 0L
         lostWhileOpen = false
-        liveAccel?.close()
-        liveAccel = null
         player?.let {
             it.removeListener(listener)
             it.removeAnalyticsListener(analytics)
@@ -475,74 +451,10 @@ class TvExoEngine(
     }
 
     /**
-     * A live room's segments from [TvLiveAccel] (`M19.2`): a whole segment it
-     * takes is served from memory; anything else, or a failure there, goes
-     * to [inner] as Media3 made it.
-     */
-    private class LiveAccelDataSource(
-        private val inner: DataSource,
-        private val accel: TvLiveAccel,
-    ) : DataSource {
-        private var bytes: ByteArray? = null
-        private var read = 0
-        private var uri: Uri? = null
-
-        override fun addTransferListener(transferListener: TransferListener) =
-            inner.addTransferListener(transferListener)
-
-        override fun open(dataSpec: DataSpec): Long {
-            val url = dataSpec.uri.toString()
-            if (dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong() && accel.handles(url)) {
-                val got = try {
-                    accel.fetch(url)
-                } catch (_: InterruptedException) {
-                    // Media3 cancels a load by interrupting its thread.
-                    Thread.currentThread().interrupt()
-                    throw InterruptedIOException()
-                }
-                if (got != null) {
-                    bytes = got
-                    read = 0
-                    uri = dataSpec.uri
-                    return got.size.toLong()
-                }
-            }
-            return inner.open(dataSpec)
-        }
-
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            val b = bytes ?: return inner.read(buffer, offset, length)
-            if (length == 0) return 0
-            if (read >= b.size) return C.RESULT_END_OF_INPUT
-            val n = minOf(length, b.size - read)
-            System.arraycopy(b, read, buffer, offset, n)
-            read += n
-            return n
-        }
-
-        override fun getUri(): Uri? = if (bytes != null) uri else inner.uri
-
-        override fun getResponseHeaders(): Map<String, List<String>> =
-            if (bytes != null) emptyMap() else inner.responseHeaders
-
-        override fun close() {
-            if (bytes != null) {
-                bytes = null
-                uri = null
-            } else {
-                inner.close()
-            }
-        }
-    }
-
-    /**
      * A live room's playlists without `#EXT-X-START` (see
-     * [TvExoRules.withoutStartTag]), so playback starts near the live edge;
-     * each one also goes to [accel], which fetches what it announces.
+     * [TvExoRules.withoutStartTag]), so playback starts near the live edge.
      */
-    private class LiveEdgePlaylistParserFactory(
-        private val accel: TvLiveAccel?,
-    ) : HlsPlaylistParserFactory {
+    private class LiveEdgePlaylistParserFactory : HlsPlaylistParserFactory {
         private val inner = DefaultHlsPlaylistParserFactory()
 
         override fun createPlaylistParser(): ParsingLoadable.Parser<HlsPlaylist> =
@@ -557,7 +469,6 @@ class TvExoEngine(
         private fun wrap(parser: ParsingLoadable.Parser<HlsPlaylist>) =
             ParsingLoadable.Parser<HlsPlaylist> { uri, stream ->
                 val text = stream.readBytes().toString(Charsets.UTF_8)
-                accel?.onPlaylist(uri.toString(), text)
                 parser.parse(uri, TvExoRules.withoutStartTag(text).byteInputStream(Charsets.UTF_8))
             }
     }
@@ -964,8 +875,8 @@ class TvExoEngine(
             "allocatedBytes" to loadControl?.totalBytesAllocated,
             "heapUsedBytes" to runtime.totalMemory() - runtime.freeMemory(),
             "heapLimitBytes" to runtime.maxMemory(),
-            "liveAccel" to liveAccel?.stats(),
-            "liveAccelHosts" to liveAccel?.hosts(),
+            "liveAccel" to if (live) TvRipperBridge.liveStats() else null,
+            "liveAccelHosts" to if (live) TvRipperBridge.liveHosts() else null,
         )
     }
 

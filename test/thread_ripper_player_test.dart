@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
+import 'package:PiliPlus/services/thread_ripper/ripper_settings.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter/services.dart';
@@ -32,10 +33,12 @@ void main() {
     calls = [];
     answer = null;
     await GStorage.setting.putAll({
+      SettingBoxKey.threadRipperEnabled: true,
       SettingBoxKey.threadRipperConcurrency: 16,
       SettingBoxKey.threadRipperAutoConcurrency: true,
       SettingBoxKey.threadRipperOverseas: false,
       SettingBoxKey.threadRipperCustomHosts: <String>[],
+      RipperSettings.liveAccelKey: true,
     });
     RipperPlayer.kotlinForTesting = true;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -259,6 +262,134 @@ void main() {
         ..close();
       await pumpEventQueue();
       expect(calls, isEmpty);
+    });
+
+    test('live HLS opens through openLive and disables VOD buffer/stall '
+        'signals', () async {
+      answer = (call) => call.method == 'openLive'
+          ? {'video': 'http://127.0.0.1:2/tok/live/index.m3u8'}
+          : null;
+      await GStorage.setting.put(SettingBoxKey.threadRipperCustomHosts, [
+        'd1--cn-gotcha204.bilivideo.com',
+      ]);
+      final ripper = RipperPlayer();
+      final tracks = await ripper.open(
+        enabled: true,
+        live: true,
+        video: 'https://cn-hk-eq-01-01.bilivideo.com/live-bvc/1/index.m3u8?s=1',
+      );
+      expect(tracks, (
+        video: 'http://127.0.0.1:2/tok/live/index.m3u8',
+        audio: null,
+      ));
+      expect(calls.single.method, 'openLive');
+      expect(args(calls.single), {
+        'id': isA<int>(),
+        'url': 'https://cn-hk-eq-01-01.bilivideo.com/live-bvc/1/index.m3u8?s=1',
+        'customHosts': ['d1--cn-gotcha204.bilivideo.com'],
+        'userAgent': isA<String>(),
+        'referer': 'https://www.bilibili.com',
+      });
+
+      calls.clear();
+      ripper
+        ..position(4, true, cacheFull: () => true)
+        ..buffering(true, stall: true);
+      await pumpEventQueue();
+      expect(calls, isEmpty);
+
+      // Consecutive openLive replaces without sending close first.
+      await ripper.open(
+        enabled: true,
+        live: true,
+        video: 'https://cn-hk-eq-01-01.bilivideo.com/live-bvc/1/index.m3u8?s=2',
+      );
+      expect(calls.map((c) => c.method), ['openLive']);
+
+      ripper.close();
+      await pumpEventQueue();
+      expect(calls.last.method, 'close');
+      expect(args(calls.last)['dispose'], isTrue);
+    });
+
+    test('live bypasses openLive for off setting, override, http, or non-HLS',
+        () async {
+      answer = (call) => call.method == 'openLive'
+          ? {'video': 'http://127.0.0.1:2/tok/live/index.m3u8'}
+          : null;
+      final ripper = RipperPlayer();
+      const hls = 'https://live.bilivideo.com/live-bvc/1/index.m3u8';
+      const flv = 'https://live.bilivideo.com/live-bvc/1/stream.flv';
+      const httpHls = 'http://live.bilivideo.com/live-bvc/1/index.m3u8';
+
+      expect((await ripper.open(enabled: false, live: true, video: hls))?.video, hls);
+      expect((await ripper.open(enabled: true, live: true, video: flv))?.video, flv);
+      expect((await ripper.open(enabled: true, live: true, video: httpHls))?.video, httpHls);
+      expect(
+        (await ripper.open(enabled: true, live: true, liveAccel: false, video: hls))?.video,
+        hls,
+      );
+      await GStorage.setting.put(RipperSettings.liveAccelKey, false);
+      expect((await ripper.open(enabled: true, live: true, video: hls))?.video, hls);
+      expect(calls, isEmpty);
+
+      // Explicit override enables even when the setting is off.
+      final forced = await ripper.open(
+        enabled: true,
+        live: true,
+        liveAccel: true,
+        video: hls,
+      );
+      expect(forced?.video, 'http://127.0.0.1:2/tok/live/index.m3u8');
+      expect(calls.map((c) => c.method), ['openLive']);
+    });
+
+    test('live handles stale generation, null/empty result, and errors', () async {
+      const hls = 'https://live.bilivideo.com/live-bvc/1/index.m3u8';
+      final ripper = RipperPlayer();
+
+      answer = (_) => null;
+      final nullRes = await ripper.open(enabled: true, live: true, video: hls);
+      expect(nullRes, (video: hls, audio: null));
+      expect(calls.map((c) => c.method), ['openLive', 'close']);
+
+      calls.clear();
+      answer = (_) => {'video': ''};
+      final emptyRes = await ripper.open(enabled: true, live: true, video: hls);
+      expect(emptyRes, (video: hls, audio: null));
+      expect(calls.map((c) => c.method), ['openLive', 'close']);
+
+      calls.clear();
+      answer = (_) => throw PlatformException(code: 'ripper');
+      final errRes = await ripper.open(enabled: true, live: true, video: hls);
+      expect(errRes, (video: hls, audio: null));
+      expect(calls.map((c) => c.method), ['openLive', 'close']);
+
+      calls.clear();
+      answer = (_) => {'video': 'http://127.0.0.1:2/tok/live/index.m3u8'};
+      final first = ripper.open(enabled: true, live: true, video: hls);
+      final second = ripper.open(enabled: true, live: true, video: '$hls?n=2');
+      expect(await first, isNull);
+      expect((await second)?.video, 'http://127.0.0.1:2/tok/live/index.m3u8');
+    });
+
+    test('liveAccelActive and RipperSettings expose 直播加速 for both players',
+        () async {
+      expect(RipperPlayer.liveAccelActive, isTrue);
+      await GStorage.setting.put(RipperSettings.liveAccelKey, false);
+      expect(RipperPlayer.liveAccelActive, isFalse);
+      await GStorage.setting.put(RipperSettings.liveAccelKey, true);
+      await GStorage.setting.put(SettingBoxKey.threadRipperEnabled, false);
+      expect(RipperPlayer.liveAccelActive, isFalse);
+      await GStorage.setting.put(SettingBoxKey.threadRipperEnabled, true);
+      RipperPlayer.kotlinForTesting = false;
+      expect(RipperPlayer.liveAccelActive, isFalse);
+
+      final titles = RipperSettings.entries.map((e) => e.title).toList();
+      expect(
+        titles.indexOf(RipperSettings.liveAccelTitle),
+        titles.indexOf('线程撕裂者：自定义节点') + 1,
+      );
     });
   });
 

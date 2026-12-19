@@ -1,10 +1,10 @@
 package com.example.piliplus
 
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -30,7 +30,7 @@ import kotlin.math.pow
  * it.
  *
  * Pure JVM (no Android or Media3), so `TvLiveAccelTest` runs on the JVM;
- * `TvExoPlayer` wires it in with a data source and the playlist parser.
+ * `TvRipperLive` serves it over loopback for both ExoPlayer and mpv.
  */
 
 /** The URL rules of BTR's `live-core.js`. */
@@ -47,6 +47,7 @@ object TvLiveRules {
     private val SEGMENT_NUMBER = Regex("""(\d+)\.m4s$""", RegexOption.IGNORE_CASE)
     private val END_LIST = Regex("""^#EXT-X-ENDLIST\b""", RegexOption.MULTILINE)
     private val VOD_TYPE = Regex("""^#EXT-X-PLAYLIST-TYPE:\s*VOD\b""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+    private val URI_ATTR = Regex("""URI="([^"]+)"""")
 
     /**
      * Bilibili's own nodes that serve fMP4 live segments for any room, which
@@ -121,6 +122,110 @@ object TvLiveRules {
 
     data class Playlist(val mapUrl: String?, val segments: List<Segment>) {
         val lastNum: Long get() = segments.lastOrNull()?.num ?: -1
+    }
+
+    /** Result of [rewritePlaylist]: rewritten playlist text, whether live fMP4 acceleration applies, and the parsed playlist when so. */
+    data class RewriteResult(val text: String, val accelerated: Boolean, val parsed: Playlist?)
+
+    private fun resolveUriAttr(line: String, base: URI, transform: ((String) -> String)? = null): String =
+        URI_ATTR.replace(line) { m ->
+            val resolved = try {
+                base.resolve(m.groupValues[1]).toString()
+            } catch (_: Exception) {
+                m.groupValues[1]
+            }
+            val mapped = transform?.invoke(resolved) ?: resolved
+            """URI="$mapped""""
+        }
+
+    /**
+     * Rewrites an HLS playlist fetched from [playlistUrl]:
+     * 1. VOD (`#EXT-X-ENDLIST` or `#EXT-X-PLAYLIST-TYPE:VOD`): resolves relative URIs to upstream.
+     * 2. Multivariant (`#EXT-X-STREAM-INF`): rewrites variant URI lines via [mapVariant] (or absolute upstream URL) and resolves tag `URI="..."` attributes.
+     * 3. Non-fMP4 / unparseable (e.g. TS): resolves relative URIs to upstream.
+     * 4. Live fMP4 media playlist: preserves all tags verbatim, maps `#EXT-X-MAP` (when [isSegment] after [unwrap]) and every segment URI line via [mapSegment], and resolves `#EXT-X-KEY`/`#EXT-X-MEDIA` `URI="..."`.
+     */
+    fun rewritePlaylist(
+        text: String,
+        playlistUrl: String,
+        mapSegment: (String) -> String,
+        mapVariant: ((String) -> String)? = null,
+    ): RewriteResult {
+        val base = uri(playlistUrl) ?: return RewriteResult(text, accelerated = false, parsed = null)
+        fun resolve(raw: String): String = try {
+            base.resolve(raw).toString()
+        } catch (_: Exception) {
+            raw
+        }
+
+        if (isVodPlaylist(text)) {
+            val resolved = text.lineSequence().joinToString("\n") { raw ->
+                val line = raw.trim()
+                when {
+                    line.isEmpty() -> raw
+                    line.startsWith("#EXT-X-MAP") ||
+                        line.startsWith("#EXT-X-KEY") ||
+                        line.startsWith("#EXT-X-MEDIA") -> resolveUriAttr(raw, base)
+                    line.startsWith("#") -> raw
+                    else -> resolve(line)
+                }
+            }
+            return RewriteResult(resolved, accelerated = false, parsed = null)
+        }
+
+        if (text.contains("#EXT-X-STREAM-INF")) {
+            var nextIsVariant = false
+            val rewritten = text.lineSequence().joinToString("\n") { raw ->
+                val line = raw.trim()
+                when {
+                    line.isEmpty() -> raw
+                    line.startsWith("#EXT-X-STREAM-INF") -> {
+                        nextIsVariant = true
+                        raw
+                    }
+                    line.startsWith("#EXT-X-MEDIA") ||
+                        line.startsWith("#EXT-X-I-FRAME-STREAM-INF") -> resolveUriAttr(raw, base)
+                    line.startsWith("#") -> raw
+                    nextIsVariant -> {
+                        nextIsVariant = false
+                        val absUrl = resolve(line)
+                        mapVariant?.invoke(absUrl) ?: absUrl
+                    }
+                    else -> resolve(line)
+                }
+            }
+            return RewriteResult(rewritten, accelerated = false, parsed = null)
+        }
+
+        val parsed = parsePlaylist(text, playlistUrl) ?: run {
+            val resolved = text.lineSequence().joinToString("\n") { raw ->
+                val line = raw.trim()
+                when {
+                    line.isEmpty() -> raw
+                    line.startsWith("#EXT-X-MAP") ||
+                        line.startsWith("#EXT-X-KEY") ||
+                        line.startsWith("#EXT-X-MEDIA") -> resolveUriAttr(raw, base)
+                    line.startsWith("#") -> raw
+                    else -> resolve(line)
+                }
+            }
+            return RewriteResult(resolved, accelerated = false, parsed = null)
+        }
+
+        val rewritten = text.lineSequence().joinToString("\n") { raw ->
+            val line = raw.trim()
+            when {
+                line.isEmpty() -> raw
+                line.startsWith("#EXT-X-MAP") -> resolveUriAttr(raw, base) { absUrl ->
+                    if (isSegment(unwrap(absUrl))) mapSegment(absUrl) else absUrl
+                }
+                line.startsWith("#EXT-X-KEY") ||
+                    line.startsWith("#EXT-X-MEDIA") -> resolveUriAttr(raw, base)
+                line.startsWith("#") -> raw
+                else -> mapSegment(resolve(line))
+            }
+        }
+        return RewriteResult(rewritten, accelerated = true, parsed = parsed)
     }
 
     /**
@@ -279,7 +384,7 @@ class TvLiveFetchException(
     val bytes: Long = 0,
 ) : IOException(message)
 
-/** How the accelerator fetches; [TvLiveHttp] on the TV, a fake in tests. */
+/** How the accelerator fetches; [TvLiveOkHttp] on the device, a fake in tests. */
 fun interface TvLiveFetcher {
     /**
      * The body of [url], whole; [range] for a probe. Sets [TvLiveCall.firstByteAt]
@@ -288,60 +393,65 @@ fun interface TvLiveFetcher {
     fun fetch(url: String, range: String?, call: TvLiveCall): ByteArray
 }
 
-/** [TvLiveFetcher] over `HttpURLConnection`, with the open's headers. */
-class TvLiveHttp(
+/** [TvLiveFetcher] over OkHttp, sharing the ripper's connection pool. */
+class TvLiveOkHttp(
+    private val client: OkHttpClient,
     private val headers: Map<String, String>,
     private val now: () -> Long,
 ) : TvLiveFetcher {
     override fun fetch(url: String, range: String?, call: TvLiveCall): ByteArray {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        call.onCancel { conn.disconnect() }
+        if (call.cancelled) throw TvLiveFetchException("cancelled")
+        val builder = Request.Builder().url(url)
+        for ((k, v) in headers) builder.header(k, v)
+        builder.header("Accept-Encoding", "identity")
+        if (range != null) builder.header("Range", range)
+        val okCall = client.newCall(builder.build())
+        call.onCancel { okCall.cancel() }
         var got = 0L
         try {
             if (call.cancelled) throw TvLiveFetchException("cancelled")
-            conn.connectTimeout = TvLiveAccel.FIRST_BYTE_TIMEOUT_MS.toInt()
-            conn.readTimeout = TvLiveAccel.FIRST_BYTE_TIMEOUT_MS.toInt()
-            conn.instanceFollowRedirects = true
-            for ((k, v) in headers) conn.setRequestProperty(k, v)
-            conn.setRequestProperty("Accept-Encoding", "identity")
-            if (range != null) conn.setRequestProperty("Range", range)
-            val status = conn.responseCode
-            if (status != 200 && status != 206) {
-                conn.errorStream?.close()
-                throw TvLiveFetchException("HTTP $status", status)
-            }
-            var expected = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-            if (status == 206 && range == null) {
-                // A whole segment asked for: a part of it isn't one.
-                val m = Regex("""bytes (\d+)-(\d+)/(\d+)""").find(conn.getHeaderField("Content-Range") ?: "")
-                    ?: throw TvLiveFetchException("206 without Content-Range", status)
-                val (start, end, total) = m.destructured
-                if (start.toLong() != 0L || end.toLong() != total.toLong() - 1) {
-                    throw TvLiveFetchException("only part of the segment", status)
+            okCall.execute().use { response ->
+                val status = response.code
+                if (status != 200 && status != 206) {
+                    throw TvLiveFetchException("HTTP $status", status)
                 }
-                expected = total.toLong()
-            }
-            val out = ByteArrayOutputStream(if (expected in 1..64_000_000) expected.toInt() else 1 shl 20)
-            conn.inputStream.use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    if (got == 0L && n > 0) call.firstByteAt = now()
-                    out.write(buffer, 0, n)
-                    got += n
+                var expected = response.header("Content-Length")?.toLongOrNull() ?: -1L
+                if (status == 206 && range == null) {
+                    // A whole segment asked for: a part of it isn't one.
+                    val m = CONTENT_RANGE.find(response.header("Content-Range") ?: "")
+                        ?: throw TvLiveFetchException("206 without Content-Range", status)
+                    val (start, end, total) = m.destructured
+                    if (start.toLong() != 0L || end.toLong() != total.toLong() - 1) {
+                        throw TvLiveFetchException("only part of the segment", status)
+                    }
+                    expected = total.toLong()
                 }
+                val out = ByteArrayOutputStream(if (expected in 1..64_000_000) expected.toInt() else 1 shl 20)
+                response.body.byteStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (got == 0L && n > 0) call.firstByteAt = now()
+                        out.write(buffer, 0, n)
+                        got += n
+                    }
+                }
+                if (got == 0L) throw TvLiveFetchException("empty", status)
+                if (expected >= 0 && got != expected) {
+                    throw TvLiveFetchException("got $got of $expected bytes", status, got)
+                }
+                return out.toByteArray()
             }
-            if (got == 0L) throw TvLiveFetchException("empty", status)
-            if (expected >= 0 && got != expected) {
-                throw TvLiveFetchException("got $got of $expected bytes", status, got)
-            }
-            return out.toByteArray()
         } catch (e: TvLiveFetchException) {
             throw e
         } catch (e: IOException) {
             throw TvLiveFetchException(if (call.cancelled) "cancelled" else e.toString(), 0, got)
         }
+    }
+
+    companion object {
+        private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
     }
 }
 
@@ -530,10 +640,11 @@ class TvLiveAccel(
     /**
      * The player's request for a segment: from the cache, waiting for a fetch
      * in flight, or fetched now ahead of everything else. `null` when it
-     * failed, so the request goes out as it is.
+     * failed, so the request goes out as it is. When [consume] is false
+     * (`HEAD` or partial `Range`), the cached entry stays for a follow-up `GET`.
      */
     @Throws(InterruptedException::class)
-    fun fetch(url: String): ByteArray? {
+    fun fetch(url: String, consume: Boolean = true): ByteArray? {
         if (closed) return null
         val u = TvLiveRules.unwrap(url)
         val key = TvLiveRules.directoryOf(u) ?: return null
@@ -550,8 +661,8 @@ class TvLiveAccel(
         val bytes = entry.await(SEGMENT_TIMEOUT_MS + 1000)
         synchronized(lock) {
             val c = ctx
-            // Served: Media3 doesn't ask again; the init segment stays.
-            if (c != null && bytes != null && u != c.mapUrl) c.cache.remove(u)
+            // Served: the player doesn't ask again for a full GET; the init segment stays.
+            if (consume && c != null && bytes != null && u != c.mapUrl) c.cache.remove(u)
         }
         if (bytes == null) {
             count("fallback")

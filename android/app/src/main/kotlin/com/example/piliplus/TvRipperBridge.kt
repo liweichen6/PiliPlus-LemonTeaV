@@ -13,13 +13,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /*
- * The Dart side's way to the Kotlin thread ripper (docs/tv/PLAN.md, M18.5):
- * `lib/services/thread_ripper/ripper_player.dart` opens one [TvRipperProxy]
- * per open of a player and gets its loopback addresses, and passes on the
- * player's buffer and stalls for automatic concurrency. Each player's
- * [TvRipperAuto] outlives its sessions, as the Dart's lived in the player's
- * controller: learned limits survive a change of video. On every Android
- * device, phones too, for ExoPlayer and mpv alike.
+ * The Dart side's way to the Kotlin thread ripper (docs/tv/PLAN.md, M18.5,
+ * M18.6): `lib/services/thread_ripper/ripper_player.dart` opens one
+ * [TvRipperProxy] (VOD) or [TvRipperLive] (live HLS fMP4) per open of a player
+ * and gets its loopback addresses, and passes on the player's buffer and
+ * stalls for automatic concurrency on VOD. Each player's [TvRipperAuto]
+ * outlives its sessions, as the Dart's lived in the player's controller:
+ * learned limits survive a change of video. On every Android device, phones
+ * too, for ExoPlayer and mpv alike.
  */
 object TvRipperBridge : MethodChannel.MethodCallHandler {
     private const val CHANNEL = "com.example.piliplus/ripper"
@@ -27,11 +28,14 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
 
     private class Player {
         val auto = TvRipperAuto()
-        var proxy: TvRipperProxy? = null
+        var session: TvRipperSession? = null
+        val vodProxy: TvRipperProxy? get() = session as? TvRipperProxy
+        val liveProxy: TvRipperLive? get() = session as? TvRipperLive
     }
 
     // On the ripper's loop thread.
     private val players = HashMap<Int, Player>()
+    @Volatile private var latestLive: TvRipperLive? = null
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(
         SupervisorJob() + TvRipperThreads.loop + CoroutineExceptionHandler { _, error ->
@@ -70,8 +74,10 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
                     // The old session serves the player until it asks the
                     // new one: at a switch of quality it reads the old media
                     // until the open swaps it.
-                    player.proxy?.let(proxy::takeOver)
-                    player.proxy = proxy
+                    val old = player.session
+                    if (old != null && old === latestLive) latestLive = null
+                    old?.let(proxy::takeOver)
+                    player.session = proxy
                     try {
                         proxy.start()
                         val videoUrl = proxy.register(video)
@@ -82,8 +88,56 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
                     } catch (error: Throwable) {
                         // The direct links play, as when the Dart proxy failed.
                         proxy.close()
-                        if (player.proxy === proxy) player.proxy = null
+                        if (player.session === proxy) player.session = null
                         Log.w(TAG, "ripper session failed to open", error)
+                        main.post { result.error("ripper", error.message, null) }
+                    }
+                }
+            }
+
+            "openLive" -> {
+                val url = call.argument<String>("url").orEmpty()
+                val customHosts = call.argument<List<String>>("customHosts").orEmpty()
+                val userAgent = call.argument<String>("userAgent").orEmpty()
+                val referer = call.argument<String>("referer").orEmpty()
+                if (!TvLiveRules.isPlaylist(TvLiveRules.unwrap(url))) {
+                    TvRipperThreads.post {
+                        val player = players[id]
+                        val old = player?.session
+                        if (old != null && old === latestLive) latestLive = null
+                        old?.close()
+                        player?.session = null
+                    }
+                    result.success(null)
+                    return
+                }
+                scope.launch {
+                    val player = players.getOrPut(id, ::Player)
+                    val existing = player.liveProxy?.detachAccel(url, customHosts)
+                    val headers = buildMap {
+                        if (userAgent.isNotEmpty()) put("User-Agent", userAgent)
+                        if (referer.isNotEmpty()) put("Referer", referer)
+                    }
+                    val live = TvRipperLive(
+                        playlistUrl = url,
+                        customHosts = customHosts,
+                        headers = headers,
+                        existingAccel = existing,
+                        log = { Log.i(TAG, "live $it") },
+                    )
+                    player.session?.let(live::takeOver)
+                    player.session = live
+                    latestLive = live
+                    try {
+                        val loopbackUrl = live.start()
+                        main.post { result.success(mapOf("video" to loopbackUrl)) }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        live.close()
+                        if (player.session === live) player.session = null
+                        if (latestLive === live) latestLive = null
+                        Log.w(TAG, "live ripper session failed to open", error)
                         main.post { result.error("ripper", error.message, null) }
                     }
                 }
@@ -94,8 +148,10 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
                 val dispose = call.argument<Boolean>("dispose") ?: false
                 TvRipperThreads.post {
                     val player = if (dispose) players.remove(id) else players[id]
-                    player?.proxy?.close()
-                    player?.proxy = null
+                    val old = player?.session
+                    if (old != null && old === latestLive) latestLive = null
+                    old?.close()
+                    player?.session = null
                 }
                 result.success(null)
             }
@@ -104,12 +160,12 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
                 val ahead = call.argument<Double>("ahead") ?: 0.0
                 val playing = call.argument<Boolean>("playing") ?: false
                 val cacheFull = call.argument<Boolean>("cacheFull")
-                TvRipperThreads.post { players[id]?.proxy?.buffer(ahead, playing, cacheFull) }
+                TvRipperThreads.post { players[id]?.vodProxy?.buffer(ahead, playing, cacheFull) }
                 result.success(null)
             }
 
             "stall" -> {
-                TvRipperThreads.post { players[id]?.proxy?.stall() }
+                TvRipperThreads.post { players[id]?.vodProxy?.stall() }
                 result.success(null)
             }
 
@@ -117,11 +173,15 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
         }
     }
 
+    fun liveStats(): Map<String, Int>? = latestLive?.stats()
+
+    fun liveHosts(): List<String>? = latestLive?.hosts()
+
     fun nudgeForSeek() = TvRipperThreads.post {
-        for (player in players.values) player.proxy?.nudgeForSeek()
+        for (player in players.values) player.vodProxy?.nudgeForSeek()
     }
 
     fun abortStaleLoad(beforeNanos: Long, videoOnly: Boolean = false) = TvRipperThreads.post {
-        for (player in players.values) player.proxy?.abortStaleLoad(beforeNanos, videoOnly)
+        for (player in players.values) player.vodProxy?.abortStaleLoad(beforeNanos, videoOnly)
     }
 }

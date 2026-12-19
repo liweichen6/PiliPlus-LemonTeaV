@@ -1,15 +1,24 @@
 package com.example.piliplus
 
+import okhttp3.OkHttpClient
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Live acceleration (docs/tv/PLAN.md, M19.2), BTR's live module on the JVM:
@@ -368,5 +377,243 @@ class TvLiveAccelTest {
         val accel = accel(FakeNodes(), extra = emptyList())
         accel.onPlaylist(playlistUrl, playlist(1000, 1001))
         assertEquals(1 + TvLiveRules.KNOWN_FMP4_HOSTS.size, accel.hosts().size)
+    }
+
+    @Test
+    fun rewritePlaylistRewritesFmp4AndPreservesTagsAndByteRange() {
+        val text = buildString {
+            appendLine("#EXTM3U")
+            appendLine("#EXT-X-VERSION:7")
+            appendLine("#EXT-X-START:TIME-OFFSET=0")
+            appendLine("#EXT-X-MEDIA-SEQUENCE:1000")
+            appendLine("#EXT-X-TARGETDURATION:1")
+            appendLine("#EXT-X-MAP:URI=\"h100.m4s\",BYTERANGE=\"700@0\"")
+            appendLine("#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"")
+            appendLine("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"zh\",URI=\"audio.m3u8\"")
+            appendLine("#EXTINF:1.000,")
+            appendLine("1000.m4s")
+            appendLine("#EXTINF:1.000,")
+            appendLine("1001.m4s")
+        }
+        val mapped = mutableListOf<String>()
+        val result = TvLiveRules.rewritePlaylist(
+            text,
+            playlistUrl,
+            mapSegment = { u ->
+                mapped += u
+                "http://127.0.0.1:9999/tok/live/seg/${mapped.size}.m4s"
+            },
+        )
+        assertTrue(result.accelerated)
+        assertNotNull(result.parsed)
+        assertEquals("$dir/h100.m4s", result.parsed!!.mapUrl)
+        assertEquals(listOf("$dir/h100.m4s", "$dir/1000.m4s", "$dir/1001.m4s"), mapped)
+        assertTrue(result.text.contains("#EXT-X-START:TIME-OFFSET=0"))
+        assertTrue(result.text.contains("#EXT-X-MAP:URI=\"http://127.0.0.1:9999/tok/live/seg/1.m4s\",BYTERANGE=\"700@0\""))
+        assertTrue(result.text.contains("#EXT-X-KEY:METHOD=AES-128,URI=\"$dir/key.bin\""))
+        assertTrue(result.text.contains("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"zh\",URI=\"$dir/audio.m3u8\""))
+        assertTrue(result.text.contains("http://127.0.0.1:9999/tok/live/seg/2.m4s"))
+        assertTrue(result.text.contains("http://127.0.0.1:9999/tok/live/seg/3.m4s"))
+
+        // Non-Bilibili MAP URL stays absolute while segments still map.
+        val externalMap = TvLiveRules.rewritePlaylist(
+            "#EXTM3U\n#EXT-X-MAP:URI=\"https://example.com/init.m4s\"\n#EXTINF:1,\n1000.m4s\n",
+            playlistUrl,
+            mapSegment = { "http://127.0.0.1:9/seg.m4s" },
+        )
+        assertTrue(externalMap.accelerated)
+        assertTrue(externalMap.text.contains("#EXT-X-MAP:URI=\"https://example.com/init.m4s\""))
+        assertTrue(externalMap.text.contains("http://127.0.0.1:9/seg.m4s"))
+
+        // Proxy-wrapped relay playlist unwraps for the #EXT-X-MAP check.
+        val relayPlaylist = "https://x1.smtcdns.net/cn-hk-eq-01-01.bilivideo.com/live-bvc/123/live_456_bluray/index.m3u8"
+        val relayResult = TvLiveRules.rewritePlaylist(
+            "#EXTM3U\n#EXT-X-MAP:URI=\"h100.m4s\"\n#EXTINF:1,\n1000.m4s\n",
+            relayPlaylist,
+            mapSegment = { "http://127.0.0.1:9/${it.substringAfterLast('/')}" },
+        )
+        assertTrue(relayResult.accelerated)
+        assertTrue(relayResult.text.contains("#EXT-X-MAP:URI=\"http://127.0.0.1:9/h100.m4s\""))
+    }
+
+    @Test
+    fun rewritePlaylistResolvesVodTsAndMultivariantWithoutAccelerating() {
+        val vod = playlist(1000, 1001) + "#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n#EXT-X-ENDLIST\n"
+        var segmentCalls = 0
+        val vodRes = TvLiveRules.rewritePlaylist(vod, playlistUrl, mapSegment = { segmentCalls++; it })
+        assertFalse(vodRes.accelerated)
+        assertNull(vodRes.parsed)
+        assertEquals(0, segmentCalls)
+        assertTrue(vodRes.text.contains("#EXT-X-MAP:URI=\"$dir/h100.m4s\""))
+        assertTrue(vodRes.text.contains("#EXT-X-KEY:METHOD=AES-128,URI=\"$dir/k.bin\""))
+        assertTrue(vodRes.text.contains("$dir/1000.m4s"))
+
+        val ts = "#EXTM3U\n#EXT-X-KEY:METHOD=NONE,URI=\"k.bin\"\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"a.m3u8\"\n#EXTINF:2,\n1000.ts\n"
+        val tsRes = TvLiveRules.rewritePlaylist(ts, playlistUrl, mapSegment = { segmentCalls++; it })
+        assertFalse(tsRes.accelerated)
+        assertNull(tsRes.parsed)
+        assertEquals(0, segmentCalls)
+        assertTrue(tsRes.text.contains("$dir/1000.ts"))
+        assertTrue(tsRes.text.contains("URI=\"$dir/k.bin\""))
+        assertTrue(tsRes.text.contains("URI=\"$dir/a.m3u8\""))
+
+        val multi = buildString {
+            appendLine("#EXTM3U")
+            appendLine("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"audio.m3u8\"")
+            appendLine("#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=100,URI=\"iframe.m3u8\"")
+            appendLine("#EXT-X-STREAM-INF:BANDWIDTH=500000")
+            appendLine("sub/index.m3u8")
+        }
+        val multiRes = TvLiveRules.rewritePlaylist(
+            multi,
+            playlistUrl,
+            mapSegment = { segmentCalls++; it },
+            mapVariant = { u -> "http://127.0.0.1:9999/tok/live/p/1.m3u8#$u" },
+        )
+        assertFalse(multiRes.accelerated)
+        assertNull(multiRes.parsed)
+        assertEquals(0, segmentCalls)
+        assertTrue(multiRes.text.contains("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"$dir/audio.m3u8\""))
+        assertTrue(multiRes.text.contains("#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=100,URI=\"$dir/iframe.m3u8\""))
+        assertTrue(multiRes.text.contains("http://127.0.0.1:9999/tok/live/p/1.m3u8#$dir/sub/index.m3u8"))
+    }
+
+    @Test
+    fun fetchWithoutConsumeKeepsSegmentCachedUntilConsumed() {
+        val nodes = FakeNodes()
+        val accel = accel(nodes)
+        accel.onPlaylist(playlistUrl, "#EXTM3U\n#EXT-X-MAP:URI=\"h100.m4s\"\n#EXTINF:1,\n1000.m4s\n")
+        waitFor { nodes.requestsFor("1000").isNotEmpty() }
+        Thread.sleep(80)
+        val initial = nodes.requestsFor("1000").size
+        // Non-consuming fetches (HEAD / partial Range) keep the cached segment.
+        assertNotNull(accel.fetch("$dir/1000.m4s", consume = false))
+        assertNotNull(accel.fetch("$dir/1000.m4s", consume = false))
+        assertEquals(initial, nodes.requestsFor("1000").size)
+        // Consuming full GET serves from cache, then removes it.
+        assertNotNull(accel.fetch("$dir/1000.m4s", consume = true))
+        assertEquals(initial, nodes.requestsFor("1000").size)
+        // Next fetch must request it again (urgent).
+        assertNotNull(accel.fetch("$dir/1000.m4s", consume = true))
+        assertTrue(nodes.requestsFor("1000").size > initial)
+    }
+
+    @Test
+    fun tvLiveOkHttpValidatesStatusContentRangeLengthAndCancel() {
+        val server = ServerSocket(0, 16, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
+        val capturedHeaders = AtomicReference<Map<String, String>>(emptyMap())
+        val payload = ByteArray(16 * 1024) { (it * 13).toByte() }
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                val sock = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@Thread
+                }
+                Thread {
+                    sock.use { s ->
+                        val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                        val reqLine = reader.readLine() ?: return@Thread
+                        val path = reqLine.split(' ').getOrNull(1) ?: "/"
+                        val hdrs = mutableMapOf<String, String>()
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                            val colon = line.indexOf(':')
+                            if (colon > 0) hdrs[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
+                        }
+                        capturedHeaders.set(hdrs)
+                        val out = s.getOutputStream()
+                        when (path) {
+                            "/ok" -> {
+                                out.write("HTTP/1.1 200 OK\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                                out.write(payload)
+                            }
+                            "/probe" -> {
+                                val slice = payload.copyOfRange(0, 100)
+                                out.write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-99/${payload.size}\r\nContent-Length: 100\r\nConnection: close\r\n\r\n".toByteArray())
+                                out.write(slice)
+                            }
+                            "/full206" -> {
+                                out.write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-${payload.size - 1}/${payload.size}\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                                out.write(payload)
+                            }
+                            "/partial206" -> {
+                                val slice = payload.copyOfRange(0, 100)
+                                out.write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-99/${payload.size}\r\nContent-Length: 100\r\nConnection: close\r\n\r\n".toByteArray())
+                                out.write(slice)
+                            }
+                            "/noRange206" -> {
+                                out.write("HTTP/1.1 206 Partial Content\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789".toByteArray())
+                            }
+                            "/err503" -> out.write("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                            "/empty" -> out.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                            "/trunc" -> {
+                                out.write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n0123456789".toByteArray())
+                            }
+                            "/slow" -> {
+                                Thread.sleep(2000)
+                                out.write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest".toByteArray())
+                            }
+                        }
+                        out.flush()
+                    }
+                }.apply { isDaemon = true; start() }
+            }
+        }.apply { isDaemon = true; start() }
+
+        val client = OkHttpClient.Builder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(2, TimeUnit.SECONDS)
+            .build()
+        val fetcher = TvLiveOkHttp(client, mapOf("User-Agent" to "ua-test", "Referer" to "https://www.bilibili.com")) { 123L }
+        val base = "http://127.0.0.1:${server.localPort}"
+        try {
+            val okCall = TvLiveCall()
+            assertArrayEquals(payload, fetcher.fetch("$base/ok", null, okCall))
+            assertEquals(123L, okCall.firstByteAt)
+            assertEquals("ua-test", capturedHeaders.get()["user-agent"])
+            assertEquals("https://www.bilibili.com", capturedHeaders.get()["referer"])
+            assertEquals("identity", capturedHeaders.get()["accept-encoding"])
+
+            assertArrayEquals(payload.copyOfRange(0, 100), fetcher.fetch("$base/probe", "bytes=0-99", TvLiveCall()))
+            assertEquals("bytes=0-99", capturedHeaders.get()["range"])
+
+            assertArrayEquals(payload, fetcher.fetch("$base/full206", null, TvLiveCall()))
+
+            for ((path, expectedStatus, expectedBytes) in listOf(
+                Triple("/partial206", 206, 0L),
+                Triple("/noRange206", 206, 0L),
+                Triple("/err503", 503, 0L),
+                Triple("/empty", 200, 0L),
+                // OkHttp raises EOFException (IOException) on premature close, mapped to status 0 with got bytes.
+                Triple("/trunc", 0, 10L),
+            )) {
+                try {
+                    fetcher.fetch("$base$path", null, TvLiveCall())
+                    fail("expected failure for $path")
+                } catch (e: TvLiveFetchException) {
+                    assertEquals(path, expectedStatus, e.status)
+                    assertEquals(path, expectedBytes, e.bytes)
+                }
+            }
+
+            val slowCall = TvLiveCall()
+            Thread {
+                Thread.sleep(100)
+                slowCall.cancel()
+            }.apply { isDaemon = true; start() }
+            try {
+                fetcher.fetch("$base/slow", null, slowCall)
+                fail("expected cancel")
+            } catch (e: TvLiveFetchException) {
+                assertEquals("cancelled", e.message)
+            }
+        } finally {
+            server.close()
+            serverThread.interrupt()
+            client.dispatcher.executorService.shutdownNow()
+            client.connectionPool.evictAll()
+        }
     }
 }

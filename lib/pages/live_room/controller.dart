@@ -179,6 +179,7 @@ class LiveRoomController extends GetxController
           formatIndex: formatIndex,
           codecIndex: codecIndex,
           liveUrlIndex: liveUrlIndex,
+          preferLiveAccel: Pref.liveStream == null,
         ),
         if (!isLoaded.value && isMainLogin) _fetchBlockRules(),
       ]);
@@ -226,14 +227,15 @@ class LiveRoomController extends GetxController
     int formatIndex = 0,
     int codecIndex = 0,
     int liveUrlIndex = 0,
+    bool preferLiveAccel = false,
   }) {
-    // TV: ExoPlayer can't read FLV with HEVC, so that stream plays as HLS
-    // fMP4 with HEVC (docs/tv/PLAN.md, M17.9). Null off TV.
+    // TV/ExoPlayer: avoid FLV with HEVC; mpv with 直播加速: prefer HLS fMP4
+    // when no manual 切换路线 pick is saved (docs/tv/PLAN.md, M17.9, M18.6).
     if (TvExoLiveSource.onTv(stream, (
           stream: streamIndex,
           format: formatIndex,
           codec: codecIndex,
-        ))
+        ), preferLiveAccel: preferLiveAccel)
         case final tv?) {
       streamIndex = tv.stream;
       formatIndex = tv.format;
