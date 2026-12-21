@@ -1,6 +1,6 @@
 // The thread ripper's one object for the player (docs/tv/PLAN.md, M18.5,
-// S14): what it sends the Kotlin ripper, and the Dart proxy it keeps off
-// Android.
+// M18.7, S14): what it sends the Kotlin ripper on Android, and direct links
+// off Android (no Dart proxy since M18.7).
 import 'dart:io';
 
 import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
@@ -393,20 +393,68 @@ void main() {
     });
   });
 
-  test('off Android the Dart proxy serves the tracks', () async {
+  test('off Android open plays direct links without calling Kotlin', () async {
     RipperPlayer.kotlinForTesting = false;
     final ripper = RipperPlayer();
     addTearDown(ripper.close);
-    final tracks = await ripper.open(
+    final vod = await ripper.open(
       enabled: true,
       video: 'https://a.bilivideo.com/v.m4s',
       audio: 'https://a.bilivideo.com/a.m4s',
       videoCandidates: ['https://a.bilivideo.com/v.m4s'],
       audioCandidates: ['https://a.bilivideo.com/a.m4s'],
     );
-    expect(tracks?.video, startsWith('http://127.0.0.1:'));
-    expect(tracks?.audio, startsWith('http://127.0.0.1:'));
-    expect(tracks?.video, isNot(tracks?.audio));
+    expect(vod, (
+      video: 'https://a.bilivideo.com/v.m4s',
+      audio: 'https://a.bilivideo.com/a.m4s',
+    ));
+    final live = await ripper.open(
+      enabled: true,
+      live: true,
+      video: 'https://live.bilivideo.com/live-bvc/1/index.m3u8',
+    );
+    expect(live, (
+      video: 'https://live.bilivideo.com/live-bvc/1/index.m3u8',
+      audio: null,
+    ));
     expect(calls, isEmpty);
+  });
+
+  group('RipperSettings.normalizeHost', () {
+    test('accepts valid Bilibili hosts with whitespace, case, or https prefix',
+        () {
+      expect(
+        RipperSettings.normalizeHost('  UPOS-SZ-MIRRORALI.BILIVIDEO.COM  '),
+        'upos-sz-mirrorali.bilivideo.com',
+      );
+      expect(
+        RipperSettings.normalizeHost('https://cn-hk-eq-01-01.bilivideo.com/x'),
+        'cn-hk-eq-01-01.bilivideo.com',
+      );
+      expect(
+        RipperSettings.normalizeHost('upos-hz-mirrorakam.akamaized.net'),
+        'upos-hz-mirrorakam.akamaized.net',
+      );
+      expect(
+        RipperSettings.normalizeHost('cache.bilivideo.cn'),
+        'cache.bilivideo.cn',
+      );
+      expect(
+        RipperSettings.normalizeHost('edge.bilivideo.net'),
+        'edge.bilivideo.net',
+      );
+    });
+
+    test('rejects invalid or non-whitelisted hosts', () {
+      expect(RipperSettings.normalizeHost('bilivideo.com.evil.com'), isNull);
+      expect(RipperSettings.normalizeHost('127.0.0.1'), isNull);
+      expect(RipperSettings.normalizeHost(''), isNull);
+      expect(RipperSettings.normalizeHost('   '), isNull);
+      expect(
+        RipperSettings.normalizeHost('${'a' * 240}.bilivideo.com'),
+        isNull,
+      );
+      expect(RipperSettings.normalizeHost('example.com'), isNull);
+    });
   });
 }

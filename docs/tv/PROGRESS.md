@@ -80,7 +80,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.4` | Fewer UI Frames While a Video Plays | ⛔ Dropped 2026-12-12 (`M18.2`'s gate, the user's call) | `lib/tv/*` |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.5` | The Thread Ripper's Load (the Proxy in Its Own Isolate; One Kotlin Service Since 2026-12-12) | ✅ Done 2026-12-13, the user's call, with UI p90 and 4K's D-pad at the line (in Kotlin since 2026-12-12, the user's choice at `M18.2`'s gate; step 1 done in `M17.5a`; M18's main piece since 2026-12-08, the user's yes; the spike measured on `<physical-tv>` 2026-12-09; step 2 decided by the user 2026-12-09, levels unchanged; the build started 2026-12-12: hosts, automatic concurrency, the engine, the loopback server and the Dart side done; the device check measured 2026-12-12: the UI's thread back, the downloads slower than the Dart's; the connections, pieces and queue fixed the same day; the device check again the same day: the bar met on frames, the main thread, rebuffers, 4K60, 4K's start and 1080p, missed narrowly on the ripper's CPU, UI p90 and 4K's D-pad while the buffer fills, and on the pipeline and the start at a resume position; the user chose to tune the fill first, built the same day; the third check: the ripper under 0.3 of a core, UI p90 and 4K's D-pad each under the bar in one of two runs; the user chose to cut the ripper's cost per MiB first (2026-12-13), built the same day; the fourth check: 10–14 % less CPU per MiB on the TV, the bar as in the third; the user closed it 2026-12-13) | `TvRipper*.kt`, `lib/services/thread_ripper/`, `pl_player/controller.dart` (the hooks), `video_settings.dart` (one line) |
 | **M18: Playback Performance on ExoPlayer** | Epic M18.2 | `M18.6` | Live Acceleration in the Shared Ripper | ✅ Done 2026-12-21 (PR #158 on `claude/tv-m18-6-live-accel`; Option 1 + Option A; analyst-verified `<physical-tv>` 1080p benchmark & real-app UI check + `<phone-2>` mpv check; >1080p live room check carried to `M18.7`) | `TvRipperLive.kt`, `TvLiveAccel.kt`, `TvRipperProxy.kt`, `TvRipperBridge.kt`, `TvExoEngine.kt`, `TvExoPlayer.kt`, `lib/services/thread_ripper/ripper_{player,settings}.dart`, `lib/tv/tv_exo_live_source.dart`, `lib/pages/live_room/controller.dart`, `lib/plugin/pl_player/controller.dart` |
-| **M18: Playback Performance on ExoPlayer** | Epic M18.3 | `M18.7` | Device Pass, Soak and Docs (`M18.6` until 2026-12-08) | ⏳ Planned | `<physical-tv>`, `docs/tv/*`, `main` |
+| **M18: Playback Performance on ExoPlayer** | Epic M18.3 | `M18.7` | Device Pass, Soak and Docs (`M18.6` until 2026-12-08) | 🔄 In progress (Option A removing Dart ripper engine built 2026-12-21; device pass, docs and soak next) | `<physical-tv>`, `docs/tv/*`, `main` |
 
 ---
 
@@ -2129,3 +2129,25 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * OFF: `1920x1080`, direct `https://d1--ov-gotcha07.bilivideo.com/...flv`, `切换路线` `http_stream/flv/avc (原画)`.
 * **Carried to `M18.7`**: >1080p live room check (no >1080p room was broadcasting on 2026-12-19; 78 gaming rooms / 17 `qn=10000` rooms checked, `1952677380` and `53428` offline; `tool/tv_m17/run.sh` guard verified to cover live rooms).
 * **Next**: Merge PR #158 once CI is green, then start `M18.7` (device pass, soak and docs).
+
+### [2026-12-21] Task M18.7: Remove Dart Thread Ripper Engine (Option A) — Built
+
+* **Status**: 🔄 In progress, on `claude/tv-m18-7-remove-dart-ripper`. No device was used.
+* **Files Changed**:
+  * Deleted: `lib/services/thread_ripper/cdn_resolver.dart`, `lib/services/thread_ripper/auto_concurrency.dart`, `lib/services/thread_ripper/range_proxy.dart`, `test/thread_ripper_test.dart`, `test/thread_ripper_auto_test.dart`
+  * Modified: `lib/services/thread_ripper/ripper_settings.dart`, `lib/services/thread_ripper/ripper_player.dart`, `test/thread_ripper_player_test.dart`, `.github/workflows/tv-checks.yml`, `docs/thread-ripper.md`, `AGENTS.md`, `docs/tv/PROGRESS.md`
+  * Kept: `test/fixtures/ripper_resolver.json`, `test/fixtures/ripper_assignments.json`, `test/fixtures/ripper_auto.json`, `tool/generate_ripper_resolver_fixture.cjs` (still read by Kotlin's `TvRipperHostsTest.kt` and `TvRipperAutoTest.kt`), and `tool/tv_m18/bench.patch` (historical artifact).
+* **What Changed**:
+  * Implemented Option A of `M18.7` (the user's decision): removed the Dart thread ripper engine and its `M18_DART_RIPPER` switch so Kotlin (`TvRipper*.kt`) is the single ripper implementation on Android.
+  * Inlined `_hosts` and `normalizeHost(String value)` verbatim into `RipperSettings` (matching `TvRipperHosts.normalizeHost`) and removed the `cdn_resolver.dart` import.
+  * Simplified `RipperPlayer` by dropping `_dartOnAndroid`, `_dart`, `_dartAuto`, and the `RipperRangeProxy` branch; `_kotlin` is now `kotlinForTesting ?? Platform.isAndroid`, and off Android both VOD and live `open()` return direct links without calling Kotlin.
+  * Replaced the off-Android Dart proxy test in `test/thread_ripper_player_test.dart` with a direct-link test covering VOD and live, and added unit tests for `RipperSettings.normalizeHost`.
+  * Dropped the two deleted test files from both `Analyze TV code` and `Run TV tests` in `.github/workflows/tv-checks.yml`; updated `docs/thread-ripper.md` and `AGENTS.md`.
+* **Verification**:
+  * `./tool/tv_patch.sh status`: 39 `[APPLIED]`, exit 0.
+  * `./tool/agents_sync.sh --check`: passed.
+  * `./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml`: passed (`Every upstream Dart file changed since 217fb54f5 is analyzed.`).
+  * `flutter analyze --no-pub --no-fatal-infos` (36 items): 0 errors, 0 warnings, 2 pre-existing infos in `lib/utils/update.dart`.
+  * `flutter test --no-pub`: 527/527 passed.
+  * Kotlin `:app:testDebugUnitTest -x compileFlutterBuildDebug` (JDK 25): 167/167 passed across 12 files (`failures=0 errors=0 skipped=0`), confirming the retained fixtures still pass.
+* **Next**: Merge once CI is green, then continue `M18.7` (device pass, docs and soak, including the >1080p live room check carried from `M18.6` and the two phone checks moved from `M20.8`).
