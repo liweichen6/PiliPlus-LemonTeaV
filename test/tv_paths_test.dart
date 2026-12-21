@@ -399,7 +399,7 @@ class _MemberScene {
     child: Scaffold(
       body: ExtendedNestedScrollView(
         onlyOneScrollInBody: true,
-        pinnedHeaderSliverHeightBuilder: () => kToolbarHeight,
+        pinnedHeaderSliverHeightBuilder: (_) => kToolbarHeight,
         headerSliverBuilder: (context, innerBoxIsScrolled) => [
           SliverAppBar(
             pinned: true,

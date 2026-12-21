@@ -313,7 +313,7 @@ abstract interface class TvHudActionSource {
 }
 
 /// Upstream's panels on `HeaderControlState`, reached through
-/// `VideoDetailController.headerCtrKey`.
+/// `TvExoTouch.headerOf` (upstream removed `headerCtrKey` in M25.2).
 abstract interface class TvHudHeaderPanels {
   void showSetVideoQa();
   void showSetAudioQa();
@@ -379,8 +379,8 @@ class _DefaultTvHudUpstream implements TvHudUpstream {
 
   @override
   TvHudHeaderPanels? headerOf(VideoDetailController ctr) {
-    final State? state = ctr.headerCtrKey.currentState;
-    if (state is HeaderControlState && state.mounted) {
+    final HeaderControlState? state = TvExoTouch.headerOf(ctr);
+    if (state != null) {
       return _HeaderControlPanels(state);
     }
     return null;
@@ -401,7 +401,6 @@ class _DefaultTvHudUpstream implements TvHudUpstream {
     required bool isLive,
   }) => shutdownTimerService.showScheduleExitDialog(
     context,
-    isFullScreen: isFullScreen,
     isLive: isLive,
   );
 

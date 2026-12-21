@@ -2019,7 +2019,6 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     plPlayerController.videoPlayerController,
                     videoFit,
                     widget.alignment,
-                    fill: widget.fill,
                   )
                   case final view?) {
                 return view;

@@ -162,6 +162,12 @@ void main() {
     try {
       GStorage.setting = await Hive.openBox('setting', bytes: Uint8List(0));
     } catch (_) {}
+    try {
+      GStorage.localCache = await Hive.openBox(
+        'localCache',
+        bytes: Uint8List(0),
+      );
+    } catch (_) {}
   });
 
   tearDownAll(() async {
@@ -495,7 +501,7 @@ void main() {
         '              case final button?) {\n'
         '            return button;\n'
         '          }\n'
-        '          final videoFormat = videoInfo.supportFormats!;\n',
+        '          return PopupMenuButton<int>(\n',
         qa,
       );
       expect(qa, greaterThan(0));

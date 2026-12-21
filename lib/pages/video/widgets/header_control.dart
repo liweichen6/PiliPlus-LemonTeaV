@@ -241,6 +241,7 @@ class HeaderControlState extends State<HeaderControl>
   void initState() {
     super.initState();
     videoDetailCtr.onShowSettingSheet = showSettingSheet;
+    TvExoTouch.registerHeader(videoDetailCtr, this);
     final heroTag = widget.heroTag;
     if (isFileSource) {
       introController = Get.find<LocalIntroController>(tag: heroTag);
@@ -770,7 +771,7 @@ class HeaderControlState extends State<HeaderControl>
 
   /// 选择画质
   void showSetVideoQa() {
-    if (TvExoTouch.videoQa(videoDetailCtr, showBottomSheet)) return;
+    if (TvExoTouch.videoQa(videoDetailCtr, showBottomSheet_)) return;
     if (videoInfo.dash == null) {
       SmartDialog.showToast('当前视频不支持选择画质');
       return;
@@ -954,7 +955,7 @@ class HeaderControlState extends State<HeaderControl>
 
   // 选择解码格式
   void showSetDecodeFormats() {
-    if (TvExoTouch.decodeFormats(videoDetailCtr, showBottomSheet)) return;
+    if (TvExoTouch.decodeFormats(videoDetailCtr, showBottomSheet_)) return;
     final firstCode = videoDetailCtr.firstVideo.quality.code;
     // 当前视频可用的解码格式
     final videoFormat = videoInfo.supportFormats!;
