@@ -506,7 +506,10 @@ void main() {
       );
       expect(
         read('lib/pages/live_room/controller.dart'),
-        contains('TvExoLiveSource.onTv(stream'),
+        allOf(
+          contains('TvExoLiveSource.onTv(stream'),
+          contains('preferLiveAccel: true,'),
+        ),
       );
       expect(
         read('lib/pages/video/controller.dart'),

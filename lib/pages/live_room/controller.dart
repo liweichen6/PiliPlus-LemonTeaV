@@ -179,7 +179,7 @@ class LiveRoomController extends GetxController
           formatIndex: formatIndex,
           codecIndex: codecIndex,
           liveUrlIndex: liveUrlIndex,
-          preferLiveAccel: Pref.liveStream == null,
+          preferLiveAccel: true,
         ),
         if (!isLoaded.value && isMainLogin) _fetchBlockRules(),
       ]);
@@ -229,8 +229,8 @@ class LiveRoomController extends GetxController
     int liveUrlIndex = 0,
     bool preferLiveAccel = false,
   }) {
-    // TV/ExoPlayer: avoid FLV with HEVC; mpv with 直播加速: prefer HLS fMP4
-    // when no manual 切换路线 pick is saved (docs/tv/PLAN.md, M17.9, M18.6).
+    // TV/ExoPlayer: avoid FLV with HEVC; ExoPlayer & mpv with 直播加速: prefer
+    // HLS fMP4 on room open (docs/tv/PLAN.md, M17.9, M18.6).
     if (TvExoLiveSource.onTv(stream, (
           stream: streamIndex,
           format: formatIndex,
