@@ -86,9 +86,9 @@ $TextPainterPatch = "lib/scripts/text_painter.patch"
 
 $SliverPatch = "lib/scripts/sliver.patch"
 
-$RefreshIndicatorPatch = "lib/scripts/refresh_indicator.patch"
-
 $MediaQueryPatch = "lib/scripts/media_query.patch"
+
+$HeroPatch = "lib/scripts/hero.patch"
 
 # TODO: remove
 # https://github.com/flutter/flutter/issues/124078
@@ -144,8 +144,8 @@ $patches = @($ModalBarrierPatch, $TextSelectionPatch, $MouseCursorPatch,
             $SelectableRegionPatch, $EditableTextPatch, $TextFieldPatch,
             $ScrollPositionPatch, $ScrollablePatch, $ScrollableGesturePatch,
             $DraggableScrollableSheetPatch, $ScaffoldPatch, $TextPatch,
-            $TextPainterPatch, $SliverPatch, $RefreshIndicatorPatch,
-            $DoubleTapGesturePatch, $MediaQueryPatch, $TvGestureDetectorPatch,
+            $TextPainterPatch, $SliverPatch, $DoubleTapGesturePatch,
+            $MediaQueryPatch, $HeroPatch, $TvGestureDetectorPatch,
             $TvRadioGroupPatch, $TvInkWellPatch)
 
 switch ($platform.ToLower()) {
@@ -219,15 +219,15 @@ $TextFieldPatchMaterial = "lib/scripts/material/text_field.patch"
 
 $ScaffoldPatchMaterial = "lib/scripts/material/scaffold.patch"
 
-$RefreshIndicatorPatchMaterial = "lib/scripts/material/refresh_indicator.patch"
-
 $TabsPatchMaterial = "lib/scripts/material/tabs.patch"
+
+$HeroControllerPatchMaterial = "lib/scripts/material/hero_controller.patch"
 
 $TvInkWellPatchMaterial = "lib/scripts/material/tv_ink_well.patch"
 
 $patches_material = @($ModalBarrierPatchMaterial, $NavigationDrawerPatchMaterial, $PopupMenuPatchMaterial,
-                    $FABPatchMaterial, $TextFieldPatchMaterial, $ScaffoldPatchMaterial, $RefreshIndicatorPatchMaterial,
-                    $TabsPatchMaterial, $TvInkWellPatchMaterial)
+                    $FABPatchMaterial, $TextFieldPatchMaterial, $ScaffoldPatchMaterial, $TabsPatchMaterial,
+                    $HeroControllerPatchMaterial, $TvInkWellPatchMaterial)
 
 $PubCacheDir = "~/.pub-cache"
 
