@@ -104,6 +104,32 @@ ExoPlayer draws into a `SurfaceView` under a see-through Flutter surface (`ARCHI
 * No Media3 option was swept as mpv's were: the video was already at or better than M16's, and what's left is the UI at 4K and the waits, which M18 measures.
 * On this TV, the video plane draws a source narrower than 16:9 squeezed when the TV's 图像比例 is 自动 (`PLAN.md`, `M19.1`). No player setting changes that.
 
+## M18 Before and After (Kotlin Thread Ripper, `<physical-tv>`)
+
+Final M18 build (`M18.7`, `ceb709d00`, 2026-12-21, Kotlin ripper with Dart engine removed in PR #159) against `M18.1` (Dart ripper, 2026-12-11), both with 线程撕裂者 on and Impeller enabled. Ripper CPU columns include `Okio Watchdog` (`+GC/JIT` in parentheses).
+
+| Scenario | Metric | `M18.1` (Dart) | `M18.7` (`ceb709d00`, Kotlin) | `M18.2` Bar |
+| :--- | :--- | :--- | :--- | :--- |
+| 1080p heavy danmaku (`T1`, 131 s, `n=1`) | Flutter fps / UI p50, p90 | 43.8 fps / 13.5, 29.5 ms | **59.4 fps / 9.2, 13.3 ms** | ≥ `M18.1` |
+| 1080p heavy danmaku (`T1`) | Main / ripper+OkHttp+Okio CPU | 51.5 % / — | **14.6 % / 7.3 %** (8.0 %) | — |
+| 4K DV P8 heavy danmaku (`T2`, 132 s × 2) | Flutter fps | 29.0 / 33.6 fps | **58.3 / 58.2 fps** | ≥ 50 fps |
+| 4K DV P8 heavy danmaku (`T2`) | UI p50 / p90 | p90 44–57 ms | **10.8 / 20.0 ms**, **11.2 / 19.3 ms** | p90 < 25 ms |
+| 4K DV P8 heavy danmaku (`T2`) | Main thread CPU | 51–56 % | **16.5 % / 15.1 %** | < 25 % |
+| 4K DV P8 heavy danmaku (`T2`) | Ripper+OkHttp+Okio CPU | 0.6–0.8 core | **0.168 / 0.160 core** (0.188 / 0.180) | < 0.30 core |
+| 4K DV P8 heavy danmaku (`T2`) | Rebuffers > 10 s | — | **0 / 0** (1 brief 1.22 s stall at 3.24 s) | 0 |
+| 4K DV P8 D-pad (`t2-dv-dpad`, `n=51`) | Key-to-ring p50 / p90 / p99 | p50 96 ms | **50.6 / 79.8 / 144.5 ms** (NR 163.4) | p50 ≤ 64 ms |
+| 4K60 AVC (`T3`, 653 s) | Layer fps / present > 25 ms | — | **58.3 fps** (min 55.5) / **2.56 %** (worst 83.6 ms) | 0 rebuffers > 10 s |
+| 4K60 AVC (`T3`) | Flutter / UI p50, p90 / main / ripper | — | 56.7 fps / 12.9, 27.4 ms / 16.1 % / 6.8 % (7.5 %) | — |
+| 4K60 AV1 (`T4`, 651 s) | Layer fps / present > 25 ms | — | **58.7 fps** (med 58.6, min 57.3) / **2.04 %** (worst 66.6 ms) | 0 rebuffers > 10 s |
+| 4K60 AV1 (`T4`) | Flutter / UI p50, p90 / main / ripper | — | 58.4 fps / 12.0, 23.5 ms / 15.8 % / 3.2 % (3.5 %) | — |
+
+* **Java heap peaks** (`dumpsys meminfo`): `T1` end `66.4 MiB` (peak `81.0 MiB`); `T2` end `144.8 / 139.9 MiB` (peaks `147.5 / 144.3 MiB`); `T3` end `140.0 MiB` (peak `154.1 MiB`); `T4` end `126.2 MiB` (peak `132.0 MiB`). `T3` had `150` startup drops in the first `6.7 s` post-`firstFrame` (`0` after); `T4` had `0` drop logs.
+* **Starts and seeks (`M18.3`, 2026-12-18, PRs #152/#153)**: `W2` (`1080P 60帧` @ `1:30`) `am->firstFrame` **`3.736 s`** (`M18.1`: `7.86 s`); `W3` (`4K DV` @ `0:00`) `am->playing` **`3.387 s`** (`M18.1`: `6.19 s`); `W4` seek `state 2→canceled` **`53.5 ms`**, `key->firstFrame` **`1.467 s`**.
+* **Live acceleration (`直播加速` ON)**:
+  * `M18.6` benchmark (PR #158, 2026-12-19, 1080p): `3255/0` rendered/dropped, `{hit:53, joined:59, served:112, hedge:60}`, `28.5 %` CPU vs `27.6 %` baseline (`+0.96 pp`); real-app UI ON `hls=true liveAccel=true` (`1604/0`) vs OFF saved FLV (`1040/0`).
+  * `M18.7` >1080p room `1950882354` (`1920x1440` AVC fMP4, 91 s guarded): `3/3 DEVICE`, `4193/0`, `{hit=36, joined=40, served=75, hedge=42}`, layer `59.4 fps` mean (`59.1` med), `TvLiveAccel 3.8 %` (total ripper+OkHttp+Okio `5.8 %`, `7.3 %` w/ GC/JIT), main `1.4 %`, heap `27.9 MiB` (`extra-mem`, end `22.5` / max `31.1 MiB`), `firstFrame 2757 ms`.
+  * `M18.7` 1080p room `1961605007` (86 s): `30.0 fps`, `0` drops, `TvLiveAccel 3.5 %` (total `5.1 %`), main `1.3 %`, heap `22.5 MiB`, `firstFrame 3835 ms`.
+
 ## Not Tested
 
 * `vd-queue-max-samples=8` or more.
