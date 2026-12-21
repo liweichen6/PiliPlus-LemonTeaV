@@ -133,8 +133,6 @@ jobs:
             lib/utils/storage_key.dart \
             lib/utils/storage_pref.dart \
             lib/utils/update.dart \
-            test/thread_ripper_test.dart \
-            test/thread_ripper_auto_test.dart \
             test/thread_ripper_player_test.dart \
             test/video_utils_test.dart \
             test/tv_navigation_test.dart \
@@ -171,8 +169,6 @@ jobs:
             test/tv_paths_test.dart \
             test/tv_exo_hooks_test.dart \
             test/tv_exo_player_test.dart \
-            test/thread_ripper_test.dart \
-            test/thread_ripper_auto_test.dart \
             test/thread_ripper_player_test.dart \
             test/video_utils_test.dart
 

@@ -3,13 +3,30 @@
 // `TvExoSettings.entries`.
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
-import 'package:PiliPlus/services/thread_ripper/cdn_resolver.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class RipperSettings {
+  static final _hosts = RegExp(
+    r'(^|\.)(bilivideo\.(com|cn|net)|akamaized\.net|szbdyd\.com|hdslb\.com|xycdn\.com|mountaintoys\.cn|nexusedgeio\.com|ahdohpiechei\.com)$',
+  );
+
+  // Matches TvRipperHosts.normalizeHost.
+  static String? normalizeHost(String value) {
+    final text = value.trim().toLowerCase();
+    if (text.isEmpty || text.length > 253) return null;
+    final uri = Uri.tryParse(text.contains('://') ? text : 'https://$text');
+    final host = uri?.host ?? '';
+    return RegExp(
+              r'^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+$',
+            ).hasMatch(host) &&
+            _hosts.hasMatch(host)
+        ? host
+        : null;
+  }
+
   static const String liveAccelTitle = '线程撕裂者：直播加速';
   static const String liveAccelKey = 'tvExoLiveAccel';
 
@@ -120,7 +137,7 @@ abstract final class RipperSettings {
                         .toList();
                     if (hosts.length > 32) return '最多添加 32 个节点';
                     if (hosts.any(
-                      (host) => RipperCdnResolver.normalizeHost(host) == null,
+                      (host) => normalizeHost(host) == null,
                     )) {
                       return '请输入有效的 B站媒体服务器地址';
                     }
@@ -141,7 +158,7 @@ abstract final class RipperSettings {
                       context,
                       input
                           .split(RegExp(r'[\s,，]+'))
-                          .map(RipperCdnResolver.normalizeHost)
+                          .map(normalizeHost)
                           .whereType<String>()
                           .toSet()
                           .toList(),

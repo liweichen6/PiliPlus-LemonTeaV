@@ -210,6 +210,8 @@ TV 上从续播位置起播的第一秒里约 20 个副本发往它，没有数�
 同步上游时这二十处保留。Dart 版移除之前，同步上游时两边都要改；
 重新生成的对照数据会让没改的一边测试失败。
 
+2026-12-21（`M18.7`）：经用户决定，移除 Dart 版线程撕裂者核心（`lib/services/thread_ripper/cdn_resolver.dart`、`auto_concurrency.dart`、`range_proxy.dart`）及其两个测试文件（`test/thread_ripper_test.dart`、`test/thread_ripper_auto_test.dart`），并去掉 `M18_DART_RIPPER` 开关。Android 上统一由 Kotlin（`TvRipper*.kt`）作为唯一实现，非 Android 平台直连播放；`lib/services/thread_ripper/` 只保留 `ripper_player.dart` 和 `ripper_settings.dart`（内联域名校验 `normalizeHost`）。`test/fixtures/ripper_*.json` 与 `tool/generate_ripper_resolver_fixture.cjs` 保留供 Kotlin JVM 测试（`TvRipperHostsTest`、`TvRipperAutoTest`）使用。今后同步 Bilibili-thread-ripper 上游只需更新 Kotlin 实现。
+
 这是下载层抽样对照，不是浏览器端到端播放测试；JS 与 Dart 的 HTTP 栈、连接复用
 和缓存预热不同，原版核心测量也不包含原生代理的一次资源长度探测。
 公开接口返回的轨道为 id=32、codec=12、176968 bit/s，未使用用户登录信息。
