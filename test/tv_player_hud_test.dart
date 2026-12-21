@@ -4340,6 +4340,7 @@ class FakeLiveRoomController extends Fake implements LiveRoomController {
     int formatIndex = 0,
     int codecIndex = 0,
     int liveUrlIndex = 0,
+    bool preferLiveAccel = false,
   }) {
     initLiveUrlCalls.add((streamIndex, formatIndex, codecIndex, liveUrlIndex));
     this.streamIndex = streamIndex;

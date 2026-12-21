@@ -209,20 +209,17 @@ abstract final class TvExoSettings {
   };
 
   /// The hook around 音视频设置's and 播放器设置's lists (and so the
-  /// settings search): under ExoPlayer, [all] with [liveAccelTitle] after the
-  /// thread ripper's last entry, and on the TV without [mpvOnly]; [all]
+  /// settings search): under ExoPlayer on the TV without [mpvOnly]; [all]
   /// under mpv. A phone keeps mpv's entries, since 播放器内核 can go back to
   /// mpv (`M20.1`), and each says it's mpv's ([mpvNote], `M20.7`).
   static List<SettingsModel> shown(List<SettingsModel> all) =>
       TvExoChoice.setting
       ? [
-          for (final m in all) ...[
+          for (final m in all)
             if (!mpvOnly.contains(m.title))
               m
             else if (!TvPlatform.isTv)
               _noted(m),
-            if (m.title == liveAccelAfter) liveAccelEntry,
-          ],
         ]
       : all;
 
@@ -258,42 +255,6 @@ abstract final class TvExoSettings {
     ),
     _ => m,
   };
-
-  // ---- 直播加速 on TV (M19.2) ----
-
-  static const String liveAccelTitle = '线程撕裂者：直播加速';
-  static const String liveAccelKey = 'tvExoLiveAccel';
-
-  /// The ripper's entry that 直播加速 follows in 音视频设置.
-  @visibleForTesting
-  static const String liveAccelAfter = '线程撕裂者：自定义节点';
-
-  static SettingsModel get liveAccelEntry => const SwitchModel(
-    title: liveAccelTitle,
-    subtitle:
-        '直播为 HLS fMP4 时，在多个 B 站节点间竞速下载分片，并预取已公布的分片；'
-        '需开启线程撕裂者，下次进入直播间生效',
-    leading: Icon(Icons.live_tv_rounded),
-    setKey: liveAccelKey,
-    defaultVal: true,
-  );
-
-  /// What the bridge's open takes for a live room: whether to accelerate it
-  /// (the thread ripper and 直播加速 both on) and the user's 自定义节点,
-  /// which stand in for BTR's known nodes when there are any.
-  static Map<String, Object?> liveAccelArgs() {
-    try {
-      return {
-        'liveAccel':
-            Pref.threadRipperEnabled &&
-            GStorage.setting.get(liveAccelKey, defaultValue: true) as bool,
-        'liveHosts': Pref.threadRipperCustomHosts,
-      };
-    } catch (_) {
-      // GStorage.setting may not be initialized in isolated widget tests.
-      return const {'liveAccel': false};
-    }
-  }
 
   /// 音频输出设备 under ExoPlayer, where only the 音频 page reads it.
   static String? get audioOutput => TvExoChoice.setting

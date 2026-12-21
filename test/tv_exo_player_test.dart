@@ -2496,40 +2496,20 @@ void main() {
   });
 
   group('live rooms', () {
-    test('a live room\'s open asks for 直播加速 with the ripper\'s '
-        '自定义节点, and a video\'s doesn\'t (M19.2)', () async {
+    test('ExoPlayer\'s open no longer carries liveAccel or liveHosts '
+        '(moved to RipperPlayer.openLive in M18.6)', () async {
       final bridge = _Bridge();
-      addTearDown(
-        () => GStorage.setting.deleteAll([
-          TvExoSettings.liveAccelKey,
-          SettingBoxKey.threadRipperEnabled,
-          SettingBoxKey.threadRipperCustomHosts,
-        ]),
-      );
       var live = true;
       final player = await TvExoPlayer.create(isLive: () => live);
-      await player.open(const Media('https://live/room.m3u8'));
-      expect(bridge.lastOpen['liveAccel'], isTrue);
-      expect(bridge.lastOpen['liveHosts'], isEmpty);
-
-      await GStorage.setting.put(SettingBoxKey.threadRipperCustomHosts, [
-        'd1--cn-gotcha204.bilivideo.com',
-      ]);
-      await player.open(const Media('https://live/room.m3u8'));
-      expect(bridge.lastOpen['liveHosts'], ['d1--cn-gotcha204.bilivideo.com']);
-
-      // Off with 直播加速 off, or with the thread ripper off.
-      await GStorage.setting.put(TvExoSettings.liveAccelKey, false);
-      await player.open(const Media('https://live/room.m3u8'));
-      expect(bridge.lastOpen['liveAccel'], isFalse);
-      await GStorage.setting.put(TvExoSettings.liveAccelKey, true);
-      await GStorage.setting.put(SettingBoxKey.threadRipperEnabled, false);
-      await player.open(const Media('https://live/room.m3u8'));
-      expect(bridge.lastOpen['liveAccel'], isFalse);
+      await player.open(const Media('http://127.0.0.1:1/tok/live/index.m3u8'));
+      expect(bridge.lastOpen.containsKey('liveAccel'), isFalse);
+      expect(bridge.lastOpen.containsKey('liveHosts'), isFalse);
+      expect(bridge.lastOpen['live'], isTrue);
 
       live = false;
       await player.open(const Media('https://cdn/v.m4s'));
       expect(bridge.lastOpen.containsKey('liveAccel'), isFalse);
+      expect(bridge.lastOpen.containsKey('liveHosts'), isFalse);
       await player.dispose();
     });
 
