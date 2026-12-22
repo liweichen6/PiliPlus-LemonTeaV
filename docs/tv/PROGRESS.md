@@ -118,7 +118,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.1` | The Gate for Flutter 3.50 (on Paper) | ✅ Done 2026-12-21 (user approved Option 1 against Flutter `3.50.3` and upstream `72422c23d`) | `docs/tv/PLAN.md` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.2` | The Merge and the Patches on 3.50 | ✅ Done 2026-12-21 (PR #162) | `pubspec.yaml`, `.fvmrc`, upstream hooks, `lib/scripts/patch.ps1`, `tool/tv_patch.sh`, `.github/workflows/tv-*.yml`, `lib/tv/` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.3` | Device Pass on the TV and the Phones | ✅ Done 2026-12-21 (PR #162; `关于` `SliverList` fix `2ae35939a`) | `<physical-tv>`, `<phone>`, `lib/pages/about/view.dart`, `test/tv_exo_hooks_test.dart` |
-| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.4` | Docs | ⏳ Planned | `docs/tv/*`, `AGENTS.md`, `README*.md` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.4` | Docs | ✅ Done (2026-12-21) | `AGENTS.md`, `docs/tv/ARCHITECTURE.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README.en.md`, `docs/tv/README.md` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ⏳ Planned (added 2026-12-17, the user's ask; after `M25.4`) | `.github/workflows/tv-sync-build.yml`, `tv-release.yml`, `tv-variant-build.yml`, `AGENTS.md`, `docs/tv/PLAN.md`, `docs/tv/README*.md` |
 
 ---
@@ -2248,3 +2248,17 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * WebView render + Back OK (non-blocking notes: 2× upstream `AjaxRequest.fromMap` `int`→`bool?` casts on both `<physical-tv>` and `<phone>`, `AdrenoVK-0` pipeline compile fail / `Bitmap` / `ConsumerBase` warnings on `<phone>`, `p1b-controls.xml` `169 px`-offset duplicate semantics nodes with clean visual render).
   * User confirmed 2-finger pinch-zoom works and HDR/DV look good (and left `2ae35939a` installed on `<phone>`).
 * **Next**: Merge PR #162 once CI is green, then `M25.4` (docs) and `M25.5` (workflows made manual).
+
+### [2026-12-21] Task `M25.4`: Docs
+
+* **Status**: ✅ Done, on `claude/tv-m25-4-docs` (docs only). No device was used.
+* **Files Changed**: `AGENTS.md`, `docs/tv/ARCHITECTURE.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README.en.md`, `docs/tv/README.md`.
+* **What changed**:
+  * `docs/tv/ARCHITECTURE.md` (§1.2): updated the upstream Dart file count to `25` files (`+542 / −57`) against upstream `72422c23d` on `2026-12-21` (noting `M25.2` returned `main/controller.dart` to upstream; previously `26` files, `+541 / −58` against `217fb54` on `2026-12-12`), and removed `main/controller.dart` from the `TV UI hooks` row.
+  * `AGENTS.md`: updated the upstream Dart file count (`26` → `25`), confirmed the toolchain line already reads Flutter `3.50.3` / Dart `>=3.14.0` / Java `21` / `compileSdk = 37`, and updated the future-bump release-notes check from `3.47` (Impeller) to `3.50` (Impeller and HCPP).
+  * `docs/tv/README.md` and `docs/tv/README.en.md`: bumped prerequisites from Flutter `3.47.9` / Dart `>=3.13.0` / Java `17` to Flutter `3.50.3` / Dart `>=3.14.0` / Java `21`.
+  * `docs/tv/PLAN.md`: updated the Roadmap "Not Scheduled" row **Upstream syncs as pull requests, with a hook audit** to record that `M25` merged upstream `72422c23d` (34 commits past `217fb54`, Flutter `3.50.3`, Dart `3.14`, AGP `9.3.1`, Kotlin `2.4.20`, Java `21`) on `2026-12-21` (`M25.2`–`M25.3`, PR #162) leaving `M25.5` for workflow cleanup; marked `M25.4` `✅ Done` (`2026-12-21`) in the Roadmap `M25` row, `M25` status line, and `Task M25.4` with a Result bullet; noted `M25.5` is the last remaining task in M25.
+* **Verification**:
+  * Upstream Dart diffstat vs `72422c23d816e7d0b227f43f8917b04a1e2c2dd2` (excluding `lib/tv/` and `lib/services/thread_ripper/`): `25 files changed, 542 insertions(+), 57 deletions(-)`.
+  * `./tool/agents_sync.sh --check && ./tool/privacy_check.sh --worktree && ./tool/privacy_check.sh --range origin/main`: exit 0.
+* **Next**: `M25.5` (the workflows made manual), the last remaining task in M25.
