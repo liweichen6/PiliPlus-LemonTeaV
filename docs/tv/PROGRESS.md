@@ -122,7 +122,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.3` | Device Pass on the TV and the Phones | ✅ Done 2026-12-21 (PR #162; `关于` `SliverList` fix `2ae35939a`) | `<physical-tv>`, `<phone>`, `lib/pages/about/view.dart`, `test/tv_exo_hooks_test.dart` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.4` | Docs | ✅ Done (2026-12-21) | `AGENTS.md`, `docs/tv/ARCHITECTURE.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README.en.md`, `docs/tv/README.md` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ✅ Done (2026-12-21, Option (a)) | `.github/workflows/tv-*.yml`, `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README*.md` |
-| **M26: Post-Detachment Repo & License Hygiene** | — | `M26.1` | Upstream Leftovers, `.lemontea` Suffix & Apache-2.0 Licenses | ⏳ Planned (added 2026-12-22 in `M24.1`; after `M24` and before `M22`) | `.github/workflows/build.yml`, `ios/Runner.xcodeproj/project.pbxproj`, `android/app/build.gradle.kts`, `lib/scripts/build.ps1`, `docs/licenses/apache-2.0.txt`, `lib/main.dart` |
+| **M26: Post-Detachment Repo & License Hygiene** | — | `M26.1` | Upstream Leftovers, `.lemontea` Suffix & Apache-2.0 Licenses | ✅ Done 2026-12-22 (in code with tests; `<physical-tv>` smoke check pending for `关于 → 开源许可` & `versionName`) | `.github/workflows/build.yml`, `ios/Runner.xcodeproj/project.pbxproj`, `android/app/build.gradle.kts`, `lib/scripts/build.ps1`, `docs/licenses/apache-2.0.txt`, `pubspec.yaml`, `lib/main.dart`, `docs/tv/README*.md`, `test/tv_exo_hooks_test.dart` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.2` | Reorganize Fork Kotlin into `.tv` / `.tv.exo` / `.tv.ripper` Packages | ⏳ Planned (added 2026-12-22 in `M24.1`; after `M24` and before `M22`) | `android/app/src/{main,test}/kotlin/...`, `test/tv_exo_player_test.dart`, `tool/tv_m18/*.patch` |
 
 ---
@@ -2197,3 +2197,20 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Updated live docs: `docs/tv/ARCHITECTURE.md` (Mermaid, §1.1 `S20` naming rule, §1.2 Media3 attribution, §2.16, `C27`, §4 `529` Dart / `167` Kotlin tests), `docs/tv/REVIEW.md` (Current Open Findings summary table, M8 snapshot headers, `R32`/`R36`/`R37`/`R41` resolved, `R33`/`R40` locations, §2.5 & §4 refreshed), `docs/tv/DEVICES.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md` (title, `M18.7` release note, `M20.13`, `M26`, Not Scheduled, `M24` done), `docs/tv/PROGRESS.md`, `AGENTS.md`, `.claude/CLAUDE.local.example.md`, `.agents/agents/tv-device-runner/agent.md`, and synced `.claude/agents/tv-device-runner.md`.
 * **Verification**: relative-link checker (0 broken relative links), `grep -rn 'M19.4\|M25.2\|M16.3' docs/tv/` greppable, `./tool/agents_sync.sh --check` exit 0, `./tool/privacy_check.sh --range origin/main` exit 0.
 * **Next**: Milestone `M24` is complete. Next planned work follows the roadmap (`M26` before `M22`, while `M18.7` completes user soak on `v2.2.1-fork.6453`).
+
+### [2026-12-22] Milestone M26 (Task `M26.1`): Upstream Leftovers, `.lemontea` Suffix & Apache-2.0 Licenses — Done
+
+* **Status**: ✅ Done in code with tests, on `claude/tv-m26-1-repo-license-hygiene`. No device was used (`<physical-tv>` smoke check pending for `关于 → 开源许可` and `versionName`).
+* **Files Changed**:
+  * Reverted to exact upstream `72422c23d`: `.github/workflows/build.yml` (`default: true` restored for unused platform inputs) and `ios/Runner.xcodeproj/project.pbxproj` (`PRODUCT_BUNDLE_IDENTIFIER = com.example.piliplus`).
+  * Dropped `.lemontea` `versionName` suffix: `android/app/build.gradle.kts` (removed `versionNameSuffix = ".lemontea"`), `lib/scripts/build.ps1` (removed `$customVersionName`, passes `pili.name = $versionName` and `version=$versionName+$versionCode`), `docs/tv/README.md` §4, `docs/tv/README.en.md` §4. Kept `applicationId = "com.lemontea.piliplus.tv"` and `-Pdev`'s `.dev` suffix.
+  * Bundled Apache-2.0 license notices: added verbatim `docs/licenses/apache-2.0.txt` (11,358 bytes), listed it under `flutter.assets` in `pubspec.yaml`, and updated `lib/main.dart`'s `LicenseRegistry.addLicense` block to load it once and register `AndroidX Media3` (`Copyright The Android Open Source Project`) and `OkHttp` (`Copyright Square, Inc.`) alongside `Bilibili-thread-ripper`.
+  * Regression tests: added `repo and license hygiene (M26.1)` group in `test/tv_exo_hooks_test.dart` (2 tests verifying the bundled Apache-2.0 asset/registrations and absence of `.lemontea` suffix in Gradle/PowerShell build scripts).
+* **Verification**:
+  * `git diff 72422c23d816e7d0b227f43f8917b04a1e2c2dd2 -- .github/workflows/build.yml ios/` empty.
+  * `./tool/tv_patch.sh status`: 39/39 `[APPLIED]`.
+  * `./tool/agents_sync.sh --check`, `./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml`, `./tool/privacy_check.sh --worktree`: all exit 0.
+  * `flutter analyze --no-pub --no-fatal-infos` (exact `tv-checks.yml` list, 36 items): 0 errors, 0 warnings, 2 pre-existing infos in `lib/utils/update.dart`.
+  * `flutter test --no-pub` (exact `tv-checks.yml` list): `531/531` passed (+2 from `529`).
+  * `JAVA_HOME=.../openjdk@25/... ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug --no-daemon`: `167/167` passed across 12 XML test files (0 failed, 0 skipped).
+* **Next**: Run `<physical-tv>` smoke check for `关于 → 开源许可` (`AndroidX Media3`, `OkHttp`) and release `versionName` (without `.lemontea`), then proceed to `M26.2`.

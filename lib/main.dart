@@ -102,6 +102,15 @@ void main() async {
       ['Bilibili-thread-ripper'],
       await rootBundle.loadString('docs/licenses/bilibili-thread-ripper.txt'),
     );
+    final apache2 = await rootBundle.loadString('docs/licenses/apache-2.0.txt');
+    yield LicenseEntryWithLineBreaks(
+      ['AndroidX Media3'],
+      'Copyright The Android Open Source Project\n\n$apache2',
+    );
+    yield LicenseEntryWithLineBreaks(
+      ['OkHttp'],
+      'Copyright Square, Inc.\n\n$apache2',
+    );
   });
   MediaKit.ensureInitialized();
   await _initAppPath();
