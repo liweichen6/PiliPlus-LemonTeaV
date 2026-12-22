@@ -8,7 +8,7 @@
 
 ## 1. 核心设计目标
 
-1. **近零上游合并冲突（Near-Zero Merge Conflicts）**：将上游业务代码改动压缩到极致（**M17 起，`lib/` 下约 16 个上游 Dart 文件带有少量挂载代码，合计约 110 行**），确保每周自动合并 `bggRGjQaUbCoE/PiliPlus` 时无需人工处理冲突。
+1. **近零上游合并冲突（Near-Zero Merge Conflicts）**：将上游业务代码改动压缩到极致（**M17 起，`lib/` 下约 16 个上游 Dart 文件带有少量挂载代码，合计约 110 行**），确保手动合并 `bggRGjQaUbCoE/PiliPlus` 时保持干净、冲突极少。
 2. **原生级 10 英尺遥控器交互（D-Pad First Experience）**：提供 2D 空间方向键焦点寻路引擎（`TvFocusTraversalPolicy`）、零重建（Zero-Rebuild）独立重绘焦点高亮框（`ValueNotifier<Rect?>` + `RepaintBoundary` + `CustomPaint`）、离屏预渲染平滑滚动（`cacheExtent`）、保活离屏页面焦点隔离（`PageView`/`TabBarView`）、`MiniScaffold` 多层内嵌面板焦点隔离与自动晋升/还原（`评论详情` / `对话列表` / `选集` / `AI总结`）、弹窗菜单与 `SmartDialog` 覆盖层对话框（如「发现新版本」更新弹窗）的统一焦点层（打开时焦点进入、背后页面不可达、关闭后还原）、吸顶/浮动 Sliver 标题双坐标空间滚动与退出、嵌入式评论操作步进、弹窗/菜单/列表边界闭环跳出，以及支持长按确认键 `3.0x` 倍速与虚拟进度快进的 10 英尺电视播控 HUD（`TvPlayerHud`）。
 3. **框架层补丁适配（`patch.ps1` / `tool/tv_patch.sh`）**：通过构建期补丁解决 Flutter/Material 在电视端的焦点限制（`GestureDetector` 不可聚焦、`RadioGroup` 吞噬上下方向键、`InkResponse` 缺少键盘长按三连/坐标菜单触发及 `NavigationMode.directional` 下忽略 `enabled && canRequestFocus` 的缺陷），无需侵入修改 40+ 个上游业务页面。
 4. **通用安装包与多版本并存（Universal APK & Side-by-Side Coexistence）**：
@@ -38,66 +38,57 @@
 
 ## 3. 上游同步指南（`bggRGjQaUbCoE/PiliPlus`）
 
-### 方式 A：通过 GitHub Actions 每周自动同步 / 手动触发同步
-工作流 [`.github/workflows/tv-sync-build.yml`](../../.github/workflows/tv-sync-build.yml) 会在以下时机运行：
-- **每周定时运行**：每周六 `16:16 UTC`（`GMT+0`，北京时间周日 `00:16`）自动运行（`cron: "16 16 * * 6"`）；
-- **代码推送触发**：向 `main` 分支推送代码时自动触发（忽略纯文档 `**.md` 改动）；
-- **手动触发**：在 GitHub 仓库页面点击 **Actions** → **Sync upstream and build PiliPlus TV** → **Run workflow**。
+> 上游在 2026-11-29 之前是 `lemonteaau/PiliPlus`，当天用户改为跟随 `bggRGjQaUbCoE/PiliPlus`（`PLAN.md`，`M19.2`）。lemonteaau 加入的线程撕裂者（`lib/services/thread_ripper/` 及其设置和测试）从此是本仓库自己的代码，lemonteaau 自己的同步工作流（`sync-upstream-build.yml`）已删除。上游的构建工作流（`build.yml` 及各平台的工作流）在本仓库的 Actions 设置中保持**禁用**。本仓库的 `tv-sync-build.yml` 与 `tv-variant-build.yml` 已在 `M25.5`（2026-12-21，选项 (a)）中删除；没有任何工作流会推送 `main`。
 
-> 上游在 2026-11-29 之前是 `lemonteaau/PiliPlus`，当天用户改为跟随 `bggRGjQaUbCoE/PiliPlus`（`PLAN.md`，`M19.2`）。lemonteaau 加入的线程撕裂者（`lib/services/thread_ripper/` 及其设置和测试）从此是本仓库自己的代码，lemonteaau 自己的同步工作流（`sync-upstream-build.yml`）已删除。上游的构建工作流（`build.yml` 及各平台的工作流）在本仓库的 Actions 设置中保持**禁用**。
+### 1. 通过命令行手动同步上游（Pull Request）
+上游更新在特性分支上手动合并，并通过 Pull Request 合入（切勿直接推送 `main`）：
 
-工作流执行步骤：
-1. 拉取 `https://github.com/bggRGjQaUbCoE/PiliPlus.git`（`main` 分支）并合并入本仓库 `main`（通过 [`.gitattributes`](../../.gitattributes) 中的 `merge=ours` 策略自动保留本仓库的 `README.md` 与 `README.en.md`）。
-2. 计算提交计数 `version_code = $(git rev-list --count HEAD)`，生成版本标签 `v<upstream_version>-fork.<version_code>`。
-3. 执行 [`lib/scripts/patch.ps1 android`](../../lib/scripts/patch.ps1) 应用 Flutter SDK、pub-cache 及 TV 框架补丁。
-4. 使用签名密钥构建分架构 Release APK（`arm64-v8a`、`armeabi-v7a`、`x86_64`）。
-5. 与构建并行，对同一提交运行 TV 检查（见下文）。
-6. 仅当构建与 TV 检查都通过时，才发布至本仓库 GitHub Releases。检查失败时不会发布 APK，也不会创建 Release；第 2 步的版本标签可能已经存在，下一次运行会移动它。
+```bash
+# 1. 添加上游远程仓库（首次执行）并拉取最新 upstream/main
+git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git 2>/dev/null || true
+git fetch upstream main
 
-> **等仓库所有者启用**（2026-11-29）：该工作流自 2026-11-19 起停用，等 M19 决定跟随哪个上游。用户在 2026-11-29 选定 `bggRGjQaUbCoE/PiliPlus`（`M19.2`），工作流现在合并它。在 Actions 中启用（GitHub → **Actions** → **Sync upstream and build PiliPlus TV** → **Enable workflow**）由仓库所有者操作，因为它会推送到 `main` 并发布；首次运行需要留意（`M19.15`）。在此之前，上游改动仍手动通过 Pull Request 合入，发布改用下面的工作流。
+# 2. 基于 origin/main 新建分支并启用 'ours' 合并驱动
+#    （按 .gitattributes 自动保留本仓库的 README.md / README.en.md）
+git switch -c claude/tv-sync-upstream origin/main
+git config merge.ours.driver true
+git merge --no-edit upstream/main
 
-### 方式 B：不同步上游的手动发布（`tv-release.yml`）
-[`.github/workflows/tv-release.yml`](../../.github/workflows/tv-release.yml) 按 `main` 当前的状态发布，不合并任何上游改动。它只能手动运行：在 GitHub 点击 **Actions** → **Release PiliPlus TV (no sync)** → 在 `main` 上 **Run workflow**，或执行：
+# 3. 解决冲突时保持：
+#    - AndroidManifest.xml 中的 EnableImpeller=true（上游默认为 false）
+#    - 指向 lib/tv/ 与 lib/services/thread_ripper/ 的极简挂载代码
+#    - lib/scripts/patch.ps1 与 tool/tv_patch.sh 中的 SDK/material_ui 补丁一致
+#    （专用 Mac 上除非 Flutter 版本变更，SDK 补丁保持应用；共享 SDK 的机器上请先还原再切换版本）
+./tool/tv_patch.sh apply   # 或 status
+
+# 4. 执行检查（文件列表以 .github/workflows/tv-checks.yml 为准）
+./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml
+# flutter analyze --no-pub --no-fatal-infos ...
+# flutter test --no-pub ...
+# (cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug)
+./tool/privacy_check.sh --range origin/main
+
+# 5. 推送分支并发起 Pull Request；待 “TV analyze and tests” 变绿后使用 --merge 合入
+#    （保留上游合并历史）
+git push -u origin claude/tv-sync-upstream
+```
+
+### 2. 手动发布（`tv-release.yml`）
+[`.github/workflows/tv-release.yml`](../../.github/workflows/tv-release.yml)（**Release PiliPlus TV**）按 `main` 当前状态发布。它只能手动运行：在 GitHub 点击 **Actions** → **Release PiliPlus TV** → 在 `main` 上 **Run workflow**，或执行：
 
 ```bash
 gh workflow run tv-release.yml --ref main
 ```
 
-它会给 `main` 的最新提交打上 `v<pubspec 版本>-fork.<提交计数>` 标签（与应用显示的版本号一致），然后并行运行 TV 检查和签名构建，两者都通过才发布 Release。在其他分支上运行，或 `main` 自上次同标签发布后没有新提交时，它会直接拒绝。它与 `tv-sync-build.yml` 共用并发组，两者不会同时运行。
+它会解析 `main` 的最新提交并计算 `v<pubspec 版本>-fork.<提交计数>`（与应用显示的版本号一致），在其他分支上运行或同名 Release 已存在时直接拒绝，然后并行运行 TV 检查与分架构签名构建。只有两者都通过后才会创建标签并发布 Release；若发布失败或被取消，`untag` 安全网会删除该标签。并发组 `tv-release` 确保手动发布串行执行。
 
-### TV 检查（`tv-checks.yml`）
-[`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 会在每个合并到 `main` 的 Pull Request 上以及每次发布前运行：
-1. 通过 `lib/scripts/patch.ps1 android` 应用全部补丁（Flutter 升级后补丁无法应用时，这一步就会失败）。
-2. 对 `lib/tv`、接入 TV 层的上游文件以及 TV 测试执行 `flutter analyze --no-pub --no-fatal-infos`，当前的文件列表以工作流中 “Analyze TV code” 一步为准。error 与 warning 会使检查失败；info 不会，因此上游文件中的 lint 提示不会阻止发布。
-3. 对工作流 “Run TV tests” 一步列出的 TV 测试执行 `flutter test --no-pub`。
-
-> **仓库设置（仓库所有者操作）**：在 GitHub → **Settings** → **Branches** 中保护 `main` 分支，并将状态检查 **TV analyze and tests** 设为必需，使检查未通过的 Pull Request 无法合并。
-
-### 方式 C：在本地通过命令行同步上游
-在拉取或合并上游前，**请务必先还原本地 SDK 与依赖包补丁**，保持工作区干净：
-
-```bash
-# 1. 还原本地 Flutter SDK 与 pub-cache 补丁
-./tool/tv_patch.sh revert
-
-# 2. 添加上游远程仓库（首次执行）并拉取最新 upstream/main
-git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git 2>/dev/null || true
-git fetch upstream main
-
-# 3. 启用 'ours' 合并驱动（自动保留本仓库 README.md / README.en.md）并合并上游
-git config merge.ours.driver true
-git merge --no-edit upstream/main
-
-# 4. 重新应用补丁，执行静态分析与 TV 自动化测试验证兼容性
-./tool/tv_patch.sh apply
-# 然后执行 tv-checks.yml 中 “Analyze TV code” 与 “Run TV tests” 两步的命令，
-# 从工作流中复制，文件列表才是最新的
-
-# 5. 提交或推送前还原补丁，确保 SDK 与工作区干净
-./tool/tv_patch.sh revert
-# 每次向 main 推送非 Markdown 改动都会发布新版本：请推送到分支并发起 Pull Request
-git push origin HEAD:sync/upstream
-```
+### 3. TV 检查（`tv-checks.yml`）
+[`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 在每个合并到 `main` 的 Pull Request 上为必需检查（规则集 `main: PR and TV checks`），并在每次 `tv-release.yml` 发布前被调用：
+1. 检查 `tool/agents_sync.sh --check` 与 `tool/privacy_check.sh`（纯文档 PR 走快速通道并在此结束）。
+2. 通过 `lib/scripts/patch.ps1 android` 应用全部补丁（Flutter 升级后补丁无法应用时，这一步就会失败）。
+3. 对 `lib/tv`、接入 TV 层的上游文件以及 TV 测试执行 `flutter analyze --no-pub --no-fatal-infos`（列表以工作流 “Analyze TV code” 为准；error 与 warning 失败，info 不失败）。
+4. 运行 `tool/tv_upstream_hooks.sh`，确保每个有改动的上游 Dart 文件都在分析列表中。
+5. 对工作流 “Run TV tests” 列出的 TV 测试执行 `flutter test --no-pub`，然后运行 Kotlin JVM 单元测试（`:app:testDebugUnitTest`）。
 
 ---
 
@@ -170,7 +161,7 @@ flutter build apk --release --split-per-abi \
 | `KEY_ALIAS` | 密钥别名（keyAlias） |
 | `KEY_PASSWORD` | 密钥密码（keyPassword） |
 
-[`tv-sync-build.yml`](../../.github/workflows/tv-sync-build.yml) 在构建前会校验这 4 个 Secret 是否非空，防止因未配置密钥而意外发布临时 debug 签名的 Release 安装包。
+[`tv-release.yml`](../../.github/workflows/tv-release.yml) 在构建前会校验这 4 个 Secret 是否非空，防止因未配置密钥而意外发布临时 debug 签名的 Release 安装包。
 
 ### 本地签名配置（`android/key.properties`）
 - 若本地存在 `android/key.properties` 与 `android/app/key.jks`（均已加入 [`android/.gitignore`](../../android/.gitignore)，不会被提交），Gradle 会自动使用正式签名构建：

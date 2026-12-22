@@ -5,7 +5,7 @@
     <h1>PiliPlus TV（海外加速 + 安卓电视版）</h1>
     <p>中文 | <a href="README.en.md">English</a></p>
     <p>专为 <strong>Android TV 大屏遥控器</strong>与<strong>海外流畅观看</strong>打造的哔哩哔哩第三方客户端。</p>
-    <p>基于 <a href="https://github.com/lemonteaau/PiliPlus">lemonteaau/PiliPlus</a>（内置 <a href="https://github.com/MrTangLuyao/Bilibili-thread-ripper">B站线程撕裂者 BTR</a> 多线程海外加速）与 <a href="https://github.com/bggRGjQaUbCoE/PiliPlus">PiliPlus</a>，采用<strong>三层解耦 TV 控制层架构</strong>，每周自动跟进上游更新。</p>
+    <p>基于 <a href="https://github.com/lemonteaau/PiliPlus">lemonteaau/PiliPlus</a>（内置 <a href="https://github.com/MrTangLuyao/Bilibili-thread-ripper">B站线程撕裂者 BTR</a> 多线程海外加速）与 <a href="https://github.com/bggRGjQaUbCoE/PiliPlus">PiliPlus</a>，采用<strong>三层解耦 TV 控制层架构</strong>，定期跟进上游更新。</p>
 </div>
 
 ---
@@ -86,9 +86,9 @@
 
 ---
 
-## 自动跟进上游更新
+## 上游同步与版本发布
 
-本仓库自 2026-11-29 起跟进 [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)；此前跟进的 [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus) 加入的线程撕裂者（BTR）保留为本仓库自己的代码。GitHub Actions 的每周自动同步（周六 `16:16 UTC`）自 2026-11-19 起暂停，等仓库所有者重新启用；在此期间上游更新改为手动合并，新版 APK 也从 `main` 手动发布，每次都需先通过 TV 检查。
+本仓库自 2026-11-29 起跟进 [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus)；此前跟进的 [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus) 加入的线程撕裂者（BTR）保留为本仓库自己的代码。上游更新通过 Pull Request 手动合并（受 TV 检查门禁保护），新版 APK 也从 `main` 通过 `tv-release.yml` 手动发布（`tv-sync-build.yml` 已在 `M25.5` 中移除），每次都需先通过 TV 检查。
 
 - 版本号格式为 `2.1.6.2-fork.5720`（前半部分为上游版本号，末尾数字为提交计数 `versionCode`）。
 - 应用内「设置 → 关于 → 检查更新」直接指向本仓库（`liweichen6/PiliPlus-LemonTeaV`），更新不会丢失 TV 控制层。

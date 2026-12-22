@@ -1,15 +1,15 @@
-# PiliPlus TV fork: a release of main as it is, by hand, with no upstream
-# sync. Fork-only file. tv-sync-build.yml merges upstream first and runs on a
-# schedule; this one only runs from the Actions tab or `gh workflow run
-# tv-release.yml`, and builds, checks and publishes main's head the same way.
-name: Release PiliPlus TV (no sync)
+# PiliPlus TV fork: manual release of main as it is. Fork-only file.
+# Runs only from the Actions tab or `gh workflow run tv-release.yml --ref main`.
+# Checks and builds main's head in parallel, then tags and publishes only after
+# both pass.
+name: Release PiliPlus TV
 
 on:
   workflow_dispatch:
 
-# Shared with tv-sync-build.yml, so a release and a sync never overlap.
+# Serialize manual releases so two runs never race on the same tag.
 concurrency:
-  group: tv-sync-build
+  group: tv-release
   cancel-in-progress: false
 
 permissions:
@@ -17,12 +17,12 @@ permissions:
 
 jobs:
   prepare:
-    name: Tag main's head
+    name: Resolve main's head
     runs-on: ubuntu-latest
     outputs:
-      commit_sha: ${{ steps.tag.outputs.commit_sha }}
-      release_tag: ${{ steps.tag.outputs.release_tag }}
-      release_version: ${{ steps.tag.outputs.release_version }}
+      commit_sha: ${{ steps.version.outputs.commit_sha }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
+      release_version: ${{ steps.version.outputs.release_version }}
     steps:
       - name: Refuse any branch but main
         shell: bash
@@ -38,15 +38,19 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Tag the release commit
-        id: tag
+      - name: Compute release version
+        id: version
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Pick main under \"Use workflow from\". This run is on $GITHUB_REF."
+            exit 1
+          fi
           commit="$(git rev-parse HEAD)"
           # The app's version: pubspec.yaml's, plus the commit count after "+"
-          # (lib/scripts/build.ps1), the same numbers tv-sync-build.yml uses.
+          # (lib/scripts/build.ps1).
           base_version="$(sed -n -E 's/^version:[[:space:]]*([0-9.]+).*/\1/p' pubspec.yaml | head -n 1)"
           if [ -z "$base_version" ]; then
             echo "::error::No version in pubspec.yaml."
@@ -61,12 +65,6 @@ jobs:
             echo "::error::Release $release_tag already exists: main hasn't moved since it."
             exit 1
           fi
-
-          # Tagged now, while this commit is main's head: GITHUB_TOKEN may not
-          # tag a commit whose workflow files differ from main's. A run that
-          # doesn't publish removes the tag again (the untag job).
-          git tag -f "$release_tag" "$commit"
-          git push --force origin "refs/tags/$release_tag"
 
           echo "commit_sha=$commit" >> "$GITHUB_OUTPUT"
           echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
@@ -155,6 +153,25 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Create release tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" > /dev/null 2>&1; then
+            echo "::error::Release $RELEASE_TAG already exists."
+            exit 1
+          fi
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" \
+              -f sha="$COMMIT_SHA" -F force=true > /dev/null
+          else
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f ref="refs/tags/$RELEASE_TAG" -f sha="$COMMIT_SHA" > /dev/null
+          fi
+
       - name: Publish fork release
         shell: bash
         env:
@@ -165,7 +182,7 @@ jobs:
         run: |
           previous="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name // ""')"
           {
-            echo "PiliPlus-LemonTeaV Android & Android TV build $RELEASE_VERSION, released by hand from main with no upstream sync."
+            echo "PiliPlus-LemonTeaV Android & Android TV build $RELEASE_VERSION, released by hand from main."
             echo
             echo "Source: https://github.com/$GITHUB_REPOSITORY/commit/$COMMIT_SHA"
             if [ -n "$previous" ]; then
@@ -183,12 +200,13 @@ jobs:
             --title "PiliPlus $RELEASE_VERSION" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
 
-  # A failed or cancelled run leaves no tag behind, so a release tag always
-  # names a published release (docs/tv/PLAN.md, M19.15, R34).
+  # Safety net: if release fails or is cancelled after creating the tag, remove
+  # it so a release tag always names a published release (docs/tv/PLAN.md,
+  # M19.15, R34, M25.5).
   untag:
     name: Remove the tag of an unpublished release
     needs: [prepare, checks, android, release]
-    if: ${{ always() && needs.prepare.result == 'success' && needs.release.result != 'success' }}
+    if: ${{ always() && needs.checks.result == 'success' && needs.android.result == 'success' && needs.release.result != 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Delete the release tag
@@ -201,5 +219,9 @@ jobs:
             echo "Release $RELEASE_TAG exists, so its tag stays."
             exit 0
           fi
-          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}"
-          echo "Removed tag $RELEASE_TAG: nothing was published."
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" > /dev/null 2>&1; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}"
+            echo "Removed tag $RELEASE_TAG: nothing was published."
+          else
+            echo "No tag $RELEASE_TAG to remove."
+          fi

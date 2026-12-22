@@ -1,6 +1,6 @@
 # PiliPlus TV fork: analyze and test the TV layer. Fork-only file.
 # Runs on every pull request into main (require "TV analyze and tests" in the
-# branch protection of main) and is called by tv-sync-build.yml before every
+# branch protection of main) and is called by tv-release.yml before every
 # release, where a failure means no APK is published and no release is created.
 name: TV checks
 
