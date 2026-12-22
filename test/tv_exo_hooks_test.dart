@@ -2489,6 +2489,42 @@ void main() {
       },
     );
   });
+
+  group('repo and license hygiene (M26.1)', () {
+    test('Apache-2.0 text is bundled and registered for Media3 and OkHttp', () {
+      final license = File('docs/licenses/apache-2.0.txt');
+      expect(license.existsSync(), isTrue);
+      final text = license.readAsStringSync();
+      expect(text, contains('Apache License'));
+      expect(text, contains('Version 2.0, January 2004'));
+
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      expect(pubspec, contains('    - docs/licenses/apache-2.0.txt'));
+
+      final main = File('lib/main.dart').readAsStringSync();
+      expect(
+        main,
+        contains(
+          "final apache2 = await rootBundle.loadString('docs/licenses/apache-2.0.txt');",
+        ),
+      );
+      expect(main, contains("['AndroidX Media3']"));
+      expect(main, contains('Copyright The Android Open Source Project'));
+      expect(main, contains("['OkHttp']"));
+      expect(main, contains('Copyright Square, Inc.'));
+    });
+
+    test('release versionName omits the .lemontea suffix', () {
+      expect(
+        File('android/app/build.gradle.kts').readAsStringSync(),
+        isNot(contains('versionNameSuffix = ".lemontea"')),
+      );
+      expect(
+        File('lib/scripts/build.ps1').readAsStringSync(),
+        isNot(contains('.lemontea')),
+      );
+    });
+  });
 }
 
 /// The off-TV dialog hook never reads its context.

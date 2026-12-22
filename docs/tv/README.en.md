@@ -111,7 +111,7 @@ VERSION_NAME=$(awk '/^version:/ {sub(/\+.*/, "", $2); print $2}' pubspec.yaml)
 
 flutter build apk --release --split-per-abi \
   --build-number="$VERSION_CODE" \
-  --dart-define="pili.name=${VERSION_NAME}.lemontea" \
+  --dart-define="pili.name=${VERSION_NAME}" \
   --dart-define="pili.code=${VERSION_CODE}" \
   --dart-define="pili.hash=${COMMIT_HASH}" \
   --dart-define="pili.time=${BUILD_TIME}" \
