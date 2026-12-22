@@ -60,11 +60,11 @@ The app was TV only until M20. Since `M20.4` one switch picks the UI and another
 
 ### 1.2 Upstream Files the Fork Changes, by Owner
 
-Against upstream's `217fb54`, 26 upstream Dart files, +541 / −58 on 2026-12-12 (+699 / −57 on 2026-12-06; `M18.5` took about 160 of the ripper's lines out). CI analyzes every one, and `tool/tv_upstream_hooks.sh` fails a changed file that isn't on the list (`S9`, `M20.8`). Each kind has an owner, who decides its changes:
+Against upstream's `72422c23d`, 25 upstream Dart files, +542 / −57 on 2026-12-21 (`M25.2` returned `main/controller.dart` to upstream; previously 26 files, +541 / −58 against `217fb54` on 2026-12-12, and +699 / −57 on 2026-12-06 before `M18.5` took about 160 of the ripper's lines out). CI analyzes every one, and `tool/tv_upstream_hooks.sh` fails a changed file that isn't on the list (`S9`, `M20.8`). Each kind has an owner, who decides its changes:
 
 | Kind | Files | Owner | Acts |
 | :--- | :--- | :--- | :--- |
-| TV UI hooks | `main.dart` (the TV's lines), `player_focus.dart`, `about/view.dart`, `main/view.dart`, `main/controller.dart`, `connectivity_utils.dart` | The fork's TV layer | On TV only |
+| TV UI hooks | `main.dart` (the TV's lines), `player_focus.dart`, `about/view.dart`, `main/view.dart`, `connectivity_utils.dart` | The fork's TV layer | On TV only |
 | ExoPlayer hooks | `pl_player/controller.dart` (part), `pl_player/view/view.dart`, `video/controller.dart` (part), `header_control.dart`, `live_room/controller.dart`, `live_room/widgets/bottom_control.dart`, `http/video.dart`, `play_settings.dart`, `video_settings.dart` (part), `danmaku/view.dart`, `video_utils.dart` (part) | The fork's ExoPlayer | On TV, and on Android phones and tablets under ExoPlayer; upstream's value under mpv |
 | The thread ripper | `pl_player/controller.dart` (part: one `RipperPlayer` and its calls, since `M18.5`), `video_settings.dart` (part: one line, `RipperSettings.entries`), `storage_pref.dart`, `storage_key.dart`, `models/video/play/url.dart`, `data_source.dart`, `video/controller.dart` (part), `live_room/controller.dart` (part: `preferLiveAccel`), `main.dart` (its licence) | The fork, since `M19.2` (from lemonteaau, synced with BTR) | `lib/services/thread_ripper/` holds `ripper_player.dart` and `ripper_settings.dart`; Dart engine removed in `M18.7` (PR #159). On Android, VOD and live run in Kotlin (`TvRipper*.kt`, `TvRipperLive.kt`, `TvLiveAccel.kt`); off Android plays direct |
 | The updater | `utils/update.dart` | The fork: lemonteaau's updater, pointed at this repository | On every Android device |

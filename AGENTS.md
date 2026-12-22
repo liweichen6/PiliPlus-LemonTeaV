@@ -101,7 +101,7 @@ Fork-only, edit freely:
 * `README.md` and `README.en.md` (kept on upstream merges by `merge=ours` in `.gitattributes`)
 * The thread ripper, from lemonteaau (`M19.2`): `lib/services/thread_ripper/`, `docs/thread-ripper.md`, `test/thread_ripper_player_test.dart`, `test/fixtures/ripper_*.json`, `tool/generate_ripper_resolver_fixture.cjs`. Its hooks in upstream files (`lib/utils/storage_pref.dart`, `video_utils.dart`, the 线程撕裂者 entries in `video_settings.dart`, `pl_player/controller.dart`) are kept small like the TV hooks
 
-Everything else is upstream's. About 26 upstream Dart files differ from upstream: the TV's hooks, ExoPlayer's, the thread ripper's and lemonteaau's (`docs/tv/ARCHITECTURE.md` §1). `.github/workflows/tv-checks.yml` lists every one under "Analyze TV code", and `tool/tv_upstream_hooks.sh` fails CI when a changed one is missing. In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV (or, for ExoPlayer's, nothing under mpv), and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. Upstream's workflows (`build.yml` and the platform ones) stay as upstream has them and disabled in Actions; `tv-sync-build.yml` merges upstream, and stays off until the user turns it on.
+Everything else is upstream's. About 25 upstream Dart files differ from upstream: the TV's hooks, ExoPlayer's, the thread ripper's and lemonteaau's (`docs/tv/ARCHITECTURE.md` §1). `.github/workflows/tv-checks.yml` lists every one under "Analyze TV code", and `tool/tv_upstream_hooks.sh` fails CI when a changed one is missing. In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV (or, for ExoPlayer's, nothing under mpv), and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. Upstream's workflows (`build.yml` and the platform ones) stay as upstream has them and disabled in Actions; `tv-sync-build.yml` merges upstream, and stays off until the user turns it on.
 
 ## Toolchain and patches
 
@@ -113,7 +113,7 @@ Everything else is upstream's. About 26 upstream Dart files differ from upstream
   ./tool/tv_patch.sh apply     # status | revert
   ```
   CI applies the same set with `lib/scripts/patch.ps1 android`. A patch that stops applying after a Flutter bump is a real failure: fix the patch, don't skip it.
-* The app renders with Impeller, on Vulkan on `<physical-tv>` and both phones (`EnableImpeller` is `true` in `AndroidManifest.xml` since 2026-12-09, the user's choice at `M23.2`'s gate). Upstream ships it `false`, so keep `true` through upstream merges. A Flutter bump past the 3.47 line first reads its release notes for Impeller on Android (`S17`). Going back to Skia is the user's decision.
+* The app renders with Impeller, on Vulkan on `<physical-tv>` and both phones (`EnableImpeller` is `true` in `AndroidManifest.xml` since 2026-12-09, the user's choice at `M23.2`'s gate). Upstream ships it `false`, so keep `true` through upstream merges. A Flutter bump past the 3.50 line first reads its release notes for Impeller and HCPP on Android (`S17`). Going back to Skia is the user's decision.
 
 ## Checks
 
