@@ -2,7 +2,7 @@
 
 **Status**: ✅ `M20.1` done on 2026-12-04, and ✅ `M20.2` on 2026-12-05. Parts 1 and 2 come from the code at `dcf38c2` (`main` after PR #73, the upstream sync); part 3 from `<phone>` over USB the same day, through the user's Mac. `M20.2`'s three runs on `<phone>` (signed out; signed in with HDR; pages, background and zoom) are at the end.
 
-This file is `M20.1` of [`PLAN.md`](./PLAN.md) (Milestone M20). The plan read the code at `c10c09a` on 2026-11-30. This file reads it again at `dcf38c2`, marks each check, and says what each of upstream's phone features does on `TvExoPlayer` today; parts 1 and 2 come from reading only. Part 3 and the last section come from `<phone>`, read over adb and played on in a `-Pdev` spike build.
+This file is `M20.1` of [`PLAN.md`](../PLAN.md) (Milestone M20). The plan read the code at `c10c09a` on 2026-11-30. This file reads it again at `dcf38c2`, marks each check, and says what each of upstream's phone features does on `TvExoPlayer` today; parts 1 and 2 come from reading only. Part 3 and the last section come from `<phone>`, read over adb and played on in a `-Pdev` spike build.
 
 ## What Changed Since the Plan
 

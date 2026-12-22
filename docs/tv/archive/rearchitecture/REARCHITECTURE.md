@@ -1,8 +1,9 @@
 # PiliPlus TV: Architecture Review and the Three Ways Forward
 
 > **Status** (2026-11-14): the review is done, and the user chose **Way A for now**, with its decisions settled. Ways B and C are planned further once Way A's planning is done. Nothing is built.
-> **Parked** (2026-11-15): the user moved this folder aside; it's for much later. [`PLAN.md`](../PLAN.md) works on M17 now, and nothing here starts until the user brings it back.
-> **Privacy**: the rules of [`PLAN.md`](../PLAN.md) hold here too. No addresses, serials, local paths or account details; devices are `<physical-tv>` and `<vm-tv>`.
+> **Parked** (2026-11-15): the user moved this folder aside; it's for much later. [`PLAN.md`](../../PLAN.md) works on M17 now, and nothing here starts until the user brings it back.
+> **Archived (`M24`, 2026-12-22)**: Premise `P5` ("TV only", 2026-11-14) is superseded since `M20` brought ExoPlayer to Android phones and tablets; this folder remains parked by the user and is archived here for reference.
+> **Privacy**: the rules of [`PLAN.md`](../../PLAN.md) hold here too. No addresses, serials, local paths or account details; devices are `<physical-tv>` and `<vm-tv>`.
 
 | File | What it holds |
 | :--- | :--- |

@@ -46,7 +46,7 @@ The traps of building, testing and releasing the fork, and the state of its work
 
 ## 6. Upstreams
 
-* **PiliPlus**: `bggRGjQaUbCoE/PiliPlus` since 2026-11-29 (`M19.2`). Its new `main` is `M25`.
+* **PiliPlus**: `bggRGjQaUbCoE/PiliPlus` since 2026-11-29 (`M19.2`). `M25` merged `72422c23d` and Flutter `3.50.3` on 2026-12-21 (PR #162).
 * **lemonteaau**: their later commits (SponsorBlock's community server and mirrors, CI) come in only when the user picks them.
 * **The thread ripper's upstream**, `MrTangLuyao/Bilibili-thread-ripper`, was last synced at `4509919` (2026.12.9.1); `docs/thread-ripper.md` keeps the sync notes. Its compat mode's memory cache isn't ported; on the 32-bit TV it needs a memory check first.
 

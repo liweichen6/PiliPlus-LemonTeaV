@@ -1,13 +1,13 @@
 # M12 Side Track: 4K Crash Debugging
 
-A side track of Milestone M12 ([`PLAN.md`](./PLAN.md), Task M12.3), on its own branch, `debug/tv-m12-crash`, created from `docs/tv-m12-device-profile`. It doesn't block the M12 fix: option B (the 1080P60 cap) can ship while it runs.
+A side track of Milestone M12 ([`PLAN.md`](../PLAN.md), Task M12.3), on its own branch, `debug/tv-m12-crash`, created from `docs/tv-m12-device-profile`. It doesn't block the M12 fix: option B (the 1080P60 cap) can ship while it runs.
 
 The goal is to find out three things:
 * which part of the TV faults at 4K;
 * which output paths survive 4K60;
 * whether 4K can be fixed in the app instead of capped.
 
-The plan, the status, the run log and the findings all live in this file. The findings moved into `PLAN.md` (M12.3) and [`PROGRESS.md`](./PROGRESS.md) on 2026-10-30 (CD9), and every tool in `tool/tv_m12/` stays. This file keeps the detail. The tasks still open here run only if the fix needs them.
+The plan, the status, the run log and the findings all live in this file. The findings moved into `PLAN.md` (M12.3) and [`PROGRESS.md`](../PROGRESS.md) on 2026-10-30 (CD9), and every tool in `tool/tv_m12/` stays. This file keeps the detail. The tasks still open here run only if the fix needs them.
 
 ## Status
 

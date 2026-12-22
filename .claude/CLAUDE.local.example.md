@@ -1,12 +1,12 @@
 <!--
-Template for CLAUDE.local.md, your personal, gitignored notes for Claude in this repository.
+Template for CLAUDE.local.md, your personal, gitignored local notes in this repository.
 Copy it to the repository root and fill it in:
 
     cp .claude/CLAUDE.local.example.md CLAUDE.local.md
 
-Claude Code loads CLAUDE.local.md after CLAUDE.md. Everything that the privacy rule keeps out of
-the repository (addresses, serials, local paths, account details) belongs here and nowhere else.
-Delete the sections you don't need.
+Shared rules live in AGENTS.md (read by Claude Code via CLAUDE.md, Antigravity, and Codex).
+Everything that the privacy rule keeps out of the repository (addresses, serials, local paths,
+account details) belongs here and nowhere else. Delete the sections you don't need.
 -->
 
 # Local notes (not committed)
@@ -26,8 +26,11 @@ Delete the sections you don't need.
 ## Paths on this machine
 
 * Flutter SDK: `<path>` (fvm: `fvm flutter …`, or the SDK on `PATH`)
+* `JAVA_HOME`: `<path to JDK 21–25>` (required for Gradle `9.5.0` Kotlin JVM tests; JDK > 25 fails)
+* `ANDROID_HOME`: `<path to Android SDK>`
+* Persistent device worktree: `<path outside the repository>`
 * Run folders for `tool/tv_m12` and `tool/tv_m17` (`M12_RUNS`): `<path outside the repository>`
-* Keystore and `android/key.properties`: `<path>`. Claude never reads, prints or copies them.
+* Keystore and `android/key.properties`: `<path>`. Agents never read, print or copy them.
 
 ## Test content
 
