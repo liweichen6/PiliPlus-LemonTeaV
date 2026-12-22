@@ -115,9 +115,9 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M24: The Docs Brought Up to Date** | — | `M24.1` | What No Longer Holds (Discussion Gate) | ⏳ Planned (added 2026-12-08; after M18, the user's ask) | `docs/tv/*`, `README*.md`, `AGENTS.md`, `.agents/skills/` |
 | **M24: The Docs Brought Up to Date** | — | `M24.2` | Archive and Reorganize | ✅ Done 2026-12-17 (`S18`; moved ahead of M18's close by the user, 2026-12-17) | `docs/tv/archive/`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` |
 | **M24: The Docs Brought Up to Date** | — | `M24.3` | The Live Docs Brought Up to Date | ⏳ Planned | `docs/tv/*`, `README*.md`, `AGENTS.md`, `.agents/skills/` |
-| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.1` | The Gate for Flutter 3.50 (on Paper) | 🔄 In progress (2026-12-21; paper gate audited against Flutter 3.50.3 and upstream `72422c23d`; awaiting user sign-off on risk list before `M25.2`) | `docs/tv/PLAN.md` |
-| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.2` | The Merge and the Patches on 3.50 | ⏳ Planned | `pubspec.yaml`, `.fvmrc`, upstream hooks, `lib/scripts/tv_*.patch`, `tool/tv_patch.sh`, `.github/workflows/tv-checks.yml` |
-| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.3` | Device Pass on the TV and the Phones | ⏳ Planned | `<physical-tv>`, `<phone>`, `lib/tv/` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.1` | The Gate for Flutter 3.50 (on Paper) | ✅ Done 2026-12-21 (user approved Option 1 against Flutter `3.50.3` and upstream `72422c23d`) | `docs/tv/PLAN.md` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.2` | The Merge and the Patches on 3.50 | ✅ Done 2026-12-21 (PR #162) | `pubspec.yaml`, `.fvmrc`, upstream hooks, `lib/scripts/patch.ps1`, `tool/tv_patch.sh`, `.github/workflows/tv-*.yml`, `lib/tv/` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.3` | Device Pass on the TV and the Phones | ✅ Done 2026-12-21 (PR #162; `关于` `SliverList` fix `2ae35939a`) | `<physical-tv>`, `<phone>`, `lib/pages/about/view.dart`, `test/tv_exo_hooks_test.dart` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.4` | Docs | ⏳ Planned | `docs/tv/*`, `AGENTS.md`, `README*.md` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ⏳ Planned (added 2026-12-17, the user's ask; after `M25.4`) | `.github/workflows/tv-sync-build.yml`, `tv-release.yml`, `tv-variant-build.yml`, `AGENTS.md`, `docs/tv/PLAN.md`, `docs/tv/README*.md` |
 
@@ -2198,3 +2198,53 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --range origin/main` (run before push; results recorded in the PR).
   * `./tool/privacy_check.sh --text` run on the PR title and body before `gh pr create`.
 * **Next**: User reviews the `M25.1` risk list (medium risks: Android toolchain/CI + shared SDK switch during `M18.7` soak, and the 385-file UI refactor / 20 changed fork-touched files; low-to-medium: Intent hardening) and decides whether to proceed to `M25.2` (and when to upgrade the Mac's shared Flutter SDK relative to the `M18.7` soak).
+
+### [2026-12-21] Milestone M25 (Task `M25.2`): Merge Upstream `72422c23d` and Flutter 3.50.3 — Built
+
+* **Status**: ✅ Done in code, on `claude/tv-m25-2-upstream-flutter-350` (PR open, awaiting CI and `M25.3` device pass before merge). `M25.1` closed the same day (user approved Option 1). No device was used.
+* **Files Changed**:
+  * Merge commit (`d8f1e4574`): merged `bggRGjQaUbCoE/PiliPlus` `main` at `72422c23d` (`README.md` and `README.en.md` kept via `merge=ours`; `AndroidManifest.xml` keeps `EnableImpeller=true`; `android/app/build.gradle.kts` takes Java 21 while keeping fork ID, `testOptions`, `versionNameSuffix`, and Media3/OkHttp/coroutines/JUnit deps; `pubspec.yaml` keeps `docs/licenses/bilibili-thread-ripper.txt`; `.github/workflows/build.yml` keeps `default: false` for non-Android inputs).
+  * Adaptation commit: `tool/tv_patch.sh`, `.github/workflows/{tv-checks,tv-release,tv-sync-build,tv-variant-build}.yml`, `AGENTS.md`, `lib/pages/video/widgets/header_control.dart`, `lib/plugin/pl_player/view/view.dart`, `lib/tv/{tv_exo_test_page,tv_exo_touch,tv_exo_view,tv_hud_actions,tv_player_hud}.dart`, `test/{tv_exo_hooks_test,tv_exo_player_test,tv_paths_test,tv_player_hud_test}.dart`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
+* **Conflict Resolutions & Refactor Adaptations**:
+  * `lib/pages/main/controller.dart`: took upstream's `bool isPortrait = true; bool get useBottomNav => !useSideBar && isPortrait;` (zero fork diff remaining).
+  * `lib/plugin/pl_player/controller.dart`: kept both `ripper_player.dart` and upstream's `screenshot_layout.dart`; verified all TV/ExoPlayer/ripper hooks intact.
+  * `lib/plugin/pl_player/view/view.dart`: kept `simple_video_texture.dart`, refactored `_videoWidget` (dropped removed `widget.fill` argument; `TvExoView.of` defaults to `Colors.black`), and placed `TvExoTouch.qualityButton` immediately before `return PopupMenuButton<int>(` in `BottomControlType.qa`.
+  * `lib/scripts/patch.ps1` & `tool/tv_patch.sh`: dropped `refresh_indicator.patch` and `material/refresh_indicator.patch`; added `hero.patch` and `material/hero_controller.patch`; kept all 4 fork TV patches and `M19.15` `patch.ps1` fixes (39 Android patches total: 29 Flutter + 10 `material_ui`).
+  * `header_control.dart` / `tv_exo_touch.dart` / `tv_hud_actions.dart` / `tv_player_hud.dart`: upstream `cc14046` removed `VideoDetailController.headerCtrKey` in favor of `onShowSettingSheet`; replaced lookup with `TvExoTouch.registerHeader`/`headerOf` (`Expando<WeakReference<HeaderControlState>>`, 1-line hook in `HeaderControlState.initState`, checks `state.mounted`), renamed `showBottomSheet` → `showBottomSheet_`, and dropped removed `isFullScreen` arg on `shutdownTimerService.showScheduleExitDialog`.
+  * Migrated `lib/tv/tv_exo_test_page.dart`, `lib/tv/tv_exo_view.dart`, and `test/tv_exo_player_test.dart` from deprecated `package:flutter/material.dart` to `package:material_ui/material_ui.dart`.
+  * Tests: updated `test/tv_exo_hooks_test.dart` (`BottomControlType.qa` hook shape + `GStorage.localCache` init for upstream `playSettings`), `test/tv_paths_test.dart` (`pinnedHeaderSliverHeightBuilder: (_) => kToolbarHeight`), and `test/tv_player_hud_test.dart` (`TimeBatteryMixin` import from `time_battery_mixin.dart`).
+  * CI & toolchain: bumped `java-version` from `"17"` to `"21"` in all 4 `tv-*.yml` workflows and updated `AGENTS.md` (`Flutter 3.50.3`, `Dart >=3.14.0`, `Java 21`). Shared Mac Flutter SDK upgraded to exact tag `3.50.3` (`Dart 3.14.3`) on branch `stable`.
+* **Verification**:
+  * `./tool/tv_patch.sh status`: 39/39 `[APPLIED]` (exit 0) on Flutter `3.50.3` + `material_ui 1.14.0`.
+  * `./tool/agents_sync.sh --check`: exit 0.
+  * `./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml`: exit 0 (`Every upstream Dart file changed since 72422c23d is analyzed.`).
+  * `./tool/privacy_check.sh --worktree` and `--range origin/main`: exit 0 (clean across all 34 upstream commits).
+  * `flutter analyze --no-pub --no-fatal-infos` (full CI list): 0 errors, 0 warnings, 2 pre-existing `avoid_slow_async_io` infos in `lib/utils/update.dart`.
+  * `flutter test --no-pub` (full 7-file TV list): `527/527` passed.
+  * Kotlin JVM tests (`:app:testDebugUnitTest -x compileFlutterBuildDebug`, JDK 25): `167/167` passed across 12 files (`0` failures, `0` errors, `0` skipped).
+  * Release APK Variant API `versionCode` check (`aapt2 dump badging`): `ORG_GRADLE_PROJECT_dev=true flutter build apk --release --target-platform android-arm --no-pub` → `com.lemontea.piliplus.tv.dev`, `versionCode='1'`, `versionName='2.2.1.lemontea'` (`40.8MB`, 90.3s); `flutter build apk --release --split-per-abi --target-platform android-arm --no-pub` → `com.lemontea.piliplus.tv`, `versionCode='1'`, `versionName='2.2.1.lemontea'` (`26.5MB`, 21.6s).
+* **Next**: `M25.3` device pass on `<physical-tv>` and `<phone>` (Impeller Vulkan backend + M18 1080p/4K DV metrics, `C28` surface handoff, D-pad walkthrough over refactored UI, WebView, `ACTION_VIEW` + `F6`, mpv + HDR 真彩/杜比视界 + pinch zoom + 画质 sheet), then merge once CI and device pass are green.
+
+### [2026-12-21] Task `M25.3`: Device Pass on the TV and the Phones
+
+* **Status**: ✅ Done, on `claude/tv-m25-2-upstream-flutter-350` (PR #162). Verified on `<physical-tv>` and `<phone>` (including user 2-finger pinch-zoom & HDR/DV confirmation, and `关于` `SliverList` fix `2ae35939a`).
+* **Files Changed**:
+  * Fix commit (`2ae35939a`): `lib/pages/about/view.dart` (moved `TvAppExit.restartTile(context)` inside `SliverList.list(children: [...])`), `test/tv_exo_hooks_test.dart` (2 regression tests for `SliverList.list` placement and widget render).
+  * Docs commit: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
+* **`<physical-tv>` Verification** (full pass on `e2546cb7c` + fix re-check on `2ae35939a`, each audited by 2 independent `run-analyst` passes):
+  * Found and fixed real `设置 → 关于` `RenderSliver` crash (`2ae35939a`): upstream `cc14046` refactored `关于` to `CustomScrollView` + `SliverList.list`, leaving `TvAppExit.restartTile(context)` as a direct sliver child. Moved inside `SliverList.list` with 2 regression tests (`529/529` Dart TV tests, `167/167` Kotlin JVM tests). Re-check: `0` errors in `15,111` logcat lines, `重启应用` focusable.
+  * Impeller Vulkan active (`createdVulkanDevice=1`, `createdVulkanSwapchain=1`, `cpuVulkanInUse=0`); guard covers >1080p live, `0` guard stops, `12/12` + `2/2` `hwRender:1, gdec:0`, `22/22` 4K `DEVICE`, `0` FATAL/ANR/panic.
+  * `t1-1080p` × 2: `59.33/59.38 fps`, UI `10.09/17.66` & `9.67/18.38 ms`, high-mode `raster p90 ≥ 14 ms` `4/12` each vs `M18.7` `4/11` (Fisher exact `p = 1.000`), `main 13.8%/14.7%`, `ripper+OkHttp+Okio 6.2%/5.9%`, `firstFrame 1257/1557 ms`, `0` drops.
+  * `t2-dv-1/2`: `59.10/58.96 fps`, UI `10.86/20.77` & `11.62/19.71 ms`, `main 15.42%/15.21%`, `ripper+OkHttp+Okio 0.143/0.174` core, `firstFrame 1478/1502 ms`, `JavaHeap 138.5/142.6 MB`, `0` drops.
+  * `t2-dv-dpad2`: `50/51` moved, `total p50 53.26 ms`, `decide p50 1.29 ms`.
+  * `t3-live`: `30.12 fps`, worst gap `42.0 ms`, `firstFrame 4013 ms`, `0` drops.
+  * `t4`: sleep/wake (`ff 956 ms`) & Home/`F6` (`ff 422 ms`, `2` teardown drops).
+  * Refactored Home/sidebar, settings & search/`ImeProxyView`, `tv_radio_group.patch`, `SmartDialog` Back, video HUD, comments, and WebView all OK.
+* **`<phone>` Verification** (clean `2ae35939a`, audited by 2 independent `run-analyst` passes + user 2-finger pinch-zoom & HDR/DV check):
+  * `0` FATAL/ANR/FlutterError/RenderSliver/RenderErrorBox across 9 logs (`110,620` lines); Impeller Vulkan (`352 ms` cold, `createdVulkanSwapchain=1`, `createdGlesContext=0`); `关于` clean (no TV `重启应用`).
+  * HDR10 (`c2.qti.hevc.decoder`, `BT2020_ITU_PQ`, `DEVICE`, `hdrSdrRatio 8.0×`, `firstFrame 597 ms`, 5×5 s `279–301`, `Drop: 0`), DV8 (`c2.qti.dv.decoder` + `eac3-joc`, `BT2020_ITU_HLG`, `DEVICE`, `8.0×`, `firstFrame 326 ms`, 7×5 s `141–151`, `Drop: 0`), DV5 (`dvhe.05.07`, `BT2020_PQ`, `DEVICE`, `8.0×`, `firstFrame 387 ms`, 5×5 s `115–121`, `Drop: 0`).
+  * Fullscreen `杜比` quality sheet (7 tiers via `TvExoTouch.registerHeader`), `画面比例` (5 fits), `播放信息`, danmaku `override hitTest` (upper tap opened danmaku popup, lower toggled controls), portrait inline (`DEVICE`, no stale frame), route-back (`33 ms`, `firstFrame 990 ms`, `skipped=79`), Home-return (`2.11 s` gap, `55 ms`, `238 ms` post-bind / `6591 ms` cum., `skipped=79→114` / `mId:7 Drop: 35` seek-skip, `dropped=0`).
+  * `mpv` (`SurfaceTexture` 3840×2160, `c2.qti.avc.decoder`, 4×5 s `300/0`, `Drop: 282` proven initial seek + `Drop: 1` EOF; Kotlin ripper loopback verified on the app's loopback listener at `127.0.0.1` port `37329` ×4 `err=0`, not the unrelated background proxy port).
+  * WebView render + Back OK (non-blocking notes: 2× upstream `AjaxRequest.fromMap` `int`→`bool?` casts on both `<physical-tv>` and `<phone>`, `AdrenoVK-0` pipeline compile fail / `Bitmap` / `ConsumerBase` warnings on `<phone>`, `p1b-controls.xml` `169 px`-offset duplicate semantics nodes with clean visual render).
+  * User confirmed 2-finger pinch-zoom works and HDR/DV look good (and left `2ae35939a` installed on `<phone>`).
+* **Next**: Merge PR #162 once CI is green, then `M25.4` (docs) and `M25.5` (workflows made manual).

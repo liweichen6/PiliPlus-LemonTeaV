@@ -25,7 +25,7 @@ import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
-import 'package:flutter/material.dart' show CircularProgressIndicator;
+import 'package:material_ui/material_ui.dart' show CircularProgressIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

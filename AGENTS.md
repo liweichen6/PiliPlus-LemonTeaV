@@ -105,7 +105,7 @@ Everything else is upstream's. About 26 upstream Dart files differ from upstream
 
 ## Toolchain and patches
 
-* Flutter `3.47.9` stable, pinned in `pubspec.yaml` and `.fvmrc`; Dart `>=3.13.0`; Java 17; Android `compileSdk = 37`.
+* Flutter `3.50.3` stable, pinned in `pubspec.yaml` and `.fvmrc`; Dart `>=3.14.0`; Java 21; Android `compileSdk = 37`.
 * The app needs 39 patches to the Flutter SDK and to `material_ui` in the pub cache. They change the SDK, not this repository. On the user's Mac they stay applied (the user, 2026-12-17): this repository is the only Flutter project there, so its SDK on `PATH` is this repository's. Check them with `status` and re-apply after `flutter pub get` fetches a new `material_ui`; don't revert them. On another machine whose SDK other projects share, apply before analyze, test or build and revert when done:
 
   ```bash

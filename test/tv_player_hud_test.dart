@@ -43,7 +43,7 @@ import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/pgc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
-import 'package:PiliPlus/pages/video/widgets/header_control.dart'
+import 'package:PiliPlus/pages/video/widgets/time_battery_mixin.dart'
     show TimeBatteryMixin;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
@@ -347,7 +347,6 @@ class FakeVideoDetailController extends Fake implements VideoDetailController {
     updatePlayerCount++;
   }
 
-  @override
   final GlobalKey<TimeBatteryMixin> headerCtrKey =
       GlobalKey<TimeBatteryMixin>();
 

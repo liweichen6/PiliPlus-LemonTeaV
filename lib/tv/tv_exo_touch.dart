@@ -69,10 +69,25 @@ abstract final class TvExoTouch {
     );
   }
 
+  static final Expando<WeakReference<HeaderControlState>> _headers =
+      Expando<WeakReference<HeaderControlState>>('tvExoHeader');
+
+  /// Called by `HeaderControlState.initState` (M25.2: upstream removed
+  /// `VideoDetailController.headerCtrKey`).
+  static void registerHeader(
+    VideoDetailController ctr,
+    HeaderControlState state,
+  ) => _headers[ctr] = WeakReference(state);
+
+  /// The mounted [HeaderControlState] for [ctr], if any.
+  static HeaderControlState? headerOf(VideoDetailController ctr) {
+    final HeaderControlState? state = _headers[ctr]?.target;
+    return state != null && state.mounted ? state : null;
+  }
+
   /// The header's 选择画质, if the header is up.
   static void openVideoQa(VideoDetailController ctr) {
-    final State? state = ctr.headerCtrKey.currentState;
-    if (state is HeaderControlState && state.mounted) state.showSetVideoQa();
+    headerOf(ctr)?.showSetVideoQa();
   }
 
   /// 选择画质 under ExoPlayer, in upstream's [sheet]: upstream's rows, a

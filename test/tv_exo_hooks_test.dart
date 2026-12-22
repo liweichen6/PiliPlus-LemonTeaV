@@ -21,6 +21,7 @@ import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
 import 'package:PiliPlus/services/thread_ripper/ripper_settings.dart';
+import 'package:PiliPlus/tv/tv_app_exit.dart';
 import 'package:PiliPlus/tv/tv_exo_capabilities.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
@@ -42,7 +43,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart'
-    show CircularProgressIndicator, ListTile, MaterialApp;
+    show CircularProgressIndicator, ListTile, MaterialApp, Scaffold;
 import 'package:media_kit/media_kit.dart';
 
 CodecItem _codec(String name, int qn) => CodecItem(
@@ -161,6 +162,12 @@ void main() {
     Hive.init(tempDir.path);
     try {
       GStorage.setting = await Hive.openBox('setting', bytes: Uint8List(0));
+    } catch (_) {}
+    try {
+      GStorage.localCache = await Hive.openBox(
+        'localCache',
+        bytes: Uint8List(0),
+      );
     } catch (_) {}
   });
 
@@ -495,7 +502,7 @@ void main() {
         '              case final button?) {\n'
         '            return button;\n'
         '          }\n'
-        '          final videoFormat = videoInfo.supportFormats!;\n',
+        '          return PopupMenuButton<int>(\n',
         qa,
       );
       expect(qa, greaterThan(0));
@@ -2442,6 +2449,45 @@ void main() {
         },
       );
     });
+  });
+
+  group('关于 重启应用 tile (M25.3)', () {
+    test('lib/pages/about/view.dart places restartTile inside SliverList.list', () {
+      final source = File('lib/pages/about/view.dart').readAsStringSync();
+      final sliverListStart = source.indexOf('SliverList.list(');
+      final sliverListClose = source.indexOf('              ],\n            ),\n          ),\n        ],');
+      final restartTile = source.indexOf(
+        'if (TvPlatform.isTv) TvAppExit.restartTile(context),',
+      );
+      expect(sliverListStart, greaterThan(-1));
+      expect(sliverListClose, greaterThan(sliverListStart));
+      expect(restartTile, greaterThan(sliverListStart));
+      expect(restartTile, lessThan(sliverListClose));
+    });
+
+    testWidgets(
+      'CustomScrollView with SliverList.list renders TvAppExit.restartTile',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => CustomScrollView(
+                  slivers: [
+                    SliverList.list(
+                      children: [TvAppExit.restartTile(context)],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(TvAppExit.restartTileKey), findsOneWidget);
+        expect(find.text('重启应用'), findsOneWidget);
+      },
+    );
   });
 }
 
