@@ -5,7 +5,7 @@
 > **Retired** (the user, 2026-11-19, in `M17.12`; frozen since 2026-11-15). M17 made ExoPlayer the TV's player on `main`: it plays 4K and 2K+ live on the video plane, with real HDR and Dolby Vision, and doesn't rest on media_kit's internals. Nothing more goes on this branch, and `main` is no longer merged into it.
 >
 > * **The code stays reproducible.** The tag `archive/4k-passthrough` marks the variant's last commit, `528d925e4` (`main` of 2026-11-09 plus M16). The branch was deleted on 2026-11-28, and the tag keeps the commit. To build the variant again, recreate the branch from the tag (`git push origin 'archive/4k-passthrough^{commit}:refs/heads/variant/4k-passthrough'`), then follow "Building" below.
-> * **Where it's described.** That commit's `ARCHITECTURE.md` (§2.14, invariant `C24`), `REVIEW.md` and READMEs describe its code. M16 in [`PLAN.md`](./PLAN.md) and [`PROGRESS.md`](./PROGRESS.md) has its history and decisions.
+> * **Where it's described.** That commit's `ARCHITECTURE.md` (§2.14, invariant `C24`), `REVIEW.md` and READMEs describe its code. M16 in [`PLAN.md`](../PLAN.md) and [`PROGRESS.md`](../PROGRESS.md) has its history and decisions.
 > * **Don't merge `main` into it.** Since M17, `main` hooks the same files to put ExoPlayer on the plane, so a merge would leave two players competing for it. To bring the variant back, start from the tag, port M16 onto today's `main` on purpose, and pass the device check below.
 >
 > Whether to uninstall PiliPlus TVP from the TV is the user's call. The rest of this page describes the variant as it was.
@@ -51,7 +51,7 @@ No longer done: see the note at the top. Never merge this branch into `main`.
 
 ## Device Check
 
-The short list. M16.3 in [`PLAN.md`](./PLAN.md) has the full one. Ask before the first 4K60 run of a session.
+The short list. M16.3 in [`PLAN.md`](../PLAN.md) has the full one. Ask before the first 4K60 run of a session.
 
 | Check | Pass |
 | :--- | :--- |

@@ -1,112 +1,64 @@
-# Playback Parameters on the Video Plane
+# Playback Parameters: Media3 ExoPlayer & Kotlin Thread Ripper
 
-Since M17, every video and live room on TV plays on Media3 ExoPlayer, on the video plane (see "Media3 on the Video Plane" below). The rest of this page is M16's: what was tried on `<physical-tv>` (MediaTek MT9690) to make 4K60 play well on mpv's video plane, what each option did, and which ones became settings. These are the numbers behind `TvVideoPlane`'s defaults on `variant/4k-passthrough`. The story around them is in [`PROGRESS.md`](./PROGRESS.md) (M16) and [`M12_CRASH_DEBUG.md`](./M12_CRASH_DEBUG.md).
+Since `M17`, every video and live room on TV plays on **Media3 ExoPlayer** on the video plane; since `M20`, Android phones and tablets default to the same ExoPlayer too (`播放器内核` switches back to mpv). Since `M18.5`–`M18.7`, both ExoPlayer and mpv on Android read through one shared **Kotlin thread ripper** loopback service (`TvRipper*.kt`, `TvRipperLive.kt`, `TvLiveAccel.kt`).
 
-Every number comes from one TV, in one session. Treat them as a comparison, not a guarantee for other TVs.
+The retired M16 mpv video-plane parameter sweep (`variant/4k-passthrough`, tagged `archive/4k-passthrough`) and its reproduction steps are archived in [`archive/M16_MPV_PARAMETERS.md`](./archive/M16_MPV_PARAMETERS.md). Every measurement below comes from the named device and run; treat them as comparisons, not guarantees for other hardware.
 
-## How It Was Measured
+---
 
-* **Setup**: a `-Pdev` release build with [`tool/tv_m16/logging.patch`](https://github.com/liweichen6/PiliPlus-LemonTeaV/blob/archive/4k-passthrough/tool/tv_m16/logging.patch) applied, a warm TV, real bilibili streams through the thread ripper, and danmaku on. Each option ran on a fresh start, 90 s measured after 30 s of settling.
-* **mpv's counter**: `frame-drop-count`, as a share of the frames due at 59.94 fps.
-* **What reached the screen**: `dumpsys SurfaceFlinger --latency` on the video layer gives the time each frame was presented, 127 frames at a time, sampled 8 times per run. `Layer fps` is their average. `Long intervals` is the share of gaps over 25 ms, against 16.7 ms for a clean frame.
-* **Why both**: mpv's counter can be switched off without fixing anything (`framedrop=no`, below), and the layer's timing can't.
-* **Path check**: every run on this page had `hwRender:1, gdec:0` in the decoder's log, with the 4K layer composed as `DEVICE`.
+## 1. Media3 ExoPlayer Parameters (TV, Phones & Tablets)
 
-## Results
+ExoPlayer draws into a `SurfaceView` under a see-through Flutter surface ([`ARCHITECTURE.md`](./ARCHITECTURE.md) §2.16).
 
-### 4K60 AV1, Real Stream
-
-| mpv option | mpv dropped | Layer fps | Long intervals | Verdict |
-| :--- | :--- | :--- | :--- | :--- |
-| Baseline, `video-sync=display-resample` | 8.0 % | 52.0 | 10.3 % | |
-| The same, repeated at the end of the batch | 5.7 % | 52.2 | 9.7 % | The drift between identical runs is about 2 points |
-| `video-sync=audio` | 7.2 % | 52.7 | 9.3 % | No effect |
-| `video-latency-hacks=yes` | 7.0 % | 52.0 | 11.0 % | No effect |
-| `framedrop=no` | 0 % | 54.4 | 10.3 % | Hides the drops: the layer barely moves |
-| `vd-queue-enable=yes`, 1 frame | 1.1 % | 55.1 | 6.8 % | Helps |
-| `vd-queue-enable=yes`, 2 frames | 0.2 % | 57.1 | 5.1 % | Helps more |
-| **`vd-queue-enable=yes`, 4 frames** | **0.3 %** | **58.7** | **2.1 %** | **Adopted** |
-| `vd-queue-enable=yes`, 8 frames | Not run | | | The media service hung first; see below |
-
-Why the queue works: with no queue, mpv decodes on the thread that also runs its core. A decode thread lets frames be ready ahead of the moment they're due.
-
-### 4K60 AVC, Real Stream
-
-| mpv option | mpv dropped | Layer fps | Long intervals |
-| :--- | :--- | :--- | :--- |
-| No queue | 1.0 % | 54.9 | 7.5 % |
-| Queue, 2 frames | 0.4 % | 56.2 | 6.1 % |
-
-The first AVC comparison was thrown away. Its position sat at the end of the video, so nothing was playing. `tool/tv_m16/sweep_summary.py` now says so instead of reporting a rate.
-
-### Ten-Minute Runs, Final Settings (4-Frame Queue)
-
-| Stream | Played | mpv dropped | UI fps | Before the queue |
-| :--- | :--- | :--- | :--- | :--- |
-| 4K60 AVC | 610 s | 125 (0.3 %) | 48.2 | 1.6 % over 628 s |
-| 4K60 AV1 | 610 s | 59 (0.16 %) | 54.7 | 6.6 % over 630 s |
-
-### UI Frame Times, Plane Against Texture
-
-At 1080p, danmaku on, 90 s each. These show what Hybrid Composition costs, and no mpv option changes them.
-
-| Video | Path | UI fps | Frames over 16.7 ms | Frame total, p50 | Frame total, p90 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Moderate danmaku, 1080P60 | Plane | 54.7 | 26.4 % | 13.9 ms | 21.5 ms |
-| Moderate danmaku, 1080P60 | Texture | 59.3 | 13.5 % | 8.6 ms | 15.4 ms |
-| Heavy danmaku, 1080P | Plane | 42.3 | 85.7 % | 24.0 ms | 41.6 ms |
-| Heavy danmaku, 1080P | Texture | 56.1 | 26.8 % | 10.4 ms | 25.6 ms |
-
-## Which Options Became Settings
-
-| Option | Decision | Why |
+| Setting | Shipping Value / Rule | Why |
 | :--- | :--- | :--- |
-| `vd-queue-max-samples` | **Setting**, `视频直通解码队列`: 关闭, 1, 2 or 4 帧, default 4 | The one option that changed the result, and a TV with a different decoder may want a different size. Only tested sizes are offered. Frames held from this decoder can deadlock it (`M12_CRASH_DEBUG.md`, finding 1), so a larger number isn't merely slower. A stored value that isn't one of these falls back to 4 |
-| `video-sync` | Already a setting upstream (`视频同步`) | No effect here. Left alone |
-| `framedrop` | Not a setting | `no` only hides drops, which would read as a fix |
-| `video-latency-hacks` | Not a setting | No effect |
-| `vo` | **Never a setting** | Anything but `mediacodec_embed` is the path that panics the TV |
-| `hwdec` | **Never a setting** | Pinned to `mediacodec`: the default can fall back to software, which this output can't show |
-| `androidAttachSurfaceAfterVideoParameters` | **Never a setting** | It's what keeps Flutter's texture away from mpv |
+| Media3 | `1.11.1`, pinned | Verified across TV and phones; a bump needs a device pass first |
+| Buffer keys | **TV**: upstream keys (`缓冲大小` / `缓冲时长` / `直播缓冲大小` / `直播缓冲时长`). **Phone/tablet**: separate `tvExoBuffer*` keys under ExoPlayer | Keeps mpv's own buffer defaults untouched on phones and tablets (`M20.4`) |
+| Heap-aware defaults (`M21.7`) | Video: `100 MB` / `180 s` (bytes before time, forward only). Live: `64 MB` / no time limit. On a Java heap `< 164 MB`, both sizes default to `max(16 MB, heap - 64 MB)` | Media3 buffers live on Android's Java heap (192 MB on `<physical-tv>`, where ~170 MB ran out in `M17.5a`). User-set values are never clamped |
+| Start & restart thresholds | `1 s` buffered to start, `2 s` after a rebuffer, or half the live offset | `DefaultLoadControl` rule, kept |
+| Live start | Three target durations from the live edge (~`3 s`) | `LiveEdgePlaylistParserFactory` strips Bilibili's `#EXT-X-START:TIME-OFFSET=0` so rooms stop falling out of their 7-second window (`M17.12`, `R35`) |
+| Detached surface (`M20.5`) | Kept on Media3's detached surface on API 35+ **when** the decoder reports `feature-detached-surface != 0`; released with the surface on TV and where `feature-detached-surface = 0` | Keeps decoders alive across Home / split screen where supported; `<phone>` reports `feature-detached-surface = 0`, so Home releases there (`DEVICES.md` §3) |
+| Retries & fail closed | Video: `3` retries (`4`, `6`, `10 s`); live: `5` retries (`4 s`, or immediate on behind-live-window); then one fresh play link for a video (immediate on direct 403); then the failure screen | Never falls back to mpv (`C26`) |
+| Codec selector & fallback | Media3 default selector; no decoder fallback; tunneling, frame-rate requests, and placeholder surface **off** | Prevents EGL / GPU decode fallback on `<physical-tv>` |
+| 4K & Dolby Vision checks | 4K checked by declared decoder ranges; Dolby Vision only through a Dolby Vision decoder declaring the stream's profile; `仍要尝试` offered for every refused stream (`M21.6`) | Bilibili's 3996-wide 4K fails Media3's performance-point check on `<physical-tv>`'s decoders |
+| Direct `Range` header | `Range: bytes=0-` for direct video requests starting at byte 0 | `upos-sz-mirrorcosov` returns 567 without it |
 
-There's deliberately no free-form box for mpv options. It could set `vo` and walk around everything that keeps 4K off the GPU.
+---
 
-## Media3 on the Video Plane (M17)
+## 2. Kotlin Thread Ripper Parameters (`TvRipper*.kt`, `TvRipperLive.kt`, `TvLiveAccel.kt`)
 
-ExoPlayer draws into a `SurfaceView` under a see-through Flutter surface (`ARCHITECTURE.md` §2.16). Its settings, and why (`PLAN.md`, `M17.2` and `M17.6`):
+Design and upstream sync notes are in [`../thread-ripper.md`](../thread-ripper.md).
 
-| Setting | Value on TV | Why |
+| Area | Shipping Value / Rule | Reason |
 | :--- | :--- | :--- |
-| Media3 | 1.11.1, pinned | 1.12.0 wasn't stable by `M17.12` (2026-11-18); a switch needs a device run first |
-| Buffer, video | 缓冲大小 100 MB and 缓冲时长 180 s, bytes before time, forward only | Media3 keeps it on the Java heap, 192 MB on this TV, where about 170 MB ran out (`M17.5a`). The app's own settings, filled on TV only when unset |
-| Buffer, live | 直播缓冲大小 64 MB, 直播缓冲时长 no limit | Upstream's 0 for 直播缓冲大小 would mean twice 缓冲大小. Both sizes are caps: on a heap under 164 MB the defaults are the heap less 64 MB, at least 16 MB (`M21.7`) |
-| Start and restart | 1 s buffered to start, 2 s after a rebuffer, or half the live offset | `DefaultLoadControl`'s rule, kept |
-| Live start | Three target durations from the live edge (about 3 s) | Bilibili's playlists ask for the oldest segment (`#EXT-X-START:TIME-OFFSET=0`) of a seven-second window, which fell out of it at the first delay; the tag is dropped (`M17.12`) |
-| Retries | A video 3, at 4, 6 and 10 s; a live room 5, at 4 s, or at once when it falls out of its window; then a fresh play link for a video; then the failure screen | Fail closed: never to mpv (`M17.6`, decision 4) |
-| Codec selector | Media3's default; no decoder fallback | The one change other forks tied to a black picture was a custom selector |
-| 4K check | The decoder's declared ranges | Bilibili's 3996-wide 4K fails Media3's performance-point check on this TV's decoders |
-| Dolby Vision | Only through a Dolby Vision decoder that declares the stream's profile | Profile 5 has no other decoder |
-| Tunneling, frame-rate requests, placeholder surface | Off | A decoder must never run on an EGL surface on this TV |
-| `Range` on byte 0 | `bytes=0-` for a direct video request | `upos-sz-mirrorcosov` answers 567 without it |
+| Concurrency | Auto ON by default (`16` start, scales `8–64`); manual default `8` (`4–128`). `海外节点` OFF by default (mainland CDN nodes) | Matches BTR upstream defaults; mainland nodes avoid cold/4K cache misses overseas |
+| HTTP stack | Shared OkHttp `ConnectionPool` across VOD (`TvRipperProxy.kt`) and live (`TvLiveOkHttp` / `TvLiveAccel.kt`) | Reuses TLS/TCP connections and avoids per-socket Dart overhead |
+| Start-up probing & prewarm (`M18.3`) | `128 KiB` probe from byte 0 (3 copies sent simultaneously, streamed as bytes arrive); 2 prewarm 1-byte connections per race node while index is read; 8 extra connections to the probe winner once headers arrive | Cuts `am->firstFrame` and resume-start tails on `<physical-tv>` |
+| Steady-state pacing (`M18.5`) | Once buffer ≥ `20 s`: video requests paced at `1.25×` video bitrate (`TvRipperPace.kt`), lead capped at `12 MiB` video / `2 MiB` audio. Once buffer ≥ `10 s`: coalesce writes to `256 KiB`, video pieces sized ~2 s (`256 KiB–1 MiB`), hedge timer `250 ms` | Cuts ripper CPU per MiB while keeping playback headroom |
+| Hedging & stall guards (`M18.3`) | Unprobed nodes limited to 1 trial copy at a time; under `10 s` buffer, third copy replaces stalled silent copy after `1.5×` avg TTFB, and all-silent piece moves to next batch after `2 s` (`≥ 3×` avg TTFB) | Prevents 5.5 s timeouts from causing 4.7 s 4K stalls |
+| Fast 403 (`M23.1`) | All usable candidates refusing (403/404/410) or passed `deadline` with refused race → immediate `403` / socket close on that track | Cuts dead-link recovery on ExoPlayer from ~2 min 10 s to ~6–7 s |
+| Live accel (`M18.6`, `M19.2`) | HLS fMP4 only (FLV/TS/VOD direct); 2-copy race (`400 ms`, `150 ms` when waiting, `1200 ms` speculative); prefetch up to `3` (1 when waiting), cache `32` segs / `45 s` / `32 MiB`; `LiveEdgePlaylistParserFactory` strips `#EXT-X-START` | Serves both ExoPlayer and mpv on Android; ~`+1 pp` CPU overhead on `<physical-tv>` |
 
-### Media3 Beside mpv, 4K60 on the Plane
+---
+
+## 3. Media3 vs. mpv on the Video Plane (4K60, `<physical-tv>`)
 
 | Stream | Player | Played | Video dropped | Layer fps | Long intervals | UI fps |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | AVC | mpv, 4-frame queue (M16) | 610 s | 0.3 % | | | 48.2 |
 | AVC | Media3 (`M17.4`) | 699 s | 0.18 % | 56.9 | 5.2 % | 49.9 |
-| AVC | Media3, the build (`M17.12`) | 13.3 min | | 56.6 | 5.7 % | |
+| AVC | Media3, shipped (`M17.12`) | 13.3 min | | 56.6 | 5.7 % | |
 | AV1 | mpv, 4-frame queue (M16) | 610 s | 0.16 % | | | 54.7 |
 | AV1 | Media3 (`M17.4`) | 717 s | 0.06 % | 58.0 | 3.2 % | 58.0 |
-| AV1 | Media3, the build (`M17.12`) | 10.9 min | | 58.1 | 3.3 % | |
+| AV1 | Media3, shipped (`M17.12`) | 10.9 min | | 58.1 | 3.3 % | |
 
-* `M17.12` measured the video layer only (`tool/tv_m17/`); Media3's dropped-frame count goes to 播放信息 and isn't logged.
-* No Media3 option was swept as mpv's were: the video was already at or better than M16's, and what's left is the UI at 4K and the waits, which M18 measures.
-* On this TV, the video plane draws a source narrower than 16:9 squeezed when the TV's 图像比例 is 自动 (`PLAN.md`, `M19.1`). No player setting changes that.
+* `M17.12` measured the video layer only (`tool/tv_m17/`); Media3's dropped-frame count goes to `播放信息`.
 
-## M18 Before and After (Kotlin Thread Ripper, `<physical-tv>`)
+---
 
-Final M18 build (`M18.7`, `ceb709d00`, 2026-12-21, Kotlin ripper with Dart engine removed in PR #159) against `M18.1` (Dart ripper, 2026-12-11), both with 线程撕裂者 on and Impeller enabled. Ripper CPU columns include `Okio Watchdog` (`+GC/JIT` in parentheses).
+## 4. M18 Before and After (Kotlin Thread Ripper, `<physical-tv>`)
+
+Final M18 build (`M18.7`, `ceb709d00`, 2026-12-21, Kotlin ripper with Dart engine removed in PR #159) against `M18.1` (Dart ripper, 2026-12-11), both with `线程撕裂者` on and Impeller enabled. Ripper CPU columns include `Okio Watchdog` (`+GC/JIT` in parentheses).
 
 | Scenario | Metric | `M18.1` (Dart) | `M18.7` (`ceb709d00`, Kotlin) | `M18.2` Bar |
 | :--- | :--- | :--- | :--- | :--- |
@@ -130,39 +82,23 @@ Final M18 build (`M18.7`, `ceb709d00`, 2026-12-21, Kotlin ripper with Dart engin
   * `M18.7` >1080p room `1950882354` (`1920x1440` AVC fMP4, 91 s guarded): `3/3 DEVICE`, `4193/0`, `{hit=36, joined=40, served=75, hedge=42}`, layer `59.4 fps` mean (`59.1` med), `TvLiveAccel 3.8 %` (total ripper+OkHttp+Okio `5.8 %`, `7.3 %` w/ GC/JIT), main `1.4 %`, heap `27.9 MiB` (`extra-mem`, end `22.5` / max `31.1 MiB`), `firstFrame 2757 ms`.
   * `M18.7` 1080p room `1961605007` (86 s): `30.0 fps`, `0` drops, `TvLiveAccel 3.5 %` (total `5.1 %`), main `1.3 %`, heap `22.5 MiB`, `firstFrame 3835 ms`.
 
-## Not Tested
+---
 
-* `vd-queue-max-samples=8` or more.
-* `vd-queue-max-bytes`, `vd-queue-max-secs` and `hwdec-extra-frames`.
-* HDR, Dolby Vision, HEVC and signed-in 2K/4K live streams (`M16.5` put live rooms on the plane and verified signed-out live streams up to 540p plus live-to-1080p-video transitions; signed-in 2K/4K live streams haven't been measured here yet).
-* Any TV but `<physical-tv>`.
-* Picture smoothness by eye: the numbers show frames arriving, not how it looks on the panel.
+## 5. Reproducing Measurements on `main`
 
-## The Media Service Hang
-
-During these runs, after about 9.6 hours of uptime and dozens of starts, `dumpsys media.player` stopped answering and every new process hung on the codec list, including one with none of the app's code. Only a restart cleared it. It began between the 4-frame and 8-frame runs, so the queue was a suspect. 8 force-stopped 4K60 AV1 cycles with the 4-frame queue, and about 90 more minutes of testing, didn't bring it back. The cause is unknown (`PROGRESS.md`, M16.3).
-
-`dumpsys -t 6 media.player` answers in about 0.15 s when healthy, so `tool/tv_m16/stress.sh` checks it after every cycle.
-
-## Reproducing This
-
-Run these on `variant/4k-passthrough`, which has `tool/tv_m16/`. For ExoPlayer on `main`, `tool/tv_m17/run.sh` guards and records a run, opened by URL or driven by hand (`-`), and `tool/tv_m17/report.sh` summarises it.
+For ExoPlayer and Kotlin ripper runs on `<physical-tv>`, use `tool/tv_m17/` and `tool/tv_m18/` (follow [`DEVICES.md`](./DEVICES.md) rules — `无痕模式` ON, `health.sh quick` between heavy runs, sleep the TV afterwards):
 
 ```bash
-git apply tool/tv_m16/logging.patch
-./tool/tv_patch.sh apply
-ORG_GRADLE_PROJECT_dev=true flutter build apk --release --target-platform android-arm
+export ANDROID_SERIAL=<address> M12_RUNS=.scratch/<run>
+
+# 1. Check media service health
+./tool/tv_m17/health.sh quick
+
+# 2. Guarded run (URL or '-' to drive by hand; stops dev app if video leaves the video plane)
+./tool/tv_m17/run.sh <name> <secs> <url-or-dash>
+
+# 3. Summarize the run
+./tool/tv_m17/report.sh "${M12_RUNS}" <name>
 ```
 
-```bash
-export ANDROID_SERIAL=<address> M12_RUNS=<folder outside the repository>
-SECS=120 ./tool/tv_m16/sweep.sh <video url> base= 'queue=mpv.vd-queue-enable=yes\nmpv.vd-queue-max-samples=4\n'
-```
-
-```bash
-git apply -R tool/tv_m16/logging.patch
-```
-
-* The stream has to be 4K, so pick 4K in the HUD first. Guarded ExoPlayer runs above 1080p go through `tool/tv_m17/run.sh` without asking (`AGENTS.md`); ask before stress runs or unsafe mpv 4K runs, since on the wrong path 4K60 can shut the TV down.
-* `sweep.sh` runs each option under the guard in `tool/tv_m16/run.sh`, which stops the dev app if the decoder leaves the video plane.
-* Don't commit the logging patch applied. Run logs stay outside the repository.
+For start-up, seek, and CPU tracing (`W1`–`W5`), apply the temporary diagnostic patches in `tool/tv_m18/` (`start_trace.patch`, `no_opener.patch`, `bench.patch` + `bench.py`) in a device worktree only; never commit them applied.

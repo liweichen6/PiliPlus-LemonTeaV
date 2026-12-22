@@ -55,11 +55,11 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 ### Above 1080p, the Guard and the Media Service
 
 * Every run above 1080p, video or live, goes through `tool/tv_m17/run.sh NAME SECS URL|-`, whose guard stops the dev app if video leaves the video plane. Check the decoder logs read `hwRender:1, gdec:0`, and run `./tool/tv_m17/health.sh quick` between heavy runs. `PKG=` points the scripts at another package.
-* On 2026-10-31 a 2K live room seemed to shut the TV down. The crash track never tested 1440p, and live rooms had no guard then; before the first live run above 1080p, confirm the guard covers live. A live room's default 原画 can be above 1080p.
+* On 2026-10-31 a 2K live room seemed to shut the TV down. The crash track never tested 1440p, and live rooms had no guard then. `tool/tv_m17/run.sh`'s guard was confirmed to cover >1080p live rooms in `M18.7` and `M25.3` (2026-12-21, `1920x1440` room `1950882354` `3/3 DEVICE`, `0` guard stops). A live room's default 原画 can be above 1080p.
 * `run.sh`'s sampler (from `tool/tv_m12/`) sends a wake key every 30 s, so the TV can't sleep while a run records. Stop a run with `kill -TERM` on the `tv_m12/run.sh` PID only: a broad `pkill -f` orphans the guard's logcat. It pushes `sampler.sh` to `/data/local/tmp/m12/`; remove that at the end.
 * The guard dies with adb (`GUARD: logcat stream ended (adb dropped?)` or `GUARD: dumpsys SurfaceFlinger no answer over adb` mid-run, and `media.player: no answer over adb` at cleanup) and then nothing stops the video: on 2026-12-12 a bench build played 4K unguarded for 4 min. During long guarded runs, watch `${M12_RUNS}/m17-guard-NAME.txt` for `logcat stream ended` or `no answer` and stop playback as soon as adb is back.
 * `C2BqBuffer failures` in `run.sh`'s count can be a stale thread in the codec service, not the run: read the `consecutive failures` line's "last successful dequeue" age.
-* **The media service hang** (`M16.3`, again on 2026-11-19 and `M19.6`). `dumpsys -t 6 media.player` answers in about 0.15 s when healthy; a timeout means the media service is stuck and every new process hangs on the codec list. While hung, 解码能力 ANRs (it builds a `MediaCodecList` on the main thread, which blocks in `getCodecList`). ANR traces come from `adb bugreport` (`FS/data/anr/`). Only a TV restart clears it, and that's the user's: stop and tell them.
+* **The media service hang** (`M16.3`, again on 2026-11-19 and `M19.6`). `dumpsys -t 6 media.player` answers in about 0.15 s when healthy; a timeout means the media service is stuck and every new process hangs on the codec list. Since `M19.6` (2026-11-30), `解码能力` runs its codec query off the main thread (`TvExoCodecProbe.kt`) with a timeout and a stuck-service message instead of ANRing. ANR traces come from `adb bugreport` (`FS/data/anr/`). Only a TV restart clears a stuck service, and that's the user's: stop and tell them.
 * A kernel panic shuts the TV down; it doesn't reboot. Tell the user at once (power on, turn 无线调试 back on).
 
 ### The Player HUD and Key Traps
@@ -91,7 +91,7 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 * 切换路线 in a live room stores its choice for good.
 * From this network the HLS TS host (`gotcha105`) often 404s or times out; fMP4 (`gotcha207`) and FLV (`gotcha07`) answer. A TS failure there is the CDN, not the player.
 * To find a live room: `https://api.live.bilibili.com/room/v1/Area/getListByAreaID?areaId=0&sort=online&pageSize=8&page=1` (no login). Rooms go offline; check before a run. To read a stream's real resolution, read its fMP4 init segment's `tkhd` and sample entry.
-* 直播加速 helps rooms below the TV's throughput and only slows the first frame above it (2026-12-02, measured during the Wi-Fi glitch in section 7).
+* 直播加速 runs through the shared Kotlin loopback service (`TvRipperLive.kt` / `TvLiveAccel.kt`, `M18.6`–`M18.7`) for both ExoPlayer and mpv on Android; it helps rooms below the TV's throughput and only slows the first frame above it (2026-12-02, measured during the Wi-Fi glitch in section 7).
 
 ### Measuring
 
