@@ -1,7 +1,7 @@
-diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt b/android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt
+diff --git a/android/app/src/main/kotlin/com/example/piliplus/tv/ripper/TvRipperHosts.kt b/android/app/src/main/kotlin/com/example/piliplus/tv/ripper/TvRipperHosts.kt
 index 9b219d5..458437c 100644
---- a/android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt
-+++ b/android/app/src/main/kotlin/com/example/piliplus/TvRipperHosts.kt
+--- a/android/app/src/main/kotlin/com/example/piliplus/tv/ripper/TvRipperHosts.kt
++++ b/android/app/src/main/kotlin/com/example/piliplus/tv/ripper/TvRipperHosts.kt
 @@ -328,6 +328,9 @@ class TvRipperResolver(
       */
      fun startCandidates(): List<TvRipperUrl> {

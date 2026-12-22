@@ -11,8 +11,8 @@
 | 层 | 文件 | 职责 |
 | :--- | :--- | :--- |
 | Dart 薄封装与设置 | `lib/services/thread_ripper/ripper_player.dart`、`ripper_settings.dart` | 会话生命周期桥接（`RipperPlayer`）、`设置 → 音视频设置` 的 7 个设置项（`RipperSettings.entries`）及内联域名校验 `normalizeHost` |
-| 点播回环代理（Kotlin） | `TvRipperBridge.kt`、`TvRipperProxy.kt`、`TvRipperHosts.kt`、`TvRipperAuto.kt`、`TvRipperPace.kt` | 多节点候选解析与封禁、自动并发与起播加速、OkHttp 连接池、稳态码率节流、对冲与失效链接快速 403 |
-| 直播回环加速（Kotlin） | `TvRipperLive.kt`、`TvLiveAccel.kt` | HLS fMP4 播放列表重写（`/live/index.m3u8`、`/live/p/<id>.m4s`、`/live/seg/<id>.m4s`）、节点竞速与分片预取（与点播共享 `TvRipperProxy` 的 OkHttp `ConnectionPool`） |
+| 点播回环代理（Kotlin） | `tv/ripper/`：`TvRipperBridge.kt`、`TvRipperProxy.kt`、`TvRipperHosts.kt`、`TvRipperAuto.kt`、`TvRipperPace.kt` | 多节点候选解析与封禁、自动并发与起播加速、OkHttp 连接池、稳态码率节流、对冲与失效链接快速 403 |
+| 直播回环加速（Kotlin） | `tv/ripper/`：`TvRipperLive.kt`、`TvLiveAccel.kt` | HLS fMP4 播放列表重写（`/live/index.m3u8`、`/live/p/<id>.m4s`、`/live/seg/<id>.m4s`）、节点竞速与分片预取（与点播共享 `TvRipperProxy` 的 OkHttp `ConnectionPool`） |
 
 `TvRipperBridge.kt` 在所有 Android 设备上注册；ExoPlayer 与 mpv 各自通过本地回环 URL 读取数据。原 Dart 核心（`cdn_resolver.dart`、`auto_concurrency.dart`、`range_proxy.dart`）与 `M18_DART_RIPPER` 开关已在 `M18.7` 移除；`LiveAccelDataSource` 已在 `M18.6` 移除，仅保留 `LiveEdgePlaylistParserFactory` 用于剥离 B 站直播列表的 `#EXT-X-START`。
 
@@ -73,4 +73,4 @@
   ```bash
   node tool/generate_ripper_resolver_fixture.cjs <上游源码目录>
   ```
-  今后同步 Bilibili-thread-ripper 上游只需更新 Kotlin 实现（`TvRipper*.kt`、`TvLiveAccel.kt`）与对应 JVM 测试。
+  今后同步 Bilibili-thread-ripper 上游只需更新 Kotlin 实现（`android/app/src/main/kotlin/com/example/piliplus/tv/ripper/`）与对应 JVM 测试（`android/app/src/test/kotlin/com/example/piliplus/tv/ripper/`）。

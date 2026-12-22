@@ -2,7 +2,7 @@
 
 A fork of [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus), the Flutter Bilibili client, by way of [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus), that adds an Android TV layer: D-pad focus, a 10-foot player HUD, and Media3 ExoPlayer on the TV's video plane (M17). App ID `com.lemontea.piliplus.tv`, label `PiliPlus TV`. Since M20, Android phones and tablets play videos and live rooms on the same ExoPlayer by default, for HDR 真彩 and 杜比视界 in their real mode, with 播放器内核 in 音视频设置 to go back to mpv; the rest of their UI is upstream's touch UI. The repository's owner is the app's only user, and they test on a real TV and on their phones over adb.
 
-Upstream is `bggRGjQaUbCoE/PiliPlus` since 2026-11-29 (the user's choice in `M19.2`). The thread ripper lemonteaau added is the fork's own code now; their later changes come in only when the user picks them. Since `M18.5` (2026-12-13) it runs as one Kotlin service (`TvRipper*.kt`, a loopback server that ExoPlayer and mpv both read) on every Android device. The Dart ripper engine was removed in `M18.7` (2026-12-21): `lib/services/thread_ripper/` holds `ripper_player.dart` and `ripper_settings.dart` (off Android plays direct), and `test/fixtures/ripper_*.json` stays for Kotlin JVM tests. 线程撕裂者 stays on by default (the user, 2026-12-11): make it cheaper and quicker, don't propose turning it off.
+Upstream is `bggRGjQaUbCoE/PiliPlus` since 2026-11-29 (the user's choice in `M19.2`). The thread ripper lemonteaau added is the fork's own code now; their later changes come in only when the user picks them. Since `M18.5` (2026-12-13) it runs as one Kotlin service (`tv/ripper/TvRipper*.kt`, a loopback server that ExoPlayer and mpv both read) on every Android device. The Dart ripper engine was removed in `M18.7` (2026-12-21): `lib/services/thread_ripper/` holds `ripper_player.dart` and `ripper_settings.dart` (off Android plays direct), and `test/fixtures/ripper_*.json` stays for Kotlin JVM tests. 线程撕裂者 stays on by default (the user, 2026-12-11): make it cheaper and quicker, don't propose turning it off.
 
 ## Coordinator Protocol (Provider-Agnostic)
 
@@ -95,7 +95,7 @@ The user's own words or decisions, with their dates. Rules stated elsewhere in t
 Fork-only, edit freely:
 
 * `lib/tv/` (focus engine, HUD, `TvExo*` player), `lib/scripts/tv_*.patch` and `lib/scripts/material/tv_ink_well.patch`
-* `android/app/src/main/kotlin/com/example/piliplus/Tv*.kt` and their tests in `android/app/src/test/`
+* `android/app/src/main/kotlin/com/example/piliplus/tv/` (subpackages `tv`, `tv/exo`, `tv/ripper`) and their tests in `android/app/src/test/kotlin/com/example/piliplus/tv/`
 * `test/tv_*.dart`, `tool/tv_*`, `tool/agents_sync.sh`, `tool/privacy_check.sh`, `docs/tv/`, `.github/workflows/tv-*.yml`
 * `AGENTS.md`, `CLAUDE.md`, `.worktreeinclude`, `.agents/`, `.claude/`, `.githooks/`
 * `README.md` and `README.en.md` (kept on upstream merges by `merge=ours` in `.gitattributes`)

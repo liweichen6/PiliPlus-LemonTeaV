@@ -1,0 +1,237 @@
+package com.example.piliplus.tv.exo
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sqrt
+
+/**
+ * Audio normalization on ExoPlayer (M17.6, decision 13): two audio processors
+ * on decoded PCM, in place of mpv's `loudnorm` and `dynaudnorm` filters.
+ * Passthrough tracks (杜比全景声, E-AC-3) never reach a processor, so they
+ * aren't normalized.
+ *
+ * Adapted from loneshu7/PiliPlusPlus (GPL-3.0), commit 5bdf4bfd6,
+ * `AudioNormalizationProcessor.kt`: the PCM handling, the RMS window and the
+ * limiter with an instant attack and a linear release. Its filters and
+ * equalizer aren't taken.
+ *
+ * Both processors stay in the sink's chain for the player's life and pass
+ * audio through untouched until Dart configures them, so the preset can
+ * change without rebuilding the player.
+ */
+@OptIn(UnstableApi::class)
+abstract class TvExoNormalizer : BaseAudioProcessor() {
+    private var limiterGain = 1.0
+    private var applied: Any? = null
+
+    /** The settings now in force, or null to pass audio through. */
+    protected abstract val settings: Any?
+
+    /** The ceiling for the limiter, as a linear sample peak. */
+    protected abstract fun ceiling(settings: Any): Double
+
+    /** The gain wanted for the next frame, before the limiter. */
+    protected abstract fun frameGain(settings: Any, frame: DoubleArray, channels: Int, sampleRate: Int): Double
+
+    /** Called when the settings change or the stream is flushed. */
+    protected open fun resetState(settings: Any?) {}
+
+    /**
+     * 16-bit and float PCM only. Anything else (24- or 32-bit PCM, say) goes
+     * past this processor untouched, unbalanced: throwing here would fail the
+     * whole audio sink, and the video with it (M17.11 review).
+     */
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
+        ) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        if (!inputBuffer.hasRemaining()) return
+        val output = replaceOutputBuffer(inputBuffer.remaining()).order(inputBuffer.order())
+        val current = settings
+        // Equal settings sent again (each open sends them) keep the gain
+        // and the limiter where they are (`M19.16`).
+        if (current != applied) reset(current)
+        if (current == null) {
+            output.put(inputBuffer)
+            output.flip()
+            return
+        }
+        val channels = inputAudioFormat.channelCount
+        val sampleRate = inputAudioFormat.sampleRate
+        val float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        val frame = DoubleArray(channels)
+        val ceiling = ceiling(current)
+        val release = RELEASE_PER_SECOND / sampleRate
+        while (inputBuffer.remaining() >= channels * (if (float) 4 else 2)) {
+            var peak = 0.0
+            for (c in 0 until channels) {
+                frame[c] = if (float) inputBuffer.float.toDouble() else inputBuffer.short / 32768.0
+                peak = maxOf(peak, abs(frame[c]))
+            }
+            val wanted = frameGain(current, frame, channels, sampleRate)
+            val limited = if (peak == 0.0) wanted else min(wanted, ceiling / peak)
+            limiterGain = if (limited < limiterGain) limited else min(limited, limiterGain + release)
+            for (c in 0 until channels) {
+                val sample = frame[c] * limiterGain
+                if (float) {
+                    output.putFloat(sample.toFloat())
+                } else {
+                    output.putShort((sample * 32767.0).toInt().coerceIn(-32768, 32767).toShort())
+                }
+            }
+        }
+        output.flip()
+    }
+
+    override fun onFlush() = reset(settings)
+
+    override fun onReset() = reset(settings)
+
+    private fun reset(current: Any?) {
+        applied = current
+        limiterGain = 1.0
+        resetState(current)
+    }
+
+    private companion object {
+        // loneshu7's release: back to unity gain in 0.08 s.
+        const val RELEASE_PER_SECOND = 1.0 / 0.08
+    }
+}
+
+/**
+ * 预设 loudnorm: one gain for the whole video, from the loudness Bilibili
+ * measured (`Volume`: target minus measured integrated loudness), and a
+ * limiter at the preset's true-peak target. The limiter reads sample peaks,
+ * not oversampled true peaks, so it can let an inter-sample peak through.
+ */
+class TvExoLoudnessProcessor : TvExoNormalizer() {
+    /**
+     * A gain that isn't a number is none, and the ceiling is loudnorm's `TP`
+     * range, −9 to 0 dB, so neither can silence the audio (`M19.7`, `N18`).
+     */
+    data class Settings(val gainDb: Double, val ceilingDb: Double) {
+        val gain: Double = if (gainDb.isFinite()) 10.0.pow(gainDb / 20.0) else 1.0
+        val ceiling: Double =
+            if (ceilingDb.isNaN()) 1.0 else 10.0.pow(ceilingDb.coerceIn(-9.0, 0.0) / 20.0)
+    }
+
+    @Volatile
+    var current: Settings? = null
+
+    override val settings: Any? get() = current
+
+    override fun ceiling(settings: Any) = (settings as Settings).ceiling
+
+    override fun frameGain(settings: Any, frame: DoubleArray, channels: Int, sampleRate: Int) =
+        (settings as Settings).gain
+}
+
+/**
+ * 预设 dynaudnorm (`dynaudnorm=g=5:f=250:r=0.9:p=0.5`): a gain per frame of
+ * [Settings.frameMs], toward [Settings.targetRms] and at most
+ * [Settings.maxGain], smoothed over about [Settings.window] frames, and a
+ * limiter at [Settings.peak]. ffmpeg smooths with a Gaussian over `g` frames;
+ * this smooths exponentially over the same span, as loneshu7 does.
+ *
+ * With no target RMS (`r` missing or 0, ffmpeg's default), the gain is the
+ * one that brings the frame's peak to [Settings.peak], as ffmpeg's is. Before
+ * `M19.7` (`F9`) it aimed at an RMS of 0 and sank to [MIN_GAIN], −40 dB.
+ */
+class TvExoDynamicNormalizer : TvExoNormalizer() {
+    data class Settings(
+        val frameMs: Int,
+        val window: Int,
+        val targetRms: Double,
+        val peak: Double,
+        val maxGain: Double,
+    ) {
+        companion object {
+            /**
+             * Settings from Dart's numbers, each in ffmpeg's range, and its
+             * default where it isn't a number (`M19.7`, `N18`). Dart checks
+             * them too; this keeps a bad value from failing the audio sink
+             * or overflowing a frame's length.
+             */
+            fun of(frameMs: Double, window: Double, targetRms: Double, peak: Double, maxGain: Double) = Settings(
+                frameMs = sane(frameMs, 500.0, 10.0, 8000.0).toInt(),
+                window = sane(window, 31.0, 3.0, 301.0).toInt(),
+                targetRms = sane(targetRms, 0.0, 0.0, 1.0),
+                peak = sane(peak, 0.95, 0.1, 1.0),
+                maxGain = sane(maxGain, 10.0, 1.0, 100.0),
+            )
+
+            private fun sane(value: Double, default: Double, min: Double, max: Double) =
+                if (value.isNaN()) default else value.coerceIn(min, max)
+        }
+    }
+
+    @Volatile
+    var current: Settings? = null
+
+    override val settings: Any? get() = current
+
+    private var gain = 1.0
+    private var sumSquares = 0.0
+    private var framePeak = 0.0
+    private var frames = 0L
+
+    override fun resetState(settings: Any?) {
+        gain = 1.0
+        sumSquares = 0.0
+        framePeak = 0.0
+        frames = 0
+    }
+
+    override fun ceiling(settings: Any) = (settings as Settings).peak.coerceIn(0.0, 1.0)
+
+    override fun frameGain(settings: Any, frame: DoubleArray, channels: Int, sampleRate: Int): Double {
+        val s = settings as Settings
+        for (c in 0 until channels) {
+            sumSquares += frame[c] * frame[c]
+            framePeak = maxOf(framePeak, abs(frame[c]))
+        }
+        frames++
+        if (frames >= maxOf(1L, s.frameMs.toLong() * sampleRate / 1000)) {
+            val rms = sqrt(sumSquares / (frames * channels))
+            gain += (localGain(s, rms, framePeak) - gain) * (2.0 / (maxOf(1, s.window) + 1))
+            sumSquares = 0.0
+            framePeak = 0.0
+            frames = 0
+        }
+        return gain
+    }
+
+    internal companion object {
+        const val MIN_GAIN = 0.01
+
+        /**
+         * A frame's gain before smoothing: the one that brings its peak to
+         * [Settings.peak], and with a target RMS no more than the one that
+         * brings its RMS there, from [MIN_GAIN] to the most gain, as ffmpeg's
+         * `get_max_local_gain`. Before `M19.16` (lead 8) the RMS gain wasn't
+         * capped by the peak's, so 预设's `r=0.9` raised frames up to 10×
+         * into the limiter, which pumped and lifted the noise. A silent
+         * frame gets the most gain, as in ffmpeg.
+         */
+        fun localGain(s: Settings, rms: Double, peak: Double): Double {
+            val most = maxOf(MIN_GAIN, s.maxGain)
+            val toPeak = if (peak > 0) s.peak / peak else most
+            val wanted = if (s.targetRms > 0 && rms > 0) min(s.targetRms / rms, toPeak) else toPeak
+            return wanted.coerceIn(MIN_GAIN, most)
+        }
+    }
+}

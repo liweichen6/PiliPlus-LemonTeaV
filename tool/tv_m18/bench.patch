@@ -1,8 +1,8 @@
-diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt b/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt
+diff --git a/android/app/src/main/kotlin/com/example/piliplus/tv/TvBridge.kt b/android/app/src/main/kotlin/com/example/piliplus/tv/TvBridge.kt
 index ff4321f..d379dae 100644
---- a/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt
-+++ b/android/app/src/main/kotlin/com/example/piliplus/TvBridge.kt
-@@ -76,6 +76,7 @@ class TvBridge private constructor(
+--- a/android/app/src/main/kotlin/com/example/piliplus/tv/TvBridge.kt
++++ b/android/app/src/main/kotlin/com/example/piliplus/tv/TvBridge.kt
+@@ -78,6 +78,7 @@ class TvBridge private constructor(
      }
  
      override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -10,17 +10,19 @@ index ff4321f..d379dae 100644
          when (call.method) {
              "getTvEnvironment" -> {
                  val act = activity
-diff --git a/android/app/src/main/kotlin/com/example/piliplus/TvNetBench.kt b/android/app/src/main/kotlin/com/example/piliplus/TvNetBench.kt
+diff --git a/android/app/src/main/kotlin/com/example/piliplus/tv/TvNetBench.kt b/android/app/src/main/kotlin/com/example/piliplus/tv/TvNetBench.kt
 new file mode 100644
 index 0000000..5c3b595
 --- /dev/null
-+++ b/android/app/src/main/kotlin/com/example/piliplus/TvNetBench.kt
-@@ -0,0 +1,169 @@
-+package com.example.piliplus
++++ b/android/app/src/main/kotlin/com/example/piliplus/tv/TvNetBench.kt
+@@ -0,0 +1,171 @@
++package com.example.piliplus.tv
 +
 +import android.os.Debug
 +import android.os.Handler
 +import android.os.Looper
++import com.example.piliplus.tv.ripper.TvRipperProxy
++import com.example.piliplus.tv.ripper.TvRipperUrl
 +import io.flutter.plugin.common.MethodCall
 +import io.flutter.plugin.common.MethodChannel
 +import java.io.ByteArrayOutputStream

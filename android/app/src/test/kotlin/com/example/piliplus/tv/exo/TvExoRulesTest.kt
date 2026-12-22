@@ -1,0 +1,432 @@
+package com.example.piliplus.tv.exo
+
+import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DecoderCounters
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The bridge's pure rules (docs/tv/PLAN.md, M17.11), on the JVM:
+ * `./gradlew :app:testDebugUnitTest` in `android/`.
+ */
+class TvExoRulesTest {
+    private val handled = C.FORMAT_HANDLED
+    private val exceeds = C.FORMAT_EXCEEDS_CAPABILITIES
+    private val subtype = C.FORMAT_UNSUPPORTED_SUBTYPE
+    private val type = C.FORMAT_UNSUPPORTED_TYPE
+
+    @Test
+    fun dolbyVisionProfileFromCodecs() {
+        assertEquals(5, TvExoRules.dolbyVisionProfile("dvhe.05.06"))
+        assertEquals(8, TvExoRules.dolbyVisionProfile("dvh1.08.07"))
+        assertEquals(10, TvExoRules.dolbyVisionProfile("dav1.10.09"))
+        assertEquals(9, TvExoRules.dolbyVisionProfile("dva1.09.05"))
+        assertEquals(7, TvExoRules.dolbyVisionProfile("dvav.07.06"))
+        assertNull(TvExoRules.dolbyVisionProfile("hev1.2.4.L156.90"))
+        assertNull(TvExoRules.dolbyVisionProfile("dvh1"))
+        assertNull(TvExoRules.dolbyVisionProfile("dvh1.xx.06"))
+        assertNull(TvExoRules.dolbyVisionProfile(null))
+    }
+
+    @Test
+    fun dolbyVisionPlaysWhereADecoderDeclaresItsProfile() {
+        // Profile 5 at 3996 × 2160 fails Android's size check; the declared
+        // profile wins.
+        for (media3 in listOf(handled, exceeds)) {
+            assertEquals(
+                handled,
+                TvExoRules.videoFormatSupport(media3, dolbyVision = true, profile = 5, declared = true),
+            )
+        }
+        // Not past a missing decoder.
+        assertEquals(
+            subtype,
+            TvExoRules.videoFormatSupport(subtype, dolbyVision = true, profile = 5, declared = true),
+        )
+    }
+
+    @Test
+    fun withNoDolbyVisionDecoderOnlyProfile8PlaysItsBaseLayer() {
+        assertEquals(
+            handled,
+            TvExoRules.videoFormatSupport(handled, dolbyVision = true, profile = 8, declared = false),
+        )
+        for (profile in listOf(5, 7, 10, null)) {
+            assertEquals(
+                "profile $profile",
+                subtype,
+                TvExoRules.videoFormatSupport(handled, dolbyVision = true, profile = profile, declared = false),
+            )
+        }
+        // A base layer past its decoder isn't played, unless a try asks.
+        assertEquals(
+            subtype,
+            TvExoRules.videoFormatSupport(
+                exceeds,
+                dolbyVision = true,
+                profile = 8,
+                declared = false,
+                withinDeclared = true,
+            ),
+        )
+        assertEquals(
+            handled,
+            TvExoRules.videoFormatSupport(
+                exceeds,
+                dolbyVision = true,
+                profile = 8,
+                declared = false,
+                withinDeclared = true,
+                tryAnyway = true,
+            ),
+        )
+    }
+
+    @Test
+    fun aStreamPastItsDecoderIsRefusedUnlessTheDeclaredRangesCoverIt() {
+        assertEquals(
+            subtype,
+            TvExoRules.videoFormatSupport(exceeds, dolbyVision = false, profile = null, declared = false),
+        )
+        // 3996 × 2160 @ 24 past the one performance point, inside the ranges.
+        assertEquals(
+            handled,
+            TvExoRules.videoFormatSupport(
+                exceeds,
+                dolbyVision = false,
+                profile = null,
+                declared = false,
+                withinDeclared = true,
+            ),
+        )
+        assertEquals(
+            handled,
+            TvExoRules.videoFormatSupport(handled, dolbyVision = false, profile = null, declared = false),
+        )
+        // Media3's own refusals pass through.
+        assertEquals(type, TvExoRules.videoFormatSupport(type, dolbyVision = false, profile = null, declared = false))
+    }
+
+    @Test
+    fun theDevCapRefusesEvenAHandledStream() {
+        for (dv in listOf(false, true)) {
+            assertEquals(
+                subtype,
+                TvExoRules.videoFormatSupport(handled, dolbyVision = dv, profile = 8, declared = true, fits = false),
+            )
+        }
+    }
+
+    @Test
+    fun tryAnywayLetsEveryVideoRefusalThrough() {
+        assertEquals(
+            handled,
+            TvExoRules.videoFormatSupport(exceeds, dolbyVision = false, profile = null, declared = false, tryAnyway = true),
+        )
+        // No decoder at all (`M21.6`): tried, and the open fails as it
+        // starts one.
+        assertEquals(
+            handled,
+            TvExoRules.videoFormatSupport(subtype, dolbyVision = false, profile = null, declared = false, tryAnyway = true),
+        )
+        // 杜比视界 with no decoder for its profile, whatever Media3 says.
+        for (media3 in listOf(handled, exceeds, subtype)) {
+            assertEquals(
+                "media3 $media3",
+                handled,
+                TvExoRules.videoFormatSupport(media3, dolbyVision = true, profile = 5, declared = false, tryAnyway = true),
+            )
+        }
+        // Not a video format, and the dev cap: never tried.
+        assertEquals(
+            type,
+            TvExoRules.videoFormatSupport(type, dolbyVision = false, profile = null, declared = false, tryAnyway = true),
+        )
+        assertEquals(
+            subtype,
+            TvExoRules.videoFormatSupport(exceeds, dolbyVision = false, profile = null, declared = false, fits = false, tryAnyway = true),
+        )
+        // Which refusals are likely to play, offered first.
+        assertTrue(TvExoRules.tryable(exceeds, dolbyVision = false))
+        assertFalse(TvExoRules.tryable(exceeds, dolbyVision = true))
+        assertFalse(TvExoRules.tryable(subtype, dolbyVision = false))
+        assertFalse(TvExoRules.tryable(handled, dolbyVision = false))
+    }
+
+    @Test
+    fun supportNames() {
+        assertEquals("no", TvExoRules.supportName(subtype, dolbyVision = false, declared = false))
+        assertEquals("no", TvExoRules.supportName(exceeds, dolbyVision = true, declared = true))
+        assertEquals("yes", TvExoRules.supportName(handled, dolbyVision = false, declared = false))
+        assertEquals("dolbyVision", TvExoRules.supportName(handled, dolbyVision = true, declared = true))
+        assertEquals("baseLayer", TvExoRules.supportName(handled, dolbyVision = true, declared = false))
+    }
+
+    @Test
+    fun hdrTypes() {
+        val dv = MimeTypes.VIDEO_DOLBY_VISION
+        val hevc = MimeTypes.VIDEO_H265
+        assertEquals("dolbyVision", TvExoRules.hdrType(dv, C.COLOR_TRANSFER_ST2084, dolbyVisionDecoder = true))
+        assertEquals("hdr10", TvExoRules.hdrType(dv, C.COLOR_TRANSFER_ST2084, dolbyVisionDecoder = false))
+        assertEquals("hlg", TvExoRules.hdrType(dv, C.COLOR_TRANSFER_HLG, dolbyVisionDecoder = false))
+        // Profile 8.4's base layer with an SPS that doesn't say HLG.
+        assertEquals("hlg", TvExoRules.hdrType(dv, C.COLOR_TRANSFER_SDR, dolbyVisionDecoder = false))
+        assertEquals("hdr10", TvExoRules.hdrType(hevc, C.COLOR_TRANSFER_ST2084, dolbyVisionDecoder = false))
+        assertEquals("hlg", TvExoRules.hdrType(hevc, C.COLOR_TRANSFER_HLG, dolbyVisionDecoder = false))
+        assertEquals("sdr", TvExoRules.hdrType(hevc, C.COLOR_TRANSFER_SDR, dolbyVisionDecoder = false))
+        assertEquals("sdr", TvExoRules.hdrType(null, -1, dolbyVisionDecoder = false))
+    }
+
+    @Test
+    fun aDecoderNameLastsUntilItsOwnRelease() {
+        // R39, V22 (M19.14): a reopen that keeps the codec names none.
+        val eac3 = "c2.dolby.eac3.decoder"
+        assertEquals(eac3, TvExoRules.afterRelease(eac3, "c2.android.aac.decoder"))
+        assertNull(TvExoRules.afterRelease(eac3, eac3))
+        assertNull(TvExoRules.afterRelease(null, eac3))
+    }
+
+    @Test
+    fun theDecoderCountersReadInOneLine() {
+        // M19.4: the still-picture log's counters.
+        val c = DecoderCounters().apply {
+            queuedInputBufferCount = 120
+            renderedOutputBufferCount = 7
+            droppedBufferCount = 2
+            droppedInputBufferCount = 1
+            skippedOutputBufferCount = 3
+            maxConsecutiveDroppedBufferCount = 2
+            droppedToKeyframeCount = 0
+            decoderInitCount = 1
+            decoderReleaseCount = 0
+        }
+        assertEquals(
+            "in=120 rendered=7 dropped=2 droppedIn=1 skipped=3 maxDroppedRun=2 toKeyframe=0 inits=1 releases=0",
+            TvExoRules.counters(c),
+        )
+        assertEquals("counters=none", TvExoRules.counters(null))
+    }
+
+    @Test
+    fun aSurfaceKeepsItsIdInTheLog() {
+        val a = Any()
+        val b = Any()
+        assertEquals(TvExoRules.surfaceId(a), TvExoRules.surfaceId(a))
+        assertNotEquals(TvExoRules.surfaceId(a), TvExoRules.surfaceId(b))
+        assertTrue(TvExoRules.surfaceId(a).startsWith("#"))
+        assertEquals("none", TvExoRules.surfaceId(null))
+    }
+
+    @Test
+    fun theMeasuredFrameRateIsTheVideosAtAnySpeed() {
+        // V20 (M19.14): 120 frames in 2 s at 2× is a 30 fps video.
+        assertEquals(30.0, TvExoRules.contentFps(120, 2000, 2f), 1e-9)
+        assertEquals(60.0, TvExoRules.contentFps(120, 2000, 1f), 1e-9)
+        assertEquals(24.0, TvExoRules.contentFps(36, 3000, 0.5f), 1e-9)
+    }
+
+    @Test
+    fun errorKindsAndWhichAreRetried() {
+        // PlaybackException's codes.
+        val cases = mapOf(
+            1002 to "behindLiveWindow",
+            2001 to "network", // IO_NETWORK_CONNECTION_FAILED
+            2002 to "network", // IO_NETWORK_CONNECTION_TIMEOUT
+            2004 to "http", // IO_BAD_HTTP_STATUS
+            2003 to "network", // IO_INVALID_HTTP_CONTENT_TYPE
+            2005 to "io", // IO_FILE_NOT_FOUND
+            2006 to "io", // IO_NO_PERMISSION
+            2007 to "io", // IO_CLEARTEXT_NOT_PERMITTED
+            2008 to "io", // IO_READ_POSITION_OUT_OF_RANGE
+            3001 to "format", // PARSING_CONTAINER_MALFORMED
+            4001 to "decoder", // DECODER_INIT_FAILED
+            4003 to "decoder", // DECODING_FAILED
+            5001 to "audio", // AUDIO_TRACK_INIT_FAILED
+            1000 to "other", // UNSPECIFIED
+            6000 to "other", // DRM
+            7000 to "other", // VIDEO_FRAME_PROCESSOR
+        )
+        for ((code, kind) in cases) {
+            assertEquals("code $code", kind, TvExoRules.errorKind(code))
+        }
+        for (kind in listOf("http", "network", "behindLiveWindow")) {
+            assertTrue(kind, TvExoRules.isRecoverable(kind))
+        }
+        for (kind in listOf("io", "format", "decoder", "audio", "other", "unsupported", "ended")) {
+            assertFalse(kind, TvExoRules.isRecoverable(kind))
+        }
+    }
+
+    @Test
+    fun aDirectVideoRequestFromByteZeroAsksForARange() {
+        val unset = C.LENGTH_UNSET.toLong()
+        assertTrue(TvExoRules.needsRangeZero("upos-sz-mirrorcosov.bilivideo.com", false, 0, unset))
+        // The ripper's proxy, live streams, a later position or a set length:
+        // left as Media3 makes them.
+        assertFalse(TvExoRules.needsRangeZero(TvExoRules.LOOPBACK, false, 0, unset))
+        assertFalse(TvExoRules.needsRangeZero("cn-a.bilivideo.com", true, 0, unset))
+        assertFalse(TvExoRules.needsRangeZero("upos.bilivideo.com", false, 1024, unset))
+        assertFalse(TvExoRules.needsRangeZero("upos.bilivideo.com", false, 0, 4096))
+        assertTrue(TvExoRules.needsRangeZero(null, false, 0, unset))
+    }
+
+    @Test
+    fun bufferCapsWithZeroForNone() {
+        assertEquals(Int.MAX_VALUE, TvExoRules.capBytes(0))
+        assertEquals(Int.MAX_VALUE, TvExoRules.capBytes(-1))
+        assertEquals(100 * 1024 * 1024, TvExoRules.capBytes(100L * 1024 * 1024))
+        // Past Int's range, the most Media3 can take; no other clamp.
+        assertEquals(Int.MAX_VALUE, TvExoRules.capBytes(4096L * 1024 * 1024))
+        assertEquals(Long.MAX_VALUE, TvExoRules.capUs(0))
+        assertEquals(180_000_000L, TvExoRules.capUs(180_000))
+        // Too long to count in microseconds: no cap, not a negative one
+        // (`M19.7`).
+        assertEquals(Long.MAX_VALUE, TvExoRules.capUs(Long.MAX_VALUE / 1000))
+        assertEquals(Long.MAX_VALUE, TvExoRules.capUs(Long.MAX_VALUE))
+    }
+
+    @Test
+    fun playbackStartsByTheTimeCapAtTheLatest() {
+        val unset = androidx.media3.common.C.TIME_UNSET
+        val noCap = TvExoRules.capUs(0)
+        // DefaultLoadControl's: 1 s, 2 s after a rebuffer, half a live offset.
+        assertEquals(1_000_000L, TvExoRules.startUs(false, unset, noCap))
+        assertEquals(2_000_000L, TvExoRules.startUs(true, unset, noCap))
+        assertEquals(500_000L, TvExoRules.startUs(true, 1_000_000L, noCap))
+        // 缓冲时长 or 直播缓冲时长 below 2 s: loading stops at the cap, so
+        // playback starts there, at 0.1 s too (`M19.7`, `F10`).
+        for (ms in listOf(100L, 500L, 1_500L)) {
+            val cap = TvExoRules.capUs(ms)
+            assertEquals(cap, TvExoRules.startUs(true, unset, cap))
+            assertTrue(TvExoRules.startUs(false, unset, cap) <= cap)
+        }
+        assertEquals(2_000_000L, TvExoRules.startUs(true, unset, TvExoRules.capUs(16_000)))
+    }
+
+    @Test
+    fun whileThePlayerWaitsItLoadsAtLeastTwoSeconds() {
+        // At 缓冲时长 0.1 s, the TV's AVC decoder held about 350 ms before its
+        // first frame, so loading to the cap alone left the player stuck
+        // until Media3 failed it (`M19.7`, on `<physical-tv>`).
+        val cap = TvExoRules.capUs(100)
+        assertEquals(100_000L, TvExoRules.loadUs(false, cap))
+        assertEquals(2_000_000L, TvExoRules.loadUs(true, cap))
+        // A cap above 2 s, or none, is the cap either way.
+        assertEquals(180_000_000L, TvExoRules.loadUs(true, TvExoRules.capUs(180_000)))
+        assertEquals(Long.MAX_VALUE, TvExoRules.loadUs(true, TvExoRules.capUs(0)))
+    }
+
+    /** `fLaC`, then a STREAMINFO block as an MP4's `dfLa` carries it. */
+    private fun flacInit(
+        maxBlock: Int,
+        maxFrame: Int,
+        channels: Int,
+        bits: Int,
+        prefix: Boolean = true,
+        before: ByteArray = ByteArray(0),
+    ): ByteArray {
+        val info = ByteArray(34)
+        info[0] = 0x10 // min block 4096
+        info[2] = (maxBlock shr 8).toByte()
+        info[3] = maxBlock.toByte()
+        info[7] = (maxFrame shr 16).toByte()
+        info[8] = (maxFrame shr 8).toByte()
+        info[9] = maxFrame.toByte()
+        // 96000 Hz in 20 bits, then channels - 1 in 3 and bits - 1 in 5.
+        val rate = 96_000
+        info[10] = (rate shr 12).toByte()
+        info[11] = (rate shr 4).toByte()
+        info[12] = ((rate and 0xF) shl 4 or ((channels - 1) shl 1) or ((bits - 1) shr 4)).toByte()
+        info[13] = (((bits - 1) and 0xF) shl 4).toByte()
+        val header = byteArrayOf(0x80.toByte(), 0, 0, 34)
+        return (if (prefix) "fLaC".toByteArray() else ByteArray(0)) + before + header + info
+    }
+
+    @Test
+    fun aFlacDecoderGetsAnInputBufferForTheStreamsLargestFrame() {
+        // Stereo 24-bit in 8192-sample blocks, no largest frame recorded (as
+        // an encoder writing a fragmented MP4 leaves it): the block stored
+        // uncompressed, with the side channel's extra bit, and the overhead.
+        val stored = (8192 * 2 * 25 + 7) / 8 + TvExoRules.FLAC_FRAME_OVERHEAD
+        assertEquals(stored, TvExoRules.flacMaxInputSize(flacInit(8192, 0, 2, 24)))
+        assertTrue(stored > 34_921) // the largest frame seen on `<physical-tv>`
+        // A recorded largest frame above that wins.
+        assertEquals(70_000, TvExoRules.flacMaxInputSize(flacInit(8192, 70_000, 2, 24)))
+        // 16-bit stereo at 4096: well under the old 32 KB, and still sized.
+        assertEquals((4096 * 2 * 17 + 7) / 8 + 64, TvExoRules.flacMaxInputSize(flacInit(4096, 0, 2, 16)))
+        // Without the `fLaC` marker, and after another metadata block.
+        assertEquals(stored, TvExoRules.flacMaxInputSize(flacInit(8192, 0, 2, 24, prefix = false)))
+        val padding = byteArrayOf(0x01, 0, 0, 2, 0, 0)
+        assertEquals(stored, TvExoRules.flacMaxInputSize(flacInit(8192, 0, 2, 24, before = padding)))
+    }
+
+    @Test
+    fun aFlacStreamWithoutStreamInfoGetsTheFallback() {
+        val fallback = TvExoRules.FLAC_INPUT_FALLBACK
+        assertEquals(fallback, TvExoRules.flacMaxInputSize(null))
+        assertEquals(fallback, TvExoRules.flacMaxInputSize(ByteArray(0)))
+        assertEquals(fallback, TvExoRules.flacMaxInputSize("fLaC".toByteArray()))
+        // A cut-off block, and one that records no sizes at all.
+        assertEquals(fallback, TvExoRules.flacMaxInputSize(flacInit(8192, 0, 2, 24).copyOf(20)))
+        assertEquals(fallback, TvExoRules.flacMaxInputSize(flacInit(0, 0, 2, 24)))
+        // A block claiming more than the cap is capped.
+        assertEquals(TvExoRules.FLAC_INPUT_CAP, TvExoRules.flacMaxInputSize(flacInit(65_535, 0xFFFFFF, 8, 32)))
+    }
+
+    @Test
+    fun liveStartTagIsDroppedSoPlaybackStartsAtTheEdge() {
+        val playlist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-START:TIME-OFFSET=0\n" +
+            "#EXT-X-MEDIA-SEQUENCE:5\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.00,a|b\n5.m4s\n"
+        val out = TvExoRules.withoutStartTag(playlist)
+        assertFalse(out.contains("EXT-X-START"))
+        assertTrue(out.contains("#EXT-X-MEDIA-SEQUENCE:5\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.00,a|b\n5.m4s"))
+        // CRLF lines, and a playlist without the tag is returned as it is.
+        assertFalse(TvExoRules.withoutStartTag("#EXTM3U\r\n#EXT-X-START:TIME-OFFSET=-3\r\n1.m4s").contains("EXT-X-START"))
+        val plain = "#EXTM3U\n#EXTINF:1.00,\n1.m4s\n"
+        assertSame(plain, TvExoRules.withoutStartTag(plain))
+    }
+
+    @Test
+    fun seekOnRebindOnlyForAPhoneVideoWhoseDecoderWent() {
+        // The constants are Media3's.
+        assertEquals(Player.STATE_BUFFERING, TvExoRules.STATE_BUFFERING)
+        assertEquals(Player.STATE_READY, TvExoRules.STATE_READY)
+        val ready = Player.STATE_READY
+        // A phone whose decoder went with the surface: seek, playing or buffering.
+        assertTrue(TvExoRules.seekOnRebind(true, false, false, ready))
+        assertTrue(TvExoRules.seekOnRebind(true, false, false, Player.STATE_BUFFERING))
+        // The TV keeps its wait (M17.6 decision 3).
+        assertFalse(TvExoRules.seekOnRebind(false, false, false, ready))
+        // The decoder stayed on a detached surface.
+        assertFalse(TvExoRules.seekOnRebind(true, true, false, ready))
+        // A live room, nothing loaded, or the end.
+        assertFalse(TvExoRules.seekOnRebind(true, false, true, ready))
+        assertFalse(TvExoRules.seekOnRebind(true, false, false, Player.STATE_IDLE))
+        assertFalse(TvExoRules.seekOnRebind(true, false, false, Player.STATE_ENDED))
+        assertFalse(TvExoRules.seekOnRebind(true, false, false, null))
+    }
+
+    @Test
+    fun shouldAbortStaleLoadOnlyForOutOfBufferRipperVideoSeeks() {
+        val buffering = Player.STATE_BUFFERING
+        // Out-of-buffer seek on a ripper-backed video leaves totalBufferedMs <= 0.
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L))
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, -1L))
+        // In-buffer seeks still enter STATE_BUFFERING momentarily with totalBufferedMs > 0.
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 1L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 15_000L))
+        // Only when Media3 is buffering, not live, and using the ripper.
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_READY, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_IDLE, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_ENDED, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(true, true, buffering, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, false, buffering, 0L))
+    }
+}

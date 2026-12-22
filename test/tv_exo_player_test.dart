@@ -498,7 +498,7 @@ void main() {
       // The bridge keeps a name across opens and clears it on its release:
       // Media3 sends no decoder-initialized event for a reused codec.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
       ).readAsStringSync();
       final open = kotlin.substring(
         kotlin.indexOf('        begin()\n'),
@@ -539,7 +539,7 @@ void main() {
       // At 2× the decoder puts out twice the frames each second. The rule is
       // TvExoRulesTest's; this keeps the bridge using it.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
       ).readAsStringSync();
       final measure = kotlin.substring(
         kotlin.indexOf('private fun measureFrameRate() {'),
@@ -2088,7 +2088,7 @@ void main() {
       // The math is TvExoLayerPlace's (TvExoLayerPlaceTest, M21.3); this
       // keeps the layer using it.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoSurfaceHost.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoSurfaceHost.kt',
       ).readAsStringSync();
       final layer = kotlin.substring(
         kotlin.indexOf('fun layerRect(rect: Map<*, *>?) {'),
@@ -2117,7 +2117,7 @@ void main() {
       // Views need Android; the user's look on <phone-2> is the record.
       // This keeps the black from going missing.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoSurfaceHost.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoSurfaceHost.kt',
       ).readAsStringSync();
       final apply = kotlin.substring(
         kotlin.indexOf('private fun applyTransparent(on: Boolean): Boolean {'),
@@ -2138,13 +2138,13 @@ void main() {
       // The rule is TvExoRules.seekOnRebind (TvExoRulesTest); <phone>'s
       // Home and back is the record. This keeps the wiring.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
       ).readAsStringSync();
       expect(kotlin, contains('load.keepKeyframe = keepDecoder'));
       expect(kotlin, contains('.also { detachedSurface = it }'));
       // The layer's last surface goes (TvExoSurfaceHost.surfaceDestroyed).
       final host = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoSurfaceHost.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoSurfaceHost.kt',
       ).readAsStringSync();
       final destroyed = host.substring(
         host.indexOf('override fun surfaceDestroyed('),
@@ -2182,7 +2182,7 @@ void main() {
       expect(open, contains('surfaceLost = false'));
       expect(
         File(
-          'android/app/src/main/kotlin/com/example/piliplus/TvExoLoadControl.kt',
+          'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoLoadControl.kt',
         ).readAsStringSync(),
         allOf(
           contains(
@@ -2908,7 +2908,7 @@ void main() {
       // Media3's renderer and player need Android; the device check is the
       // record. This keeps the two overrides from going missing.
       final kotlin = File(
-        'android/app/src/main/kotlin/com/example/piliplus/TvExoEngine.kt',
+        'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
       ).readAsStringSync();
       final renderer = kotlin.substring(
         kotlin.indexOf('private inner class PlaneVideoRenderer('),
@@ -2932,7 +2932,7 @@ void main() {
       );
       expect(
         File(
-          'android/app/src/main/kotlin/com/example/piliplus/TvExoPlayer.kt',
+          'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoPlayer.kt',
         ).readAsStringSync(),
         contains(
           'engine.create(keepDecoder = call.argument<Boolean>("keepDecoder") '
