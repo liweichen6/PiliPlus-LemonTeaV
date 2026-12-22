@@ -5,7 +5,7 @@
     <h1>PiliPlus TV (Android TV + Overseas Acceleration)</h1>
     <p><a href="README.md">中文</a> | English</p>
     <p>A third-party Bilibili client engineered for <strong>Android TV D-pad navigation</strong> and <strong>overseas multi-threaded streaming acceleration</strong>.</p>
-    <p>Built on top of <a href="https://github.com/lemonteaau/PiliPlus">lemonteaau/PiliPlus</a> (featuring <a href="https://github.com/MrTangLuyao/Bilibili-thread-ripper">Bilibili-thread-ripper / BTR</a>) and <a href="https://github.com/bggRGjQaUbCoE/PiliPlus">PiliPlus</a>, powered by a <strong>Three-Tier Decoupled TV Control Layer</strong> that syncs cleanly with upstream every week.</p>
+    <p>Built on top of <a href="https://github.com/lemonteaau/PiliPlus">lemonteaau/PiliPlus</a> (featuring <a href="https://github.com/MrTangLuyao/Bilibili-thread-ripper">Bilibili-thread-ripper / BTR</a>) and <a href="https://github.com/bggRGjQaUbCoE/PiliPlus">PiliPlus</a>, powered by a <strong>Three-Tier Decoupled TV Control Layer</strong> that tracks upstream updates cleanly.</p>
 </div>
 
 ---
@@ -86,9 +86,9 @@ Download the APK matching your device's CPU architecture from [Releases](https:/
 
 ---
 
-## Automated Upstream Sync & Updates
+## Upstream Sync & Releases
 
-Since 2026-11-29 this repository follows [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus). The thread ripper (BTR) from [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus), which it followed before, is kept as this repository's own code. The weekly sync on GitHub Actions (every Saturday at `16:16 UTC`) is paused since 2026-11-19 until the owner turns it on again; meanwhile upstream changes come in by hand, and releases are published by hand from `main`, each after the TV checks pass.
+Since 2026-11-29 this repository follows [`bggRGjQaUbCoE/PiliPlus`](https://github.com/bggRGjQaUbCoE/PiliPlus). The thread ripper (BTR) from [`lemonteaau/PiliPlus`](https://github.com/lemonteaau/PiliPlus), which it followed before, is kept as this repository's own code. Upstream updates are merged by hand via pull requests (gated by TV checks), and releases are published by hand from `main` via `tv-release.yml` (`tv-sync-build.yml` was removed in `M25.5`), each after the TV checks pass.
 
 - Release versions follow the format `2.1.6.2-fork.5720` (`<upstream_version>-fork.<commit_count>`).
 - In-app update checks (**Settings → About → Check for Updates**) point directly to `liweichen6/PiliPlus-LemonTeaV`.

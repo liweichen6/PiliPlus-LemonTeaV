@@ -119,7 +119,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.2` | The Merge and the Patches on 3.50 | ✅ Done 2026-12-21 (PR #162) | `pubspec.yaml`, `.fvmrc`, upstream hooks, `lib/scripts/patch.ps1`, `tool/tv_patch.sh`, `.github/workflows/tv-*.yml`, `lib/tv/` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.3` | Device Pass on the TV and the Phones | ✅ Done 2026-12-21 (PR #162; `关于` `SliverList` fix `2ae35939a`) | `<physical-tv>`, `<phone>`, `lib/pages/about/view.dart`, `test/tv_exo_hooks_test.dart` |
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.4` | Docs | ✅ Done (2026-12-21) | `AGENTS.md`, `docs/tv/ARCHITECTURE.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README.en.md`, `docs/tv/README.md` |
-| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ⏳ Planned (added 2026-12-17, the user's ask; after `M25.4`) | `.github/workflows/tv-sync-build.yml`, `tv-release.yml`, `tv-variant-build.yml`, `AGENTS.md`, `docs/tv/PLAN.md`, `docs/tv/README*.md` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ✅ Done (2026-12-21, Option (a)) | `.github/workflows/tv-*.yml`, `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README*.md` |
 
 ---
 
@@ -2262,3 +2262,18 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Upstream Dart diffstat vs `72422c23d816e7d0b227f43f8917b04a1e2c2dd2` (excluding `lib/tv/` and `lib/services/thread_ripper/`): `25 files changed, 542 insertions(+), 57 deletions(-)`.
   * `./tool/agents_sync.sh --check && ./tool/privacy_check.sh --worktree && ./tool/privacy_check.sh --range origin/main`: exit 0.
 * **Next**: `M25.5` (the workflows made manual), the last remaining task in M25.
+
+### [2026-12-21] Task `M25.5`: The Workflows Made Manual
+
+* **Status**: ✅ Done (2026-12-21, Option (a)), on `claude/tv-m25-5-manual-workflows`. No device was used.
+* **Files Changed**: deleted `.github/workflows/tv-variant-build.yml` and `.github/workflows/tv-sync-build.yml`; edited `.github/workflows/tv-checks.yml`, `.github/workflows/tv-release.yml`, `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/README.md`, `docs/tv/README.en.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
+* **What changed and why**:
+  * User approved Option (a) on `2026-12-21` to delete `tv-sync-build.yml` (since `M25.2` showed upstream syncs need a person to resolve conflicts and check hooks) and delete the retired `tv-variant-build.yml` (`archive/4k-passthrough`).
+  * Updated `tv-checks.yml` header comment to reference `tv-release.yml`.
+  * Refactored `tv-release.yml` (`Release PiliPlus TV`): renamed concurrency group to `tv-release`; renamed `prepare` to `Resolve main's head` and removed `git tag` / `git push` from it (outputs wired to `steps.version.outputs.*`, verifying `GITHUB_REF == refs/heads/main`); added `Create release tag` inside `release` (after `checks` and `android` succeed, creating via `POST` or updating an unpublished stale tag via `PATCH`); trimmed release notes line to `released by hand from main.`; scoped `untag` safety net to failures or cancellations during `release` (checking if tag exists before deleting).
+  * Updated `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/README.md`, `docs/tv/README.en.md` (§1, §3, §5), and `docs/tv/DEV_NOTES.md` (§5) so no doc points to deleted workflows as active, manual upstream sync via pull request is documented, and `M25` is marked complete in `docs/tv/PLAN.md` (with the hook-audit report remaining unscheduled).
+* **Verification**:
+  * YAML syntax check passed for `tv-release.yml` and `tv-checks.yml`.
+  * Verified no stray live references remain to `tv-sync-build.yml` or `tv-variant-build.yml`.
+  * `./tool/agents_sync.sh --check`, `./tool/privacy_check.sh --worktree`, `./tool/privacy_check.sh --range origin/main`, and `flutter test --no-pub test/tv_exo_hooks_test.dart` passed (exit 0).
+* **Next**: Milestone `M25` is complete; next planned work follows the roadmap order (`M24.1` / `M24.3` once `M18` closes).

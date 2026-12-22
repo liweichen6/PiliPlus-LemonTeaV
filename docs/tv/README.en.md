@@ -8,7 +8,7 @@ This directory (`docs/tv/`) contains the architectural specification, milestone/
 
 ## 1. Design Goals
 
-1. **Near-Zero Upstream Merge Conflicts**: Keep upstream modifications to an absolute minimum (since M17, about 16 upstream Dart files in `lib/` carry small hooks, about 110 lines in all) so automated weekly merges from `bggRGjQaUbCoE/PiliPlus` run cleanly without manual conflict resolution.
+1. **Near-Zero Upstream Merge Conflicts**: Keep upstream modifications to an absolute minimum (since M17, about 16 upstream Dart files in `lib/` carry small hooks, about 110 lines in all) so manual merges from `bggRGjQaUbCoE/PiliPlus` stay clean with minimal conflict resolution.
 2. **10-Foot D-Pad First Experience**: Provide spatial 2D directional focus traversal (`TvFocusTraversalPolicy`), zero-rebuild focus ring rendering (`ValueNotifier<Rect?>` + `RepaintBoundary` + `CustomPaint`), automatic scroll-into-view (`cacheExtent` pre-rendering), kept-alive offscreen `PageView`/`TabBarView` focus isolation, multi-layer `MiniScaffold` inline sheet focus isolation & LIFO promotion/restoration (`评论详情` / `对话列表` / `选集` / `AI总结`), a unified focus-layer stack that moves D-pad focus into popup menus and overlay dialogs outside the `Navigator` (such as the `SmartDialog` update dialog), keeps the page behind them unreachable, and restores the trigger on close, pinned/floating sliver header dual-coordinate scrolling and D-pad exits, embedded comment action stepping, closed-loop escape from scrollable dialogs/popups/lists, and a dedicated 10-foot TV Player HUD (`TvPlayerHud`) with progressive virtual seek and Hold-Select `3.0x` temporary speed.
 3. **Framework-Level Widget Adaptation (`patch.ps1` / `tool/tv_patch.sh`)**: Fix Flutter/Material D-pad limitations (`GestureDetector` lacking focus, `RadioGroup` trapping arrow keys, `InkResponse` missing keyboard activation for `onTapDown`/`onTapUp` hold-to-triple-like and coordinate menus, plus respecting `enabled && canRequestFocus` in directional mode) at the build-time patch layer rather than editing 40+ upstream business pages.
 4. **Universal APK & Side-by-Side Coexistence**:
@@ -38,66 +38,58 @@ This directory (`docs/tv/`) contains the architectural specification, milestone/
 
 ## 3. Upstream Sync Guide (`bggRGjQaUbCoE/PiliPlus`)
 
-### Option A: Automated Weekly / Manual Sync on GitHub Actions
-The workflow [`.github/workflows/tv-sync-build.yml`](../../.github/workflows/tv-sync-build.yml) runs:
-- **Automatically** every week on **Saturday at `16:16 UTC` (`GMT+0`)** (`cron: "16 16 * * 6"`),
-- **On every code push** to `main` (ignoring `**.md` documentation-only changes), or
-- **Manually** via GitHub → **Actions** → **Sync upstream and build PiliPlus TV** → **Run workflow**.
+> Upstream was `lemonteaau/PiliPlus` until 2026-11-29, when the user chose `bggRGjQaUbCoE/PiliPlus` (`PLAN.md`, `M19.2`). The thread ripper that lemonteaau added (`lib/services/thread_ripper/`, its settings and tests) is this fork's own code since, and lemonteaau's own sync workflow (`sync-upstream-build.yml`) is gone. Upstream's build workflows (`build.yml` and the platform ones) stay **disabled** in this repository's Actions settings. The fork's `tv-sync-build.yml` and `tv-variant-build.yml` workflows were deleted in `M25.5` (2026-12-21, Option (a)); no workflow pushes to `main`.
 
-> Upstream was `lemonteaau/PiliPlus` until 2026-11-29, when the user chose `bggRGjQaUbCoE/PiliPlus` (`PLAN.md`, `M19.2`). The thread ripper that lemonteaau added (`lib/services/thread_ripper/`, its settings and tests) is this fork's own code since, and lemonteaau's own sync workflow (`sync-upstream-build.yml`) is gone. Upstream's build workflows (`build.yml` and the platform ones) stay **disabled** in this repository's Actions settings.
+### 1. Manual Upstream Sync via CLI (Pull Request)
+Upstream updates are merged by hand on a feature branch and landed through a pull request (never push directly to `main`):
 
-What the workflow does:
-1. Fetches `https://github.com/bggRGjQaUbCoE/PiliPlus.git` (`main`) and merges it into `main` (`README.md` and `README.en.md` are protected via `merge=ours` in [`.gitattributes`](../../.gitattributes)).
-2. Computes `version_code = $(git rev-list --count HEAD)` and tags `v<upstream_version>-fork.<version_code>`.
-3. Applies the SDK, pub-cache, and TV patches via [`lib/scripts/patch.ps1 android`](../../lib/scripts/patch.ps1).
-4. Signs and builds split-ABI Android release APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`).
-5. Runs the TV checks (below) on the same commit, alongside the build.
-6. Publishes a GitHub Release on `liweichen6/PiliPlus-LemonTeaV` only if both the build and the TV checks passed. A red check means no APK and no release; the version tag from step 2 may already exist and is moved by the next run.
+```bash
+# 1. Add upstream remote (one-time setup) and fetch latest upstream/main
+git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git 2>/dev/null || true
+git fetch upstream main
 
-> **Off until the user turns it on** (2026-11-29): it was disabled on 2026-11-19 until M19 settled which upstream to follow. The user chose `bggRGjQaUbCoE/PiliPlus` on 2026-11-29 (`M19.2`), and the workflow now merges it. Turning it on in Actions (GitHub → **Actions** → **Sync upstream and build PiliPlus TV** → **Enable workflow**) is the owner's step, since it pushes to `main` and publishes; watch its first run (`M19.15`). Until then upstream changes come in by hand, through a pull request, and releases go through the workflow below.
+# 2. Branch from origin/main and enable the 'ours' merge driver
+#    (keeps fork README.md / README.en.md per .gitattributes)
+git switch -c claude/tv-sync-upstream origin/main
+git config merge.ours.driver true
+git merge --no-edit upstream/main
 
-### Option B: Manual Release Without a Sync (`tv-release.yml`)
-[`.github/workflows/tv-release.yml`](../../.github/workflows/tv-release.yml) releases `main` as it is and merges nothing from upstream. It runs only by hand: GitHub → **Actions** → **Release PiliPlus TV (no sync)** → **Run workflow** on `main`, or:
+# 3. Resolve any conflicts while keeping:
+#    - EnableImpeller=true in AndroidManifest.xml (upstream ships false)
+#    - Small hooks into lib/tv/ and lib/services/thread_ripper/
+#    - SDK/material_ui patches in sync across lib/scripts/patch.ps1 and tool/tv_patch.sh
+#    (On the dedicated Mac, SDK patches stay applied unless the Flutter version changes;
+#    on a shared machine, revert before switching SDKs and re-apply after.)
+./tool/tv_patch.sh apply   # or status
+
+# 4. Run checks (copy file lists from .github/workflows/tv-checks.yml)
+./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml
+# flutter analyze --no-pub --no-fatal-infos ...
+# flutter test --no-pub ...
+# (cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug)
+./tool/privacy_check.sh --range origin/main
+
+# 5. Push the branch and open a pull request; merge with --merge once
+#    "TV analyze and tests" is green (preserves upstream lineage).
+git push -u origin claude/tv-sync-upstream
+```
+
+### 2. Manual Release (`tv-release.yml`)
+[`.github/workflows/tv-release.yml`](../../.github/workflows/tv-release.yml) (**Release PiliPlus TV**) releases `main` as it is. It runs only by hand: GitHub → **Actions** → **Release PiliPlus TV** → **Run workflow** on `main`, or:
 
 ```bash
 gh workflow run tv-release.yml --ref main
 ```
 
-It tags `main`'s head `v<pubspec version>-fork.<commit count>` (the same numbers the app shows), then runs the TV checks and the signed build in parallel. It publishes the release only if both pass. It refuses to run on any other branch, and if `main` hasn't moved since a release with that tag. It shares `tv-sync-build.yml`'s concurrency group, so the two never overlap.
+It resolves `main`'s head and computes `v<pubspec version>-fork.<commit count>` (the same numbers the app shows), refuses to run on any other branch or if a release with that tag already exists, and runs the TV checks and the signed split-ABI APK build in parallel. Only after both pass does it create the tag and publish the release; an `untag` safety net deletes the tag if publishing fails or is cancelled. Concurrency group `tv-release` serializes manual runs.
 
-### TV Checks (`tv-checks.yml`)
-[`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) runs on every pull request into `main` and before every release:
-1. Applies all patches with `lib/scripts/patch.ps1 android` (a patch that no longer applies after a Flutter bump fails here).
-2. `flutter analyze --no-pub --no-fatal-infos` on `lib/tv`, the upstream files that hook into it and the TV tests. The workflow's "Analyze TV code" step has the current list. Errors and warnings fail the check; infos don't, so an upstream lint info in a hook file cannot block a release.
-3. `flutter test --no-pub` on the TV tests listed in its "Run TV tests" step.
-
-> **Repository setting (owner)**: in GitHub → **Settings** → **Branches**, protect `main` and require the status check **TV analyze and tests**, so a pull request cannot merge while it is red.
-
-### Option C: Syncing Upstream Locally via CLI
-Always revert local SDK/package patches before pulling or merging so your working tree is clean:
-
-```bash
-# 1. Revert local Flutter SDK & pub-cache patches
-./tool/tv_patch.sh revert
-
-# 2. Add upstream remote (one-time setup) and fetch latest upstream/main
-git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git 2>/dev/null || true
-git fetch upstream main
-
-# 3. Enable the 'ours' merge driver (keeps local README.md / README.en.md) and merge
-git config merge.ours.driver true
-git merge --no-edit upstream/main
-
-# 4. Re-apply patches and verify static analysis & TV automated tests
-./tool/tv_patch.sh apply
-# Then run the commands of tv-checks.yml's "Analyze TV code" and "Run TV tests" steps,
-# copied from the workflow so the file lists are current
-
-# 5. Revert patches before committing or pushing
-./tool/tv_patch.sh revert
-# Every non-Markdown push to main publishes a release: push a branch and open a pull request instead
-git push origin HEAD:sync/upstream
-```
+### 3. TV Checks (`tv-checks.yml`)
+[`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) is required on every pull request into `main` (ruleset `main: PR and TV checks`) and is called by `tv-release.yml` before every release:
+1. Checks `tool/agents_sync.sh --check` and `tool/privacy_check.sh` (docs-only PRs take the fast path and stop here).
+2. Applies all patches with `lib/scripts/patch.ps1 android` (a patch that no longer applies after a Flutter bump fails here).
+3. Runs `flutter analyze --no-pub --no-fatal-infos` on `lib/tv`, the upstream files that hook into it and the TV tests (the workflow's "Analyze TV code" step has the current list; errors and warnings fail, infos don't).
+4. Checks `tool/tv_upstream_hooks.sh` so every changed upstream Dart file is on the analyze list.
+5. Runs `flutter test --no-pub` on the TV tests listed in its "Run TV tests" step, then runs the Kotlin JVM unit tests (`:app:testDebugUnitTest`).
 
 ---
 
@@ -170,7 +162,7 @@ To allow in-place app updates (`Update.checkUpdate`) without signature conflicts
 | `KEY_ALIAS` | Key alias inside the keystore |
 | `KEY_PASSWORD` | Password for the key alias |
 
-[`tv-sync-build.yml`](../../.github/workflows/tv-sync-build.yml) validates that all 4 secrets are non-empty before building so a release is never accidentally published with a temporary debug signature.
+[`tv-release.yml`](../../.github/workflows/tv-release.yml) validates that all 4 secrets are non-empty before building so a release is never accidentally published with a temporary debug signature.
 
 ### Local Signing (`android/key.properties`)
 - If `android/key.properties` and `android/app/key.jks` exist locally (both are git-ignored via [`android/.gitignore`](../../android/.gitignore)), Gradle signs release APKs with your release key:
