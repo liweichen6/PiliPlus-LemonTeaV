@@ -715,7 +715,7 @@ Ideas weighed and left out of the milestones, each with what would bring it back
     * **Files**: `tv-checks.yml`, `tv-release.yml`, `tool/tv_upstream_hooks.sh`, `test/tv_exo_hooks_test.dart`, and the docs that tell people to copy the lists or that name the script (`AGENTS.md`'s "Checks" and "Fork-only and upstream files", the `tv-checks` skill, `DEV_NOTES.md`, `ARCHITECTURE.md` §1.2, `REVIEW.md`, both `docs/tv` READMEs). **Device check**: none.
     * **Done when**: a merge to `main` starts the checks by itself, a new `test/tv_*_test.dart` runs without a list entry, and the user's next release passes with the narrower permissions.
     * **Result** (built 2026-12-23):
-      * The whole analyze gave 0 errors, 0 warnings and 65 infos, and takes about 6 s longer in CI than the list did (33 s). So both lists, `tool/tv_upstream_hooks.sh` and the list half of its test are gone.
+      * The whole analyze gave 0 errors, 0 warnings and 65 infos, and takes about as long in CI as the list did (25–34 s, against 19–28 s). So both lists, `tool/tv_upstream_hooks.sh` and the list half of its test are gone.
       * Every `*_test.dart` under `test/` now runs, so a new one needs no entry. Four of the five joined. `dlna_utils_test.dart` stays out with `deleted_account_test.dart`: two of its tests fail in upstream's own code, since `dlna_dart` 0.1.3 and later accept the addresses the test expects them to reject.
       * Each merge to `main` starts its own run. A merge that changes only docs finishes in seconds, as such a pull request does.
       * In `tv-release.yml` only `release` and `untag` can write to the repository.
