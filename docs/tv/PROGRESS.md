@@ -141,6 +141,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.15` | The Longest Files Split | ⏳ Planned (added 2026-12-22; after `M27.7`) | `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart`, `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.16` | The Privacy Hook and `AGENTS.md` | ⏳ Planned (added 2026-12-22; nothing starts without the user's own yes) | `.claude/hooks/privacy_check.sh`, `AGENTS.md`, `.agents/agents/coordinator/` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.17` | When That Code Is Next Touched | ⏳ Planned (added 2026-12-22; only with other work, never keeps M27 open) | `TvRipperLive.kt`, `TvRipperProxy.kt`, `TvExoCodecProbe.kt`, `tv_exo_player.dart` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ⏳ Planned (added 2026-12-23 from `M27.3`'s TV check; the investigation runs next, the fix first in group 3) | `TvRipperProxy.kt`, `TvExoEngine.kt`, `<physical-tv>` |
 
 ---
 
@@ -2377,3 +2378,12 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * The button after 取消 is 更新 on Android only. The tests run on the computer's own system, whose button (下载 on a Mac, rpm on CI's Linux) stands in the same place.
   * `flutter analyze` (CI's list): 0 errors, 0 warnings, the 2 known infos. `flutter test` (CI's list): `580/580` passed. `tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check` and `tv_upstream_hooks.sh`: pass. No Kotlin changed, so its tests run in CI only.
 * **Next**: the TV check: a build standing in for an older release, 检查更新 on, one Select on the prompt as it opens. It should close, with 检查更新 still on. Then the user's release.
+
+### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — Added to the Plan
+
+* **Status**: ⏳ Planned. Docs only; nothing was built or run.
+* **Files Changed**: `docs/tv/PLAN.md` (`M27.18` and the order in M27's section, the Roadmap row, M18's status and `M18.7`; the Not Scheduled row moved into the task), `docs/tv/PROGRESS.md`.
+* **Asked** (the user, 2026-12-23): "Yes, plan it", to planning it as `M27.18` with the investigation first.
+* **Its place**: the investigation runs next, before or beside group 2. The fix is first in group 3, before `M27.5`, which changes the same file. On M18, recommended by the coordinator, 2026-12-23: weigh this error before closing M18; when M18 closes is the user's call.
+* **What is known**: `M27.3`'s TV check saw it 4 of 4 at the edges. The cause isn't known, and the ripper is a lead only.
+* **Next**: the investigation.
