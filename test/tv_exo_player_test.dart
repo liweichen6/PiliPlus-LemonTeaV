@@ -16,8 +16,10 @@ import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hosts.dart';
+import 'package:PiliPlus/tv/tv_exo_notes.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_recovery.dart';
+import 'package:PiliPlus/tv/tv_exo_session.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
@@ -4318,6 +4320,177 @@ void main() {
       expect(
         () => player.open(const Media(_videoUrl)),
         throwsA(isA<AssertionError>()),
+      );
+    });
+  });
+
+  group('a dev build\'s notes (M20.10, M20.11)', () {
+    late List<String> lines;
+
+    setUp(() {
+      lines = [];
+      final print = debugPrint;
+      final log = TvExoPlayer.log;
+      debugPrint = (message, {wrapWidth}) => lines.add('$message');
+      // As in a release-mode build, where the player's own log is off.
+      TvExoPlayer.log = false;
+      TvPlatform.setDevBuildForTesting(true);
+      addTearDown(() {
+        debugPrint = print;
+        TvExoPlayer.log = log;
+        TvPlatform.setDevBuildForTesting(false);
+      });
+    });
+
+    /// A video paused at 131,450 ms.
+    Future<TvExoPlayer> paused(_Bridge bridge) async {
+      final player = await TvExoPlayer.create(isLive: () => false);
+      await player.open(
+        Media(
+          _edl(_videoUrl, _audioUrl),
+          extras: const {TvExoNormalization.loudnessKey: '-17.5'},
+        ),
+      );
+      await bridge.state(_ready, play: false);
+      await bridge.send('position', {
+        'pos': 131450,
+        'buf': 140000,
+        'dur': 300000,
+      });
+      return player;
+    }
+
+    test('an open says 音量均衡\'s setting, the measured loudness and the '
+        'gain sent', () async {
+      await GStorage.setting.put(
+        SettingBoxKey.audioNormalization,
+        TvExoNormalization.standard,
+      );
+      final bridge = _Bridge();
+      final player = await paused(bridge);
+      final gen = bridge.lastOpen['gen'];
+      expect(lines, [
+        '[TvExoPlayer] m2011 open gen=$gen live=false '
+            'setting=标准 (-14 LUFS) measured=-17.5 sent=loudness gainDb=3.5 '
+            'ceilingDb=-1.0',
+      ]);
+      lines.clear();
+      await GStorage.setting.put(SettingBoxKey.audioNormalization, '0');
+      await player.applyNormalization();
+      expect(lines, [
+        '[TvExoPlayer] m2011 change live=false setting=关闭 measured=-17.5 '
+            'sent=off gainDb=none ceilingDb=none',
+      ]);
+      await player.dispose();
+    });
+
+    test('a seek says who asked for it, and from where', () async {
+      final bridge = _Bridge();
+      final player = await paused(bridge);
+      lines.clear();
+      Future<void> doubleTap() => player.seek(const Duration(seconds: 60));
+      await doubleTap();
+      expect(
+        lines.single,
+        startsWith(
+          '[TvExoPlayer] m2010 seek asked to=60000 at=131450 playing=false '
+          'buffering=false by=',
+        ),
+      );
+      expect(lines.single, isNot(contains('TvExoPlayer.seek')));
+      expect(lines.single, isNot(contains('TvExoNotes')));
+      expect(bridge.argsOf('seek'), {'ms': 60000});
+      await player.dispose();
+    });
+
+    test('the callers are read from a release-mode trace', () {
+      final trace = StackTrace.fromString(
+        '#0      TvExoPlayer.seek.<anonymous closure> '
+        '(package:PiliPlus/tv/tv_exo_player.dart:1231:33)\n'
+        '#1      TvExoNotes.note (package:PiliPlus/tv/tv_exo_notes.dart:29:9)\n'
+        '#2      TvExoPlayer.seek '
+        '(package:PiliPlus/tv/tv_exo_player.dart:1228:16)\n'
+        '#3      PlPlayerController.seekTo '
+        '(package:PiliPlus/plugin/pl_player/controller.dart:1255:11)\n'
+        '<asynchronous suspension>\n'
+        '#4      _rootRunUnary (dart:async/zone.dart:1538:47)\n'
+        '#5      GestureRecognizer.invokeCallback '
+        '(package:flutter/src/gestures/recognizer.dart:345:24)\n'
+        '#6      _View.build.<anonymous closure> '
+        '(package:PiliPlus/a.dart:7:3)\n',
+      );
+      expect(
+        TvExoNotes.callers(trace, callee: 'TvExoPlayer.seek'),
+        'PlPlayerController.seekTo < _View.build()',
+      );
+      expect(
+        TvExoNotes.callers(trace, callee: 'TvExoPlayer.seek', take: 1),
+        'PlPlayerController.seekTo',
+      );
+      // Symbols split off: addresses only.
+      expect(
+        TvExoNotes.callers(
+          StackTrace.fromString('    #00 abs 0000 virt 0001 _kDartIsolate+0x1'),
+          callee: 'TvExoPlayer.seek',
+        ),
+        'unknown',
+      );
+    });
+
+    test('the system\'s media controls say what they ask and what they were '
+        'told, and still reach upstream\'s handler', () async {
+      final asked = <String>[];
+      final session = TvExoSessionHandler()
+        ..onPlay = (() async => asked.add('play'))
+        ..onPause = (() async => asked.add('pause'))
+        ..onSeek = ((to) async => asked.add('seek ${to.inMilliseconds}'));
+      session.playbackState.add(
+        session.playbackState.value.copyWith(
+          updatePosition: const Duration(milliseconds: 131450),
+        ),
+      );
+      // No ExoPlayer, as under mpv: nothing is said.
+      await session.play();
+      expect(asked, ['play']);
+      expect(lines, isEmpty);
+
+      final player = await paused(_Bridge());
+      lines.clear();
+      asked.clear();
+      await session.play();
+      await session.pause();
+      await session.seek(const Duration(seconds: 60));
+      const where = 'player: at=131450 playing=false buffering=false';
+      expect(asked, ['play', 'pause', 'seek 60000']);
+      expect(lines, [
+        '[TvExoPlayer] m2010 session play told=paused@131450 $where',
+        '[TvExoPlayer] m2010 session pause told=paused@131450 $where',
+        '[TvExoPlayer] m2010 session seek to=60000 told=paused@131450 $where',
+      ]);
+      await player.dispose();
+    });
+
+    test('the release app says none of it', () async {
+      TvPlatform.setDevBuildForTesting(false);
+      final session = TvExoSessionHandler()..onPlay = () async {};
+      final player = await paused(_Bridge());
+      await player.seek(const Duration(seconds: 60));
+      await session.play();
+      expect(lines, isEmpty);
+      TvExoNotes.note(TvExoNotes.seeks, () => fail('made the text'));
+      await player.dispose();
+      // Kotlin's half has the same switch, and its text goes through it.
+      final engine = File(
+        'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
+      ).readAsStringSync();
+      expect(
+        engine,
+        contains('TvExoNotes(TvBridge.isDevPackage(context.packageName))'),
+      );
+      // Upstream's own handler, made as this one.
+      expect(
+        File('lib/services/audio_handler.dart').readAsStringSync(),
+        contains('builder: TvExoSessionHandler.new,'),
       );
     });
   });

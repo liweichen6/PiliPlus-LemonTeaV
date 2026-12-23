@@ -129,6 +129,7 @@ jobs:
             lib/models/video/play/url.dart \
             lib/plugin/pl_player/models/data_source.dart \
             lib/plugin/pl_player/utils/fullscreen.dart \
+            lib/services/audio_handler.dart \
             lib/services/service_locator.dart \
             lib/utils/storage_key.dart \
             lib/utils/storage_pref.dart \
