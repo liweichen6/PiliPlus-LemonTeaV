@@ -9199,6 +9199,7 @@ void main() {
   group('opening an inline sheet (M27.12)', () {
     late GlobalKey<MiniScaffoldState> scaffold;
     late GlobalKey<MiniScaffoldState> innerScaffold;
+    late _VisitCounter walks;
     late Map<String, FocusNode> nodes;
 
     FocusNode node(String label) => nodes.putIfAbsent(label, () {
@@ -9211,6 +9212,7 @@ void main() {
       TvPlatform.setTvModeForTesting(true);
       scaffold = GlobalKey<MiniScaffoldState>();
       innerScaffold = GlobalKey<MiniScaffoldState>();
+      walks = _VisitCounter();
       nodes = <String, FocusNode>{};
     });
 
@@ -9243,25 +9245,45 @@ void main() {
         GetMaterialApp(
           builder: (context, child) => TvNavigation(child: child!),
           home: Scaffold(
-            body: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: 400, child: Column(children: left)),
-                SizedBox(
-                  width: 500,
-                  height: 540,
-                  child: MiniScaffold(
-                    key: scaffold,
-                    body: Center(child: button('comment', () {})),
+            body: _VisitCountingWidget(
+              counter: walks,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 400, child: Column(children: left)),
+                  SizedBox(
+                    width: 500,
+                    height: 540,
+                    child: MiniScaffold(
+                      key: scaffold,
+                      body: Center(child: button('comment', () {})),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
+      walks.visits = 0;
     }
+
+    testWidgets('a Select that opens none doesn\'t walk the page', (
+      tester,
+    ) async {
+      int presses = 0;
+      await pumpPage(tester, [button('点赞', () => presses++, autofocus: true)]);
+      expect(node('点赞').hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      expect(presses, 1);
+      expect(walks.visits, 0);
+    });
 
     // 查看笔记, in the video page's ⋮ menu. The menu is still closing when the
     // sheet opens, and its item isn't where focus came from or goes back to.
