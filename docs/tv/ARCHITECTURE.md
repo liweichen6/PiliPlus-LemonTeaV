@@ -60,7 +60,7 @@ The app was TV only until M20. Since `M20.4` one switch picks the UI and another
 
 ### 1.2 Upstream Files the Fork Changes, by Owner
 
-Against upstream's `72422c23d`, 25 upstream Dart files, +542 / −57 on 2026-12-21 (`M25.2` returned `main/controller.dart` to upstream; previously 26 files, +541 / −58 against `217fb54` on 2026-12-12, and +699 / −57 on 2026-12-06 before `M18.5` took about 160 of the ripper's lines out). CI analyzes every one, and `tool/tv_upstream_hooks.sh` fails a changed file that isn't on the list (`S9`, `M20.8`). Each kind has an owner, who decides its changes:
+Against upstream's `72422c23d`, 25 upstream Dart files, +542 / −57 on 2026-12-21 (`M25.2` returned `main/controller.dart` to upstream; previously 26 files, +541 / −58 against `217fb54` on 2026-12-12, and +699 / −57 on 2026-12-06 before `M18.5` took about 160 of the ripper's lines out). CI analyzes all of `lib` and `test`, these files included (`M27.7`). Each kind has an owner, who decides its changes:
 
 | Kind | Files | Owner | Acts |
 | :--- | :--- | :--- | :--- |

@@ -19,7 +19,7 @@ This guide is for builders and contributors working on **PiliPlus-LemonTeaV** (`
 - **Single Sources of Truth**:
   - Upstream-file diff table & ownership: [`ARCHITECTURE.md`](./ARCHITECTURE.md) §1.2
   - 29 capability invariants (`C1`–`C23`, `C25`–`C30`): [`ARCHITECTURE.md`](./ARCHITECTURE.md) §3
-  - CI analyze and test file lists: [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml)
+  - CI analyze and test commands: [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml)
 
 ---
 
@@ -57,8 +57,7 @@ git merge --no-edit upstream/main
 #    - Parity between lib/scripts/patch.ps1 and tool/tv_patch.sh
 ./tool/tv_patch.sh status   # run ./tool/tv_patch.sh apply if any patch is missing
 
-# 4. Run local checks (lists live in .github/workflows/tv-checks.yml)
-./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml
+# 4. Run local checks (the commands live in .github/workflows/tv-checks.yml)
 ./tool/privacy_check.sh --range origin/main
 # Plus flutter analyze / flutter test / gradlew testDebugUnitTest from §4 below
 
@@ -78,12 +77,11 @@ It resolves `main`'s head as `v<pubspec version>-fork.<commit count>`, rejects n
 
 ### 3. CI Checks (`tv-checks.yml` & `tv-pr-privacy.yml`)
 
-- [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) is required on PRs into `main` (ruleset `main: PR and TV checks`):
-  1. `tool/agents_sync.sh --check` and `tool/privacy_check.sh` (docs-only PRs take the fast path and stop here).
+- [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) is required on PRs into `main` (ruleset `main: PR and TV checks`), and also runs on `main` after each merge:
+  1. `tool/agents_sync.sh --check` and `tool/privacy_check.sh` (docs-only PRs and pushes take the fast path and stop here; the privacy check is for PRs).
   2. `lib/scripts/patch.ps1 android` applies all SDK and `material_ui` patches.
-  3. `flutter analyze --no-pub --no-fatal-infos` on the workflow's analyze list (errors and warnings fail; infos don't).
-  4. `tool/tv_upstream_hooks.sh` verifies every changed upstream Dart file is on that analyze list.
-  5. `flutter test --no-pub` on the workflow's test list, followed by Kotlin JVM unit tests (`:app:testDebugUnitTest`).
+  3. `flutter analyze --no-pub --no-fatal-infos` on all of `lib` and `test` (errors and warnings fail; infos don't).
+  4. `flutter test --no-pub` on every `*_test.dart` under `test/` but two that fail in upstream's own code, followed by Kotlin JVM unit tests (`:app:testDebugUnitTest`).
 - [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) checks PR titles and descriptions on open, synchronize, and edit.
 
 ---
@@ -139,13 +137,12 @@ Add `--dart-define=PILI_FORCE_TV=true` to force the 10-foot TV UI on a touchscre
 
 ### Local Checks (Matching CI)
 
-Copy the current file lists from [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml):
+As in [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml):
 
 ```bash
 ./tool/tv_patch.sh status
-./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml
-# flutter analyze --no-pub --no-fatal-infos <Analyze TV code list from tv-checks.yml>
-# flutter test --no-pub <Run TV tests list from tv-checks.yml>
+flutter analyze --no-pub --no-fatal-infos lib test
+# flutter test --no-pub <the "Run Dart tests" command from tv-checks.yml>
 flutter build apk --config-only   # writes Gradle wrapper & android/local.properties on fresh checkout
 cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug
 ```
@@ -160,7 +157,6 @@ cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug
 | `tool/tv_m20/phone_facts.sh` | Collect display, HDR, and decoder capabilities on Android phones/tablets |
 | `tool/tv_m13/` | D-pad per-step timing probe (`logging.patch`, `run.sh`, `steps.py`; see [`archive/M13_BASELINE.md`](./archive/M13_BASELINE.md)) |
 | `tool/tv_m12/` | M12 crash-debug capture tools (see [`archive/M12_CRASH_DEBUG.md`](./archive/M12_CRASH_DEBUG.md)) |
-| `tool/tv_upstream_hooks.sh` | Verify every changed upstream Dart file is on `tv-checks.yml`'s analyze list |
 | `tool/privacy_check.sh` | Privacy check for code, commits, ranges, and PR text |
 | `tool/agents_sync.sh` | Sync `.agents/agents/` into `.claude/agents/` (`--check` in CI) |
 
