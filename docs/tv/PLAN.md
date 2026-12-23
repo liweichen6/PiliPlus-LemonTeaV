@@ -69,7 +69,7 @@
 
 ---
 
-### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality, Docs & Hygiene (Milestones M20–M26)
+### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality, Docs & Hygiene (Milestones M20–M27)
 
 | Milestone | Focus Area | Scope | Dependencies | Status |
 | :--- | :--- | :--- | :--- | :--- |
@@ -80,6 +80,7 @@
 | **M24: The Docs Brought Up to Date** | Many docs are out of date (the user, 2026-12-08). Find what no longer holds, archive the finished milestones and studies, and bring the live docs up to date for an app on the TV and on phones, with two players and the thread ripper as one service | `docs/tv/*`, `README.md`, `README.en.md`, `AGENTS.md`, `.agents/skills/`; Markdown only (`M24.1`–`M24.3`) | M18, M25 | ✅ Done 2026-12-22 (`M24.2` done 2026-12-17; `M24.1` gate decisions and `M24.3` README rewrites, archives/splits, and live-doc updates done 2026-12-22) |
 | **M25: Upstream's New `main` and Flutter 3.50** | Upstream's `main` moved after 2026-12-10 without a release: 34 commits to `72422c23d`, with Flutter 3.50.3, Dart 3.14, Java 21 for Android, upgraded dependencies and a UI refactor of 385 files. Merged with Flutter bump gate (`S17`), remade patches, TV/phone passes, and manual workflows (`M25.5`) | Archived in [`archive/PLAN_M25.md`](./archive/PLAN_M25.md) (`M25.1`–`M25.5`) | M18 | ✅ Done 2026-12-21 (`M25.1`–`M25.5` complete; upstream `72422c23d` + Flutter `3.50.3` merged and verified on `<physical-tv>` and `<phone>`, including `关于` `SliverList` fix `2ae35939a`; `tv-sync-build.yml` and `tv-variant-build.yml` deleted and `tv-release.yml` tags after checks pass) |
 | **M26: Post-Detachment Repo & License Hygiene** | Clean up `lemonteaau` leftovers, drop `.lemontea` `versionName` suffix, bundle Apache-2.0 licenses for Media3 & OkHttp in `LicenseRegistry`, move fork Kotlin files/tests into `.tv`/`.tv.exo`/`.tv.ripper`, and extract `TvApkInstaller.kt` | `.github/workflows/build.yml`, `ios/Runner.xcodeproj/project.pbxproj`, `android/app/build.gradle.kts`, `lib/scripts/build.ps1`, `docs/licenses/apache-2.0.txt`, `lib/main.dart`, `android/app/src/{main,test}/kotlin/com/example/piliplus/tv/` (`M26.1`–`M26.2`) | M24 | ✅ Done 2026-12-22 (scheduled after `M24` and before `M22`; `M26.1` smoke check passed on `<physical-tv>`, `M26.2` done in code 2026-12-22) |
+| **M27: Fixes From the 2026-12-22 Review** | 检查更新 offers each of the fork's releases when the app starts, not only when 当前版本 in 关于 is tapped. More tasks may join when the user picks from the rest of the review | `lib/utils/update.dart`, a TV test (`M27.1`) | None | ⏳ Planned, not started (added 2026-12-22 at the user's request; order: the user's to set) |
 
 ### Not Scheduled: Ideas and When to Revisit Them
 
@@ -606,3 +607,20 @@ Ideas weighed and left out of the milestones, each with what would bring it back
   * **Task M26.2 (`✅ Done`, 2026-12-22) — Reorganize Fork Kotlin into `.tv` / `.tv.exo` / `.tv.ripper` Packages**: move fork Kotlin files & tests into `com.example.piliplus.tv`, `.tv.exo`, and `.tv.ripper`; extract `MainActivity.kt`'s APK installer into `TvApkInstaller.kt`; update 9 Kotlin paths in `test/tv_exo_player_test.dart`, `tool/tv_m18/*.patch` headers, and docs. **Done when**: Kotlin JVM tests, Dart TV tests, and analyze all pass with clean package separation. **Result**: extracted `com.example.piliplus/apk_installer` into `tv/TvApkInstaller.kt` (shrinking `MainActivity.kt` to 49 lines), moved all 17 fork main Kotlin files and 13 Kotlin test files (`git add -f`) into `tv/`, `tv/exo/`, and `tv/ripper/` with cross-package imports updated (`TvBridge.kt`, `TvExoEngine.kt`), updated all 9 paths in `test/tv_exo_player_test.dart`, patched `tool/tv_m18/{no_opener,start_trace,bench}.patch`, and updated live docs.
 * **Done when** (the milestone): both tasks are done and verified on CI (and device check for `M26.1`/`M26.2` runtime paths).
 
+### Milestone M27: Fixes From the 2026-12-22 Review
+* **Goal**: fix what the user picks from a review of the app on 2026-12-22. It has one task for now, `M27.1`; more may join when the user picks from the rest of the review. Order: the user's to set.
+* **Status** (2026-12-22): ⏳ Planned, not started. No code. Added at the user's request (2026-12-22).
+* **Tasks**:
+  * **Task M27.1 (`⏳ Planned`) — 检查更新 Offers Each Fork Release at Startup**: the user, 2026-12-22: 检查更新 is on, but no prompt ever comes when the app starts. Tapping 当前版本 in 关于 does find the new release.
+    * **Cause** (from the code at `42e9adec5` and the release list; nothing measured or run):
+      * With 检查更新 on, `lib/pages/main/controller.dart` runs `Update.checkUpdate()` at each start. That automatic check compares only the leading `x.y.z` of the two versions (`currentUpstreamVersion != latestUpstreamVersion` in `lib/utils/update.dart`). Only the manual check also compares the release's commit with the app's.
+      * Every fork release from `v2.2.1-fork.6134` (2026-11-19) to `v2.2.1-fork.6506` (2026-12-22) is 2.2.1, so the automatic check has had nothing to offer a 2.2.1 build.
+      * Turning the switch on runs the manual check once (`lib/pages/setting/models/extra_settings.dart`), so a prompt can come then and never again at a start.
+      * The limit was on purpose: lemonteaau's `d506c424b` (2026-09-23), "limit automatic prompts to upstream releases". It no longer fits, since the user makes the fork's releases by hand. `AGENTS.md` rule 2 and [`DEV_NOTES.md`](./DEV_NOTES.md) already say the in-app updater offers each release; the fix makes that true, and they need no change.
+    * **Fix**: the automatic check also compares the number in the release's tag (`-fork.<n>`) with `BuildConfig.versionCode`, and prompts when the release's is higher. Both are `main`'s commit count (`tv-release.yml`; `lib/scripts/build.ps1` writes it as `pili.code`). Read the number from a four-part version's tag too, such as `v2.2.0.2-fork.6040`, which today's tag pattern doesn't match. Keep the decision in a small pure function, so it can be tested.
+    * **What the user then sees**: 🎉 发现新版本 at each start until the app is updated. 取消 closes it for that start; 不再提醒 turns 检查更新 off. The TV still starts with the switch off (`TvPlatform.defaultTvSettings`), and a value the user set is never overwritten.
+    * **Local dev builds**: a `-Pdev` build made without the dart-defines has `versionName` `SNAPSHOT`, `versionCode` 1 and `buildTime` 0, so by the code it falls to `legacyIsLatest` and counts every release as newer, today too. Keep it quiet at startup, by its missing defines and not by its `.dev` package: the device check below needs a dev build that prompts.
+    * **Files**: `lib/utils/update.dart`, and a TV test, new or existing (a new one goes in both lists of `tv-checks.yml`).
+    * **Done when**: with 检查更新 on, a build with a lower build number shows 🎉 发现新版本 at startup and a build of the newest release shows nothing; with it off, nothing shows; the manual check behaves as before; tests cover these; and a device check passes. For that check, a dev build stands in for an older release with `pili.name`, `pili.code` and `pili.hash` passed as dart-defines. Close its prompt with 取消: 更新 would download the release and install it over the user's own app.
+    * **Size**: small. **Dependencies**: none.
+* **Done when** (the milestone): `M27.1` is done, and so is any task the user adds.
