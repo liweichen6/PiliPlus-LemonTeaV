@@ -1656,6 +1656,11 @@ class _TvNavigationState extends State<TvNavigation>
   Offset? _lastParentDataOffset;
   double? _lastScrollOffset;
 
+  /// Whether the last full check found [_lastFocusedNode] focusable, with no
+  /// ring only because it fills the screen: the player in fullscreen with the
+  /// HUD hidden (`M27.12`).
+  bool _lastFillsScreen = false;
+
   @override
   void initState() {
     super.initState();
@@ -2082,13 +2087,16 @@ class _TvNavigationState extends State<TvNavigation>
           candidate.width > 0 &&
           candidate.height > 0 &&
           viewport.overlaps(candidate) &&
-          candidate.width * candidate.height <
-              root.size.width * root.size.height * .8) {
+          !_fillsScreen(candidate.size, root.size)) {
         return candidate;
       }
     }
     return null;
   }
+
+  /// Whether a control this large gets no ring.
+  static bool _fillsScreen(Size control, Size screen) =>
+      control.width * control.height >= screen.width * screen.height * .8;
 
   static bool _sameRect(Rect? a, Rect? b) {
     if (identical(a, b)) return true;
@@ -2288,6 +2296,11 @@ class _TvNavigationState extends State<TvNavigation>
         ? scrollable!.position.pixels
         : null;
 
+    // A node with no ring is checked in full every frame, since what hid the
+    // ring may pass. One that fills the screen has none for its size alone, so
+    // it's as settled as one with a ring. Either way the signals here are all
+    // that's looked at: a control that stops being focusable without one of
+    // them moving is found by the next key, focus change or scroll.
     final bool isStationary =
         targetBox != null &&
         rootBox != null &&
@@ -2300,15 +2313,19 @@ class _TvNavigationState extends State<TvNavigation>
         rootBox.size == _lastRootSize &&
         parentOffset == _lastParentDataOffset &&
         scrollPixels == _lastScrollOffset &&
-        _rectNotifier.value != null;
+        (_rectNotifier.value != null || _lastFillsScreen);
 
     if (isStationary) return;
 
-    if (currentScope != null &&
+    final bool checksNode =
+        currentScope != null &&
         !tvIsScopeInactive(currentScope) &&
-        !_passPending &&
-        (parentOffset == null ||
-            !TvFocusTraversalPolicy.isEffectivelyFocusable(node))) {
+        !_passPending;
+    final bool isValid =
+        checksNode &&
+        parentOffset != null &&
+        TvFocusTraversalPolicy.isEffectivelyFocusable(node);
+    if (checksNode && !isValid) {
       final Rect? prevRect = _rectNotifier.value;
       final FocusNode? first = _policy.findRecoveryFocus(
         node,
@@ -2343,6 +2360,10 @@ class _TvNavigationState extends State<TvNavigation>
     _lastRootSize = rootBox.size;
     _lastParentDataOffset = parentOffset;
     _lastScrollOffset = scrollPixels;
+    _lastFillsScreen =
+        isValid &&
+        _rectNotifier.value == null &&
+        _fillsScreen(targetBox.size, rootBox.size);
 
     if (_sameRect(rect, _rectNotifier.value) || _passPending) return;
     _requestReconcile(const _TvPass(_TvReconcileReason.ring));
