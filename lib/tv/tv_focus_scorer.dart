@@ -579,6 +579,19 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
       }
     }
 
+    // Left from 发表评论 goes back into the comments it floats over.
+    if (horizontalMove && !isRight && tvReplies.isReplyButton(focusedChild)) {
+      final FocusNode? comment = _commentUnder(
+        focusedChild,
+        f,
+        kept,
+        byNode,
+        screen,
+        cache,
+      );
+      if (comment != null) return finish(comment);
+    }
+
     // 3. Score every candidate in the direction. Actions of other cards are
     // left out: they're reached from their own card. A control floating over
     // the focused list, such as 播放全部 or the reply button, counts as lying
@@ -707,6 +720,18 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
           ], cache),
         );
       }
+      // With nothing left on the right in a list of comments: 发表评论 over it.
+      final Rect? listRect = cache.scrollableRect(fV);
+      if (isRight && fV != null && listRect != null) {
+        for (final _TvCandidate c in kept) {
+          if (listRect.contains(c.rect.center) &&
+              tvReplies.isReplyButton(c.node) &&
+              !_isInsideList(c.node, fV)) {
+            _memory.remember(focusedGroups, focusedChild);
+            return finish(c.node);
+          }
+        }
+      }
       return finish(null);
     }
 
@@ -748,6 +773,50 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
       }
     }
     return finish(winner.node);
+  }
+
+  /// Where Left goes from [reply], a 发表评论 button at [f]: the control that
+  /// focus left the comments under it from, if it still shows, or else the
+  /// comment level with the button.
+  FocusNode? _commentUnder(
+    FocusNode reply,
+    Rect f,
+    List<_TvCandidate> kept,
+    Map<FocusNode, _TvCandidate> byNode,
+    Rect? screen,
+    _TvTraversalCache cache,
+  ) {
+    _TvCandidate? level;
+    double levelDistance = double.infinity;
+    for (final _TvCandidate c in kept) {
+      final ScrollableState? list = c.vertical;
+      if (list == null ||
+          !(cache.scrollableRect(list)?.contains(f.center) ?? false) ||
+          _isInsideList(reply, list)) {
+        continue;
+      }
+      final FocusNode? remembered = _memory[list];
+      final _TvCandidate? left = remembered == null ? null : byNode[remembered];
+      if (left != null &&
+          _hasArea(
+            _visibleRect(
+              left.raw,
+              left.vertical,
+              left.horizontal,
+              screen,
+              cache,
+            ),
+          )) {
+        return remembered;
+      }
+      if (c.owner != null) continue;
+      final double distance = (c.rect.center.dy - f.center.dy).abs();
+      if (distance < levelDistance) {
+        level = c;
+        levelDistance = distance;
+      }
+    }
+    return level?.node;
   }
 
   /// The controller of [tabBar], if [focusedChild] is on one of its pages.
