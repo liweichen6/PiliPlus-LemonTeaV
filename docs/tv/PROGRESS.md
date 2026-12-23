@@ -2368,6 +2368,6 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Status**: ⏳ Planned. Docs only; nothing was built or run.
 * **Files Changed**: `docs/tv/PLAN.md` (`M27.18` and the order in M27's section, the Roadmap row, M18's status and `M18.7`; the Not Scheduled row moved into the task), `docs/tv/PROGRESS.md`.
 * **Asked** (the user, 2026-12-23): "Yes, plan it", to planning it as `M27.18` with the investigation first.
-* **Its place**: the investigation runs next, before or beside group 2. The fix is first in group 3, before `M27.5`, which changes the same file. M18 closes only once the investigation says whether the ripper is the cause.
+* **Its place**: the investigation runs next, before or beside group 2. The fix is first in group 3, before `M27.5`, which changes the same file. On M18, recommended by the coordinator, 2026-12-23: weigh this error before closing M18; when M18 closes is the user's call.
 * **What is known**: `M27.3`'s TV check saw it 4 of 4 at the edges. The cause isn't known, and the ripper is a lead only.
 * **Next**: the investigation.
