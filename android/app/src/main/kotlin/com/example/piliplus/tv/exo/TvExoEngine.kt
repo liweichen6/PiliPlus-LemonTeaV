@@ -94,6 +94,9 @@ class TvExoEngine(
     /** The log of `M20.10`, `M20.11` and `M20.12`, in a dev build only. */
     private val notes = TvExoNotes(TvBridge.isDevPackage(context.packageName))
 
+    /** Whether this build logs `M27.18`'s lines ([note]). */
+    private val dev = TvBridge.isDevPackage(context.packageName)
+
     private var player: ExoPlayer? = null
     private var loadControl: TvExoLoadControl? = null
     // Each player gets its own (`create`): a release that times out leaves
@@ -284,7 +287,7 @@ class TvExoEngine(
         http.setDefaultRequestProperties(headers)
         val isLive = live
         val upstream = DataSource.Factory {
-            RangeZeroDataSource(http.createDataSource(), isLive)
+            RangeZeroDataSource(http.createDataSource(), isLive, dev)
         }
         val data = DefaultDataSource.Factory(context, upstream)
 
@@ -425,11 +428,18 @@ class TvExoEngine(
     private class RangeZeroDataSource(
         private val inner: HttpDataSource,
         private val live: Boolean,
+        private val dev: Boolean,
     ) : DataSource {
         override fun addTransferListener(transferListener: TransferListener) =
             inner.addTransferListener(transferListener)
 
         override fun open(dataSpec: DataSpec): Long {
+            // A video's two tracks have a source each, which keeps its mark
+            // through every seek and retry.
+            note(dev && !live) {
+                "open source=#${Integer.toHexString(System.identityHashCode(this))} " +
+                    "position=${dataSpec.position} loopback=${dataSpec.uri.host == TvExoRules.LOOPBACK}"
+            }
             if (TvExoRules.needsRangeZero(dataSpec.uri.host, live, dataSpec.position, dataSpec.length)) {
                 inner.setRequestProperty("Range", "bytes=0-")
             } else {
@@ -521,6 +531,7 @@ class TvExoEngine(
                 // On TV (keepDecoder == false), backward out-of-buffer seeks cancel both tracks;
                 // on forward seeks or phones (keepKeyframe), audio may still hit its buffer.
                 val videoOnly = keepDecoder || newPosition.positionMs >= oldPosition.positionMs
+                note(dev) { "abort old=${oldPosition.positionMs} new=${newPosition.positionMs} videoOnly=$videoOnly" }
                 TvRipperBridge.abortStaleLoad(seekAt, videoOnly)
             }
         }
@@ -1103,6 +1114,15 @@ class TvExoEngine(
         private const val POSITION_MS = 100L
         private const val RATE_WINDOW_MS = 2000L
         private const val MAX_DROPPED_TO_NOTIFY = 50
+
+        /**
+         * Logs [text] for `M27.18`, the seeks to 0:00 or the end that stop
+         * playback: which byte each load asks for, and which seeks cut one.
+         * `grep m2718`. [text] is made only when [on], so in a dev build.
+         */
+        private inline fun note(on: Boolean, text: () -> String) {
+            if (on) Log.i(TAG, "m2718 ${text()}")
+        }
 
         private fun redact(text: String): String = TvExoNotes.redact(text)
     }

@@ -130,7 +130,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ⏳ Planned (added 2026-12-22; measured before and after) | `tv_player_hud.dart`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.5` | 线程撕裂者 Passes On What It Already Has | ⏳ Planned (added 2026-12-22; measured before and after) | `TvRipperProxy.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ⏳ Planned (added 2026-12-22; measured before and after) | `TvLiveAccel.kt`, `TvRipperProxy.kt` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | 🔄 In progress (built 2026-12-23; merges after the user's next release, then its run on `main` and the release after it are still to see) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | 🔄 In progress (merged 2026-12-23 in PR #179, after `v2.2.1-fork.6533`; its run on `main` was green; the narrower release permissions are still to see at the next release) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | ⏳ Planned (added 2026-12-22; with the danmaku frozen over the failure screen) | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `TvExoEngine.kt` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.10` | A Vertical 1080P Video Isn't Called 1920P, and a Closing Live Room Leaves the Video Under It Alone | ⏳ Planned (added 2026-12-22) | `tv_exo_hud_text.dart`, `live_room/view.dart` (a hook), `tv_exo_recovery.dart` |
@@ -141,7 +141,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.15` | The Longest Files Split | ⏳ Planned (added 2026-12-22; after `M27.7`) | `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart`, `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.16` | The Privacy Hook and `AGENTS.md` | ⏳ Planned (added 2026-12-22; nothing starts without the user's own yes) | `.claude/hooks/privacy_check.sh`, `AGENTS.md`, `.agents/agents/coordinator/` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.17` | When That Code Is Next Touched | ⏳ Planned (added 2026-12-22; only with other work, never keeps M27 open) | `TvRipperLive.kt`, `TvRipperProxy.kt`, `TvExoCodecProbe.kt`, `tv_exo_player.dart` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ⏳ Planned (added 2026-12-23 from `M27.3`'s TV check; the investigation runs next, the fix first in group 3) | `TvRipperProxy.kt`, `TvExoEngine.kt`, `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | 🔄 In progress (added 2026-12-23 from `M27.3`'s TV check; the investigation done the same day, its cause proven on the JVM and seen on the TV; the fix waits for the user's choice: before M18 closes, or first in group 3) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
 
 ---
 
@@ -2411,7 +2411,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 ### [2026-12-23] Milestone M27 (Task `M27.7`): CI Checks `main` After Each Merge, and Every Test Runs — Built
 
-* **Status**: 🔄 Built, on `claude/tv-m27-7-ci`. No device was used, and nothing changes in the app. The pull request waits for the user's next release, since it changes `tv-release.yml`.
+* **Status**: 🔄 Built on `claude/tv-m27-7-ci`, and merged the same day. No device was used, and nothing changes in the app. The pull request waited for the user's release, since it changes `tv-release.yml`.
 * **Files Changed**: `.github/workflows/tv-checks.yml`, `.github/workflows/tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted), `AGENTS.md` ("Checks", "Fork-only and upstream files"), `.agents/skills/tv-checks/SKILL.md`, `docs/tv/DEV_NOTES.md`, `ARCHITECTURE.md`, `REVIEW.md`, `README.md`, `README.en.md`, `PLAN.md` and this file.
 * **`main` after a merge**: each push to `main` runs **TV analyze and tests**, in a group of its own, so merges close together are all checked. The job's name and what a pull request runs are as before.
 * **Docs only**: a push is compared with `main` before it, so a merge of docs finishes in seconds too. If that commit is missing, everything runs. A release always runs everything.
@@ -2421,13 +2421,39 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **The release's permissions**: read-only by default; `release` and `untag` get `contents: write`, which is what the last release's publish job had. The other jobs' steps, one by one: `prepare` checks out and looks up a release, which GitHub answers even without a token; the checks job already ran read-only in the last release and saved its caches; the build job checks out, sets up Java and Flutter, patches, builds and uploads the APKs, and `upload-artifact` takes no token at all.
 * **The pinned action**: `subosito/flutter-action` at `65e5822761c45b7f5db6a348c78e39e77e3ff2dc` in both workflows. In its own repository both `v2.24.0` and `v2` point there, and CI's latest runs used it, so nothing changes today. Inside, it still calls `actions/cache@v5` by tag, which is GitHub's own.
 * **Verification**:
-  * Analyze, whole: 0 errors, 0 warnings, 65 infos (the list gave 2). From an empty cache on the Mac, four runs each: 10.4 s, against 9.4–11.9 s for the list. In CI it took 33 s, against 26–27 s for the list in the three runs before.
+  * Analyze, whole: 0 errors, 0 warnings, 65 infos (the list gave 2). From an empty cache on the Mac, four runs each: 10.4 s, against 9.4–11.9 s for the list. In CI it took 25–34 s in its first six runs, against 19–28 s for the list in 13 runs the same day (counted again later on 2026-12-23): the ranges overlap, so no clear difference.
   * It can fail: an error in a new file of `lib/utils/` and a warning in a new file of `test/` each ended it with exit 1.
   * The tests' pattern gives 12 files: all 8 of the old list and the four new ones, the same in bash and zsh. A new `test/tv_*_test.dart` was picked up, in a new folder too.
   * The docs-only step's own script, run on ten merges of `main`: as pull requests, the same answer as the old one ten times; as pushes, docs only for the three docs merges alone. A first push, an unknown commit and a run by hand check everything.
   * The changed workflow's own commands: analyze as above; 593 of 593 Dart tests passed (the old list gives 570, and the four new files 23); 167 of 167 Kotlin tests passed. With `main` merged in after PR #178 (no Kotlin in it): analyze the same, 603 of 603 Dart tests.
   * `tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check` and `privacy_check.sh`: exit 0.
 * **Left as it was**: `.claude/settings.json` still allows `./tool/tv_upstream_hooks.sh`, which no longer exists. It does no harm, and permissions change only at the user's own ask.
+* **Merged** (2026-12-23, 08:54 EST): PR #179, `23189ea21`, right after `v2.2.1-fork.6533` was out. The merge's own run on `main` was green.
+* **Next**: the next release passing with the narrower permissions.
+
+### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — the Cause
+
+* **Status**: 🔄 The investigation is done, on `claude/tv-m27-18-seek-edge` (PR #180), with a run on `<physical-tv>`. No fix: whether it goes in before M18 closes is the user's choice.
+* **Files Changed**: `exo/TvExoEngine.kt` (two log lines), `TvExoSeekRetryTest.kt` and `android/net/FakeUri.kt` (new, JVM tests), `docs/tv/PLAN.md`, this file.
+* **The cause**: at 0:00 or the end, each further press seeks to the same millisecond. Media3 ignores it, but the app has the ripper cut its older requests, and the only one is the live one. Media3 1.11.1 then tries again from the byte where the load before the seek stopped, so its parser reads the middle of the video's data as a box header. The trigger is `M18.3`'s rule in the player's code (`c372e4ab2`), not the ripper: `TvRipperProxy.kt` needs no change.
+* **How it was found**: three readers of the TV's log and the code, each on their own, then a fourth who tried to disprove them and reproduced the chain on the JVM. That proved it on the JVM; the TV run below then showed it on the TV.
+* **Corrected in the plan**: "two load errors, then about 1.1 s later" was one case of four (two or three errors; 1.15 to 3.32 s). A long 加载中 is the same failure without the failure screen, and counts as one.
+* **The two log lines**, in a dev build only, both with the prefix `m2718`: which byte each load of a video asks for, and which seek cuts older requests, from where to where. No link or address in them, and a release build makes no text. `open` also carries a mark for its track, which the plan of the run didn't ask for: without it the video's and the audio's requests look alike.
+* **The JVM test**: the app's own engine, bridge and ripper, with Media3's own loader. No new dependency.
+  * Two presses, run active: `expected:<[asks for byte 1050, 206, parser starts at byte 1050]> but was:<[asks for byte 1050, closed before the head, asks for byte 700000, 206, parser starts at byte 700000]>`, 10 of 10 runs. It is committed `@Ignore`d.
+  * One press: passes in the same 10 runs, and runs in CI. It also tells when a new Media3 has renamed what the test reaches by reflection.
+  * With the first way to fix it tried in the engine and taken out again, both passed 8 of 8. So the fix only has to remove the `@Ignore`.
+  * Left out: the real MP4 parser, which needs more stand-ins for Android's classes. The parse error is therefore not in the test; it was reproduced outside the project.
+* **Verification**: Kotlin 169 tests, 168 passed and the ignored one skipped; analyze 0 errors, 0 warnings, 65 infos; 603 of 603 Dart tests; `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Also in this pull request**: `.gitattributes` keeps this fork's `README.md` and `README.en.md` on a merge, and without a leading slash that covered `docs/tv/`'s two as well, so a local merge dropped `main`'s changes to them with no conflict (seen on PR #176). `git check-attr merge` now names the two at the root only. `M27.7`'s "about 6 s longer" for the analyze in CI is taken back in its entries.
+* **The TV run** (`<physical-tv>`, 2026-12-23, 09:33–09:49 EST, a dev build of `c719d0f71`, one 1080p video of 5:31; the table is in `PLAN.md`):
+  * One press to 0:00 is safe, 2 of 2. Three presses at once failed in 1 of 3 tries, and about 30 quick ones down to 0:00 failed too. Both times the log shows the cut from 0 to 0 ms, then the video opening at a far byte (23432301 and 86780465, where 0:00 is at 1776). So the trigger and the wrong retry are proven on the TV.
+  * Both failures ended as `network`, not `format`. The app opened the video again by itself, from 0:00, where the presses had gone: 27 s and 8 s from the cut to the picture, with 加载中 and the toast 视频链接打开失败，重试中. The failure screen of `M27.3`'s run, 4 of 4 there, didn't come.
+  * At the end, eight wrong opens in one 2 s hold, and the video still finished: the last press opened at the right byte.
+  * Not covered: a second video, the phones, a release build, 重试.
+* **Seen on the way, not explained**: after the video had opened again by itself, the picture froze while the position and 弹幕 went on. It has a row in `PLAN.md`'s Not Scheduled.
+* **Next**: the user's choice about the fix, before M18 closes or first in group 3. Its device check now counts a long 加载中 and a video that opens again by itself as failures too.
+
 * **Next**: the user's release, then this merge. Still to see: the merge's own run on `main`, and the release after it passing with the narrower permissions.
 
 ### [2026-12-23] Milestone M20 (Tasks `M20.10`, `M20.11`, `M20.12`): The Log Before the Fixes — Prepared, the Bugs Are Open
