@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/init.dart';
+import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/tv/tv_update.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -25,7 +26,7 @@ abstract final class Update {
 
   // 检查更新
   static Future<void> checkUpdate([bool isAuto = true]) async {
-    if (kDebugMode) return;
+    if (kDebugMode && !TvUpdate.runsInDebug) return;
     SmartDialog.dismiss();
     try {
       final res = await Request().get(
@@ -102,6 +103,7 @@ abstract final class Update {
                     ),
                   ),
                 TextButton(
+                  autofocus: TvPlatform.isTv,
                   onPressed: SmartDialog.dismiss,
                   child: Text(
                     '取消',

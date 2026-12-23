@@ -124,7 +124,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ✅ Done (2026-12-21, Option (a)) | `.github/workflows/tv-*.yml`, `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README*.md` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.1` | Upstream Leftovers, `.lemontea` Suffix & Apache-2.0 Licenses | ✅ Done 2026-12-22 (`<physical-tv>` smoke check **PASS** on `dc38108c9`) | `.github/workflows/build.yml`, `ios/Runner.xcodeproj/project.pbxproj`, `android/app/build.gradle.kts`, `lib/scripts/build.ps1`, `docs/licenses/apache-2.0.txt`, `pubspec.yaml`, `lib/main.dart`, `docs/tv/README*.md`, `test/tv_exo_hooks_test.dart` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.2` | Reorganize Fork Kotlin into `.tv` / `.tv.exo` / `.tv.ripper` Packages | ✅ Done 2026-12-22 (in code with tests; `<physical-tv>` smoke check pending) | `android/app/src/{main,test}/kotlin/com/example/piliplus/tv/`, `MainActivity.kt`, `test/tv_exo_player_test.dart`, `tool/tv_m18/*.patch`, live docs |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | ✅ Done 2026-12-23 (code 2026-12-22, TV check passed 2026-12-23; added 2026-12-22 at the user's request; group 1 of the order in `PLAN.md`'s M27 section) | `lib/tv/tv_update.dart`, `lib/utils/update.dart` (the hook), `test/tv_update_test.dart` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | ✅ Done 2026-12-23 (code 2026-12-22, TV check passed 2026-12-23; added 2026-12-22 at the user's request; group 1 of the order in `PLAN.md`'s M27 section). Follow-up: 取消 focused first, code done 2026-12-23, TV check pending | `lib/tv/tv_update.dart`, `lib/utils/update.dart` (the hook), `test/tv_update_test.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.2` | Holding Select Presses Once, and Not Through 资源获取中 | ✅ Done 2026-12-23 (TV check passed the same day; with the held Select on a 搜索历史 chip; group 1 of the order in `PLAN.md`'s M27 section) | `tv_navigation.dart`, `adapters/tv_popup_adapter.dart`, `adapters/tv_chip_adapter.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.3` | The HUD Hides When It Should, and Held Keys Act Once | ✅ Done 2026-12-23 (TV check passed the same day; `R38` closed as no longer reproducible; group 1 of the order in `PLAN.md`'s M27 section) | `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ⏳ Planned (added 2026-12-22; measured before and after) | `tv_player_hud.dart`, `<physical-tv>` |
@@ -2306,7 +2306,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * A build with `fork.6506`'s number and commit: nothing with the switch on, and 当前版本 in 关于 said 已是最新版本.
   * A plain dev build, with no dart-defines: nothing with the switch on.
   * 检查更新 was put back to off, as found.
-* **Found on the way** (`PLAN.md`, Not Scheduled): the prompt opens with its focus on 不再提醒, so on the TV a Select pressed as it appears turns 检查更新 off. Not fixed: the user hasn't decided.
+* **Found on the way** (`PLAN.md`, Not Scheduled): the prompt opens with its focus on 不再提醒, so on the TV a Select pressed as it appears turns 检查更新 off. The user asked for the fix the same day: see the entry "Task `M27.1`, follow-up".
 * **Next**: `M27.2` and `M27.3` merge, then the user's release. It must be installed by hand from 关于; the releases after it are offered at startup.
 
 ### [2026-12-22] The Order of the Open Work — Two Corrections
@@ -2361,3 +2361,19 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Found on the way** (`PLAN.md`, Not Scheduled): rapid or held seeks that reach 0:00 or the end stop playback with `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`, 4 of 4 in this run. The cause is unknown, `main` without group 1 wasn't tested, and the user decides where it goes. The held media key under the `⋮` menu or a dialog has a row there too.
 * **Merged with `M27.2`'s branch**, which holds `M27.1`'s (2026-12-23), for the pull request: only `PLAN.md` and `PROGRESS.md` conflicted, and the code is as in the branches. The checks on the three together: analyze 0 errors, 0 warnings and the 2 known infos, `570/570` tests passed.
 * **Next**: the user's release, which ends group 1. It must be installed by hand from 关于.
+
+### [2026-12-23] Milestone M27 (Task `M27.1`, follow-up): 🎉 发现新版本 Opens on 取消 — Code Done, TV Check Pending
+
+* **Status**: 🔄 Code done, TV check pending, on `claude/tv-m27-prompt-focus`. No device was used yet. The user asked for it on 2026-12-23, before the release: "Yes, fix it first".
+* **What changes for the user**: on the TV, 🎉 发现新版本 opens with 取消 focused, at startup and from 当前版本 in 关于. A Select pressed as it appears only closes it. 不再提醒 is one Left away and 更新 one Right. Phones, tablets and desktop are as they were.
+* **Files Changed**: `lib/utils/update.dart` (three lines), `lib/tv/tv_update.dart`, `test/tv_update_test.dart` (10 tests), `docs/tv/ARCHITECTURE.md` (§1.2's updater row), `docs/tv/PLAN.md` and this file.
+* **Design notes**:
+  * The fix is `autofocus: TvPlatform.isTv` on 取消. The focus engine picks an overlay dialog's first focus itself and takes a visible `autofocus` control before the first in order. Upstream's button order stays.
+  * What had the focus before depended on the release's notes. With notes that scroll it was 不再提醒, as the TV check saw. With short ones it was the link 点此查看完整更新, in the check by hand too, so a stray Select there would have opened the browser. Both now open on 取消.
+  * `Update.checkUpdate` returns at once in a debug build, so no test could open the prompt. `TvUpdate.buildForTesting` now lets a test through and stands in for its build number. Nothing in the app sets it, so a debug build still returns at once.
+* **Verification**:
+  * The new tests run the real `Update.checkUpdate`; only GitHub's answer and the build number are made up. They open the prompt over a focused card and over a page with nothing to focus yet, each with short and long notes, and over a page that asks for focus late. They cover Left, Right, one Select, the check by hand, a Select held for 1 s since before the prompt, and the app off the TV.
+  * Without the fix, 9 of the 10 fail; the tenth is the one off the TV, which fails with a plain `autofocus: true`. Without `M27.2`'s rule for a held Select, the two held ones fail.
+  * The button after 取消 is 更新 on Android only. The tests run on the computer's own system, whose button (下载 on a Mac, rpm on CI's Linux) stands in the same place.
+  * `flutter analyze` (CI's list): 0 errors, 0 warnings, the 2 known infos. `flutter test` (CI's list): `580/580` passed. `tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check` and `tv_upstream_hooks.sh`: pass. No Kotlin changed, so its tests run in CI only.
+* **Next**: the TV check: a build standing in for an older release, 检查更新 on, one Select on the prompt as it opens. It should close, with 检查更新 still on. Then the user's release.
