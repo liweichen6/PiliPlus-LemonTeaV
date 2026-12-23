@@ -108,7 +108,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M21: Player Rules** | — | `M21.5` | Device Pass, M22's Preset on the TV, and Docs | ⏳ Planned (the TV's preset from `M22.4` since 2026-12-10) | `<physical-tv>`, `<phone>`, `docs/tv/*` |
 | **M21: Player Rules** | — | `M21.6` | 仍要尝试 for Every Refused Stream | ✅ Done 2026-12-10, in code (ahead of M21's place, the user's ask) | `TvExoRules.kt`, `lib/tv/tv_exo_support.dart`, `lib/tv/tv_exo_picks.dart` |
 | **M21: Player Rules** | — | `M21.7` | ExoPlayer's Buffer Defaults From the Heap | ✅ Done 2026-12-10, in code (ahead of M21's place, the user's ask) | `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_platform.dart` |
-| **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ⏳ Planned (added 2026-11-30; after M18 and M24, and since 2026-12-10 before M21, the user's order; waits on the user's research) | `<phone>`, media_kit (read), an uncommitted spike |
+| **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ⏳ Planned (added 2026-11-30; after M18 and M24, and since 2026-12-10 before M21, the user's order; doesn't need the user's research, which `M22.2` waits for) | `<phone>`, media_kit (read), an uncommitted spike |
 | **M22: mpv Picture Quality** | — | `M22.2` | The User's Research and the Presets (Discussion Gate) | ⏳ Planned (the user's research and decisions) | `docs/tv/PLAN.md` |
 | **M22: mpv Picture Quality** | — | `M22.3` | Build | ⏳ Planned (only after `M22.2`) | `lib/scripts/` (a media_kit patch), `pl_player/controller.dart`, `assets/shaders/`, `video_settings.dart` |
 | **M22: mpv Picture Quality** | — | `M22.4` | Docs | ⏳ Planned (the TV's preset moved into `M21.5` on 2026-12-10) | `docs/tv/*` |
@@ -2302,3 +2302,10 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `flutter test --no-pub` (the exact list): 541 of 541 passed (+10). No Kotlin changed, so its tests run in CI only.
   * `./tool/tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check`, `tv_upstream_hooks.sh` and `privacy_check.sh`: exit 0.
 * **Next**: the TV check in `PLAN.md`: one dev build that must prompt and one that must stay quiet, closed with 取消. Then this entry and the markers get its result.
+
+### [2026-12-22] The Order of the Open Work — Two Corrections
+
+* **Status**: ✅ Done. Markdown only, on `claude/tv-m27-updater`. No device was used.
+* **M22**: its Roadmap row, its Status and `M22.1`'s row still said that all of it waits on the user's research. Only `M22.2` does, and what follows it, as the order says.
+* **Group 2**: it named two phone sessions only. By their own text, `M20.11` (its Steps), `M20.12` (its proposed fix) and `M27.9` (its device check) also need the TV, and the list says so now.
+* **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
