@@ -108,7 +108,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M21: Player Rules** | — | `M21.5` | Device Pass, M22's Preset on the TV, and Docs | ⏳ Planned (the TV's preset from `M22.4` since 2026-12-10) | `<physical-tv>`, `<phone>`, `docs/tv/*` |
 | **M21: Player Rules** | — | `M21.6` | 仍要尝试 for Every Refused Stream | ✅ Done 2026-12-10, in code (ahead of M21's place, the user's ask) | `TvExoRules.kt`, `lib/tv/tv_exo_support.dart`, `lib/tv/tv_exo_picks.dart` |
 | **M21: Player Rules** | — | `M21.7` | ExoPlayer's Buffer Defaults From the Heap | ✅ Done 2026-12-10, in code (ahead of M21's place, the user's ask) | `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_platform.dart` |
-| **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ⏳ Planned (added 2026-11-30; after M18 and M24, and since 2026-12-10 before M21, the user's order; waits on the user's research) | `<phone>`, media_kit (read), an uncommitted spike |
+| **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ⏳ Planned (added 2026-11-30; after M18 and M24, and since 2026-12-10 before M21, the user's order; doesn't need the user's research, which `M22.2` waits for) | `<phone>`, media_kit (read), an uncommitted spike |
 | **M22: mpv Picture Quality** | — | `M22.2` | The User's Research and the Presets (Discussion Gate) | ⏳ Planned (the user's research and decisions) | `docs/tv/PLAN.md` |
 | **M22: mpv Picture Quality** | — | `M22.3` | Build | ⏳ Planned (only after `M22.2`) | `lib/scripts/` (a media_kit patch), `pl_player/controller.dart`, `assets/shaders/`, `video_settings.dart` |
 | **M22: mpv Picture Quality** | — | `M22.4` | Docs | ⏳ Planned (the TV's preset moved into `M21.5` on 2026-12-10) | `docs/tv/*` |
@@ -124,7 +124,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ✅ Done (2026-12-21, Option (a)) | `.github/workflows/tv-*.yml`, `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README*.md` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.1` | Upstream Leftovers, `.lemontea` Suffix & Apache-2.0 Licenses | ✅ Done 2026-12-22 (`<physical-tv>` smoke check **PASS** on `dc38108c9`) | `.github/workflows/build.yml`, `ios/Runner.xcodeproj/project.pbxproj`, `android/app/build.gradle.kts`, `lib/scripts/build.ps1`, `docs/licenses/apache-2.0.txt`, `pubspec.yaml`, `lib/main.dart`, `docs/tv/README*.md`, `test/tv_exo_hooks_test.dart` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.2` | Reorganize Fork Kotlin into `.tv` / `.tv.exo` / `.tv.ripper` Packages | ✅ Done 2026-12-22 (in code with tests; `<physical-tv>` smoke check pending) | `android/app/src/{main,test}/kotlin/com/example/piliplus/tv/`, `MainActivity.kt`, `test/tv_exo_player_test.dart`, `tool/tv_m18/*.patch`, live docs |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | ⏳ Planned (added 2026-12-22 at the user's request; the user accepted the order of M27 and the rest of the open work the same day: `PLAN.md`'s M27 section; this one is in group 1) | `lib/utils/update.dart`, a TV test |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | ✅ Done 2026-12-23 (code 2026-12-22, TV check passed 2026-12-23; added 2026-12-22 at the user's request; group 1 of the order in `PLAN.md`'s M27 section) | `lib/tv/tv_update.dart`, `lib/utils/update.dart` (the hook), `test/tv_update_test.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.2` | Holding Select Presses Once, and Not Through 资源获取中 | 🔄 Code done 2026-12-23, TV check pending (with the held Select on a 搜索历史 chip) | `tv_navigation.dart`, `adapters/tv_popup_adapter.dart`, `adapters/tv_chip_adapter.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.3` | The HUD Hides When It Should, and Held Keys Act Once | ⏳ Planned (added 2026-12-22; with `R38`) | `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ⏳ Planned (added 2026-12-22; measured before and after) | `tv_player_hud.dart`, `<physical-tv>` |
@@ -2281,6 +2281,40 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Corrected on the way**: the Not Scheduled row for the 搜索历史 chip said that its delete button still works. The chip has none: with the D-pad only 清空 removes history (`M19.10`'s pass, and the code today).
 * **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` (ten status rows and this entry), `docs/tv/REVIEW.md` (`R2`, `R5`, `R33`, `R38`).
 * **Next**: group 1: `M27.1`, `M27.2` and `M27.3`, then the user's release.
+
+### [2026-12-23] Milestone M27 (Task `M27.1`): 检查更新 Offers Each Fork Release at Startup — Done
+
+* **Status**: ✅ Done, on `claude/tv-m27-updater`. Code on 2026-12-22, TV check on `<physical-tv>` on 2026-12-23.
+* **What changes for the user**: with 检查更新 on, 🎉 发现新版本 comes at each start while a newer release is out, until the app is updated. 取消, 不再提醒, the TV's default (off) and the check by hand are as before.
+* **The cause, checked in the code**: as `PLAN.md` has it. The check at startup compared only `x.y.z`, and all the releases since 2026-11-19 are 2.2.1.
+* **Files Changed**: new `lib/tv/tv_update.dart` and `test/tv_update_test.dart`; `lib/utils/update.dart` (the decision moved out, which leaves a smaller difference from upstream); `.github/workflows/tv-checks.yml` (the test in both lists); `docs/tv/ARCHITECTURE.md` (§1.2's updater row), `docs/tv/PLAN.md` and this file.
+* **Design notes**:
+  * At startup (`TvUpdate.offersAtStartup`) only the build number decides: the tag's `-fork.<n>` against `pili.code`. `x.y.z` no longer counts there. Every release raises the number, and a build newer than the last release used to be offered an older version whenever `x.y.z` differed.
+  * A tag without `-fork.<n>` is never offered at startup. `tv-release.yml` always writes one, and a test fails if the workflow's tag or `build.ps1`'s `pili.code` stops being the commit count.
+  * Per-ABI version codes don't reach the comparison: `pili.code` is one dart-define for all three APKs. Android's own code is the same number, since `build.gradle.kts` overrides Flutter's per-ABI ones.
+  * A build without the dart-defines has build number 1 and stays quiet. The `.dev` package plays no part, so a dev build with them prompts.
+  * The check by hand (`TvUpdate.isLatest`) moved with it so that tests can reach it: `Update.checkUpdate` returns at once in a debug build, which every test is.
+* **Verification**:
+  * `test/tv_update_test.dart`: 10 tests, one or more for each "Done when" case but the device's.
+  * The moved manual check gave the old code's answer on 51,840 made-up combinations of release and build (a throwaway test, not committed).
+  * The same throwaway test, run with dart-defines from a file: `pili.code` 6453 is offered `v2.2.1-fork.6506`, 6506 isn't, and no dart-defines isn't.
+  * `flutter analyze --no-pub --no-fatal-infos` (the exact `tv-checks.yml` list, 37 items): 0 errors, 0 warnings, the 2 known infos in `lib/utils/update.dart`.
+  * `flutter test --no-pub` (the exact list): 541 of 541 passed (+10). No Kotlin changed, so its tests run in CI only.
+  * `./tool/tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check`, `tv_upstream_hooks.sh` and `privacy_check.sh`: exit 0.
+* **TV check** (`<physical-tv>`, 2026-12-23, 03:02–03:43 EST): passed, on dev builds of a local merge of `M27.1`, `M27.2` and `M27.3`.
+  * A build standing in for `fork.6453`: no prompt at a cold start with 检查更新 off. With it on, 🎉 发现新版本 (PiliPlus 2.2.1-fork.6506) at 2 of 2 cold starts, closed with 取消.
+  * A build with `fork.6506`'s number and commit: nothing with the switch on, and 当前版本 in 关于 said 已是最新版本.
+  * A plain dev build, with no dart-defines: nothing with the switch on.
+  * 检查更新 was put back to off, as found.
+* **Found on the way** (`PLAN.md`, Not Scheduled): the prompt opens with its focus on 不再提醒, so on the TV a Select pressed as it appears turns 检查更新 off. Not fixed: the user hasn't decided.
+* **Next**: `M27.2` and `M27.3` merge, then the user's release. It must be installed by hand from 关于; the releases after it are offered at startup.
+
+### [2026-12-22] The Order of the Open Work — Two Corrections
+
+* **Status**: ✅ Done. Markdown only, on `claude/tv-m27-updater`. No device was used.
+* **M22**: its Roadmap row, its Status and `M22.1`'s row still said that all of it waits on the user's research. Only `M22.2` does, and what follows it, as the order says.
+* **Group 2**: it named two phone sessions only. By their own text, `M20.11` (its Steps), `M20.12` (its proposed fix) and `M27.9` (its device check) also need the TV, and the list says so now.
+* **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
 
 ### [2026-12-23] Milestone M27 (Task `M27.2`): Holding Select Presses Once, and Not Through 资源获取中 — Code Done, TV Check Pending
 
