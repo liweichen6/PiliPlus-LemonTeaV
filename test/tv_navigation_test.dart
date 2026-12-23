@@ -13,6 +13,7 @@ import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/pages/login/controller.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
+import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/setting/widgets/dual_slider_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
@@ -7553,6 +7554,427 @@ void main() {
         ),
         findsNothing,
       );
+    });
+  });
+
+  group('a held Select presses once (M27.2)', () {
+    const Duration repeatEvery = Duration(milliseconds: 50);
+
+    setUp(() => TvPlatform.setTvModeForTesting(true));
+    tearDown(() => TvPlatform.setTvModeForTesting(false));
+
+    /// Holds [key] for [held], with the remote's repeats, and lets it go.
+    Future<void> hold(
+      WidgetTester tester, {
+      LogicalKeyboardKey key = LogicalKeyboardKey.select,
+      Duration held = const Duration(seconds: 1),
+    }) async {
+      await tester.sendKeyDownEvent(key);
+      for (Duration t = Duration.zero; t < held; t += repeatEvery) {
+        await tester.pump(repeatEvery);
+        await tester.sendKeyRepeatEvent(key);
+      }
+      await tester.sendKeyUpEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    /// As `MyApp._builder` nests them, with the app's observers.
+    Future<void> pumpHome(WidgetTester tester, Widget home) async {
+      await tester.pumpWidget(
+        GetMaterialApp(
+          navigatorObservers: [
+            FlutterSmartDialog.observer,
+            TvNavigationObserver(),
+          ],
+          builder: FlutterSmartDialog.init(
+            builder: (_, child) => TvNavigation(child: child!),
+          ),
+          home: Scaffold(body: home),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    for (final LogicalKeyboardKey key in [
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+      LogicalKeyboardKey.gameButtonA,
+      LogicalKeyboardKey.space,
+    ]) {
+      testWidgets('${key.debugName}: a switch row flips once, a button is '
+          'pressed once', (tester) async {
+        bool on = false;
+        int flips = 0;
+        int presses = 0;
+        await pumpHome(
+          tester,
+          StatefulBuilder(
+            builder: (_, setState) => Column(
+              children: [
+                SwitchListTile(
+                  autofocus: true,
+                  title: const Text('开关'),
+                  value: on,
+                  onChanged: (bool value) => setState(() {
+                    on = value;
+                    flips++;
+                  }),
+                ),
+                TextButton(onPressed: () => presses++, child: const Text('按钮')),
+              ],
+            ),
+          ),
+        );
+        await hold(tester, key: key);
+        expect(flips, 1);
+        expect(on, isTrue);
+        // The next press is a new one.
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(flips, 2);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        await hold(tester, key: key);
+        expect(presses, 1);
+        expect(flips, 2);
+      });
+    }
+
+    testWidgets('held while a page or a dialog opens, it leaves the first '
+        'control there alone', (tester) async {
+      int pressed = 0;
+      Widget target(String text) => TextButton(
+        autofocus: true,
+        onPressed: () => pressed++,
+        child: Text(text),
+      );
+      await pumpHome(
+        tester,
+        Builder(
+          builder: (context) => Column(
+            children: [
+              ListTile(
+                autofocus: true,
+                title: const Text('打开页面'),
+                onTap: () => Get.to<void>(
+                  () => Scaffold(body: Center(child: target('新页面的按钮'))),
+                ),
+              ),
+              ListTile(
+                title: const Text('打开对话框'),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AlertDialog(actions: [target('确定')]),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      Future<void> check(String opened) async {
+        await hold(tester);
+        final Finder button = find.text(opened);
+        expect(button, findsOneWidget);
+        expect(Focus.of(tester.element(button)).hasPrimaryFocus, isTrue);
+        expect(pressed, 0);
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(pressed, 1);
+        pressed = 0;
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(button, findsNothing);
+      }
+
+      await check('新页面的按钮');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await check('确定');
+    });
+
+    testWidgets('what keeps a hold of its own still sees the repeats, and '
+        'keys still repeat in a text field', (tester) async {
+      final List<Type> seen = <Type>[];
+      final List<KeyEvent> passed = <KeyEvent>[];
+      final FocusNode own = FocusNode(debugLabel: 'own hold');
+      final FocusNode field = FocusNode(debugLabel: 'field');
+      addTearDown(own.dispose);
+      addTearDown(field.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          // Just above TvNavigation: what it lets through.
+          builder: (_, child) => Focus(
+            canRequestFocus: false,
+            onKeyEvent: (_, KeyEvent event) {
+              passed.add(event);
+              return KeyEventResult.ignored;
+            },
+            child: TvNavigation(child: child!),
+          ),
+          home: Scaffold(
+            body: Column(
+              children: [
+                // As the HUD's time bar and pills take Select.
+                Focus(
+                  focusNode: own,
+                  autofocus: true,
+                  onKeyEvent: (_, KeyEvent event) {
+                    seen.add(event.runtimeType);
+                    return KeyEventResult.handled;
+                  },
+                  child: const SizedBox(width: 100, height: 40),
+                ),
+                TextField(focusNode: field),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await hold(tester, held: repeatEvery * 2);
+      expect(seen, [
+        KeyDownEvent,
+        KeyRepeatEvent,
+        KeyRepeatEvent,
+        KeyUpEvent,
+      ]);
+
+      field.requestFocus();
+      await tester.pumpAndSettle();
+      for (final LogicalKeyboardKey key in [
+        LogicalKeyboardKey.space,
+        LogicalKeyboardKey.enter,
+      ]) {
+        passed.clear();
+        await hold(tester, key: key, held: repeatEvery * 2);
+        expect(passed.whereType<KeyRepeatEvent>(), hasLength(2));
+      }
+    });
+
+    group('under a loading dialog', () {
+      late int opened;
+      late int tapped;
+
+      // A 番剧 card: Select asks for its data under 资源获取中. The second one
+      // is built on the patched GestureDetector, as 私信's cards are, which
+      // takes Select before the engine sees it.
+      Future<void> pumpCards(WidgetTester tester) async {
+        opened = 0;
+        tapped = 0;
+        await pumpHome(
+          tester,
+          Column(
+            children: [
+              ListTile(
+                autofocus: true,
+                title: const Text('番剧'),
+                onTap: () {
+                  opened++;
+                  SmartDialog.showLoading(msg: '资源获取中');
+                },
+              ),
+              GestureDetector(
+                onTap: () => tapped++,
+                child: const SizedBox(width: 300, height: 60),
+              ),
+            ],
+          ),
+        );
+      }
+
+      Future<void> open(WidgetTester tester) async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(SmartDialog.config.loading.isExist, isTrue);
+      }
+
+      testWidgets('Select does nothing, short or held; the arrows still move', (
+        tester,
+      ) async {
+        await pumpCards(tester);
+        await open(tester);
+        expect(opened, 1);
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.pump(repeatEvery);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(opened, 1);
+
+        final FocusNode? card = FocusManager.instance.primaryFocus;
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(FocusManager.instance.primaryFocus, isNot(card));
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tapped, 0);
+
+        SmartDialog.dismiss();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(tapped, 1);
+      });
+
+      // Not awaited: they end with the dialog's animation, which the test pumps.
+      final Map<String, void Function(WidgetTester)> closes = {
+        // What viewPgc does with an answer, and in its catch.
+        'dismiss()': (_) => SmartDialog.dismiss(),
+        'dismiss(status: loading)': (_) =>
+            SmartDialog.dismiss(status: SmartStatus.loading),
+        'Back': (tester) => tester.binding.handlePopRoute(),
+        'a route that pops under it': (_) => Get.back<void>(),
+      };
+      for (final MapEntry(key: name, value: close) in closes.entries) {
+        testWidgets('Select works again once $name closes it', (tester) async {
+          await pumpCards(tester);
+          if (name.startsWith('a route')) {
+            showDialog<void>(
+              context: Get.context!,
+              builder: (_) => const AlertDialog(title: Text('页面')),
+            );
+            await tester.pumpAndSettle();
+            SmartDialog.showLoading(msg: '资源获取中');
+            await tester.pump(const Duration(milliseconds: 300));
+          } else {
+            await open(tester);
+          }
+          opened = 0;
+          // Held across the close: that press is over, the next one counts.
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+          close(tester);
+          await tester.pumpAndSettle();
+          expect(SmartDialog.config.loading.isExist, isFalse);
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+          await tester.pumpAndSettle();
+          expect(opened, 0);
+          await open(tester);
+          expect(opened, 1);
+          SmartDialog.dismiss();
+          await tester.pumpAndSettle();
+        });
+      }
+    });
+
+    group('on a 搜索历史 chip', () {
+      late List<String> history;
+      late List<String> searched;
+
+      Future<void> pumpHistory(WidgetTester tester) async {
+        history = ['一', '二', '三'];
+        searched = [];
+        // As lib/pages/search/view.dart builds it: no keys, so the chip after
+        // a removed one takes over its place and its focus.
+        await pumpHome(
+          tester,
+          StatefulBuilder(
+            builder: (_, setState) => Column(
+              children: [
+                TextButton(onPressed: () {}, child: const Text('清空')),
+                Wrap(
+                  children: [
+                    for (final String word in history)
+                      SearchText(
+                        text: word,
+                        onTap: searched.add,
+                        onLongPress: (String word) =>
+                            setState(() => history.remove(word)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      Future<void> focusChip(WidgetTester tester, String word) async {
+        Focus.of(tester.element(find.text(word))).requestFocus();
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('a short Select searches once, when it comes up', (
+        tester,
+      ) async {
+        await pumpHistory(tester);
+        await focusChip(tester, '二');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(searched, isEmpty);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(searched, ['二']);
+        expect(history, ['一', '二', '三']);
+        await tester.pump(kLongPressTimeout);
+        expect(history, ['一', '二', '三']);
+      });
+
+      testWidgets('a held Select removes that one entry and searches nothing', (
+        tester,
+      ) async {
+        await pumpHistory(tester);
+        await focusChip(tester, '一');
+        Future<void> right() async {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+          await tester.pumpAndSettle();
+        }
+
+        bool focused(String text) =>
+            Focus.of(tester.element(find.text(text))).hasPrimaryFocus;
+
+        await right();
+        expect(focused('二'), isTrue);
+        await hold(tester, held: const Duration(seconds: 2));
+        expect(history, ['一', '三']);
+        expect(searched, isEmpty);
+        // Focus stays: on the chip that took its place, then, with none after
+        // it, on the control the user came from.
+        expect(focused('三'), isTrue);
+        await hold(tester);
+        expect(history, ['一']);
+        expect(focused('一'), isTrue);
+        await hold(tester);
+        expect(history, isEmpty);
+        expect(focused('清空'), isTrue);
+        expect(searched, isEmpty);
+      });
+
+      testWidgets('another key ends the hold: nothing removed, nothing '
+          'searched', (tester) async {
+        await pumpHistory(tester);
+        await focusChip(tester, '二');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pump(kLongPressTimeout);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(history, ['一', '二', '三']);
+        expect(searched, isEmpty);
+      });
+
+      testWidgets('a chip with no long press still acts as the key goes down', (
+        tester,
+      ) async {
+        searched = [];
+        await pumpHome(
+          tester,
+          Center(
+            child: SearchText(text: '分区', onTap: searched.add),
+          ),
+        );
+        await focusChip(tester, '分区');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        expect(searched, ['分区']);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(searched, ['分区']);
+      });
     });
   });
 
