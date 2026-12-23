@@ -141,7 +141,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.15` | The Longest Files Split | ⏳ Planned (added 2026-12-22; after `M27.7`) | `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart`, `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.16` | The Privacy Hook and `AGENTS.md` | ⏳ Planned (added 2026-12-22; nothing starts without the user's own yes) | `.claude/hooks/privacy_check.sh`, `AGENTS.md`, `.agents/agents/coordinator/` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.17` | When That Code Is Next Touched | ⏳ Planned (added 2026-12-22; only with other work, never keeps M27 open) | `TvRipperLive.kt`, `TvRipperProxy.kt`, `TvExoCodecProbe.kt`, `tv_exo_player.dart` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ⏳ Planned (added 2026-12-23 from `M27.3`'s TV check; the investigation runs next, the fix first in group 3) | `TvRipperProxy.kt`, `TvExoEngine.kt`, `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | 🔄 In progress (added 2026-12-23 from `M27.3`'s TV check; the cause found the same day on the JVM, a TV run to confirm it is next, and the fix waits for the user's choice: before M18 closes, or first in group 3) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
 
 ---
 
@@ -2416,3 +2416,19 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check` and `privacy_check.sh`: exit 0.
 * **Left as it was**: `.claude/settings.json` still allows `./tool/tv_upstream_hooks.sh`, which no longer exists. It does no harm, and permissions change only at the user's own ask.
 * **Next**: the user's release, then this merge. Still to see: the merge's own run on `main`, and the release after it passing with the narrower permissions.
+
+### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — the Cause
+
+* **Status**: 🔄 Investigated, on `claude/tv-m27-18-seek-edge`. No fix, no device: the TV run comes next, and whether the fix goes in before M18 closes is the user's choice.
+* **Files Changed**: `exo/TvExoEngine.kt` (two log lines), `TvExoSeekRetryTest.kt` and `android/net/FakeUri.kt` (new, JVM tests), `docs/tv/PLAN.md`, this file.
+* **The cause**: at 0:00 or the end, each further press seeks to the same millisecond. Media3 ignores it, but the app has the ripper cut its older requests, and the only one is the live one. Media3 1.11.1 then tries again from the byte where the load before the seek stopped, so its parser reads the middle of the video's data as a box header. The trigger is `M18.3`'s rule in the player's code (`c372e4ab2`), not the ripper: `TvRipperProxy.kt` needs no change.
+* **How it was found**: three readers of the TV's log and the code, each on their own, then a fourth who tried to disprove them and reproduced the chain on the JVM. That is proven; on the TV it is inferred, since nothing there logs a byte or a cut request yet.
+* **Corrected in the plan**: "two load errors, then about 1.1 s later" was one case of four (two or three errors; 1.15 to 3.32 s). A spinner that never ends is the same failure without the failure screen, and counts as one.
+* **The two log lines**, in a dev build only, both with the prefix `m2718`: which byte each load of a video asks for, and which seek cuts older requests, from where to where. No link or address in them, and a release build makes no text. `open` also carries a mark for its track, which the plan of the run didn't ask for: without it the video's and the audio's requests look alike.
+* **The JVM test**: the app's own engine, bridge and ripper, with Media3's own loader. No new dependency.
+  * Two presses, run active: `expected:<[asks for byte 1050, 206, parser starts at byte 1050]> but was:<[asks for byte 1050, closed before the head, asks for byte 700000, 206, parser starts at byte 700000]>`, 10 of 10 runs. It is committed `@Ignore`d.
+  * One press: passes in the same 10 runs, and runs in CI. It also tells when a new Media3 has renamed what the test reaches by reflection.
+  * With the first way to fix it tried in the engine and taken out again, both passed 8 of 8. So the fix only has to remove the `@Ignore`.
+  * Left out: the real MP4 parser, which needs more stand-ins for Android's classes. The parse error is therefore not in the test; it was reproduced outside the project.
+* **Verification**: Kotlin 169 tests, 168 passed and the ignored one skipped; analyze 0 errors, 0 warnings, 65 infos; 603 of 603 Dart tests; `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Next**: a dev build with the two log lines on `<physical-tv>`, 1080p, by the steps in `PLAN.md`; then the user's choice about the fix.
