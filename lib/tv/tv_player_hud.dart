@@ -174,11 +174,15 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   final FocusNode _timeBarFocusNode = FocusNode(debugLabel: 'TvHudTimeBar');
   final FocusNode _menuButtonFocusNode = FocusNode(debugLabel: 'TvHudMenu');
 
+  /// A focus node for each button of the two groups, by its
+  /// [TvHudAction.buttonId]: a button that takes another's place gets its own
+  /// node, not the focus the other one had (`M27.3`).
+  final Map<String, FocusNode> _topRightNodes = {};
+  final Map<String, FocusNode> _bottomNodes = {};
+
   /// The bottom row's first button, focused first where there's no time bar
   /// (live rooms).
-  final FocusNode _firstBottomFocusNode = FocusNode(
-    debugLabel: 'TvHudFirstBottom',
-  );
+  FocusNode? _firstBottomNode;
   final FocusNode _quickFullscreenFocusNode = FocusNode(
     debugLabel: 'TvQuickFullscreen',
   );
@@ -254,6 +258,8 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     if (_longPressSpeedActive) {
       _longPressSpeedActive = false;
       _pl.setLongPressStatus(false);
+      // An open HUD waited for the hold; its 5 s start again now (`M27.3`).
+      _resetAutoHideTimer();
     }
   }
 
@@ -379,7 +385,12 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     _surfaceFocusNode.dispose();
     _timeBarFocusNode.dispose();
     _menuButtonFocusNode.dispose();
-    _firstBottomFocusNode.dispose();
+    for (final FocusNode node in _topRightNodes.values) {
+      node.dispose();
+    }
+    for (final FocusNode node in _bottomNodes.values) {
+      node.dispose();
+    }
     _quickFullscreenFocusNode.dispose();
     super.dispose();
   }
@@ -437,20 +448,64 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         _groups.value = TvHudGroups.load(live: _pl.isLive);
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_hudVisible) return;
-        for (final FocusNode node in [
-          _timeBarFocusNode,
-          _firstBottomFocusNode,
-          _menuButtonFocusNode,
-        ]) {
-          if (node.context != null && node.canRequestFocus) {
-            node.requestFocus();
-            return;
-          }
-        }
+        if (mounted && _hudVisible) _focusFirstControl();
       });
     }
     _resetAutoHideTimer();
+  }
+
+  /// Focus on the time bar; in a live room, which has none, on the bottom
+  /// row's first button; with an empty bottom row, on `⋮`.
+  void _focusFirstControl() {
+    for (final FocusNode? node in [
+      _timeBarFocusNode,
+      _firstBottomNode,
+      _menuButtonFocusNode,
+    ]) {
+      if (node?.context != null && node!.canRequestFocus) {
+        node.requestFocus();
+        return;
+      }
+    }
+  }
+
+  /// The focus nodes of the group that shows [actions], kept in [nodes], with
+  /// the nodes of the buttons that are gone dropped.
+  ///
+  /// A button that goes while it has focus passes it on once its widget is
+  /// gone: 下个视频 to 下集, when the video it opened has parts or a 合集, and
+  /// any other to the control the HUD opens on. The first button of the row
+  /// used to take it, which was 上集 there: a second Select went back an
+  /// episode (`M27.3`).
+  Map<String, FocusNode> _syncFocusNodes(
+    Map<String, FocusNode> nodes,
+    List<TvHudAction> actions,
+  ) {
+    final Set<String> ids = {for (final a in actions) a.buttonId};
+    final List<String> gone = [
+      for (final String id in nodes.keys)
+        if (!ids.contains(id)) id,
+    ];
+    for (final String id in gone) {
+      final FocusNode node = nodes.remove(id)!;
+      final bool hadFocus = node.hasFocus;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        node.dispose();
+        if (!hadFocus || !mounted || !_hudVisible || _openOverHud > 0) return;
+        final FocusNode? next = id == 'episodes.nextVideo'
+            ? nodes['episodes.next']
+            : null;
+        if (next?.context != null && next!.canRequestFocus) {
+          next.requestFocus();
+        } else {
+          _focusFirstControl();
+        }
+      });
+    }
+    for (final String id in ids) {
+      nodes[id] ??= FocusNode(debugLabel: 'TvHud:$id');
+    }
+    return nodes;
   }
 
   /// Puts focus back on the `⋮` button once the menu or the editor has closed
@@ -515,11 +570,12 @@ class _TvPlayerHudState extends State<TvPlayerHud>
 
   @override
   void _hideHud({bool restoreFocus = true}) {
-    _autoHideTimer?.cancel();
     _cancelSelectHold();
     // The 点赞 pill goes with the HUD, still focused, so its own focus loss
     // never runs (`F5`).
     _cancelTripleHold();
+    // After the holds: the end of one starts the timer again.
+    _autoHideTimer?.cancel();
     _virtualSeekTarget = null;
     if (_hudVisible && mounted) {
       setState(() {
@@ -534,17 +590,22 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   @override
   void _cancelAutoHideTimer() => _autoHideTimer?.cancel();
 
+  /// What keeps an open HUD open past its 5 s: the `⋮` menu or the editor
+  /// over it, a 点赞 hold, or a 3x hold. The end of each calls
+  /// [_resetAutoHideTimer], or the HUD would stay until the next key.
+  bool get _keepsHudOpen =>
+      _openOverHud > 0 || _pl.tripling || _longPressSpeedActive;
+
+  /// Starts an open HUD's 5 s again, and does nothing with the HUD hidden: a
+  /// key's release can still reach a button before the frame that takes it
+  /// away, and a timer started then would drop a press or a held seek that
+  /// began after it.
   @override
   void _resetAutoHideTimer() {
     _autoHideTimer?.cancel();
-    if (_openOverHud > 0) return;
+    if (!_hudVisible || _keepsHudOpen) return;
     _autoHideTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted &&
-          _openOverHud == 0 &&
-          !(widget.introController?.isTripling ?? false) &&
-          !_longPressSpeedActive) {
-        _hideHud();
-      }
+      if (mounted && !_keepsHudOpen) _hideHud();
     });
   }
 
@@ -553,6 +614,14 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         key == LogicalKeyboardKey.info ||
         key == LogicalKeyboardKey.settings ||
         key == LogicalKeyboardKey.keyM;
+  }
+
+  bool _isOncePerPressKey(LogicalKeyboardKey key) {
+    return key == LogicalKeyboardKey.mediaPlayPause ||
+        key == LogicalKeyboardKey.mediaPlay ||
+        key == LogicalKeyboardKey.mediaPause ||
+        key == LogicalKeyboardKey.mediaTrackNext ||
+        key == LogicalKeyboardKey.mediaTrackPrevious;
   }
 
   void _togglePlayPause() {
@@ -723,6 +792,10 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       return result;
     }
 
+    // Any key keeps an open HUD open, a held seek key too (`M27.3`). Back and
+    // Escape close it: [_handleBackKey].
+    _resetAutoHideTimer();
+
     // Held, they repeat, as the arrows do in fullscreen (`N14`).
     if (event is KeyDownEvent || event is KeyRepeatEvent) {
       if (key == LogicalKeyboardKey.mediaFastForward) {
@@ -733,6 +806,14 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         _seekRelative(forward: false);
         return KeyEventResult.handled;
       }
+    }
+
+    // The other media keys act once however long they're held. A repeat left
+    // to Android goes to the media session, which toggles playback, or skips
+    // an episode, on each one (`M27.3`). The first press is as it was: below,
+    // or for Next and Previous the media session's.
+    if (event is KeyRepeatEvent && _isOncePerPressKey(key)) {
+      return KeyEventResult.handled;
     }
 
     // Media transport keys work anywhere on the player page
@@ -768,10 +849,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       return KeyEventResult.ignored;
     }
 
-    // When the 10-foot HUD is open, reset inactivity timer on any key event
-    // (Back and Escape close it: [_handleBackKey]).
     if (_hudVisible) {
-      _resetAutoHideTimer();
       // Let FocusScope inside the HUD handle directional navigation & select
       return KeyEventResult.ignored;
     }
@@ -1223,20 +1301,18 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   /// The time bar's keys, as with the HUD hidden: Select plays and pauses,
   /// holding it gives 3x speed, Left and Right seek. Up and Down navigate.
   KeyEventResult _handleTimeBarKey(FocusNode node, KeyEvent event) {
+    // The keys taken here never reach [_handleRootKeyEvent].
+    _resetAutoHideTimer();
     final key = event.logicalKey;
     if (_isSelectKey(key)) {
       return _handleSelectKeyWithLongPressSpeed(
         event,
-        onShortPress: () {
-          _resetAutoHideTimer();
-          _togglePlayPause();
-        },
+        onShortPress: _togglePlayPause,
       );
     }
     if (event is KeyDownEvent || event is KeyRepeatEvent) {
       if (key == LogicalKeyboardKey.arrowLeft ||
           key == LogicalKeyboardKey.arrowRight) {
-        _resetAutoHideTimer();
         _seekRelative(forward: key == LogicalKeyboardKey.arrowRight);
         return KeyEventResult.handled;
       }
@@ -1345,10 +1421,22 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   /// 2026-11-07). The episode entry stands for up to three buttons, so a
   /// full group can spill into a fourth row.
   Widget _buildTopRightGroup() {
-    final List<Widget> buttons = [
+    final List<TvHudAction> actions = [
       for (final TvHudActionId id in _groups.value.topRight)
-        for (final TvHudAction action in resolveAction(id))
-          _buildActionButton(action, iconOnly: true, compact: true),
+        ...resolveAction(id),
+    ];
+    final Map<String, FocusNode> nodes = _syncFocusNodes(
+      _topRightNodes,
+      actions,
+    );
+    final List<Widget> buttons = [
+      for (final TvHudAction action in actions)
+        _buildActionButton(
+          action,
+          iconOnly: true,
+          compact: true,
+          focusNode: nodes[action.buttonId],
+        ),
     ];
     const int rowSize = TvHudGroups.topRightRowSize;
     final List<List<Widget>> rows = [
@@ -1390,18 +1478,23 @@ class _TvPlayerHudState extends State<TvPlayerHud>
           for (final TvHudActionId id in _groups.value.bottom)
             ...resolveAction(id),
         ];
+        final Map<String, FocusNode> nodes = _syncFocusNodes(
+          _bottomNodes,
+          actions,
+        );
+        _firstBottomNode = nodes[actions.firstOrNull?.buttonId];
         return Row(
           key: TvPlayerHud.bottomGroupKey,
           spacing: 10,
           children: [
-            for (int i = 0; i < actions.length; i++)
+            for (final TvHudAction action in actions)
               _buildActionButton(
-                actions[i],
+                action,
                 iconOnly: iconOnly,
                 // Above the time bar, a label under the button would cover
                 // the bar's position.
                 labelAbove: _groups.value.buttonsAboveBar,
-                focusNode: i == 0 ? _firstBottomFocusNode : null,
+                focusNode: nodes[action.buttonId],
               ),
           ],
         );
@@ -1784,6 +1877,16 @@ mixin _TvFocusLabelHost<T extends StatefulWidget> on State<T> {
     focused ? _labelPortal.show() : _labelPortal.hide();
   }
 
+  /// For `initState`: whether the button's own [node] has the focus already,
+  /// which shows the label too. A top-right button that moves to another row
+  /// is made again, and its node keeps the focus, so no `onFocusChange` comes
+  /// (`M27.3`).
+  bool _startsFocused(FocusNode? node) {
+    final bool focused = node?.hasFocus ?? false;
+    if (focused) _setFocusLabel(true);
+    return focused;
+  }
+
   Widget _withFocusLabel({
     required bool iconOnly,
     required bool focused,
@@ -1960,7 +2063,13 @@ class _TvHudPillButton extends StatefulWidget {
 
 class _TvHudPillButtonState extends State<_TvHudPillButton>
     with _TvFocusLabelHost {
-  bool _focused = false;
+  late bool _focused;
+
+  @override
+  void initState() {
+    super.initState();
+    _focused = _startsFocused(widget.focusNode);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2141,7 +2250,13 @@ class _TvTripleLikePill extends StatefulWidget {
 
 class _TvTripleLikePillState extends State<_TvTripleLikePill>
     with _TvFocusLabelHost {
-  bool _focused = false;
+  late bool _focused;
+
+  @override
+  void initState() {
+    super.initState();
+    _focused = _startsFocused(widget.focusNode);
+  }
 
   /// Select or a pointer is down on the pill: a hold is under way.
   bool _holding = false;

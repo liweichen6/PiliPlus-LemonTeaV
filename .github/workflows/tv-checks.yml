@@ -141,7 +141,8 @@ jobs:
             test/tv_paths_test.dart \
             test/tv_path_harness.dart \
             test/tv_exo_hooks_test.dart \
-            test/tv_exo_player_test.dart
+            test/tv_exo_player_test.dart \
+            test/tv_update_test.dart
 
       # Every upstream Dart file that differs from the merge base with
       # upstream is on the list above, whoever changed it: the TV's hooks,
@@ -170,6 +171,7 @@ jobs:
             test/tv_paths_test.dart \
             test/tv_exo_hooks_test.dart \
             test/tv_exo_player_test.dart \
+            test/tv_update_test.dart \
             test/thread_ripper_player_test.dart \
             test/video_utils_test.dart
 
