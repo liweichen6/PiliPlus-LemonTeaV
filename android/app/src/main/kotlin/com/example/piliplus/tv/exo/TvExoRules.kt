@@ -157,13 +157,22 @@ object TvExoRules {
      * including in-buffer seeks where `totalBufferedMs > 0` and the open load
      * stays active; only out-of-buffer seeks reset `bufferedPositionUs` to the
      * seek target (`totalBufferedMs <= 0`) and call `loader.cancelLoading()`.
+     *
+     * Not for a seek to the millisecond the video is at (`M27.18`). While
+     * buffering or ready, Media3 1.11.1 ignores one (`seekToInternal`) but
+     * still reports it, so the cut would hit the load it waits for; at the
+     * video's end it does seek, but then no load is open. [oldMs] and [newMs]
+     * are what it compares, as the app sets no `SeekParameters`: every seek
+     * is exact.
      */
     fun shouldAbortStaleLoad(
         live: Boolean,
         usingRipper: Boolean,
         state: Int,
         totalBufferedMs: Long,
-    ): Boolean = !live && usingRipper && state == STATE_BUFFERING && totalBufferedMs <= 0L
+        oldMs: Long,
+        newMs: Long,
+    ): Boolean = !live && usingRipper && state == STATE_BUFFERING && totalBufferedMs <= 0L && oldMs != newMs
 
     // Media3's `Player.STATE_*`, here so the JVM tests need no player.
     const val STATE_BUFFERING = 2

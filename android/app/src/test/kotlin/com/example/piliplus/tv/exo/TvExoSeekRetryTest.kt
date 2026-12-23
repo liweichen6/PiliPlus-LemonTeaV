@@ -12,7 +12,9 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.BundledExtractorsAdapter
+import androidx.media3.exoplayer.source.ProgressiveMediaExtractor
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
@@ -25,8 +27,8 @@ import com.example.piliplus.tv.ripper.TvRipperThreads
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 import java.io.BufferedInputStream
 import java.io.IOException
@@ -41,7 +43,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  * `M27.18`: a rapid or held seek that reaches 0:00 (or the end) goes on
  * seeking to the same millisecond, and that stopped playback on
  * `<physical-tv>`. Here the app's own engine and thread ripper run with the
- * loader Media3 ships, from a seek to the byte its parser starts at.
+ * loader Media3 ships, from a seek to the byte its parser starts at. The fix
+ * has two parts: no cut for a seek that goes nowhere ([TvExoRules]), and a
+ * retry at the byte that was asked for ([TvExoSeekRetry]).
  *
  * What is pretended: the CDN, the player's socket, the player itself (it only
  * answers what the engine asks and reports each seek, as ExoPlayer does even
@@ -74,26 +78,77 @@ class TvExoSeekRetryTest {
         assertEquals(PLAYS, seekToTheEdge(presses = 1))
     }
 
-    // Today: "asks for byte 1050, closed before the head, asks for byte
-    // 700000, 206, parser starts at byte 700000". The engine has the ripper
-    // cut the live request, and Media3 1.11.1 tries again from the byte the
-    // load before the seek stopped at.
-    @Ignore("M27.18: fails until its fix; the fix removes this line")
+    // Without the rule: the engine has the ripper cut the live request.
     @Test
     fun aRepeatedSeekToTheEdgeStartsTheParserThereToo() {
         assertEquals(PLAYS, seekToTheEdge(presses = 2))
     }
 
-    /** Plays up to [STOPPED_AT], then seeks to 0:00 [presses] times, the later ones before the ripper's answer. */
-    private fun seekToTheEdge(presses: Int): List<String> {
-        val url = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v"))) }
-        val source = Loopback(url)
-        val parser = Parser()
-        val extractor = BundledExtractorsAdapter { arrayOf<Extractor>(parser) }
-        val period = period()
+    // A seek that moves still has the ripper cut (M18.3). Here the request it
+    // cuts is tried again, and without TvExoSeekRetry that asks for byte
+    // 700000, where the load before the seek stopped.
+    @Test
+    fun aRequestCutRightAfterASeekIsTriedAgainAtItsByte() {
+        assertEquals(
+            listOf("asks for byte $EDGE", "closed before the head") + PLAYS,
+            seekToTheEdge(presses = 2, stepMs = 1),
+        )
+    }
 
-        val playing = Load(period, source, extractor)
-        parser.onRead = { if (it >= STOPPED_AT) playing.cancel() }
+    // The load before the seek was cancelled as its parser asked for another
+    // byte, the one way out on which Media3 never asks the adapter for its own.
+    @Test
+    fun anOpenThatFailsAfterACancelledParserSeekIsTriedAgainAtItsByte() {
+        val url = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v"))) }
+        val track = Track(url, live = false)
+        val playing = track.load()
+        track.parser.onRead = { _, seek ->
+            playing.cancel()
+            seek.position = STOPPED_AT
+            Extractor.RESULT_SEEK
+        }
+        playing.run()
+        events.clear()
+
+        val seeking = track.load().apply { setPosition(EDGE) }
+        track.source.refuse = 1
+        track.parser.onRead = { _, _ -> seeking.cancel(); Extractor.RESULT_CONTINUE }
+        seeking.runWithRetries()
+        assertEquals(listOf("asks for byte $EDGE", "502") + PLAYS, events.toList())
+    }
+
+    @Test
+    fun aLoadThatBreaksOffGoesOnFromWhereItWas() {
+        val url = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v"))) }
+        val track = Track(url, live = false)
+        val load = track.load().apply { setPosition(EDGE) }
+        track.parser.onRead = { at, _ ->
+            if (at == EDGE + 3000) track.source.broken = true
+            if (at == EDGE + 5000) load.cancel()
+            Extractor.RESULT_CONTINUE
+        }
+        load.runWithRetries()
+        // The parser isn't started again: it reads on.
+        assertEquals(PLAYS + listOf("breaks off", "asks for byte ${EDGE + 3000}", "206"), events.toList())
+    }
+
+    @Test
+    fun aLiveRoomKeepsMedia3sOwnRetry() {
+        assertTrue(Track("", live = true).adapter is BundledExtractorsAdapter)
+    }
+
+    /**
+     * Plays up to [STOPPED_AT], then seeks to 0:00 [presses] times, the later
+     * ones before the ripper's answer and each [stepMs] after the last.
+     */
+    private fun seekToTheEdge(presses: Int, stepMs: Long = 0): List<String> {
+        val url = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v"))) }
+        val track = Track(url, live = false)
+        val playing = track.load()
+        track.parser.onRead = { at, _ ->
+            if (at >= STOPPED_AT) playing.cancel()
+            Extractor.RESULT_CONTINUE
+        }
         playing.run()
         events.clear()
 
@@ -101,28 +156,18 @@ class TvExoSeekRetryTest {
         // byte the video's index gives for 0:00.
         val engine = engine()
         engine.seek(0)
-        val seeking = Load(period, source, extractor)
-        seeking.setPosition(EDGE)
-        parser.onRead = { seeking.cancel() }
+        val seeking = track.load().apply { setPosition(EDGE) }
+        track.parser.onRead = { _, _ -> seeking.cancel(); Extractor.RESULT_CONTINUE }
         // The other presses: the ripper has asked the CDN and has no answer
         // yet. ExoPlayer is there already, so it starts no new load.
         val asked = cdn.requests.size
         val keys = Thread {
             while (cdn.requests.size == asked) Thread.sleep(1)
-            repeat(presses - 1) { engine.seek(0) }
+            for (press in 1 until presses) engine.seek(press * stepMs)
         }
         keys.isDaemon = true
         keys.start()
-        // As Media3's Loader does: the same load again after a network error.
-        var tries = 0
-        while (true) {
-            try {
-                seeking.run()
-                break
-            } catch (e: IOException) {
-                if (++tries == MAX_TRIES) throw e
-            }
-        }
+        seeking.runWithRetries()
         keys.join(5_000)
         check(!keys.isAlive) { "the ripper had the bytes, so no press came before its answer" }
         return events.toList()
@@ -175,9 +220,21 @@ class TvExoSeekRetryTest {
         private var socket: Socket? = null
         private var input: InputStream? = null
 
+        /** How many of the next opens fail, as with a bad answer. */
+        var refuse = 0
+
+        /** The next read fails, once. */
+        var broken = false
+
         override fun addTransferListener(transferListener: TransferListener) = Unit
 
         override fun open(dataSpec: DataSpec): Long {
+            if (refuse > 0) {
+                refuse--
+                events.add("asks for byte ${dataSpec.position}")
+                events.add("502")
+                throw IOException("502")
+            }
             val uri = URI(url)
             val socket = Socket(uri.host, uri.port).also { this.socket = it }
             socket.soTimeout = 10_000
@@ -196,7 +253,14 @@ class TvExoSeekRetryTest {
             return head.first { it.startsWith("Content-Length:", ignoreCase = true) }.substringAfter(':').trim().toLong()
         }
 
-        override fun read(buffer: ByteArray, offset: Int, length: Int) = input!!.read(buffer, offset, length)
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (broken) {
+                broken = false
+                events.add("breaks off")
+                throw IOException("broken off")
+            }
+            return input!!.read(buffer, offset, length)
+        }
 
         override fun getUri(): Uri = FakeUri()
 
@@ -207,7 +271,8 @@ class TvExoSeekRetryTest {
 
     /** Reads on and on, and says where it was started. */
     private inner class Parser : Extractor {
-        var onRead: (Long) -> Unit = {}
+        /** Where the parser has got to, and what it answers Media3. */
+        var onRead: (Long, PositionHolder) -> Int = { _, _ -> Extractor.RESULT_CONTINUE }
 
         override fun sniff(input: ExtractorInput) = true
 
@@ -215,8 +280,7 @@ class TvExoSeekRetryTest {
 
         override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
             input.skipFully(1000)
-            onRead(input.position)
-            return Extractor.RESULT_CONTINUE
+            return onRead(input.position, seekPosition)
         }
 
         override fun seek(position: Long, timeUs: Long) {
@@ -226,8 +290,21 @@ class TvExoSeekRetryTest {
         override fun release() = Unit
     }
 
+    /** One track of a video, with the source and the adapter the engine has Media3 make for it. */
+    private inner class Track(url: String, live: Boolean) {
+        val source = Loopback(url)
+        val parser = Parser()
+        private val media = TvExoEngine.progressive({ source }, live) { arrayOf(parser) }
+        private val data = (field(media, "dataSourceFactory") as DataSource.Factory).createDataSource()
+        val adapter = (field(media, "progressiveMediaExtractorFactory") as ProgressiveMediaExtractor.Factory)
+            .createProgressiveMediaExtractor(PlayerId.UNSET)
+        private val period = period()
+
+        fun load() = Load(period, data, adapter)
+    }
+
     /** Media3's own load of a progressive stream, which its package keeps to itself. */
-    private class Load(period: Any, source: DataSource, extractor: BundledExtractorsAdapter) {
+    private class Load(period: Any, source: DataSource, extractor: ProgressiveMediaExtractor) {
         private val type = Class.forName("$PERIOD\$ExtractingLoadable")
         private val load = type.declaredConstructors.single().apply { isAccessible = true }
             .newInstance(period, FakeUri(), source, extractor, ExtractorOutput.PLACEHOLDER, ConditionVariable().apply { open() })
@@ -240,6 +317,18 @@ class TvExoSeekRetryTest {
         fun cancel() = call("cancelLoad")
 
         fun run() = call("load")
+
+        /** As Media3's `Loader` does: the same load again after a network error. */
+        fun runWithRetries() {
+            var tries = 0
+            while (true) {
+                try {
+                    return run()
+                } catch (e: IOException) {
+                    if (++tries == MAX_TRIES) throw e
+                }
+            }
+        }
 
         private fun call(name: String) {
             try {

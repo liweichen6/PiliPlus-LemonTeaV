@@ -417,16 +417,22 @@ class TvExoRulesTest {
     fun shouldAbortStaleLoadOnlyForOutOfBufferRipperVideoSeeks() {
         val buffering = Player.STATE_BUFFERING
         // Out-of-buffer seek on a ripper-backed video leaves totalBufferedMs <= 0.
-        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L))
-        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, -1L))
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L, 8_000L, 0L))
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, -1L, 8_000L, 0L))
         // In-buffer seeks still enter STATE_BUFFERING momentarily with totalBufferedMs > 0.
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 1L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 15_000L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 1L, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 15_000L, 8_000L, 0L))
         // Only when Media3 is buffering, not live, and using the ripper.
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_READY, 0L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_IDLE, 0L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_ENDED, 0L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(true, true, buffering, 0L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, false, buffering, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_READY, 0L, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_IDLE, 0L, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_ENDED, 0L, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(true, true, buffering, 0L, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, false, buffering, 0L, 8_000L, 0L))
+        // A seek to the millisecond it is at: Media3 keeps its load (M27.18).
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L, 0L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L, 331_000L, 331_000L))
+        // One millisecond either way is a seek like any other.
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L, 1L, 0L))
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L, 330_999L, 331_000L))
     }
 }
