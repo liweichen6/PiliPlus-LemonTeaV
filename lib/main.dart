@@ -436,10 +436,7 @@ class MyApp extends StatelessWidget {
       );
     }
     if (TvPlatform.isTv) {
-      child = TvNavigation(
-        onBack: _onBack,
-        child: child,
-      );
+      child = TvNavigation(child: child);
     }
     if (PlatformUtils.isDesktop) {
       child = BackDetector(

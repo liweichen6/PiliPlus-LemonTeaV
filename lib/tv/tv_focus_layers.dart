@@ -1,5 +1,14 @@
 part of 'tv_navigation.dart';
 
+/// Whether focus can go back to [saved], the control it left for a layer, a
+/// sheet or a page that is gone now: it's still in the tree and focusable, and
+/// nothing covers its page.
+bool _tvCanReturnTo(FocusNode saved) =>
+    (saved.context?.mounted ?? false) &&
+    saved.canRequestFocus &&
+    !tvIsNodeCovered(saved) &&
+    TvFocusTraversalPolicy.isEffectivelyFocusable(saved);
+
 class _TvFocusLayerRecord {
   _TvFocusLayerRecord(
     this.layer, {
@@ -218,13 +227,7 @@ class _TvFocusLayerStack {
   /// (`F3`, M19.12).
   FocusNode? _restoreTarget(_TvFocusLayerRecord closed) {
     final FocusNode? saved = closed.savedFocusNode;
-    if (saved != null &&
-        (saved.context?.mounted ?? false) &&
-        saved.canRequestFocus &&
-        !tvIsNodeCovered(saved) &&
-        TvFocusTraversalPolicy.isEffectivelyFocusable(saved)) {
-      return saved;
-    }
+    if (saved != null && _tvCanReturnTo(saved)) return saved;
     final FocusScopeNode? scope = closed.savedScope;
     if (scope == null ||
         !(scope.context?.mounted ?? false) ||
@@ -745,11 +748,7 @@ class _TvSheetLayers {
         // A sheet whose button pushed a page leaves its trigger on a covered
         // page: focus stays on the new one (`N8`, M19.12).
         final FocusNode? savedNode = record.savedFocusNode;
-        if (savedNode != null &&
-            savedNode.canRequestFocus &&
-            (savedNode.context?.mounted ?? false) &&
-            !tvIsNodeCovered(savedNode) &&
-            TvFocusTraversalPolicy.isEffectivelyFocusable(savedNode)) {
+        if (savedNode != null && _tvCanReturnTo(savedNode)) {
           focusMoved();
           savedNode
             ..requestFocus()

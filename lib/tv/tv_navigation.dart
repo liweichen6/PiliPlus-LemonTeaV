@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:PiliPlus/tv/adapters/tv_adapters.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/rendering.dart'
     show
@@ -65,43 +66,46 @@ class _TvNodeMeta {
   final Element? enclosingAction;
 }
 
+/// Whether [object] hides what's in it while it stays in the tree: off stage, a
+/// list's child kept alive after it scrolled away, or a page of a `PageView` (a
+/// tab of a `TabBarView`) that isn't the one showing. One step of a walk up
+/// from a control.
+bool _tvHidesContent(RenderObject object) {
+  if (object is RenderOffstage && object.offstage) return true;
+  final Object? pd = object.parentData;
+  if (pd is KeepAliveParentDataMixin && pd.keptAlive) return true;
+  final RenderObject? parent = object.parent;
+  if (pd is! SliverMultiBoxAdaptorParentData ||
+      pd.index == null ||
+      parent is! RenderSliverFillViewport) {
+    return false;
+  }
+  RenderObject? viewport = parent.parent;
+  while (viewport != null && viewport is! RenderViewportBase) {
+    viewport = viewport.parent;
+  }
+  if (viewport is! RenderViewportBase) return false;
+  final Object offset = viewport.offset;
+  if (offset is! PageMetrics ||
+      !offset.hasPixels ||
+      !offset.hasContentDimensions) {
+    return false;
+  }
+  final double? page = offset.page;
+  return page != null && (page - pd.index!).abs() > 0.5;
+}
+
 class _TvTraversalCache {
   final Map<FocusNode, _TvNodeMeta> _nodeMeta = <FocusNode, _TvNodeMeta>{};
   final Map<RenderBox, Rect> _boxRects = <RenderBox, Rect>{};
   final Map<ScrollableState, Rect?> _scrollableRects =
       <ScrollableState, Rect?>{};
 
-  static bool _isKeptAliveOffscreen(RenderBox box) {
+  static bool _isHidden(RenderBox box) {
     RenderObject? current = box;
     while (current != null) {
-      if (current is RenderOffstage && current.offstage) {
-        return true;
-      }
-      final Object? pd = current.parentData;
-      if (pd is KeepAliveParentDataMixin && pd.keptAlive) {
-        return true;
-      }
-      final RenderObject? parent = current.parent;
-      if (pd is SliverMultiBoxAdaptorParentData &&
-          pd.index != null &&
-          parent is RenderSliverFillViewport) {
-        RenderObject? viewport = parent.parent;
-        while (viewport != null && viewport is! RenderViewportBase) {
-          viewport = viewport.parent;
-        }
-        if (viewport is RenderViewportBase) {
-          final Object offset = viewport.offset;
-          if (offset is PageMetrics &&
-              offset.hasPixels &&
-              offset.hasContentDimensions) {
-            final double? page = offset.page;
-            if (page != null && (page - pd.index!).abs() > 0.5) {
-              return true;
-            }
-          }
-        }
-      }
-      current = parent;
+      if (_tvHidesContent(current)) return true;
+      current = current.parent;
     }
     return false;
   }
@@ -234,7 +238,7 @@ class _TvTraversalCache {
         renderObject is RenderBox &&
         renderObject.attached &&
         renderObject.hasSize &&
-        !_isKeptAliveOffscreen(renderObject);
+        !_isHidden(renderObject);
     final Rect globalRect = isAttachedBox
         ? boxRect(renderObject)
         : node.rect;
@@ -1423,17 +1427,8 @@ class _TvArrowFocusAction extends Action<_TvArrowFocusIntent> {
 /// until explicit `Select`/`Enter` press, and renders a high-contrast focus
 /// ring overlay around the active [FocusNode].
 class TvNavigation extends StatefulWidget {
-  const TvNavigation({
-    super.key,
-    this.onBack,
-    required this.child,
-  });
+  const TvNavigation({super.key, required this.child});
 
-  /// Unused. Kept so the `onBack` argument `MyApp._builder` passes in
-  /// `lib/main.dart` still compiles: Back is handled by `PopScope` and the
-  /// `Navigator`, and Escape as Back ([escapeAsBack]). Remove it together with
-  /// the argument at an upstream-sync window.
-  final VoidCallback? onBack;
   final Widget child;
 
   /// On TV, Escape (a keyboard's, or a remote's that sends it) is Back
@@ -2118,9 +2113,7 @@ class _TvNavigationState extends State<TvNavigation>
     double dy = 0.0;
     RenderObject? current = ro;
     while (current != null && !identical(current, rootRo)) {
-      if (current is RenderOffstage && current.offstage) {
-        return null;
-      }
+      if (_tvHidesContent(current)) return null;
       if (current is RenderBox &&
           (!current.hasSize ||
               current.size.width < 1.0 ||
@@ -2128,29 +2121,6 @@ class _TvNavigationState extends State<TvNavigation>
         return null;
       }
       final Object? pd = current.parentData;
-      if (pd is KeepAliveParentDataMixin && pd.keptAlive) {
-        return null;
-      }
-      final RenderObject? parent = current.parent;
-      if (pd is SliverMultiBoxAdaptorParentData &&
-          pd.index != null &&
-          parent is RenderSliverFillViewport) {
-        RenderObject? viewport = parent.parent;
-        while (viewport != null && viewport is! RenderViewportBase) {
-          viewport = viewport.parent;
-        }
-        if (viewport is RenderViewportBase) {
-          final Object offset = viewport.offset;
-          if (offset is PageMetrics &&
-              offset.hasPixels &&
-              offset.hasContentDimensions) {
-            final double? page = offset.page;
-            if (page != null && (page - pd.index!).abs() > 0.5) {
-              return null;
-            }
-          }
-        }
-      }
       // The sum is a signature that changes when layout moves the node, not
       // its position: a list's layout offset always goes on dy. A sliver's
       // paint offset moves when a header above it grows, and a grid's
@@ -2183,7 +2153,7 @@ class _TvNavigationState extends State<TvNavigation>
             dx += current.offset.pixels;
         }
       }
-      current = parent;
+      current = current.parent;
     }
     return Offset(dx, dy);
   }
@@ -2533,15 +2503,8 @@ class _TvNavigationState extends State<TvNavigation>
                   Positioned.fill(
                     child: IgnorePointer(
                       child: RepaintBoundary(
-                        child: ValueListenableBuilder<Rect?>(
-                          valueListenable: _rectNotifier,
-                          builder: (BuildContext context, Rect? rect, _) {
-                            // The rebuild's new painter repaints it, so the
-                            // painter doesn't also listen (`M19.16`).
-                            return CustomPaint(
-                              painter: _TvFocusRingPainter(rect),
-                            );
-                          },
+                        child: CustomPaint(
+                          painter: _TvFocusRingPainter(_rectNotifier),
                         ),
                       ),
                     ),
@@ -2556,10 +2519,13 @@ class _TvNavigationState extends State<TvNavigation>
   }
 }
 
+/// Paints the ring around [rect], again each time it moves: nothing rebuilds.
 class _TvFocusRingPainter extends CustomPainter {
-  const _TvFocusRingPainter(this.rect);
+  const _TvFocusRingPainter(this._ring) : super(repaint: _ring);
 
-  final Rect? rect;
+  final ValueListenable<Rect?> _ring;
+
+  Rect? get rect => _ring.value;
 
   static final Paint _borderPaint = Paint()
     ..color = const Color(0xFFFFD166)
@@ -2579,7 +2545,7 @@ class _TvFocusRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TvFocusRingPainter oldDelegate) =>
-      !_TvNavigationState._sameRect(rect, oldDelegate.rect);
+      !identical(_ring, oldDelegate._ring);
 }
 
 /// Route observer that:
@@ -2638,11 +2604,7 @@ class TvNavigationObserver extends NavigatorObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // A popup's item that pushes a page pops the popup first: the page it
       // returns to is covered again by now (`F3`, M19.12).
-      if (savedNode != null &&
-          savedNode.canRequestFocus &&
-          (savedNode.context?.mounted ?? false) &&
-          !tvIsNodeCovered(savedNode) &&
-          TvFocusTraversalPolicy.isEffectivelyFocusable(savedNode)) {
+      if (savedNode != null && _tvCanReturnTo(savedNode)) {
         savedNode
           ..requestFocus()
           ..consumeKeyboardToken();
