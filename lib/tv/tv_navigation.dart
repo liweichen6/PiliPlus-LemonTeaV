@@ -1,7 +1,9 @@
+import 'dart:async' show Timer;
 import 'dart:math' as math;
 
 import 'package:PiliPlus/tv/adapters/tv_adapters.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/rendering.dart'
     show
         BoxParentData,
@@ -1456,6 +1458,42 @@ class TvNavigation extends StatefulWidget {
     return KeyEventResult.handled;
   }
 
+  /// The remote's Select and the keys that press as it does: Enter, a gamepad's
+  /// A, and Space.
+  static bool _isPressKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.select ||
+      key == LogicalKeyboardKey.enter ||
+      key == LogicalKeyboardKey.numpadEnter ||
+      key == LogicalKeyboardKey.gameButtonA ||
+      key == LogicalKeyboardKey.space;
+
+  /// The key of a press that [_swallowPressUnderLoading] took, until it comes
+  /// up or another one goes down.
+  static LogicalKeyboardKey? _swallowedPress;
+
+  /// Select under a loading dialog (`M27.2`). The dialog's mask stops touches
+  /// and not keys, so a second Select under 资源获取中 opened the video page
+  /// twice. This sees the key before the focus tree does, because the player's
+  /// HUD and the patched `GestureDetector` take Select there themselves. It
+  /// takes a press whole, from its key-down to its release, so nothing sees
+  /// half of one; a press that began before the dialog keeps its release. The
+  /// arrows and Back pass.
+  static KeyEventResult _swallowPressUnderLoading(KeyEvent event) {
+    final LogicalKeyboardKey key = event.logicalKey;
+    if (!_isPressKey(key)) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) {
+      _swallowedPress =
+          TvPlatform.isTv &&
+              _TvNavigationState._mounted != null &&
+              tvPopups.isLoadingUp
+          ? key
+          : null;
+    }
+    if (_swallowedPress != key) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) _swallowedPress = null;
+    return KeyEventResult.handled;
+  }
+
   /// Sends what Android's Back sends: the platform's `popRoute`. The open
   /// route's `PopScope`, SmartDialog and the home tab's exit prompt
   /// (`TvAppExit`) each see it as they see Back.
@@ -1525,6 +1563,37 @@ class _TvPass {
   final bool clearRing;
 }
 
+/// Select held on a control that has a tap and a long press, whose own widget
+/// gives Select to the tap ([TvChipAdapter]). Held for [kLongPressTimeout], it
+/// long-presses once and drops the tap; released sooner, it taps. The patched
+/// `GestureDetector` follows the same rule.
+class _TvHeldSelect {
+  _TvHeldSelect(this.node, this.key, VoidCallback onLongPress) {
+    _timer = Timer(kLongPressTimeout, () {
+      if (!node.hasPrimaryFocus) return;
+      // This Select is spent. The long press may remove the control, and a
+      // text field that focus falls back to wasn't opened by it.
+      TvPlatform.noteKeyDown(select: false);
+      onLongPress();
+    });
+  }
+
+  final FocusNode node;
+  final LogicalKeyboardKey key;
+  late final Timer _timer;
+
+  void cancel() => _timer.cancel();
+
+  void release() {
+    final bool tap = _timer.isActive && node.hasPrimaryFocus;
+    cancel();
+    final BuildContext? context = node.context;
+    if (tap && context != null) {
+      Actions.maybeInvoke(context, const ActivateIntent());
+    }
+  }
+}
+
 class _TvNavigationState extends State<TvNavigation>
     with WidgetsBindingObserver {
   static const int _kDirectionalRepeatMinIntervalMs = 45;
@@ -1535,7 +1604,7 @@ class _TvNavigationState extends State<TvNavigation>
   /// reachable through) its own.
   static _TvNavigationState? _mounted;
   static bool _frameCallbackInstalled = false;
-  static FocusManager? _escapeHandlerOwner;
+  static FocusManager? _keyHandlerOwner;
 
   static void _onPersistentFrame(Duration timeStamp) =>
       _mounted?._onFrame(timeStamp);
@@ -1572,6 +1641,7 @@ class _TvNavigationState extends State<TvNavigation>
   late final Stopwatch _repeatClock =
       WidgetsBinding.instance.samplingClock.stopwatch()..start();
   int? _lastDirectionalStepMs;
+  _TvHeldSelect? _heldSelect;
 
   /// A ring pass and a reconcile pass of another reason can each be pending
   /// once. A later request finds its kind pending and leaves it as it is.
@@ -1603,11 +1673,13 @@ class _TvNavigationState extends State<TvNavigation>
       WidgetsBinding.instance.addPersistentFrameCallback(_onPersistentFrame);
     }
     // Once per focus manager (one for the app; tests get a new one each),
-    // as the frame callback is once: it acts only while a TvNavigation is
+    // as the frame callback is once: they act only while a TvNavigation is
     // mounted on a TV.
-    if (!identical(_escapeHandlerOwner, FocusManager.instance)) {
-      _escapeHandlerOwner = FocusManager.instance;
-      FocusManager.instance.addLateKeyEventHandler(TvNavigation._escapeAsBack);
+    if (!identical(_keyHandlerOwner, FocusManager.instance)) {
+      _keyHandlerOwner = FocusManager.instance;
+      FocusManager.instance
+        ..addEarlyKeyEventHandler(TvNavigation._swallowPressUnderLoading)
+        ..addLateKeyEventHandler(TvNavigation._escapeAsBack);
     }
   }
 
@@ -1622,6 +1694,7 @@ class _TvNavigationState extends State<TvNavigation>
     // A replacement state mounts (initState) before this one is disposed, so
     // only clear the slot if it still points here.
     if (identical(_mounted, this)) _mounted = null;
+    _heldSelect?.cancel();
     _layers.dispose();
     _lastFocusedNode = null;
     _pendingInvalidNode = null;
@@ -2315,6 +2388,11 @@ class _TvNavigationState extends State<TvNavigation>
 
   KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
     final LogicalKeyboardKey key = event.logicalKey;
+    if (event is KeyDownEvent) {
+      // Any other key ends a hold.
+      _heldSelect?.cancel();
+      _heldSelect = null;
+    }
     if (_isDirectionalKey(key)) {
       if (event is KeyRepeatEvent) {
         final int nowMs = _repeatClock.elapsedMilliseconds;
@@ -2331,14 +2409,27 @@ class _TvNavigationState extends State<TvNavigation>
       return KeyEventResult.ignored;
     }
 
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final bool isSelectKey =
-        key == LogicalKeyboardKey.select ||
-        key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter ||
-        key == LogicalKeyboardKey.gameButtonA;
-    if (isSelectKey) {
-      final FocusNode? primary = FocusManager.instance.primaryFocus;
+    if (!TvNavigation._isPressKey(key)) return KeyEventResult.ignored;
+    if (event is KeyRepeatEvent) {
+      // A held Select presses once (`M27.2`). `Shortcuts` acts on repeats too,
+      // so it flipped a switch on each one, and pressed the first control of
+      // the page it had just opened. What has a hold of its own (the HUD, the
+      // patched widgets) is below this node and has seen the repeat already.
+      // Enter and Space still repeat in a text field.
+      return TvPlatform.isFocusedOnEditableText()
+          ? KeyEventResult.ignored
+          : KeyEventResult.handled;
+    }
+    if (event is KeyUpEvent) {
+      final _TvHeldSelect? held = _heldSelect;
+      if (held == null || held.key != key) return KeyEventResult.ignored;
+      _heldSelect = null;
+      held.release();
+      return KeyEventResult.handled;
+    }
+    final FocusNode? primary = FocusManager.instance.primaryFocus;
+    // Space types in a text field, so it has none of Select's other roles.
+    if (key != LogicalKeyboardKey.space) {
       if (primary == null ||
           primary is FocusScopeNode ||
           !TvFocusTraversalPolicy.isEffectivelyFocusable(primary)) {
@@ -2347,6 +2438,12 @@ class _TvNavigationState extends State<TvNavigation>
       }
       if (TvPlatform.isFocusedOnEditableText()) {
         TvPlatform.requestSoftKeyboard();
+        return KeyEventResult.handled;
+      }
+    }
+    if (primary != null) {
+      if (tvChips.longPressOf(primary) case final VoidCallback longPress) {
+        _heldSelect = _TvHeldSelect(primary, key, longPress);
         return KeyEventResult.handled;
       }
     }
