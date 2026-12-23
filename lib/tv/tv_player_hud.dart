@@ -258,8 +258,8 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     if (_longPressSpeedActive) {
       _longPressSpeedActive = false;
       _pl.setLongPressStatus(false);
-      // The HUD waited for the hold; its 5 s start again now (`M27.3`).
-      if (_hudVisible) _resetAutoHideTimer();
+      // An open HUD waited for the hold; its 5 s start again now (`M27.3`).
+      _resetAutoHideTimer();
     }
   }
 
@@ -596,10 +596,14 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   bool get _keepsHudOpen =>
       _openOverHud > 0 || _pl.tripling || _longPressSpeedActive;
 
+  /// Starts an open HUD's 5 s again, and does nothing with the HUD hidden: a
+  /// key's release can still reach a button before the frame that takes it
+  /// away, and a timer started then would drop a press or a held seek that
+  /// began after it.
   @override
   void _resetAutoHideTimer() {
     _autoHideTimer?.cancel();
-    if (_keepsHudOpen) return;
+    if (!_hudVisible || _keepsHudOpen) return;
     _autoHideTimer = Timer(const Duration(seconds: 5), () {
       if (mounted && !_keepsHudOpen) _hideHud();
     });
@@ -790,7 +794,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
 
     // Any key keeps an open HUD open, a held seek key too (`M27.3`). Back and
     // Escape close it: [_handleBackKey].
-    if (_hudVisible) _resetAutoHideTimer();
+    _resetAutoHideTimer();
 
     // Held, they repeat, as the arrows do in fullscreen (`N14`).
     if (event is KeyDownEvent || event is KeyRepeatEvent) {
@@ -1873,6 +1877,16 @@ mixin _TvFocusLabelHost<T extends StatefulWidget> on State<T> {
     focused ? _labelPortal.show() : _labelPortal.hide();
   }
 
+  /// For `initState`: whether the button's own [node] has the focus already,
+  /// which shows the label too. A top-right button that moves to another row
+  /// is made again, and its node keeps the focus, so no `onFocusChange` comes
+  /// (`M27.3`).
+  bool _startsFocused(FocusNode? node) {
+    final bool focused = node?.hasFocus ?? false;
+    if (focused) _setFocusLabel(true);
+    return focused;
+  }
+
   Widget _withFocusLabel({
     required bool iconOnly,
     required bool focused,
@@ -2049,7 +2063,13 @@ class _TvHudPillButton extends StatefulWidget {
 
 class _TvHudPillButtonState extends State<_TvHudPillButton>
     with _TvFocusLabelHost {
-  bool _focused = false;
+  late bool _focused;
+
+  @override
+  void initState() {
+    super.initState();
+    _focused = _startsFocused(widget.focusNode);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2230,7 +2250,13 @@ class _TvTripleLikePill extends StatefulWidget {
 
 class _TvTripleLikePillState extends State<_TvTripleLikePill>
     with _TvFocusLabelHost {
-  bool _focused = false;
+  late bool _focused;
+
+  @override
+  void initState() {
+    super.initState();
+    _focused = _startsFocused(widget.focusNode);
+  }
 
   /// Select or a pointer is down on the pill: a hold is under way.
   bool _holding = false;

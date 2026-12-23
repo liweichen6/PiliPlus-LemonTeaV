@@ -6907,6 +6907,44 @@ void _m273Tests() {
     await tester.sendKeyUpEvent(dpadSelect);
   });
 
+  testWidgets('a key released before the HUD is drawn hidden starts no timer: '
+      'one would drop the press or the held seek it ran into', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    Future<void> hideInOneFrame() async {
+      await _press(tester, dpadUp);
+      expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+      // No frame between the two: the release still goes to the time bar.
+      await tester.sendKeyDownEvent(menuKey);
+      await tester.sendKeyUpEvent(menuKey);
+    }
+
+    // A held Right over the 5 s mark goes on from its own last target.
+    await hideInOneFrame();
+    await _pumpSeconds(tester, 4);
+    expect(_timeBar, findsNothing);
+    await tester.sendKeyDownEvent(dpadRight);
+    for (int i = 0; i < 4; i++) {
+      await _pumpSeconds(tester, 0.4);
+      await tester.sendKeyRepeatEvent(dpadRight);
+    }
+    await tester.sendKeyUpEvent(dpadRight);
+    expect(
+      [for (final Duration t in scene.pl.seekTargets) t.inSeconds],
+      [40, 50, 70, 90, 110],
+    );
+    await _pumpSeconds(tester, 2);
+
+    // A press of Select over it still plays or pauses.
+    await hideInOneFrame();
+    await _pumpSeconds(tester, 4.9);
+    await tester.sendKeyDownEvent(dpadSelect);
+    await _pumpSeconds(tester, 0.2);
+    await tester.sendKeyUpEvent(dpadSelect);
+    expect(scene.pl.doubleTapCenterCount, 1);
+    await _pumpSeconds(tester, 6);
+  });
+
   testWidgets('a held fast-forward or rewind key keeps the HUD open', (
     tester,
   ) async {
@@ -7037,7 +7075,9 @@ void _m273Tests() {
       expect(scene.intro.nextPlayCount, 1);
       expect(scene.intro.prevPlayCount, 0);
 
-      // A button with nothing in its place: the time bar.
+      // A button with nothing in its place: the time bar, not 倍速, which had
+      // the focus before it and where Flutter would put it back.
+      await _focusKey(tester, TvHudAction.keyOf('speed'));
       await _focusKey(tester, TvHudAction.keyOf('episodes.list'));
       scene.intro.videoDetail.value = _videoOf(1);
       await tester.pumpAndSettle();
@@ -7048,6 +7088,68 @@ void _m273Tests() {
       scene.intro.videoDetail.value = _videoOf(3);
       await tester.pumpAndSettle();
       expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+      await _pumpSeconds(tester, 6);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('a focused top-right button that changes rows still shows that '
+      'it has the focus', (tester) async {
+    // Six places in the first row, the last of them `⋮`'s: the sixth button
+    // moves up when 高能进度条 goes, and down again when it's back.
+    for (final (
+          String id,
+          String label,
+          List<TvHudActionId> last,
+        )
+        in const [
+          (
+            'episodes.next',
+            '下集',
+            [TvHudActionId.speed, TvHudActionId.episodes],
+          ),
+          (
+            'like',
+            '点赞 (长按三连)',
+            [TvHudActionId.speed, TvHudActionId.videoFit, TvHudActionId.like],
+          ),
+        ]) {
+      _saveGroups(
+        TvHudGroups.defaults.copyWith(
+          topRight: [...TvHudGroups.defaults.topRight, ...last],
+          bottom: const [],
+        ),
+      );
+      final Key button = TvHudAction.keyOf(id);
+      final Key chart = TvHudAction.keyOf('dmChart');
+      final _ActionScene scene = _ActionScene();
+      scene.intro.videoDetail.value = _videoOf(3);
+      final trend = scene.vdc.dmTrend.value = const Success([1.0, 2.0, 1.0]);
+      await scene.pump(tester);
+      await _press(tester, dpadUp);
+      await _focusKey(tester, button);
+      expect(_textIn(TvPlayerHud.focusLabelKey, label), findsOneWidget);
+      final double lower = tester.getCenter(find.byKey(button)).dy;
+
+      for (final bool up in [true, false]) {
+        scene.vdc.dmTrend.value = up ? null : trend;
+        await tester.pumpAndSettle();
+        expect(find.byKey(chart), up ? findsNothing : findsOneWidget);
+        expect(
+          tester.getCenter(find.byKey(button)).dy,
+          up ? lessThan(lower - 20) : closeTo(lower, 1),
+        );
+        expect(_focusOn(button), isTrue);
+        expect(
+          _textIn(TvPlayerHud.focusLabelKey, label),
+          findsOneWidget,
+          reason: '$id, up: $up',
+        );
+      }
+
+      // The focus leaving it hides the label again.
+      await _focusKey(tester, TvPlayerHud.timeBarKey);
+      expect(find.byKey(TvPlayerHud.focusLabelKey), findsNothing);
       await _pumpSeconds(tester, 6);
       await tester.pumpWidget(const SizedBox());
     }
