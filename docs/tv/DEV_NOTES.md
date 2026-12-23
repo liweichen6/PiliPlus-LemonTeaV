@@ -18,7 +18,7 @@ The traps of building, testing and releasing the fork, and the state of its work
 * **`player.stream.*`**: listening to it inside `testWidgets` hangs in `dispose()`. Use a plain `test()` with `pumpEventQueue()`.
 * **`HttpClient`**: the test binding answers every request with 400. Wrap a test against a real local server in `HttpOverrides.runWithHttpOverrides(..., _RealHttp())`.
 * **`material_ui` and `flutter/material`** are separate libraries. UI shown on phones imports `package:material_ui/material_ui.dart`.
-* A new TV test file goes in both lists of `tv-checks.yml` (`AGENTS.md`, "Checks").
+* A new test file needs no entry anywhere: `tv-checks.yml` runs every `*_test.dart` under `test/` but two of upstream's (`AGENTS.md`, "Checks").
 
 ## 3. Kotlin
 
@@ -37,7 +37,9 @@ The traps of building, testing and releasing the fork, and the state of its work
 
 ## 5. Pull Requests and Releases
 
-* **`tv-checks.yml`** runs on every pull request (about 8 minutes). Its one job, **TV analyze and tests**, checks the agent files and the privacy rule, runs analyze, `tool/tv_upstream_hooks.sh` and the TV tests, then the Kotlin tests.
+* **`tv-checks.yml`** runs on every pull request (about 9 to 11 minutes), on `main` after each merge (`M27.7`), and in each release. Its one job, **TV analyze and tests**, checks the agent files and, on a pull request, the privacy rule, then runs analyze on all of `lib` and `test`, the Dart tests and the Kotlin tests.
+* **Docs only**: a pull request, or a push to `main`, that changes only docs stops after the first checks, in seconds. So a green docs-only run on `main` says nothing about the code before it: look at the last full run (`gh run list --workflow tv-checks.yml --branch main --event push`).
+* **The Flutter action is pinned** to a full commit in `tv-checks.yml` and `tv-release.yml`, with its version in a comment (`M27.7`): a tag can be moved, and the release job holds the signing key. To update it, take the commit the new version's tag points at (`git ls-remote https://github.com/subosito/flutter-action 'refs/tags/v*'`; for an annotated tag, the `^{}` line), and change both files.
 * **Merging**: `main` had no branch protection on 2026-11-01, so GitHub lets a pull request merge with its check pending or failing, and `gh pr merge --auto` doesn't wait (on 2026-11-04 GitHub refused it: "Pull request is in unstable status"). Read the check, then merge by hand. A ruleset on `main` (`main: PR and TV checks`) requiring a pull request and the **TV analyze and tests** check is active since 2026-12-17.
 * **Releases are by hand.** The user runs `tv-release.yml` ("Release PiliPlus TV", `workflow_dispatch` on `main` only: `gh workflow run tv-release.yml --ref main`). It resolves `main`'s head as `v<pubspec version>-fork.<commit count>`, runs the TV checks and the signed build in parallel, and creates the tag and publishes only after both pass; an `untag` safety net deletes the tag if publishing fails or is cancelled. The in-app updater offers each release. The first from it was `v2.2.1-fork.6134` (2026-11-19).
 * **No automated upstream sync.** `tv-sync-build.yml` and `tv-variant-build.yml` were deleted in `M25.5` (Option (a), 2026-12-21). No workflow pushes to `main`; upstream updates are merged by hand through pull requests (2.2.1 in PR #44, `72422c23d` in `M25` / PR #162; see `docs/tv/README.en.md` §3).

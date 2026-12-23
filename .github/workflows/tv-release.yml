@@ -12,8 +12,10 @@ concurrency:
   group: tv-release
   cancel-in-progress: false
 
+# Read-only, so the job that holds the signing key can't write to the
+# repository; `release` and `untag` ask for more (M27.7).
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   prepare:
@@ -99,7 +101,7 @@ jobs:
             android/**/gradle-wrapper.properties
 
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version-file: pubspec.yaml
@@ -146,6 +148,9 @@ jobs:
     # A red TV check blocks the release even when the APKs built.
     if: ${{ !cancelled() && needs.checks.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
+    # Creates the tag and the release.
+    permissions:
+      contents: write
     steps:
       - name: Download app artifacts
         uses: actions/download-artifact@v8
@@ -208,6 +213,9 @@ jobs:
     needs: [prepare, checks, android, release]
     if: ${{ always() && needs.checks.result == 'success' && needs.android.result == 'success' && needs.release.result != 'success' }}
     runs-on: ubuntu-latest
+    # Deletes the tag.
+    permissions:
+      contents: write
     steps:
       - name: Delete the release tag
         shell: bash

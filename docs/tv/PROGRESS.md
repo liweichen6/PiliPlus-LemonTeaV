@@ -124,13 +124,13 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ✅ Done (2026-12-21, Option (a)) | `.github/workflows/tv-*.yml`, `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README*.md` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.1` | Upstream Leftovers, `.lemontea` Suffix & Apache-2.0 Licenses | ✅ Done 2026-12-22 (`<physical-tv>` smoke check **PASS** on `dc38108c9`) | `.github/workflows/build.yml`, `ios/Runner.xcodeproj/project.pbxproj`, `android/app/build.gradle.kts`, `lib/scripts/build.ps1`, `docs/licenses/apache-2.0.txt`, `pubspec.yaml`, `lib/main.dart`, `docs/tv/README*.md`, `test/tv_exo_hooks_test.dart` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.2` | Reorganize Fork Kotlin into `.tv` / `.tv.exo` / `.tv.ripper` Packages | ✅ Done 2026-12-22 (in code with tests; `<physical-tv>` smoke check pending) | `android/app/src/{main,test}/kotlin/com/example/piliplus/tv/`, `MainActivity.kt`, `test/tv_exo_player_test.dart`, `tool/tv_m18/*.patch`, live docs |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | ✅ Done 2026-12-23 (code 2026-12-22, TV check passed 2026-12-23; added 2026-12-22 at the user's request; group 1 of the order in `PLAN.md`'s M27 section) | `lib/tv/tv_update.dart`, `lib/utils/update.dart` (the hook), `test/tv_update_test.dart` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | ✅ Done 2026-12-23 (code 2026-12-22, TV check passed 2026-12-23; added 2026-12-22 at the user's request; group 1 of the order in `PLAN.md`'s M27 section). Follow-up: 取消 focused first, done 2026-12-23, TV check passed | `lib/tv/tv_update.dart`, `lib/utils/update.dart` (the hook), `test/tv_update_test.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.2` | Holding Select Presses Once, and Not Through 资源获取中 | ✅ Done 2026-12-23 (TV check passed the same day; with the held Select on a 搜索历史 chip; group 1 of the order in `PLAN.md`'s M27 section) | `tv_navigation.dart`, `adapters/tv_popup_adapter.dart`, `adapters/tv_chip_adapter.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.3` | The HUD Hides When It Should, and Held Keys Act Once | ✅ Done 2026-12-23 (TV check passed the same day; `R38` closed as no longer reproducible; group 1 of the order in `PLAN.md`'s M27 section) | `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ⏳ Planned (added 2026-12-22; measured before and after) | `tv_player_hud.dart`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.5` | 线程撕裂者 Passes On What It Already Has | ⏳ Planned (added 2026-12-22; measured before and after) | `TvRipperProxy.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ⏳ Planned (added 2026-12-22; measured before and after) | `TvLiveAccel.kt`, `TvRipperProxy.kt` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | ⏳ Planned (added 2026-12-22) | `tv-checks.yml`, `tv-release.yml`, `tool/tv_upstream_hooks.sh` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | 🔄 In progress (built 2026-12-23; merges after the user's next release, then its run on `main` and the release after it are still to see) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | ⏳ Planned (added 2026-12-22; with the danmaku frozen over the failure screen) | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `TvExoEngine.kt` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.10` | A Vertical 1080P Video Isn't Called 1920P, and a Closing Live Room Leaves the Video Under It Alone | ⏳ Planned (added 2026-12-22) | `tv_exo_hud_text.dart`, `live_room/view.dart` (a hook), `tv_exo_recovery.dart` |
@@ -2307,7 +2307,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * A build with `fork.6506`'s number and commit: nothing with the switch on, and 当前版本 in 关于 said 已是最新版本.
   * A plain dev build, with no dart-defines: nothing with the switch on.
   * 检查更新 was put back to off, as found.
-* **Found on the way** (`PLAN.md`, Not Scheduled): the prompt opens with its focus on 不再提醒, so on the TV a Select pressed as it appears turns 检查更新 off. Not fixed: the user hasn't decided.
+* **Found on the way** (`PLAN.md`, Not Scheduled): the prompt opens with its focus on 不再提醒, so on the TV a Select pressed as it appears turns 检查更新 off. The user asked for the fix the same day: see the entry "Task `M27.1`, follow-up".
 * **Next**: `M27.2` and `M27.3` merge, then the user's release. It must be installed by hand from 关于; the releases after it are offered at startup.
 
 ### [2026-12-22] The Order of the Open Work — Two Corrections
@@ -2363,6 +2363,30 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Merged with `M27.2`'s branch**, which holds `M27.1`'s (2026-12-23), for the pull request: only `PLAN.md` and `PROGRESS.md` conflicted, and the code is as in the branches. The checks on the three together: analyze 0 errors, 0 warnings and the 2 known infos, `570/570` tests passed.
 * **Next**: the user's release, which ends group 1. It must be installed by hand from 关于.
 
+### [2026-12-23] Milestone M27 (Task `M27.1`, follow-up): 🎉 发现新版本 Opens on 取消 — Done
+
+* **Status**: ✅ Done, on `claude/tv-m27-prompt-focus`. The TV check passed on 2026-12-23. The user asked for it on 2026-12-23, before the release: "Yes, fix it first".
+* **What changes for the user**: on the TV, 🎉 发现新版本 opens with 取消 focused, at startup and from 当前版本 in 关于. A Select pressed as it appears only closes it. 不再提醒 is one Left away and 更新 one Right. Phones, tablets and desktop are as they were.
+* **Files Changed**: `lib/utils/update.dart` (three lines), `lib/tv/tv_update.dart`, `test/tv_update_test.dart` (10 tests), `docs/tv/ARCHITECTURE.md` (§1.2's updater row), `docs/tv/PLAN.md` and this file.
+* **Design notes**:
+  * The fix is `autofocus: TvPlatform.isTv` on 取消. The focus engine picks an overlay dialog's first focus itself and takes a visible `autofocus` control before the first in order. Upstream's button order stays.
+  * What had the focus before depended on the release's notes. With notes that scroll it was 不再提醒, as the TV check saw. With short ones it was the link 点此查看完整更新, in the check by hand too, so a stray Select there would have opened the browser. Both now open on 取消.
+  * `Update.checkUpdate` returns at once in a debug build, so no test could open the prompt. `TvUpdate.buildForTesting` now lets a test through and stands in for its build number. Nothing in the app sets it, so a debug build still returns at once.
+* **Verification**:
+  * The new tests run the real `Update.checkUpdate`; only GitHub's answer and the build number are made up. They open the prompt over a focused card and over a page with nothing to focus yet, each with short and long notes, and over a page that asks for focus late. They cover Left, Right, one Select, the check by hand, a Select held for 1 s since before the prompt, and the app off the TV.
+  * Without the fix, 9 of the 10 fail; the tenth is the one off the TV, which fails with a plain `autofocus: true`. Without `M27.2`'s rule for a held Select, the two held ones fail.
+  * The button after 取消 is 更新 on Android only. The tests run on the computer's own system, whose button (下载 on a Mac, rpm on CI's Linux) stands in the same place.
+  * `flutter analyze` (CI's list): 0 errors, 0 warnings, the 2 known infos. `flutter test` (CI's list): `580/580` passed. `tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check` and `tv_upstream_hooks.sh`: pass. No Kotlin changed, so its tests run in CI only.
+* **TV check** (`<physical-tv>`, 2026-12-23, 07:53–08:12 EST): this branch's code, built to stand in for `fork.6453`, so the published `fork.6506` was offered. Focus was read from screenshots and the accessibility tree.
+  * The prompt opened on 取消 at every cold start, when 检查更新 was turned on, and from 当前版本 in 关于. Left reached 不再提醒 and Right 更新. Neither was pressed.
+  * One Select on 取消 closed it, and the focus went back to the page.
+  * A stray Select, 0.2–0.3 s after the prompt's first visible frame, only closed it, 3 of 3. No browser or download started, and 检查更新 was still on after each.
+  * A Select held for 4 s from 0.43–0.65 s before the prompt left it open on 取消, 3 of 3. That press opened 我的 underneath, which had the focus when it began.
+  * Three more holds began too close to the prompt to count: 0.17 s and 0.02 s before its first visible frame, and 0.1 s after. Each closed it as a normal press does, and the rest of the hold opened nothing. At 0.17 s the prompt only flashed, and it comes back at the next start. The likely reason, not measured, is that 取消 takes the focus just before the prompt is drawn.
+  * The focus ring stays where 取消 was for up to about 0.15 s after the prompt has gone. Left as it is.
+  * The TV was left asleep, with a plain dev build of the same code. 检查更新 off, 1080P 60帧, 线程撕裂者 on and 无痕模式 on were read back.
+* **Next**: the user's release, which ends group 1. It must be installed by hand from 关于.
+
 ### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — Added to the Plan
 
 * **Status**: ⏳ Planned. Docs only; nothing was built or run.
@@ -2371,6 +2395,27 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Its place**: the investigation runs next, before or beside group 2. The fix is first in group 3, before `M27.5`, which changes the same file. On M18, recommended by the coordinator, 2026-12-23: weigh this error before closing M18; when M18 closes is the user's call.
 * **What is known**: `M27.3`'s TV check saw it 4 of 4 at the edges. The cause isn't known, and the ripper is a lead only.
 * **Next**: the investigation.
+
+### [2026-12-23] Milestone M27 (Task `M27.7`): CI Checks `main` After Each Merge, and Every Test Runs — Built
+
+* **Status**: 🔄 Built, on `claude/tv-m27-7-ci`. No device was used, and nothing changes in the app. The pull request waits for the user's next release, since it changes `tv-release.yml`.
+* **Files Changed**: `.github/workflows/tv-checks.yml`, `.github/workflows/tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted), `AGENTS.md` ("Checks", "Fork-only and upstream files"), `.agents/skills/tv-checks/SKILL.md`, `docs/tv/DEV_NOTES.md`, `ARCHITECTURE.md`, `REVIEW.md`, `README.md`, `README.en.md`, `PLAN.md` and this file.
+* **`main` after a merge**: each push to `main` runs **TV analyze and tests**, in a group of its own, so merges close together are all checked. The job's name and what a pull request runs are as before.
+* **Docs only**: a push is compared with `main` before it, so a merge of docs finishes in seconds too. If that commit is missing, everything runs. A release always runs everything.
+* **A fault in the docs-only step, fixed**: it piped the file list into `grep -q`, and past the pipe's 64 KB a list with code in it counted as docs only, so nothing would have been checked. The biggest upstream merge so far was 17 KB, so it never happened.
+* **The lists are gone**: analyze takes all of `lib` and `test`, and the tests are every `*_test.dart` under `test/` but two. With them went `tool/tv_upstream_hooks.sh` and the list half of its test. The test now checks the two commands, and still that CI runs the Kotlin tests.
+* **The five tests**: `cdn_url_test.dart`, `audio_quality_select_test.dart`, `video_quality_select_test.dart` and `captcha_config_test.dart` pass and run in CI now. `dlna_utils_test.dart` stays out, against the plan: 2 of its 4 tests fail. The test, `lib/utils/dlna_utils.dart` and `pubspec.lock` are upstream's own, unchanged. The test expects `dlna_dart` to reject the addresses of older Lebo receivers, and since 0.1.3 it accepts them. Casting isn't affected: the address the app then calls is the right one. `deleted_account_test.dart` still fails 2 tests, on a settings box it never opens.
+* **The release's permissions**: read-only by default; `release` and `untag` get `contents: write`, which is what the last release's publish job had. The other jobs' steps, one by one: `prepare` checks out and looks up a release, which GitHub answers even without a token; the checks job already ran read-only in the last release and saved its caches; the build job checks out, sets up Java and Flutter, patches, builds and uploads the APKs, and `upload-artifact` takes no token at all.
+* **The pinned action**: `subosito/flutter-action` at `65e5822761c45b7f5db6a348c78e39e77e3ff2dc` in both workflows. In its own repository both `v2.24.0` and `v2` point there, and CI's latest runs used it, so nothing changes today. Inside, it still calls `actions/cache@v5` by tag, which is GitHub's own.
+* **Verification**:
+  * Analyze, whole: 0 errors, 0 warnings, 65 infos (the list gave 2). From an empty cache on the Mac, four runs each: 10.4 s, against 9.4–11.9 s for the list. In CI it took 33 s, against 26–27 s for the list in the three runs before.
+  * It can fail: an error in a new file of `lib/utils/` and a warning in a new file of `test/` each ended it with exit 1.
+  * The tests' pattern gives 12 files: all 8 of the old list and the four new ones, the same in bash and zsh. A new `test/tv_*_test.dart` was picked up, in a new folder too.
+  * The docs-only step's own script, run on ten merges of `main`: as pull requests, the same answer as the old one ten times; as pushes, docs only for the three docs merges alone. A first push, an unknown commit and a run by hand check everything.
+  * The changed workflow's own commands: analyze as above; 593 of 593 Dart tests passed (the old list gives 570, and the four new files 23); 167 of 167 Kotlin tests passed. With `main` merged in after PR #178 (no Kotlin in it): analyze the same, 603 of 603 Dart tests.
+  * `tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check` and `privacy_check.sh`: exit 0.
+* **Left as it was**: `.claude/settings.json` still allows `./tool/tv_upstream_hooks.sh`, which no longer exists. It does no harm, and permissions change only at the user's own ask.
+* **Next**: the user's release, then this merge. Still to see: the merge's own run on `main`, and the release after it passing with the narrower permissions.
 
 ### [2026-12-23] Milestone M20 (Task `M20.13`): Leaving Fullscreen Takes the Pinch Zoom Off the Small Player — Code Done
 

@@ -19,7 +19,7 @@
 - **唯一真源链接**：
   - 改动过的上游 Dart 文件分类与归属表：[`ARCHITECTURE.md`](./ARCHITECTURE.md) §1.2
   - 29 项 TV / ExoPlayer 能力不变量（`C1`–`C23`、`C25`–`C30`）：[`ARCHITECTURE.md`](./ARCHITECTURE.md) §3
-  - CI 分析与测试文件列表：[`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml)
+  - CI 分析与测试命令：[`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml)
 
 ---
 
@@ -57,8 +57,7 @@ git merge --no-edit upstream/main
 #    - 同步更新 lib/scripts/patch.ps1 与 tool/tv_patch.sh 的补丁列表
 ./tool/tv_patch.sh status   # 如有缺失则执行 ./tool/tv_patch.sh apply
 
-# 4. 本地门禁检查（分析与测试列表以 .github/workflows/tv-checks.yml 为准）
-./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml
+# 4. 本地门禁检查（命令以 .github/workflows/tv-checks.yml 为准）
 ./tool/privacy_check.sh --range origin/main
 # 以及下方第 4 节的 flutter analyze / flutter test / gradlew testDebugUnitTest
 
@@ -78,12 +77,11 @@ gh workflow run tv-release.yml --ref main
 
 ### 3. CI 检查（`tv-checks.yml` 与 `tv-pr-privacy.yml`）
 
-- [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 是 `main` 的必需检查（规则集 `main: PR and TV checks`）：
-  1. `tool/agents_sync.sh --check` 与 `tool/privacy_check.sh`（纯文档 PR 走快速通道在此结束）。
+- [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 是 `main` 的必需检查（规则集 `main: PR and TV checks`），每次合入 `main` 后也会自动运行：
+  1. `tool/agents_sync.sh --check` 与 `tool/privacy_check.sh`（纯文档的 PR 与推送走快速通道在此结束；隐私检查仅针对 PR）。
   2. `lib/scripts/patch.ps1 android` 应用全部补丁。
-  3. 对清单内文件执行 `flutter analyze --no-pub --no-fatal-infos`（error/warning 失败，info 不失败）。
-  4. `tool/tv_upstream_hooks.sh` 校验每个改动过的上游 Dart 文件均在分析列表中。
-  5. 运行清单内的 `flutter test --no-pub`，并执行 Kotlin JVM 单元测试（`:app:testDebugUnitTest`）。
+  3. 对整个 `lib` 与 `test` 执行 `flutter analyze --no-pub --no-fatal-infos`（error/warning 失败，info 不失败）。
+  4. 对 `test/` 下所有 `*_test.dart` 执行 `flutter test --no-pub`（两个因上游自身代码而失败的测试除外），并执行 Kotlin JVM 单元测试（`:app:testDebugUnitTest`）。
 - [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) 在 PR 创建、更新与编辑时对标题和正文执行隐私检查。
 
 ---
@@ -139,13 +137,12 @@ ORG_GRADLE_PROJECT_dev=true flutter build apk --release --target-platform androi
 
 ### 本地检查命令（与 CI 一致）
 
-从 [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 复制最新的文件列表执行：
+与 [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 相同：
 
 ```bash
 ./tool/tv_patch.sh status
-./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml
-# flutter analyze --no-pub --no-fatal-infos <tv-checks.yml 中的 Analyze TV code 列表>
-# flutter test --no-pub <tv-checks.yml 中的 Run TV tests 列表>
+flutter analyze --no-pub --no-fatal-infos lib test
+# flutter test --no-pub <tv-checks.yml 中 “Run Dart tests” 的命令>
 flutter build apk --config-only   # 首次在干净检出生成 Gradle wrapper 与 local.properties
 cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug
 ```
@@ -160,7 +157,6 @@ cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug
 | `tool/tv_m20/phone_facts.sh` | 采集 Android 手机/平板的显示、HDR 与解码器特征 |
 | `tool/tv_m13/` | D-pad 每步耗时探针（`logging.patch`、`run.sh`、`steps.py`；详见 [`archive/M13_BASELINE.md`](./archive/M13_BASELINE.md)） |
 | `tool/tv_m12/` | M12 崩溃调试取证工具（内核日志采样与独立探测应用；详见 [`archive/M12_CRASH_DEBUG.md`](./archive/M12_CRASH_DEBUG.md)） |
-| `tool/tv_upstream_hooks.sh` | 校验所有改动过的上游 Dart 文件都在 `tv-checks.yml` 分析列表中 |
 | `tool/privacy_check.sh` | 检查代码、提交、范围 diff 或 PR 文本是否含隐私信息 |
 | `tool/agents_sync.sh` | 将 `.agents/agents/` 同步到 `.claude/agents/`（支持 `--check`） |
 
