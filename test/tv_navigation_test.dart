@@ -9195,6 +9195,197 @@ void main() {
       });
     });
   });
+
+  group('opening an inline sheet (M27.12)', () {
+    late GlobalKey<MiniScaffoldState> scaffold;
+    late GlobalKey<MiniScaffoldState> innerScaffold;
+    late Map<String, FocusNode> nodes;
+
+    FocusNode node(String label) => nodes.putIfAbsent(label, () {
+      final FocusNode node = FocusNode(debugLabel: label);
+      addTearDown(node.dispose);
+      return node;
+    });
+
+    setUp(() {
+      TvPlatform.setTvModeForTesting(true);
+      scaffold = GlobalKey<MiniScaffoldState>();
+      innerScaffold = GlobalKey<MiniScaffoldState>();
+      nodes = <String, FocusNode>{};
+    });
+
+    tearDown(() => TvPlatform.setTvModeForTesting(false));
+
+    Widget button(
+      String label,
+      VoidCallback onPressed, {
+      bool autofocus = false,
+    }) => ElevatedButton(
+      focusNode: node(label),
+      autofocus: autofocus,
+      onPressed: onPressed,
+      child: Text(label),
+    );
+
+    void showSheet(GlobalKey<MiniScaffoldState> into, Widget child) =>
+        into.currentState!.showBottomSheet(
+          (_) => ColoredBox(color: Colors.black, child: child),
+          constraints: const BoxConstraints(),
+        );
+
+    // The video page's shape: controls on the left, and on the right the
+    // `MiniScaffold` its sheets open in.
+    Future<void> pumpPage(WidgetTester tester, List<Widget> left) async {
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        GetMaterialApp(
+          builder: (context, child) => TvNavigation(child: child!),
+          home: Scaffold(
+            body: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: 400, child: Column(children: left)),
+                SizedBox(
+                  width: 500,
+                  height: 540,
+                  child: MiniScaffold(
+                    key: scaffold,
+                    body: Center(child: button('comment', () {})),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // 查看笔记, in the video page's ⋮ menu. The menu is still closing when the
+    // sheet opens, and its item isn't where focus came from or goes back to.
+    testWidgets('from a menu item: it takes focus, and gives it back to the '
+        'menu\'s button', (tester) async {
+      await pumpPage(tester, [
+        PopupMenuButton<void>(
+          child: const SizedBox(width: 80, height: 40, child: Text('⋮')),
+          itemBuilder: (_) => [
+            PopupMenuItem<void>(
+              onTap: () => showSheet(
+                scaffold,
+                Center(child: button('note', () {})),
+              ),
+              child: const Text('查看笔记'),
+            ),
+          ],
+        ),
+      ]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final FocusNode more = FocusManager.instance.primaryFocus!;
+      expect(node('comment').hasPrimaryFocus, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('查看笔记'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('查看笔记'), findsNothing);
+      expect(node('note').hasPrimaryFocus, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('note'), findsNothing);
+      expect(more.hasPrimaryFocus, isTrue);
+    });
+
+    // From a control beside the first sheet, into a layout that came with that
+    // sheet's content after it opened, so nothing but the walk finds it.
+    testWidgets('over another one: it takes focus, and gives it back', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> loaded = ValueNotifier<bool>(false);
+      addTearDown(loaded.dispose);
+      await pumpPage(tester, [
+        button(
+          '评论详情',
+          () => showSheet(
+            scaffold,
+            ValueListenableBuilder<bool>(
+              valueListenable: loaded,
+              builder: (_, bool loaded, _) => loaded
+                  ? MiniScaffold(
+                      key: innerScaffold,
+                      body: Center(child: button('first', () {})),
+                    )
+                  : const Center(child: Text('loading')),
+            ),
+          ),
+          autofocus: true,
+        ),
+        button(
+          '对话列表',
+          () =>
+              showSheet(innerScaffold, Center(child: button('second', () {}))),
+        ),
+      ]);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      loaded.value = true;
+      await tester.pumpAndSettle();
+      expect(node('first').hasPrimaryFocus, isTrue);
+
+      node('对话列表').requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(node('second').hasPrimaryFocus, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(node('对话列表').hasPrimaryFocus, isTrue);
+      expect(find.text('first'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('first'), findsNothing);
+      expect(node('评论详情').hasPrimaryFocus, isTrue);
+    });
+
+    // AI总结 waits for its request, and the user may move on meanwhile.
+    testWidgets('late, after a request: it takes focus from where it is by '
+        'then, and gives it back there', (tester) async {
+      await pumpPage(tester, [
+        button(
+          'AI总结',
+          () => Future<void>.delayed(
+            const Duration(milliseconds: 400),
+            () => showSheet(scaffold, Center(child: button('summary', () {}))),
+          ),
+          autofocus: true,
+        ),
+        button('投币', () {}),
+      ]);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(node('投币').hasPrimaryFocus, isTrue);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(node('summary').hasPrimaryFocus, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(node('投币').hasPrimaryFocus, isTrue);
+    });
+  });
 }
 
 // The ring is the last CustomPaint under TvNavigation; its painter exposes the

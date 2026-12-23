@@ -373,15 +373,16 @@ class _TvSheetLayers {
     if (!_known.contains(layoutEl)) {
       _known.add(layoutEl);
     }
-    final FocusNode? trigger = preferSelectTrigger
-        ? ((_lastSelectTrigger?.context?.mounted ?? false)
-              ? _lastSelectTrigger
-              : (primary is FocusScopeNode ? null : primary))
-        : ((primary != null && primary is! FocusScopeNode)
-              ? primary
-              : ((_lastSelectTrigger?.context?.mounted ?? false)
-                    ? _lastSelectTrigger
-                    : null));
+    final FocusNode? select = (_lastSelectTrigger?.context?.mounted ?? false)
+        ? _lastSelectTrigger
+        : null;
+    final FocusNode? focused = primary is FocusScopeNode ? null : primary;
+    // A menu item that opens a sheet is still there while its menu closes, but
+    // focus has gone back to the page by then (`M27.12`).
+    final FocusNode? trigger =
+        preferSelectTrigger && select != null && !tvIsNodeCovered(select)
+        ? select
+        : focused ?? select;
     final _TvSheetRecord? rec = _recordOf(layoutEl);
     if (rec == null) {
       _tracked.add(
