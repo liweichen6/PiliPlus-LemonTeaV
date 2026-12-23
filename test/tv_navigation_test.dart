@@ -7944,6 +7944,50 @@ void main() {
         expect(searched, isEmpty);
       });
 
+      testWidgets('the last one takes 清空 with it: focus falls to the search '
+          'field, and the keyboard stays shut under the held Select', (
+        tester,
+      ) async {
+        bool shown = true;
+        await pumpHome(
+          tester,
+          StatefulBuilder(
+            builder: (_, setState) => Column(
+              children: [
+                const TextField(),
+                // With no entry left the page drops the section, 清空 and all
+                // (`_buildHistory`), and with 大家都在搜 and 搜索发现 off
+                // nothing else is there to focus.
+                if (shown) ...[
+                  TextButton(onPressed: () {}, child: const Text('清空')),
+                  SearchText(
+                    text: '一',
+                    onTap: (_) {},
+                    onLongPress: (_) => setState(() => shown = false),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+        await focusChip(tester, '一');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.pump(kLongPressTimeout);
+        await tester.pumpAndSettle();
+        expect(shown, isFalse);
+        expect(TvPlatform.isFocusedOnEditableText(), isTrue);
+        expect(TvPlatform.isSoftKeyboardAllowed, isFalse);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(TvPlatform.isSoftKeyboardAllowed, isFalse);
+
+        // The next press is the field's own.
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(TvPlatform.isSoftKeyboardAllowed, isTrue);
+      });
+
       testWidgets('another key ends the hold: nothing removed, nothing '
           'searched', (tester) async {
         await pumpHistory(tester);

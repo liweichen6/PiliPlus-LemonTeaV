@@ -1570,7 +1570,11 @@ class _TvPass {
 class _TvHeldSelect {
   _TvHeldSelect(this.node, this.key, VoidCallback onLongPress) {
     _timer = Timer(kLongPressTimeout, () {
-      if (node.hasPrimaryFocus) onLongPress();
+      if (!node.hasPrimaryFocus) return;
+      // This Select is spent. The long press may remove the control, and a
+      // text field that focus falls back to wasn't opened by it.
+      TvPlatform.noteKeyDown(select: false);
+      onLongPress();
     });
   }
 

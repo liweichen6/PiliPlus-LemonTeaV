@@ -8,8 +8,8 @@ import 'package:flutter/widgets.dart';
 ///
 /// The InkWell patch gives Select to the tap of a widget that has one, so the
 /// engine holds Select on a chip with a long press and picks between the two
-/// (`M27.2`). Three pages have such chips: 搜索历史, a 番剧's tags (a long press
-/// copies) and the local 黑名单 (it asks to remove).
+/// (`M27.2`). Four places have such chips: 搜索历史, a video's tags and a 番剧's
+/// (a long press copies), and the local 黑名单 (it asks to remove).
 final class TvChipAdapter extends TvFocusAdapter {
   const TvChipAdapter();
 
