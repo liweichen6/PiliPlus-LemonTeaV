@@ -679,7 +679,7 @@ Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-17 by `M24.2`: the Phas
   * Pinyin, typed as key events (`input text nihao`, then Space): "ni hao" composes with 你好 first, and Space commits 你好, in the 回复 box and in the search bar. The search for 你好 loads its results. English (`abc`) still reaches the field.
   * Back closes the keyboard, and a second Back the box. Focus returns to 回复, and to the room.
   * The 你好 history entry the check made was removed. Nothing else in 搜索历史 was touched.
-  * Found, not fixed: a held Select on a 搜索历史 chip runs its search instead of removing it. The chip's `InkWell` has both a tap and a long press, and on TV the InkWell patch gives Select to the tap when there is one. So with the D-pad alone, 清空 is the only way to remove history (fixed in code by `M27.2`, 2026-12-23). For the user to place, with 发评论's floating button and the 发送弹幕 bar (the earlier 2026-11-30 entry).
+  * Found, not fixed: a held Select on a 搜索历史 chip runs its search instead of removing it. The chip's `InkWell` has both a tap and a long press, and on TV the InkWell patch gives Select to the tap when there is one. So with the D-pad alone, 清空 is the only way to remove history (fixed by `M27.2`, 2026-12-23). For the user to place, with 发评论's floating button and the 发送弹幕 bar (the earlier 2026-11-30 entry).
   * The user's own typing with the remote is a last look.
 * **`M19.6`**:
   * 解码能力 opens, and videos open as before.
