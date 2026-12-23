@@ -1,10 +1,18 @@
 import 'package:PiliPlus/tv/adapters/tv_focus_adapter.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
 /// Popup routes and overlay dialogs, the two kinds of focus layer that open
 /// over a page.
 final class TvPopupAdapter extends TvFocusAdapter {
   const TvPopupAdapter();
+
+  /// Whether a loading dialog, such as 资源获取中, is up. Its mask takes every
+  /// touch, but it has nothing to focus and so forms no layer: focus and the
+  /// D-pad stay on the page behind it. `flutter_smart_dialog` clears this as
+  /// soon as the dialog starts closing, whether code, Back or a popped route
+  /// closes it.
+  bool get isLoadingUp => SmartDialog.config.loading.isExist;
 
   @override
   List<TvFocusLayerProvider> layerProviders({
