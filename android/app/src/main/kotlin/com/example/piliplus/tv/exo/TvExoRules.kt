@@ -166,6 +166,7 @@ object TvExoRules {
     ): Boolean = !live && usingRipper && state == STATE_BUFFERING && totalBufferedMs <= 0L
 
     // Media3's `Player.STATE_*`, here so the JVM tests need no player.
+    const val STATE_IDLE = 1
     const val STATE_BUFFERING = 2
     const val STATE_READY = 3
 

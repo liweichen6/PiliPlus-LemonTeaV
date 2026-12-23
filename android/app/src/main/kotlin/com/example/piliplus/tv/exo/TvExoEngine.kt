@@ -144,24 +144,10 @@ class TvExoEngine(
     @Volatile
     private var keepDecoder = false
 
-    /**
-     * Whether the video renderer's codec keeps running on a detached surface,
-     * as it answered at the codec's start. Many phones' decoders can't
-     * (`feature-detached-surface` 0 on `<phone>`, `M20.8`), and then the
-     * decoder goes with the surface as on the TV.
-     */
-    @Volatile
-    private var detachedSurface = false
-
-    /**
-     * A video's surface went while its decoder couldn't stay, so the next
-     * bind seeks to where it plays ([bind], `M20.8`).
-     */
-    private var surfaceLost = false
-    private var lostWhileOpen = false
-
-    /** The surface the player draws into, from [TvExoSurfaceHost]. */
-    private var bound: Surface? = null
+    /** The surface the player draws into, and what a lost one left. */
+    private val surfaceState = TvExoSurfaceState<Surface>()
+    private val bound: Surface?
+        get() = surfaceState.bound
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -279,10 +265,7 @@ class TvExoEngine(
         live = o.live
         usingRipper = !live && (video.startsWith("http://127.0.0.1:") || audio?.startsWith("http://127.0.0.1:") == true)
         lastSeekAt = 0L
-        lostWhileOpen = false
-        // A new media decodes from its own start's keyframe: no seek on the
-        // next bind (`M20.8`).
-        surfaceLost = false
+        surfaceState.onOpen()
         val hls = o.hls
         maxPixels = o.maxPixels
         tryAnyway = o.tryAnyway
@@ -368,7 +351,7 @@ class TvExoEngine(
     fun stop() {
         usingRipper = false
         lastSeekAt = 0L
-        lostWhileOpen = false
+        surfaceState.onClosed()
         player?.stop()
         player?.clearMediaItems()
     }
@@ -404,7 +387,7 @@ class TvExoEngine(
         frameWatch.reset()
         usingRipper = false
         lastSeekAt = 0L
-        lostWhileOpen = false
+        surfaceState.onClosed()
         player?.let {
             it.removeListener(listener)
             it.removeAnalyticsListener(analytics)
@@ -931,7 +914,7 @@ class TvExoEngine(
         // instead (`V27`, M19.8), which phones and tablets take (`M20.5`).
         override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean =
             (keepDecoder && super.shouldUseDetachedSurface(codecInfo))
-                .also { detachedSurface = it }
+                .also { surfaceState.detached = it }
 
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int {
             val support = super.supportsFormat(mediaCodecSelector, format)
@@ -971,19 +954,15 @@ class TvExoEngine(
         get() = player != null
 
     override fun bind(surface: Surface) {
-        bound = surface
+        surfaceState.bound = surface
         val p = player
         p?.setVideoSurface(surface)
-        val afterLoss = lostWhileOpen
-        lostWhileOpen = false
         // A phone whose decoder went with the surface (Home, split screen):
         // the new decoder would show nothing until the next keyframe, up to
         // 4.2 s on `<phone>` (`M20.8`). A seek to where it plays decodes from
         // the keyframe the buffer kept, so the picture is back at once. Off
         // on the TV, and where the decoder stayed on a detached surface.
-        val seek = surfaceLost && p != null &&
-            TvExoRules.seekOnRebind(keepDecoder, detachedSurface, live, p.playbackState)
-        surfaceLost = false
+        val (afterLoss, seek) = surfaceState.onBound(keepDecoder, live, p?.playbackState)
         if (seek) p?.let { it.seekTo(it.currentPosition) }
         Log.i(TAG, "surfaceBound player=${p != null} seek=$seek afterLoss=$afterLoss surface=${TvExoRules.surfaceId(surface)}")
         if (p != null) send("surfaceBound", mapOf("afterLoss" to afterLoss))
@@ -993,19 +972,15 @@ class TvExoEngine(
         if (bound !== surface) return false
         // The decoder goes with the surface; the player stays.
         player?.clearVideoSurface(surface)
-        bound = null
-        surfaceLost = !others &&
-            TvExoRules.seekOnRebind(keepDecoder, detachedSurface, live, player?.playbackState)
-        val p = player
-        if (!others && p != null && p.playbackState != Player.STATE_IDLE) lostWhileOpen = true
+        surfaceState.onLost(others, keepDecoder, live, player?.playbackState)
         return true
     }
 
     override fun drop() {
         val p = player
-        if (p != null && p.playbackState != Player.STATE_IDLE) lostWhileOpen = true
+        surfaceState.onDrop(p?.playbackState)
         bound?.let { p?.clearVideoSurface(it) }
-        bound = null
+        surfaceState.bound = null
     }
 
     companion object {

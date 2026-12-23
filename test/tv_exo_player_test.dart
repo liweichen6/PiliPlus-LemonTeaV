@@ -2135,13 +2135,14 @@ void main() {
 
     test('a phone whose decoder went with the surface seeks where it plays '
         'on the next one, from the keyframe it kept (M20.8)', () {
-      // The rule is TvExoRules.seekOnRebind (TvExoRulesTest); <phone>'s
-      // Home and back is the record. This keeps the wiring.
+      // The rule is TvExoRules.seekOnRebind (TvExoRulesTest), and the flags
+      // are TvExoSurfaceState's (TvExoSurfaceStateTest); <phone>'s Home and
+      // back is the record. This keeps the wiring.
       final kotlin = File(
         'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
       ).readAsStringSync();
       expect(kotlin, contains('load.keepKeyframe = keepDecoder'));
-      expect(kotlin, contains('.also { detachedSurface = it }'));
+      expect(kotlin, contains('.also { surfaceState.detached = it }'));
       // The layer's last surface goes (TvExoSurfaceHost.surfaceDestroyed).
       final host = File(
         'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoSurfaceHost.kt',
@@ -2161,25 +2162,40 @@ void main() {
       expect(
         lose,
         contains(
-          'surfaceLost = !others &&\n'
-          '            TvExoRules.seekOnRebind(keepDecoder, '
-          'detachedSurface, live, player?.playbackState)',
+          'player?.clearVideoSurface(surface)\n'
+          '        surfaceState.onLost(others, keepDecoder, live, '
+          'player?.playbackState)',
         ),
       );
       final bind = kotlin.substring(
         kotlin.indexOf('override fun bind(surface: Surface) {'),
       );
-      expect(bind, contains('if (seek) p?.let { it.seekTo(it.currentPosition) }'));
       expect(
-        bind.indexOf('surfaceLost = false'),
-        lessThan(bind.indexOf('if (seek)')),
+        bind,
+        contains('if (seek) p?.let { it.seekTo(it.currentPosition) }'),
+      );
+      expect(
+        bind.indexOf('p?.setVideoSurface(surface)'),
+        allOf(
+          isNonNegative,
+          lessThan(
+            bind.indexOf(
+              'val (afterLoss, seek) = surfaceState.onBound(keepDecoder, live, '
+              'p?.playbackState)',
+            ),
+          ),
+        ),
+      );
+      expect(
+        bind.indexOf('surfaceState.onBound('),
+        allOf(isNonNegative, lessThan(bind.indexOf('if (seek)'))),
       );
       // A new media starts from its own keyframe: no extra seek.
       final open = kotlin.substring(
         kotlin.indexOf('fun open(o: Open, begin: () -> Unit) {'),
         kotlin.indexOf('val hls = o.hls'),
       );
-      expect(open, contains('surfaceLost = false'));
+      expect(open, contains('surfaceState.onOpen()'));
       expect(
         File(
           'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoLoadControl.kt',
