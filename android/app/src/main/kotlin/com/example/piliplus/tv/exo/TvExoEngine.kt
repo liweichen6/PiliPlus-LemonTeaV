@@ -517,7 +517,10 @@ class TvExoEngine(
             reason: Int,
         ) {
             // Every seek reports one, also a seek Media3 then drops for being
-            // where the player already is: only "decoder reset" tells.
+            // where the player already is. A "decoder reset" right after the
+            // "seek by=" tells that it ran. On its own it tells nothing:
+            // Media3 also resets the video renderer each time it's enabled
+            // (an open, 听视频 turned off again).
             notes.note(TvExoNotes.SEEKS) {
                 "jump reason=${TvExoNotes.jumpName(reason)} from=${oldPosition.positionMs} to=${newPosition.positionMs}"
             }

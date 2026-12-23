@@ -977,7 +977,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       speed: state.rate,
     );
     final normalization = _normalization(media);
-    _noteNormalization('open gen=$_gen', normalization);
+    _noteNormalization(normalization, open: _gen);
     _log(
       'open gen=$_gen live=$_live hls=${_isHls(video)} play=$play '
       'start=${start.inMilliseconds} attempt=$_attempts '
@@ -1037,11 +1037,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     live: _live,
   );
 
-  void _noteNormalization(String when, TvExoNormalization sent) {
+  /// Notes what was [sent], at the [open] of that generation or at a change.
+  void _noteNormalization(TvExoNormalization sent, {int? open}) {
     TvExoNotes.note(
       TvExoNotes.loudness,
       () =>
-          '$when live=$_live '
+          '${open == null ? 'change' : 'open gen=$open'} live=$_live '
           'setting=${TvExoSettings.normalizationTitle(Pref.audioNormalization)} '
           'measured=${measuredLoudness ?? 'none'} sent=${sent.mode} '
           'gainDb=${sent.gainDb?.toStringAsFixed(1) ?? 'none'} '
@@ -1063,7 +1064,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   Future<TvExoNormalization?> applyNormalization() async {
     if (current.isEmpty || disposed) return null;
     final normalization = _normalization(current.last);
-    _noteNormalization('change', normalization);
+    _noteNormalization(normalization);
     _log('normalization now $normalization');
     await _invoke('setNormalization', normalization.toArgs());
     return normalization;

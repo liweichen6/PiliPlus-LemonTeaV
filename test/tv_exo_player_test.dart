@@ -27,6 +27,15 @@ import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:audio_service/audio_service.dart';
+// audio_service's own platform side, for a handler with no system behind it.
+// ignore: depend_on_referenced_packages
+import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
+    show AudioServicePlatform;
+// ignore: depend_on_referenced_packages
+import 'package:audio_service_platform_interface/no_op_audio_service.dart';
+import 'package:cached_network_image_ce/cached_network_image.dart'
+    show BaseCacheManager;
 import 'package:material_ui/material_ui.dart' show CircularProgressIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -4440,15 +4449,33 @@ void main() {
     test('the system\'s media controls say what they ask and what they were '
         'told, and still reach upstream\'s handler', () async {
       final asked = <String>[];
-      final session = TvExoSessionHandler()
+      // fastForward and rewind go by the config, which only `init` sets, and
+      // it runs once. The intervals are the app's (`initAudioService`).
+      AudioServicePlatform.instance = NoOpAudioService();
+      final session = await AudioService.init(
+        builder: TvExoSessionHandler.new,
+        config: const AudioServiceConfig(
+          fastForwardInterval: Duration(seconds: 10),
+          rewindInterval: Duration(seconds: 10),
+        ),
+        cacheManager: _NoArtwork(),
+      );
+      session
         ..onPlay = (() async => asked.add('play'))
         ..onPause = (() async => asked.add('pause'))
-        ..onSeek = ((to) async => asked.add('seek ${to.inMilliseconds}'));
-      session.playbackState.add(
-        session.playbackState.value.copyWith(
-          updatePosition: const Duration(milliseconds: 131450),
-        ),
-      );
+        ..onSeek = ((to) async => asked.add('seek ${to.inMilliseconds}'))
+        ..mediaItem.add(
+          const MediaItem(
+            id: '1',
+            title: '视频',
+            duration: Duration(seconds: 300),
+          ),
+        )
+        ..playbackState.add(
+          session.playbackState.value.copyWith(
+            updatePosition: const Duration(milliseconds: 131450),
+          ),
+        );
       // No ExoPlayer, as under mpv: nothing is said.
       await session.play();
       expect(asked, ['play']);
@@ -4460,22 +4487,70 @@ void main() {
       await session.play();
       await session.pause();
       await session.seek(const Duration(seconds: 60));
-      const where = 'player: at=131450 playing=false buffering=false';
+      const where =
+          'told=paused@131450 '
+          'player: at=131450 playing=false buffering=false';
       expect(asked, ['play', 'pause', 'seek 60000']);
+      // A page took them, as 听音频's does.
       expect(lines, [
-        '[TvExoPlayer] m2010 session play told=paused@131450 $where',
-        '[TvExoPlayer] m2010 session pause told=paused@131450 $where',
-        '[TvExoPlayer] m2010 session seek to=60000 told=paused@131450 $where',
+        '[TvExoPlayer] m2010 session play for=page $where',
+        '[TvExoPlayer] m2010 session pause for=page $where',
+        '[TvExoPlayer] m2010 session seek to=60000 for=page $where',
+      ]);
+
+      // Each jumps its own way, 10 s from what the system was told.
+      lines.clear();
+      asked.clear();
+      await session.fastForward();
+      expect(asked, ['seek 141450']);
+      expect(lines, [
+        '[TvExoPlayer] m2010 session fastForward for=page $where',
+        '[TvExoPlayer] m2010 session seek to=141450 for=page $where',
+      ]);
+      lines.clear();
+      asked.clear();
+      await session.rewind();
+      expect(asked, ['seek 121450']);
+      expect(lines, [
+        '[TvExoPlayer] m2010 session rewind for=page $where',
+        '[TvExoPlayer] m2010 session seek to=121450 for=page $where',
+      ]);
+
+      // No page: they are the video's.
+      lines.clear();
+      asked.clear();
+      session
+        ..onPlay = null
+        ..onPause = null
+        ..onSeek = null;
+      await session.play();
+      await session.pause();
+      await session.seek(const Duration(seconds: 60));
+      expect(asked, isEmpty);
+      expect(lines, [
+        '[TvExoPlayer] m2010 session play for=video $where',
+        '[TvExoPlayer] m2010 session pause for=video $where',
+        '[TvExoPlayer] m2010 session seek to=60000 for=video $where',
       ]);
       await player.dispose();
     });
 
     test('the release app says none of it', () async {
       TvPlatform.setDevBuildForTesting(false);
-      final session = TvExoSessionHandler()..onPlay = () async {};
+      final seeks = <Duration>[];
+      final session = TvExoSessionHandler()
+        ..onPlay = (() async {})
+        ..onSeek = ((to) async => seeks.add(to));
       final player = await paused(_Bridge());
       await player.seek(const Duration(seconds: 60));
+      // Nor does it make the text and drop it: these throw when read.
+      final at = player.state.position;
+      player.state.position = _Unread();
+      final to = _Unread();
       await session.play();
+      await session.seek(to);
+      player.state.position = at;
+      expect(seeks.single, same(to));
       expect(lines, isEmpty);
       TvExoNotes.note(TvExoNotes.seeks, () => fail('made the text'));
       await player.dispose();
@@ -4497,6 +4572,12 @@ void main() {
 }
 
 int utf8Length(String s) => const Utf8Encoder().convert(s).length;
+
+/// Artwork for the system's media controls, which these tests have none of.
+class _NoArtwork extends Fake implements BaseCacheManager {}
+
+/// A time that throws when anything reads it.
+class _Unread extends Fake implements Duration {}
 
 /// Any player that isn't ExoPlayer.
 class _NotExo extends Fake implements Player {}
