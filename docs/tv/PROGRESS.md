@@ -124,7 +124,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ✅ Done (2026-12-21, Option (a)) | `.github/workflows/tv-*.yml`, `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README*.md` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.1` | Upstream Leftovers, `.lemontea` Suffix & Apache-2.0 Licenses | ✅ Done 2026-12-22 (`<physical-tv>` smoke check **PASS** on `dc38108c9`) | `.github/workflows/build.yml`, `ios/Runner.xcodeproj/project.pbxproj`, `android/app/build.gradle.kts`, `lib/scripts/build.ps1`, `docs/licenses/apache-2.0.txt`, `pubspec.yaml`, `lib/main.dart`, `docs/tv/README*.md`, `test/tv_exo_hooks_test.dart` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.2` | Reorganize Fork Kotlin into `.tv` / `.tv.exo` / `.tv.ripper` Packages | ✅ Done 2026-12-22 (in code with tests; `<physical-tv>` smoke check pending) | `android/app/src/{main,test}/kotlin/com/example/piliplus/tv/`, `MainActivity.kt`, `test/tv_exo_player_test.dart`, `tool/tv_m18/*.patch`, live docs |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | ⏳ Planned (added 2026-12-22 at the user's request; the user accepted the order of M27 and the rest of the open work the same day: `PLAN.md`'s M27 section; this one is in group 1) | `lib/utils/update.dart`, a TV test |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | 🔄 Code done 2026-12-22, TV check pending (added the same day at the user's request; group 1 of the order in `PLAN.md`'s M27 section) | `lib/tv/tv_update.dart`, `lib/utils/update.dart` (the hook), `test/tv_update_test.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.2` | Holding Select Presses Once, and Not Through 资源获取中 | ⏳ Planned (added 2026-12-22; with the held Select on a 搜索历史 chip) | `tv_navigation.dart`, `adapters/tv_popup_adapter.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.3` | The HUD Hides When It Should, and Held Keys Act Once | ⏳ Planned (added 2026-12-22; with `R38`) | `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ⏳ Planned (added 2026-12-22; measured before and after) | `tv_player_hud.dart`, `<physical-tv>` |
@@ -2281,3 +2281,24 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Corrected on the way**: the Not Scheduled row for the 搜索历史 chip said that its delete button still works. The chip has none: with the D-pad only 清空 removes history (`M19.10`'s pass, and the code today).
 * **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md` (ten status rows and this entry), `docs/tv/REVIEW.md` (`R2`, `R5`, `R33`, `R38`).
 * **Next**: group 1: `M27.1`, `M27.2` and `M27.3`, then the user's release.
+
+### [2026-12-22] Milestone M27 (Task `M27.1`): 检查更新 Offers Each Fork Release at Startup — Code Done, TV Check Pending
+
+* **Status**: 🔄 Code done, TV check pending, on `claude/tv-m27-updater`. No device was used.
+* **What changes for the user**: with 检查更新 on, 🎉 发现新版本 comes at each start while a newer release is out, until the app is updated. 取消, 不再提醒, the TV's default (off) and the check by hand are as before.
+* **The cause, checked in the code**: as `PLAN.md` has it. The check at startup compared only `x.y.z`, and all the releases since 2026-11-19 are 2.2.1.
+* **Files Changed**: new `lib/tv/tv_update.dart` and `test/tv_update_test.dart`; `lib/utils/update.dart` (the decision moved out, which leaves a smaller difference from upstream); `.github/workflows/tv-checks.yml` (the test in both lists); `docs/tv/ARCHITECTURE.md` (§1.2's updater row), `docs/tv/PLAN.md` and this file.
+* **Design notes**:
+  * At startup (`TvUpdate.offersAtStartup`) only the build number decides: the tag's `-fork.<n>` against `pili.code`. `x.y.z` no longer counts there. Every release raises the number, and a build newer than the last release used to be offered an older version whenever `x.y.z` differed.
+  * A tag without `-fork.<n>` is never offered at startup. `tv-release.yml` always writes one, and a test fails if the workflow's tag or `build.ps1`'s `pili.code` stops being the commit count.
+  * Per-ABI version codes don't reach the comparison: `pili.code` is one dart-define for all three APKs. Android's own code is the same number, since `build.gradle.kts` overrides Flutter's per-ABI ones.
+  * A build without the dart-defines has build number 1 and stays quiet. The `.dev` package plays no part, so a dev build with them prompts.
+  * The check by hand (`TvUpdate.isLatest`) moved with it so that tests can reach it: `Update.checkUpdate` returns at once in a debug build, which every test is.
+* **Verification**:
+  * `test/tv_update_test.dart`: 10 tests, one or more for each "Done when" case but the device's.
+  * The moved manual check gave the old code's answer on 51,840 made-up combinations of release and build (a throwaway test, not committed).
+  * The same throwaway test, run with dart-defines from a file: `pili.code` 6453 is offered `v2.2.1-fork.6506`, 6506 isn't, and no dart-defines isn't.
+  * `flutter analyze --no-pub --no-fatal-infos` (the exact `tv-checks.yml` list, 37 items): 0 errors, 0 warnings, the 2 known infos in `lib/utils/update.dart`.
+  * `flutter test --no-pub` (the exact list): 541 of 541 passed (+10). No Kotlin changed, so its tests run in CI only.
+  * `./tool/tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check`, `tv_upstream_hooks.sh` and `privacy_check.sh`: exit 0.
+* **Next**: the TV check in `PLAN.md`: one dev build that must prompt and one that must stay quiet, closed with 取消. Then this entry and the markers get its result.
