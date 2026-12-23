@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ViewFocusDirection, ViewFocusEvent, ViewFocusState;
 
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart'
     show
@@ -1957,6 +1958,8 @@ void main() {
   group('player HUD fixes (M19.11)', _m1911Tests);
 
   group('settings values that break playback (M19.7)', _m197Tests);
+
+  group('hiding, held keys and focus (M27.3)', _m273Tests);
 }
 
 /// The remote's menu key, which opens and closes the HUD.
@@ -6825,4 +6828,308 @@ void _m197Tests() {
     await tester.pumpAndSettle();
     await exo.dispose();
   });
+}
+
+// ---------------------------------------------------------------------------
+// M27.3: the HUD hides 5 s after the last key, a hold's release included; a
+// held media key acts once; a button that goes passes its focus on.
+
+/// Pumps [seconds] in steps, as frames and timers come on a device.
+Future<void> _pumpSeconds(WidgetTester tester, double seconds) async {
+  for (int i = 0; i < (seconds * 10).round(); i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Expects the open HUD to stay for 5 s from now, less what the test has
+/// already [settled], and then to go.
+Future<void> _expectHidesInFiveSeconds(
+  WidgetTester tester, {
+  double settled = 0,
+}) async {
+  await _pumpSeconds(tester, 4.8 - settled);
+  expect(find.byKey(TvPlayerHud.bottomGroupKey), findsOneWidget);
+  await _pumpSeconds(tester, 0.4 + settled);
+  expect(find.byKey(TvPlayerHud.bottomGroupKey), findsNothing);
+}
+
+/// Whether the button for [buttonId] draws itself focused.
+bool _highlighted(WidgetTester tester, String buttonId, String label) =>
+    tester
+        .widget<Text>(_textIn(TvHudAction.keyOf(buttonId), label).first)
+        .style!
+        .fontWeight ==
+    FontWeight.w700;
+
+VideoDetailData _videoOf(int parts) => VideoDetailData(
+  // Two details are equal when their cids are, and a change wouldn't show.
+  cid: 900 + parts,
+  title: '视频',
+  pages: [
+    for (int i = 0; i < parts; i++)
+      Part(cid: 1001 + i, page: i + 1, part: '第${i + 1}集'),
+  ],
+);
+
+void _m273Tests() {
+  testWidgets('a 3x hold on the time bar past 5 s: the HUD waits for it, and '
+      'goes 5 s after the release', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+
+    await tester.sendKeyDownEvent(dpadSelect);
+    await _pumpSeconds(tester, 7);
+    expect(scene.pl.longPressStatus.value, isTrue);
+    expect(_timeBar, findsOneWidget);
+
+    await tester.sendKeyUpEvent(dpadSelect);
+    expect(scene.pl.longPressStatus.value, isFalse);
+    await _expectHidesInFiveSeconds(tester);
+    expect(scene.pl.doubleTapCenterCount, 0);
+  });
+
+  testWidgets('a 3x hold that ends by losing focus starts the 5 s too, and '
+      'one started as they run out isn\'t cut off', (tester) async {
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    await tester.sendKeyEvent(dpadUp);
+    await _pumpSeconds(tester, 4.9);
+    await tester.sendKeyDownEvent(dpadSelect);
+    await _pumpSeconds(tester, 7);
+    expect(scene.pl.longPressStatus.value, isTrue);
+    expect(_timeBar, findsOneWidget);
+
+    await _focusKey(tester, TvPlayerHud.menuButtonKey);
+    expect(scene.pl.longPressStatus.value, isFalse);
+    await _expectHidesInFiveSeconds(tester, settled: 1);
+    await tester.sendKeyUpEvent(dpadSelect);
+  });
+
+  testWidgets('a held fast-forward or rewind key keeps the HUD open', (
+    tester,
+  ) async {
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    for (final LogicalKeyboardKey key in [
+      LogicalKeyboardKey.mediaFastForward,
+      LogicalKeyboardKey.mediaRewind,
+    ]) {
+      await _press(tester, dpadUp);
+      await tester.sendKeyDownEvent(key);
+      for (int i = 0; i < 70; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.sendKeyRepeatEvent(key);
+        expect(_timeBar, findsOneWidget, reason: '$key, repeat $i');
+      }
+      await tester.sendKeyUpEvent(key);
+      await _expectHidesInFiveSeconds(tester);
+    }
+  });
+
+  testWidgets('a held Play/Pause, Play or Pause key acts once, and Android '
+      'gets none of its repeats', (tester) async {
+    for (final bool fullScreen in [true, false]) {
+      final _ActionScene scene = _ActionScene()
+        ..pl.isFullScreen.value = fullScreen;
+      await scene.pump(tester);
+      for (final (LogicalKeyboardKey key, int Function() count) in [
+        (
+          LogicalKeyboardKey.mediaPlayPause,
+          () => scene.pl.doubleTapCenterCount,
+        ),
+        (LogicalKeyboardKey.mediaPlay, () => scene.pl.playCount),
+        (LogicalKeyboardKey.mediaPause, () => scene.pl.pauseCount),
+      ]) {
+        final int before = count();
+        expect(await tester.sendKeyDownEvent(key), isTrue);
+        for (int i = 0; i < 3; i++) {
+          expect(await tester.sendKeyRepeatEvent(key), isTrue, reason: '$key');
+        }
+        await tester.sendKeyUpEvent(key);
+        expect(count(), before + 1, reason: '$key');
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('a held Next or Previous key: the first press goes to Android, '
+      'whose media session skips an episode; the repeats don\'t', (
+    tester,
+  ) async {
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    for (final bool hud in [false, true]) {
+      if (hud) await _press(tester, dpadUp);
+      for (final LogicalKeyboardKey key in [
+        LogicalKeyboardKey.mediaTrackNext,
+        LogicalKeyboardKey.mediaTrackPrevious,
+      ]) {
+        expect(await tester.sendKeyDownEvent(key), isFalse, reason: '$key');
+        for (int i = 0; i < 3; i++) {
+          expect(await tester.sendKeyRepeatEvent(key), isTrue, reason: '$key');
+        }
+        expect(await tester.sendKeyUpEvent(key), isFalse, reason: '$key');
+      }
+    }
+    expect(scene.intro.nextPlayCount + scene.intro.prevPlayCount, 0);
+    await _expectHidesInFiveSeconds(tester);
+  });
+
+  // It never did leave the HUD up: the button ends its own hold on any other
+  // key, which starts the 5 s.
+  testWidgets('a media key during a 点赞 hold ends it, and the HUD goes 5 s '
+      'later', (tester) async {
+    _saveGroups(
+      TvHudGroups.defaults.copyWith(bottom: const [TvHudActionId.like]),
+    );
+    final _ActionScene scene = _ActionScene();
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    await _focusKey(tester, TvHudAction.keyOf('like'));
+    await tester.sendKeyDownEvent(dpadSelect);
+    await _pumpSeconds(tester, 7);
+    expect(scene.pl.tripling, isTrue);
+    expect(_timeBar, findsOneWidget);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.mediaPlayPause);
+    expect(scene.pl.tripling, isFalse);
+    // The key's release and Select's never come: they'd start the 5 s again.
+    await _expectHidesInFiveSeconds(tester);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.mediaPlayPause);
+    await tester.sendKeyUpEvent(dpadSelect);
+  });
+
+  testWidgets('下个视频 opening a video with parts moves the focus to 下集, so '
+      'a second Select goes on, and the button shows it', (tester) async {
+    for (final bool topRight in [false, true]) {
+      _saveGroups(
+        TvHudGroups.defaults.copyWith(
+          topRight: topRight ? const [TvHudActionId.episodes] : const [],
+          bottom: topRight
+              ? const [TvHudActionId.speed]
+              : const [TvHudActionId.episodes, TvHudActionId.speed],
+        ),
+      );
+      final _ActionScene scene = _ActionScene();
+      scene.intro.videoDetail.value = _videoOf(1);
+      await scene.pump(tester);
+      await _press(tester, dpadUp);
+      await _focusKey(tester, TvHudAction.keyOf('episodes.nextVideo'));
+      await _press(tester, dpadSelect);
+      expect(scene.intro.playRelatedCount, 1);
+
+      scene.intro.videoDetail.value = _videoOf(3);
+      await tester.pumpAndSettle();
+      expect(find.byKey(TvHudAction.keyOf('episodes.prev')), findsOneWidget);
+      expect(_focusOn(TvHudAction.keyOf('episodes.next')), isTrue);
+      expect(
+        ringRect(tester),
+        FocusManager.instance.primaryFocus!.rect,
+        reason: 'the ring is on 下集',
+      );
+      if (!topRight) {
+        expect(_highlighted(tester, 'episodes.next', '下集'), isTrue);
+        expect(_highlighted(tester, 'episodes.prev', '上集'), isFalse);
+      }
+      await _press(tester, dpadSelect);
+      expect(scene.intro.nextPlayCount, 1);
+      expect(scene.intro.prevPlayCount, 0);
+
+      // A button with nothing in its place: the time bar.
+      await _focusKey(tester, TvHudAction.keyOf('episodes.list'));
+      scene.intro.videoDetail.value = _videoOf(1);
+      await tester.pumpAndSettle();
+      expect(find.byKey(TvHudAction.keyOf('episodes.list')), findsNothing);
+      expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+
+      // A button that goes without the focus moves nothing.
+      scene.intro.videoDetail.value = _videoOf(3);
+      await tester.pumpAndSettle();
+      expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+      await _pumpSeconds(tester, 6);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('a live room has no time bar: the first button takes the focus '
+      'when the HUD opens and when a button goes', (tester) async {
+    _saveGroups(
+      TvHudGroups.liveDefaults.copyWith(
+        bottom: const [TvHudActionId.liveRoute, TvHudActionId.quality],
+      ),
+    );
+    final _ActionScene scene = _liveScene();
+    await scene.pump(tester);
+    await _press(tester, dpadUp);
+    expect(_focusOn(TvHudAction.keyOf('liveRoute')), isTrue);
+
+    _liveOf(scene)
+      ..streams = null
+      ..currentQn.value = LiveQuality.bluRay;
+    await tester.pumpAndSettle();
+    expect(find.byKey(TvHudAction.keyOf('liveRoute')), findsNothing);
+    expect(_focusOn(TvHudAction.keyOf('quality')), isTrue);
+    await _pumpSeconds(tester, 6);
+  });
+
+  // `R38`. Another window over the app (the TV's own settings menu) is
+  // `inactive` and then `resumed`: Android's engine sends that when the
+  // activity loses the window focus, stopped or not, and never a view-focus
+  // event, which other platforms do. Both leave the HUD working here, before
+  // `M27.3` too, so they aren't what the TV showed on 2026-11-18.
+  for (final (String name, bool viewFocus) in [
+    ('the window focus', false),
+    ('the view\'s focus alone', true),
+  ]) {
+    testWidgets('R38: $name goes to another window and comes back: the next '
+        'key opens the HUD on the time bar', (tester) async {
+      final _ActionScene scene = _ActionScene()
+        ..child = InkWell(onTap: () {}, child: const Text('页面'));
+      await scene.pump(tester);
+      addTearDown(tester.binding.resetInternalState);
+
+      void away(bool gone) {
+        if (viewFocus) {
+          tester.binding.handleViewFocusChanged(
+            ViewFocusEvent(
+              viewId: tester.view.viewId,
+              state: gone ? ViewFocusState.unfocused : ViewFocusState.focused,
+              direction: gone
+                  ? ViewFocusDirection.undefined
+                  : ViewFocusDirection.forward,
+            ),
+          );
+        } else {
+          tester.binding.handleAppLifecycleStateChanged(
+            gone ? AppLifecycleState.inactive : AppLifecycleState.resumed,
+          );
+        }
+      }
+
+      for (final (bool open, double seconds) in [
+        (false, 1),
+        (false, 7),
+        // The HUD's 5 s run out while the menu is up.
+        (true, 7),
+      ]) {
+        if (open) {
+          await _press(tester, dpadUp);
+          expect(_timeBar, findsOneWidget);
+        }
+        away(true);
+        await _pumpSeconds(tester, seconds);
+        away(false);
+        await tester.pumpAndSettle();
+        expect(_timeBar, findsNothing);
+        expect(ringRect(tester), isNull, reason: 'no ring without the HUD');
+
+        await _press(tester, dpadUp);
+        expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+        await _press(tester, menuKey);
+        expect(_timeBar, findsNothing);
+      }
+    });
+  }
 }
