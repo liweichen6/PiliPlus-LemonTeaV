@@ -141,6 +141,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.15` | The Longest Files Split | ⏳ Planned (added 2026-12-22; after `M27.7`) | `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart`, `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.16` | The Privacy Hook and `AGENTS.md` | ⏳ Planned (added 2026-12-22; nothing starts without the user's own yes) | `.claude/hooks/privacy_check.sh`, `AGENTS.md`, `.agents/agents/coordinator/` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.17` | When That Code Is Next Touched | ⏳ Planned (added 2026-12-22; only with other work, never keeps M27 open) | `TvRipperLive.kt`, `TvRipperProxy.kt`, `TvExoCodecProbe.kt`, `tv_exo_player.dart` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ⏳ Planned (added 2026-12-23 from `M27.3`'s TV check; the investigation runs next, the fix first in group 3) | `TvRipperProxy.kt`, `TvExoEngine.kt`, `<physical-tv>` |
 
 ---
 
@@ -2361,3 +2362,12 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Found on the way** (`PLAN.md`, Not Scheduled): rapid or held seeks that reach 0:00 or the end stop playback with `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`, 4 of 4 in this run. The cause is unknown, `main` without group 1 wasn't tested, and the user decides where it goes. The held media key under the `⋮` menu or a dialog has a row there too.
 * **Merged with `M27.2`'s branch**, which holds `M27.1`'s (2026-12-23), for the pull request: only `PLAN.md` and `PROGRESS.md` conflicted, and the code is as in the branches. The checks on the three together: analyze 0 errors, 0 warnings and the 2 known infos, `570/570` tests passed.
 * **Next**: the user's release, which ends group 1. It must be installed by hand from 关于.
+
+### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — Added to the Plan
+
+* **Status**: ⏳ Planned. Docs only; nothing was built or run.
+* **Files Changed**: `docs/tv/PLAN.md` (`M27.18` and the order in M27's section, the Roadmap row, M18's status and `M18.7`; the Not Scheduled row moved into the task), `docs/tv/PROGRESS.md`.
+* **Asked** (the user, 2026-12-23): "Yes, plan it", to planning it as `M27.18` with the investigation first.
+* **Its place**: the investigation runs next, before or beside group 2. The fix is first in group 3, before `M27.5`, which changes the same file. On M18, recommended by the coordinator, 2026-12-23: weigh this error before closing M18; when M18 closes is the user's call.
+* **What is known**: `M27.3`'s TV check saw it 4 of 4 at the edges. The cause isn't known, and the ripper is a lead only.
+* **Next**: the investigation.
