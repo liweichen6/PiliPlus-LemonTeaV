@@ -2446,16 +2446,22 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Status**: 🔄 The fix is written, on `claude/tv-m27-18-seek-fix`. No device was used: its TV check is pending.
 * **Asked** (the user, 2026-12-23): the fix goes in before M18 closes. The rest of group 3 still waits for M18's close.
 * **Files Changed**: `exo/TvExoRules.kt`, `exo/TvExoEngine.kt`, `exo/TvExoSeekRetry.kt` (new), `TvExoRulesTest.kt`, `TvExoSeekRetryTest.kt`, `docs/tv/PLAN.md`, this file. Nothing in `ripper/`.
-* **No cut for a seek that goes nowhere**: `shouldAbortStaleLoad` also gets the old and the new position, and says no when they are the same millisecond. That is the check Media3 1.11.1 makes itself, read in its bytecode. A seek that moves and leaves the buffer still cuts, so `M18.3`'s quicker seeks stay.
+* **No cut for a seek on which Media3 keeps its load**: `shouldAbortStaleLoad` also gets the old and the new position, and says no when they are the same millisecond. That is the check Media3 1.11.1 makes itself, read in its bytecode. Two more cases came from the review (below). Any other seek that leaves the buffer still cuts, so `M18.3`'s quicker seeks stay.
 * **A failed open is tried again at the byte it asked for**: Media3 1.11.1 takes a retry's byte from the parser adapter, which until the new answer comes still counts the load before the seek. `TvExoSeekRetry` wraps each track's source and adapter: an open clears the adapter's position, and the parser getting its answer brings it back.
   * Cleared at the open and not when the position is read: a load cancelled while its parser asks for another byte never reads it.
   * Media3 1.12.0 does the same inside its loader (its commit `9cd61d9`, read on its web page), so the class goes with that version.
   * Every video's tracks have it, through the ripper or not. Live rooms keep Media3's own loading. The choice of parser, its sniffing and its output are Media3's as before.
-* **The tests**, all through the engine's own `progressive()`, so its wiring is covered too:
+* **After the review of PR #181** (two reviewers, the same day), the rule says no in two more cases, each checked in Media3's bytecode:
+  * **A seek back by less than 1 s.** A held Rewind at 0:00 lets the video play for a moment between two presses, so the next one goes from 42 ms to 0. Media3 still has that frame queued and keeps the video's load, and the first version cut it. The TV run's own log shows it (42, 38 and 20 ms to 0, and about 10 ms at the end), read again for this. In a reviewer's JVM runs with Media3's own player, 7 s holds on a video with B-frames ended in a player error in 15 of 33; with both new cases, in none of 33. That harness isn't in the project.
+  * **A seek before the player knows the tracks.** While a video opens, a seek only moves the start, and the index is still being read. `M18.3`'s rule cut that read from the start. It is the same fault, so it is fixed here.
+  * The price: a seek of under 1 s back on which Media3 does start a new load may wait for the old request, as before `M18.3`.
+* **The tests**, all through the engine's own `progressive()`. That `open()` calls it is by reading only: no test runs `open()`, so one that stopped calling it would still pass them all.
   * Two presses at 0:00: the `@Ignore` is gone, and it passes. With the first part undone it fails ("closed before the head"), and so does the rule's test.
   * A request the ripper cuts right after a seek, and a 502 after a load cancelled while its parser asked for another byte: both ask again for byte 1050. With the second part undone they ask for 700000 and 1000.
+  * A press at 0:00 after 42 ms of playback, and a seek while the video opens: the load goes on. Each fails without its case in the rule, and so does the rule's own test.
+  * The test of a request cut right after a seek pressed its key at any request to the CDN, so a late one of the load before could set it off too early: 1 of 100 runs failed. It now waits for the seek's own request: 300 of 300 passed. A press that fails now fails its test too.
   * A load that breaks off after 3000 bytes goes on from there. It passes without the fix too; it fails if the adapter never gives its position.
   * A live room gets Media3's own adapter.
-* **Verification**: Kotlin 173 of 173, none skipped, and the seek tests 10 of 10 more runs; analyze 0 errors, 0 warnings, 65 infos; 603 of 603 Dart tests; `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Verification** (after the review's changes): Kotlin 176 of 176, none skipped, and the seek tests 30 of 30 more runs; analyze 0 errors, 0 warnings, 65 infos; 603 of 603 Dart tests; `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **Not checked yet**: anything on a device. The phones share this code, and the planned check is on the TV only. The parse error itself isn't in the JVM tests, whose parser is a stand-in.
 * **Next**: the device check in `PLAN.md` on `<physical-tv>`. The two `m2718` log lines stay until it has passed.

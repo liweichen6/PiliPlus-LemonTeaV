@@ -6,7 +6,10 @@ import android.net.FakeUri
 import android.net.Uri
 import android.os.Handler
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.ConditionVariable
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -38,14 +41,17 @@ import java.lang.reflect.Proxy
 import java.net.Socket
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * `M27.18`: a rapid or held seek that reaches 0:00 (or the end) goes on
  * seeking to the same millisecond, and that stopped playback on
  * `<physical-tv>`. Here the app's own engine and thread ripper run with the
  * loader Media3 ships, from a seek to the byte its parser starts at. The fix
- * has two parts: no cut for a seek that goes nowhere ([TvExoRules]), and a
- * retry at the byte that was asked for ([TvExoSeekRetry]).
+ * has two parts: no cut for a seek on which Media3 keeps its load
+ * ([TvExoRules]), and a retry at the byte that was asked for
+ * ([TvExoSeekRetry]).
  *
  * What is pretended: the CDN, the player's socket, the player itself (it only
  * answers what the engine asks and reports each seek, as ExoPlayer does even
@@ -59,6 +65,9 @@ class TvExoSeekRetryTest {
 
     /** What the player asked the ripper, what came back, and where the parser started. */
     private val events = CopyOnWriteArrayList<String>()
+
+    /** Where the player is, in ms. */
+    @Volatile private var position = 8_000L
 
     @Before
     fun setUp() {
@@ -84,7 +93,27 @@ class TvExoSeekRetryTest {
         assertEquals(PLAYS, seekToTheEdge(presses = 2))
     }
 
-    // A seek that moves still has the ripper cut (M18.3). Here the request it
+    // The same between two presses of a held key, when the video has played for
+    // a moment: Media3 keeps the video's load, as the TV's log showed.
+    @Test
+    fun aSeekBackToTheEdgeAfterAMomentOfPlaybackStartsTheParserThereToo() {
+        assertEquals(PLAYS, seekToTheEdge(presses = 2, playedMs = 42))
+    }
+
+    // Media3 gives a seek to its loads only once it knows the tracks: until
+    // then the read of the index at byte 0 is wanted.
+    @Test
+    fun aSeekWhileTheVideoOpensLeavesTheReadOfItsIndexAlone() {
+        val url = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v"))) }
+        val track = Track(url, live = false)
+        val opening = track.load()
+        track.parser.onRead = { _, _ -> opening.cancel(); Extractor.RESULT_CONTINUE }
+        val engine = engine(Tracks.EMPTY)
+        whenTheCdnIsAsked(from = 0, then = { engine.seek(18_000) }) { opening.runWithRetries() }
+        assertEquals(listOf("asks for byte 0", "206", "parser starts at byte 0"), events.toList())
+    }
+
+    // Other seeks still have the ripper cut (M18.3). Here the request one
     // cuts is tried again, and without TvExoSeekRetry that asks for byte
     // 700000, where the load before the seek stopped.
     @Test
@@ -139,9 +168,10 @@ class TvExoSeekRetryTest {
 
     /**
      * Plays up to [STOPPED_AT], then seeks to 0:00 [presses] times, the later
-     * ones before the ripper's answer and each [stepMs] after the last.
+     * ones before the ripper's answer, each [stepMs] after the last and with
+     * the video [playedMs] further by then.
      */
-    private fun seekToTheEdge(presses: Int, stepMs: Long = 0): List<String> {
+    private fun seekToTheEdge(presses: Int, stepMs: Long = 0, playedMs: Long = 0): List<String> {
         val url = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v"))) }
         val track = Track(url, live = false)
         val playing = track.load()
@@ -160,21 +190,34 @@ class TvExoSeekRetryTest {
         track.parser.onRead = { _, _ -> seeking.cancel(); Extractor.RESULT_CONTINUE }
         // The other presses: the ripper has asked the CDN and has no answer
         // yet. ExoPlayer is there already, so it starts no new load.
-        val asked = cdn.requests.size
-        val keys = Thread {
-            while (cdn.requests.size == asked) Thread.sleep(1)
-            for (press in 1 until presses) engine.seek(press * stepMs)
+        val presser = {
+            for (press in 1 until presses) {
+                position += playedMs
+                engine.seek(press * stepMs)
+            }
         }
-        keys.isDaemon = true
-        keys.start()
-        seeking.runWithRetries()
-        keys.join(5_000)
-        check(!keys.isAlive) { "the ripper had the bytes, so no press came before its answer" }
+        whenTheCdnIsAsked(from = EDGE, then = presser) { seeking.runWithRetries() }
         return events.toList()
     }
 
+    /**
+     * Runs [load], and [then] beside it once the ripper asks for byte [from].
+     * The load before may still have the ripper read ahead, so any other
+     * request doesn't count.
+     */
+    private fun whenTheCdnIsAsked(from: Long, then: () -> Unit, load: () -> Unit) {
+        val keys = FutureTask {
+            while (cdn.requests.none { it.first == from }) Thread.sleep(1)
+            then()
+        }
+        Thread(keys).apply { isDaemon = true }.start()
+        load()
+        // Too late here means that the ripper had the bytes and didn't ask.
+        keys.get(5, TimeUnit.SECONDS)
+    }
+
     /** The app's engine as an open video through the ripper leaves it, with a player that is always just after a seek. */
-    private fun engine(): TvExoEngine {
+    private fun engine(tracks: Tracks = TRACKS): TvExoEngine {
         val context = object : ContextWrapper(null) {
             override fun getPackageName() = "test"
             override fun getApplicationContext(): Context = this
@@ -182,11 +225,11 @@ class TvExoSeekRetryTest {
         val main = Handler()
         val engine = TvExoEngine(context, main, TvExoCodecProbe(context, main)) { _, _ -> }
         val listener = field(engine, "listener") as Player.Listener
-        var position = 8_000L
         val player = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(ExoPlayer::class.java)) { _, method, args ->
             when (method.name) {
                 "getPlaybackState" -> Player.STATE_BUFFERING
                 "getTotalBufferedDuration" -> 0L
+                "getCurrentTracks" -> tracks
                 "seekTo" -> {
                     val from = position
                     position = args[0] as Long
@@ -367,6 +410,13 @@ class TvExoSeekRetryTest {
         const val STOPPED_AT = 700_000L
         const val MAX_TRIES = 4
 
+        val TRACKS = Tracks(
+            listOf(
+                Tracks.Group(
+                    TrackGroup(Format.Builder().build()), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true),
+                ),
+            ),
+        )
         val PLAYS = listOf("asks for byte $EDGE", "206", "parser starts at byte $EDGE")
     }
 }

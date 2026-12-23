@@ -529,7 +529,7 @@ class TvExoEngine(
             if (seekAt > 0L && p != null &&
                 TvExoRules.shouldAbortStaleLoad(
                     live, usingRipper, p.playbackState, p.totalBufferedDuration,
-                    oldPosition.positionMs, newPosition.positionMs,
+                    !p.currentTracks.isEmpty, oldPosition.positionMs, newPosition.positionMs,
                 )
             ) {
                 // On TV (keepDecoder == false), backward out-of-buffer seeks cancel both tracks;

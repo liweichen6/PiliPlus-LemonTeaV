@@ -158,21 +158,31 @@ object TvExoRules {
      * stays active; only out-of-buffer seeks reset `bufferedPositionUs` to the
      * seek target (`totalBufferedMs <= 0`) and call `loader.cancelLoading()`.
      *
-     * Not for a seek to the millisecond the video is at (`M27.18`). While
-     * buffering or ready, Media3 1.11.1 ignores one (`seekToInternal`) but
-     * still reports it, so the cut would hit the load it waits for; at the
-     * video's end it does seek, but then no load is open. [oldMs] and [newMs]
-     * are what it compares, as the app sets no `SeekParameters`: every seek
-     * is exact.
+     * Not for the seeks on which Media3 1.11.1 keeps a load it still waits
+     * for, since the cut would hit that one (`M27.18`):
+     * - Until it knows the tracks ([tracksKnown]), a seek only moves where
+     *   playback will start, and the read of the video's index goes on.
+     * - A seek to the millisecond the video is at is ignored (`seekToInternal`)
+     *   but still reported. [oldMs] and [newMs] are what Media3 compares, as
+     *   the app sets no `SeekParameters`: every seek is exact.
+     * - A seek back by less than [SHORT_BACK_MS] can find its frame still
+     *   queued: with B-frames the queue lets go of one only some frames later.
+     *   [totalBufferedMs] doesn't tell, as Media3 sets it to 0 on every seek
+     *   back. The remote's steps are 5 s or more, so there only a press at
+     *   0:00 or the end, after a moment of playback, makes such a seek.
      */
     fun shouldAbortStaleLoad(
         live: Boolean,
         usingRipper: Boolean,
         state: Int,
         totalBufferedMs: Long,
+        tracksKnown: Boolean,
         oldMs: Long,
         newMs: Long,
-    ): Boolean = !live && usingRipper && state == STATE_BUFFERING && totalBufferedMs <= 0L && oldMs != newMs
+    ): Boolean = !live && usingRipper && state == STATE_BUFFERING && totalBufferedMs <= 0L &&
+        tracksKnown && oldMs - newMs !in 0 until SHORT_BACK_MS
+
+    private const val SHORT_BACK_MS = 1000L
 
     // Media3's `Player.STATE_*`, here so the JVM tests need no player.
     const val STATE_BUFFERING = 2
