@@ -367,51 +367,24 @@ void main() {
       expect(GStorage.setting.containsKey(SettingBoxKey.bufferSize), isFalse);
     });
 
-    test('CI analyzes every upstream file that calls into lib/tv, and runs '
-        'the Kotlin tests (M19.15, N23, R34)', () {
+    test('CI analyzes lib and test whole, runs the tests by pattern, and runs '
+        'the Kotlin tests (M19.15, R34, M27.7)', () {
       final workflow = File(
         '.github/workflows/tv-checks.yml',
       ).readAsStringSync();
-      final analyze = workflow.substring(
-        workflow.indexOf('flutter analyze --no-pub'),
-        workflow.indexOf('- name: Install Linux build dependencies'),
-      );
-      final listed = RegExp(r'lib/\S+\.dart').allMatches(analyze).map((m) {
-        return m[0]!;
-      }).toSet();
-      final hooks = [
-        for (final f in Directory('lib').listSync(recursive: true))
-          if (f is File &&
-              f.path.endsWith('.dart') &&
-              !f.path.startsWith('lib/tv/') &&
-              f.readAsStringSync().contains("import 'package:PiliPlus/tv/"))
-            f.path,
-      ];
-      expect(hooks, isNotEmpty);
-      expect(listed, containsAll(hooks));
-      // The fork's identity and update URLs, which import nothing from it.
       expect(
-        listed,
-        containsAll(['lib/common/constants.dart', 'lib/http/api.dart']),
+        workflow,
+        contains('run: flutter analyze --no-pub --no-fatal-infos lib test\n'),
+      );
+      expect(
+        workflow,
+        contains("flutter test --no-pub \$(find test -name '*_test.dart'"),
       );
       expect(
         workflow,
         contains(
           './gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug',
         ),
-      );
-      // Every upstream file changed since the merge base, hook or not, with
-      // the history the merge base needs (S9, M20.8).
-      expect(
-        workflow,
-        contains(
-          'run: ./tool/tv_upstream_hooks.sh .github/workflows/tv-checks.yml',
-        ),
-      );
-      expect(workflow, contains('fetch-depth: 0'));
-      expect(
-        listed,
-        containsAll(['lib/utils/update.dart', 'lib/utils/storage_pref.dart']),
       );
     });
 

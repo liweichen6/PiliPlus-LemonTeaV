@@ -130,7 +130,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ⏳ Planned (added 2026-12-22; measured before and after) | `tv_player_hud.dart`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.5` | 线程撕裂者 Passes On What It Already Has | ⏳ Planned (added 2026-12-22; measured before and after) | `TvRipperProxy.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ⏳ Planned (added 2026-12-22; measured before and after) | `TvLiveAccel.kt`, `TvRipperProxy.kt` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | ⏳ Planned (added 2026-12-22) | `tv-checks.yml`, `tv-release.yml`, `tool/tv_upstream_hooks.sh` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | 🔄 In progress (built 2026-12-23; merges after the user's next release, then its run on `main` and the release after it are still to see) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | ⏳ Planned (added 2026-12-22; with the danmaku frozen over the failure screen) | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `TvExoEngine.kt` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.10` | A Vertical 1080P Video Isn't Called 1920P, and a Closing Live Room Leaves the Video Under It Alone | ⏳ Planned (added 2026-12-22) | `tv_exo_hud_text.dart`, `live_room/view.dart` (a hook), `tv_exo_recovery.dart` |
@@ -2408,6 +2408,27 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Its place**: the investigation runs next, before or beside group 2. The fix is first in group 3, before `M27.5`, which changes the same file. On M18, recommended by the coordinator, 2026-12-23: weigh this error before closing M18; when M18 closes is the user's call.
 * **What is known**: `M27.3`'s TV check saw it 4 of 4 at the edges. The cause isn't known, and the ripper is a lead only.
 * **Next**: the investigation.
+
+### [2026-12-23] Milestone M27 (Task `M27.7`): CI Checks `main` After Each Merge, and Every Test Runs — Built
+
+* **Status**: 🔄 Built, on `claude/tv-m27-7-ci`. No device was used, and nothing changes in the app. The pull request waits for the user's next release, since it changes `tv-release.yml`.
+* **Files Changed**: `.github/workflows/tv-checks.yml`, `.github/workflows/tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted), `AGENTS.md` ("Checks", "Fork-only and upstream files"), `.agents/skills/tv-checks/SKILL.md`, `docs/tv/DEV_NOTES.md`, `ARCHITECTURE.md`, `REVIEW.md`, `README.md`, `README.en.md`, `PLAN.md` and this file.
+* **`main` after a merge**: each push to `main` runs **TV analyze and tests**, in a group of its own, so merges close together are all checked. The job's name and what a pull request runs are as before.
+* **Docs only**: a push is compared with `main` before it, so a merge of docs finishes in seconds too. If that commit is missing, everything runs. A release always runs everything.
+* **A fault in the docs-only step, fixed**: it piped the file list into `grep -q`, and past the pipe's 64 KB a list with code in it counted as docs only, so nothing would have been checked. The biggest upstream merge so far was 17 KB, so it never happened.
+* **The lists are gone**: analyze takes all of `lib` and `test`, and the tests are every `*_test.dart` under `test/` but two. With them went `tool/tv_upstream_hooks.sh` and the list half of its test. The test now checks the two commands, and still that CI runs the Kotlin tests.
+* **The five tests**: `cdn_url_test.dart`, `audio_quality_select_test.dart`, `video_quality_select_test.dart` and `captcha_config_test.dart` pass and run in CI now. `dlna_utils_test.dart` stays out, against the plan: 2 of its 4 tests fail. The test, `lib/utils/dlna_utils.dart` and `pubspec.lock` are upstream's own, unchanged. The test expects `dlna_dart` to reject the addresses of older Lebo receivers, and since 0.1.3 it accepts them. Casting isn't affected: the address the app then calls is the right one. `deleted_account_test.dart` still fails 2 tests, on a settings box it never opens.
+* **The release's permissions**: read-only by default; `release` and `untag` get `contents: write`, which is what the last release's publish job had. The other jobs' steps, one by one: `prepare` checks out and looks up a release, which GitHub answers even without a token; the checks job already ran read-only in the last release and saved its caches; the build job checks out, sets up Java and Flutter, patches, builds and uploads the APKs, and `upload-artifact` takes no token at all.
+* **The pinned action**: `subosito/flutter-action` at `65e5822761c45b7f5db6a348c78e39e77e3ff2dc` in both workflows. In its own repository both `v2.24.0` and `v2` point there, and CI's latest runs used it, so nothing changes today. Inside, it still calls `actions/cache@v5` by tag, which is GitHub's own.
+* **Verification**:
+  * Analyze, whole: 0 errors, 0 warnings, 65 infos (the list gave 2). From an empty cache on the Mac, four runs each: 10.4 s, against 9.4–11.9 s for the list. In CI it took 33 s, against 26–27 s for the list in the three runs before.
+  * It can fail: an error in a new file of `lib/utils/` and a warning in a new file of `test/` each ended it with exit 1.
+  * The tests' pattern gives 12 files: all 8 of the old list and the four new ones, the same in bash and zsh. A new `test/tv_*_test.dart` was picked up, in a new folder too.
+  * The docs-only step's own script, run on ten merges of `main`: as pull requests, the same answer as the old one ten times; as pushes, docs only for the three docs merges alone. A first push, an unknown commit and a run by hand check everything.
+  * The changed workflow's own commands: analyze as above; 593 of 593 Dart tests passed (the old list gives 570, and the four new files 23); 167 of 167 Kotlin tests passed. With `main` merged in after PR #178 (no Kotlin in it): analyze the same, 603 of 603 Dart tests.
+  * `tv_patch.sh status`: 39 of 39 applied. `agents_sync.sh --check` and `privacy_check.sh`: exit 0.
+* **Left as it was**: `.claude/settings.json` still allows `./tool/tv_upstream_hooks.sh`, which no longer exists. It does no harm, and permissions change only at the user's own ask.
+* **Next**: the user's release, then this merge. Still to see: the merge's own run on `main`, and the release after it passing with the narrower permissions.
 
 ### [2026-12-23] Milestone M20 (Tasks `M20.10`, `M20.11`, `M20.12`): The Log Before the Fixes — Prepared, the Bugs Are Open
 

@@ -101,7 +101,7 @@ Fork-only, edit freely:
 * `README.md` and `README.en.md` (kept on upstream merges by `merge=ours` in `.gitattributes`)
 * The thread ripper, from lemonteaau (`M19.2`): `lib/services/thread_ripper/`, `docs/thread-ripper.md`, `test/thread_ripper_player_test.dart`, `test/fixtures/ripper_*.json`, `tool/generate_ripper_resolver_fixture.cjs`. Its hooks in upstream files (`lib/utils/storage_pref.dart`, `video_utils.dart`, the 线程撕裂者 entries in `video_settings.dart`, `pl_player/controller.dart`) are kept small like the TV hooks
 
-Everything else is upstream's. About 25 upstream Dart files differ from upstream: the TV's hooks, ExoPlayer's, the thread ripper's and lemonteaau's (`docs/tv/ARCHITECTURE.md` §1). `.github/workflows/tv-checks.yml` lists every one under "Analyze TV code", and `tool/tv_upstream_hooks.sh` fails CI when a changed one is missing. In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV (or, for ExoPlayer's, nothing under mpv), and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. Upstream's workflows (`build.yml` and the platform ones) stay as upstream has them and disabled in Actions; the fork's own workflows are `tv-checks.yml`, `tv-pr-privacy.yml` and the manual `tv-release.yml` (`tv-sync-build.yml` and `tv-variant-build.yml` were deleted in `M25.5`).
+Everything else is upstream's. About 25 upstream Dart files differ from upstream: the TV's hooks, ExoPlayer's, the thread ripper's and lemonteaau's (`docs/tv/ARCHITECTURE.md` §1). CI analyzes all of `lib` and `test`, so a changed one needs no entry in a list (`M27.7`). In an upstream file, add a hook that calls into `lib/tv/` and does nothing off TV (or, for ExoPlayer's, nothing under mpv), and keep it to a few lines. Prefer a build-time patch in `lib/scripts/` over editing upstream widgets. Upstream's workflows (`build.yml` and the platform ones) stay as upstream has them and disabled in Actions; the fork's own workflows are `tv-checks.yml`, `tv-pr-privacy.yml` and the manual `tv-release.yml` (`tv-sync-build.yml` and `tv-variant-build.yml` were deleted in `M25.5`).
 
 ## Toolchain and patches
 
@@ -117,10 +117,10 @@ Everything else is upstream's. About 25 upstream Dart files differ from upstream
 
 ## Checks
 
-Run what CI runs: the `flutter analyze` and `flutter test` commands in `.github/workflows/tv-checks.yml`, with the patches applied. The `/tv-checks` skill does this. Copy the file lists from the workflow, not from the READMEs, which lag behind it.
+Run what CI runs: the `flutter analyze` and `flutter test` commands in `.github/workflows/tv-checks.yml`, with the patches applied. The `/tv-checks` skill does this. Copy the commands from the workflow, not from the READMEs, which lag behind it.
 
 * Analyze uses `--no-pub --no-fatal-infos`: errors and warnings fail, infos don't.
-* Add a new TV test file to both the analyze list and the test list in `tv-checks.yml`.
+* A new `*_test.dart` anywhere under `test/` is analyzed and run without an entry in `tv-checks.yml` (`M27.7`). Two of upstream's tests stay out, since they fail in its own code; the workflow names them.
 * Upstream's `.gitignore` ignores `test*` outside `/test/`, so a new Kotlin test under `android/app/src/test/` needs `git add -f`.
 * The Kotlin tests (`android/app/src/test/`: `TvExo*Test`, `TvRipper*Test`, `TvLiveAccelTest`, `TvImeRulesTest`): `cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug`, with a JDK no newer than 25. CI runs them too since `M19.15` (after `flutter build apk --config-only`, which writes the ignored Gradle wrapper), and that is the only place the app's Kotlin is compiled before a build.
 * Run single tests while fixing (`flutter test --no-pub test/tv_exo_player_test.dart --plain-name '<name>'`), and the whole TV list once before a commit.
