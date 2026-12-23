@@ -84,7 +84,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 ---
 
-### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality, Docs & Hygiene (Milestones M20–M26) — In Progress
+### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality, Docs & Hygiene (Milestones M20–M27) — In Progress
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -124,6 +124,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ✅ Done (2026-12-21, Option (a)) | `.github/workflows/tv-*.yml`, `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README*.md` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.1` | Upstream Leftovers, `.lemontea` Suffix & Apache-2.0 Licenses | ✅ Done 2026-12-22 (`<physical-tv>` smoke check **PASS** on `dc38108c9`) | `.github/workflows/build.yml`, `ios/Runner.xcodeproj/project.pbxproj`, `android/app/build.gradle.kts`, `lib/scripts/build.ps1`, `docs/licenses/apache-2.0.txt`, `pubspec.yaml`, `lib/main.dart`, `docs/tv/README*.md`, `test/tv_exo_hooks_test.dart` |
 | **M26: Post-Detachment Repo & License Hygiene** | — | `M26.2` | Reorganize Fork Kotlin into `.tv` / `.tv.exo` / `.tv.ripper` Packages | ✅ Done 2026-12-22 (in code with tests; `<physical-tv>` smoke check pending) | `android/app/src/{main,test}/kotlin/com/example/piliplus/tv/`, `MainActivity.kt`, `test/tv_exo_player_test.dart`, `tool/tv_m18/*.patch`, live docs |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | ⏳ Planned (added 2026-12-22 at the user's request; order: the user's to set) | `lib/utils/update.dart`, a TV test |
 
 ---
 
@@ -2236,3 +2237,10 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `JAVA_HOME=.../openjdk@25/... ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug`: `167/167` passed across 12 XML files (`tv`: 2 files / 3 tests; `tv.exo`: 4 files / 51 tests; `tv.ripper`: 6 files / 113 tests; `TvRipperFixtures` loaded fixtures cleanly; 0 failed, 0 errors, 0 skipped).
   * `git apply --check`: `no_opener.patch` OK, `start_trace.patch` OK, `bench.patch` Kotlin hunks (`--include='android/*'`) OK (its upstream `lib/plugin/pl_player/controller.dart` hunk drifted in `M25`, outside `M26.2`).
 * **Next**: Run `<physical-tv>` smoke check for `M26.2` (cold launch, `TvBridge` / `TvExoPlayer` / `TvRipperBridge`, 1080p playback with `退出无痕模式` ON, `health.sh quick`, sleep TV), then merge. Next milestone follows the roadmap (`M22` waits on the user's research).
+
+### [2026-12-22] Milestone M27 (Task `M27.1`): 检查更新 Offers Each Fork Release at Startup — Added to the Plan
+
+* **Status**: ⏳ Planned, not started. Markdown only, on `claude/tv-m27-plan-updater`. No device was used.
+* **Files Changed**: `docs/tv/PLAN.md` (M27's Roadmap row and section, the Phase 6 heading), `docs/tv/PROGRESS.md` (the status row, the heading and this entry), `docs/tv/INDEX.md` (`M27` among the open milestones).
+* **Why**: the user has 检查更新 on and never gets a prompt when the app starts, while tapping 当前版本 in 关于 finds the new release. They asked for the fix in the plan (2026-12-22). The automatic check compares only `x.y.z`, and every fork release since 2026-11-19 is 2.2.1. The cause is from reading the code and the release list; nothing was measured or run.
+* **Next**: `M27.1` when the user sets its place in the order. More tasks may join M27 when the user picks from the rest of the review.
