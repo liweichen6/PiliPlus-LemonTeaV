@@ -1,8 +1,15 @@
 import 'package:PiliPlus/build_config.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
-/// Whether 检查更新 offers a release (docs/tv/PLAN.md, M27.1). Pure, so tests
-/// can reach it: `Update.checkUpdate` returns at once in a debug build.
+/// Whether 检查更新 offers a release (docs/tv/PLAN.md, M27.1).
 abstract final class TvUpdate {
+  /// A test's build number, which also lets `Update.checkUpdate` run: it
+  /// returns at once in a debug build, as every test is.
+  @visibleForTesting
+  static int? buildForTesting;
+
+  static bool get runsInDebug => buildForTesting != null;
+
   static final _forkTag = RegExp(r'^v?\d+(?:\.\d+)*-fork\.(\d+)$');
 
   /// The check at startup: is the release [tag] (`v2.2.1-fork.6506`) newer than
@@ -11,10 +18,8 @@ abstract final class TvUpdate {
   ///
   /// A local build without the dart-defines has [build] 1, so it can't tell and
   /// stays quiet.
-  static bool offersAtStartup(
-    Object? tag, {
-    int build = BuildConfig.versionCode,
-  }) {
+  static bool offersAtStartup(Object? tag, {int? build}) {
+    build ??= buildForTesting ?? BuildConfig.versionCode;
     if (build <= 1 || tag is! String) return false;
     final release = int.tryParse(_forkTag.firstMatch(tag)?.group(1) ?? '');
     return release != null && release > build;

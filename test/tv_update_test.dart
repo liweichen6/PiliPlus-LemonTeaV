@@ -1,10 +1,19 @@
 // 检查更新 offers each fork release at startup (docs/tv/PLAN.md, M27.1).
 import 'dart:io';
 
+import 'package:PiliPlus/http/init.dart';
+import 'package:PiliPlus/tv/tv_navigation.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/tv/tv_update.dart';
+import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/update.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_ce/hive.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   group('at startup', () {
@@ -127,5 +136,238 @@ void main() {
     final script = File('lib/scripts/build.ps1').readAsStringSync();
     expect(script, contains(r'[int](git rev-list --count HEAD)'));
     expect(script, contains(r"'pili.code' = $versionCode"));
+  });
+
+  // The prompt itself, opened by the real `Update.checkUpdate`. Only GitHub's
+  // answer and the build number are made up.
+  group('🎉 发现新版本', () {
+    const title = '🎉 发现新版本 ';
+    const link = '点此查看完整更新(即commit)内容';
+    // The button after 取消 is 更新 on Android. A test runs on the computer's
+    // own system, whose button stands in the same place.
+    final update = Platform.isLinux
+        ? 'rpm'
+        : Platform.isWindows
+        ? 'zip'
+        : '下载';
+    late Directory tempDir;
+    late String body;
+
+    setUpAll(() async {
+      tempDir = await Directory.systemTemp.createTemp('tv_update_test');
+      Hive.init(tempDir.path);
+      GStorage.setting = await Hive.openBox('setting', bytes: Uint8List(0));
+      Request();
+      Request.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (options, handler) => handler.resolve(
+            Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: [
+                {
+                  'tag_name': 'v2.2.1-fork.6506',
+                  'name': 'PiliPlus 2.2.1-fork.6506',
+                  'body': body,
+                  'created_at': '2026-12-22T08:55:16Z',
+                  'assets': const [],
+                },
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+
+    tearDownAll(() async {
+      await Hive.close();
+      await tempDir.delete(recursive: true);
+    });
+
+    setUp(() async {
+      body = 'notes';
+      TvUpdate.buildForTesting = 6453;
+      TvPlatform.setTvModeForTesting(true);
+      await GStorage.setting.put(SettingBoxKey.autoUpdate, true);
+    });
+
+    tearDown(() {
+      TvUpdate.buildForTesting = null;
+      TvPlatform.setTvModeForTesting(false);
+    });
+
+    /// As `MyApp._builder` nests them, with the app's observers.
+    Future<void> pumpHome(WidgetTester tester, Widget home) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [
+            if (TvPlatform.isTv) TvNavigationObserver(),
+            FlutterSmartDialog.observer,
+          ],
+          builder: FlutterSmartDialog.init(
+            builder: (_, child) =>
+                TvPlatform.isTv ? TvNavigation(child: child!) : child!,
+          ),
+          home: Scaffold(body: home),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Widget card({VoidCallback? onTap}) =>
+        ListTile(autofocus: true, title: const Text('card'), onTap: onTap);
+
+    /// The text of the control that has focus, or null.
+    String? focused(WidgetTester tester) {
+      final context = FocusManager.instance.primaryFocus?.context;
+      if (context == null) return null;
+      final texts = find.descendant(
+        of: find.byElementPredicate((element) => element == context),
+        matching: find.byType(Text),
+      );
+      return texts.evaluate().length == 1
+          ? tester.widget<Text>(texts).data
+          : null;
+    }
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    /// Not awaited: dio works through timers, which only a pump runs.
+    Future<void> check(WidgetTester tester) async {
+      Update.checkUpdate();
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(find.text(title), findsOne);
+    }
+
+    bool isOn() => GStorage.setting.get(SettingBoxKey.autoUpdate);
+
+    for (final (name, home) in [
+      ('a focused card', card(onTap: () {})),
+      ('a page with nothing to focus yet', const SizedBox.expand()),
+    ]) {
+      for (final (notes, text) in [
+        ('short notes', 'notes'),
+        ('long notes', 'notes\n' * 60),
+      ]) {
+        testWidgets('at startup over $name, with $notes: 取消 has the focus, and '
+            'one Select only closes it', (tester) async {
+          body = text;
+          await pumpHome(tester, home);
+          final before = FocusManager.instance.primaryFocus;
+          await check(tester);
+          await tester.pumpAndSettle();
+          expect(focused(tester), '取消');
+
+          await press(tester, LogicalKeyboardKey.select);
+          expect(find.text(title), findsNothing);
+          expect(isOn(), isTrue);
+          expect(FocusManager.instance.primaryFocus, before);
+        });
+      }
+    }
+
+    testWidgets('a page that asks for focus late leaves it on 取消', (
+      tester,
+    ) async {
+      final loaded = ValueNotifier(false);
+      addTearDown(loaded.dispose);
+      await pumpHome(
+        tester,
+        ValueListenableBuilder(
+          valueListenable: loaded,
+          builder: (_, value, _) => value ? card(onTap: () {}) : const Text(''),
+        ),
+      );
+      await check(tester);
+      loaded.value = true;
+      await tester.pumpAndSettle();
+      expect(focused(tester), '取消');
+    });
+
+    testWidgets("Left is 不再提醒 and Right is 更新, in upstream's order", (
+      tester,
+    ) async {
+      await pumpHome(tester, card(onTap: () {}));
+      await check(tester);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(focused(tester), update);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(focused(tester), '取消');
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(focused(tester), '不再提醒');
+
+      await press(tester, LogicalKeyboardKey.select);
+      expect(find.text(title), findsNothing);
+      expect(isOn(), isFalse);
+    });
+
+    testWidgets('the check by hand has no 不再提醒 and opens on 取消 too', (
+      tester,
+    ) async {
+      await pumpHome(tester, card(onTap: () => Update.checkUpdate(false)));
+      await press(tester, LogicalKeyboardKey.select);
+      expect(find.text(title), findsOne);
+      expect(find.text('不再提醒'), findsNothing);
+      expect(focused(tester), '取消');
+      await press(tester, LogicalKeyboardKey.select);
+      expect(find.text(title), findsNothing);
+      expect(focused(tester), 'card');
+    });
+
+    for (final isAuto in [true, false]) {
+      testWidgets('a Select held since before it opens presses nothing on it '
+          '(${isAuto ? 'at startup' : 'by hand'})', (tester) async {
+        int taps = 0;
+        await pumpHome(
+          tester,
+          card(
+            onTap: () {
+              taps++;
+              Update.checkUpdate(isAuto);
+            },
+          ),
+        );
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        for (int i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(taps, 1);
+        expect(find.text(title), findsOne);
+        expect(focused(tester), '取消');
+        expect(isOn(), isTrue);
+        await press(tester, LogicalKeyboardKey.select);
+        expect(find.text(title), findsNothing);
+        expect(isOn(), isTrue);
+      });
+    }
+
+    testWidgets('not on the TV, no button asks for focus', (tester) async {
+      TvPlatform.setTvModeForTesting(false);
+      // With nothing focused, an autofocus would take it.
+      await pumpHome(tester, const SizedBox.expand());
+      final before = FocusManager.instance.primaryFocus;
+      await check(tester);
+      await tester.pumpAndSettle();
+      final buttons = tester.widgetList<TextButton>(find.byType(TextButton));
+      expect(
+        [for (final button in buttons) (button.child! as Text).data].take(4),
+        [link, '不再提醒', '取消', update],
+      );
+      expect(buttons.any((button) => button.autofocus), isFalse);
+      expect(FocusManager.instance.primaryFocus, before);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsNothing);
+      expect(isOn(), isTrue);
+    });
   });
 }
