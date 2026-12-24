@@ -6,8 +6,8 @@ Every doc in `docs/tv/`, `docs/tv/archive/` and `docs/tv/archive/rearchitecture/
 
 * [`DEVICES.md`](./DEVICES.md): running on the TV and the phones: each device's facts and quirks, adb's trouble on the Mac, the traps of a run, the network and the CDN, test content, and how a run ends. Read before any device work. Live.
 * [`DEV_NOTES.md`](./DEV_NOTES.md): building, testing and releasing: the SDK and its patches, test and Kotlin gotchas, pull requests, releases, the upstream sync, and housekeeping. Live.
-* [`PLAN.md`](./PLAN.md): the Execution Rules pointer, the Roadmap tables, "Not Scheduled", and the sections of the open milestones (`M18`, `M20`, `M21`, `M22`, `M24`, `M26`, `M27`). Live.
-* [`PROGRESS.md`](./PROGRESS.md): the status tables of Phases 5 and 6, and the dated log entries of the open milestones. Live.
+* [`PLAN.md`](./PLAN.md): the Execution Rules pointer, the Roadmap tables, "Not Scheduled", the sections of the open milestones (`M20`, `M21`, `M22`, `M27`), and those of the finished ones not archived yet (`M18`, `M24`, `M26`). Live.
+* [`PROGRESS.md`](./PROGRESS.md): the status tables of Phases 5 and 6, and the dated log entries of the milestones not archived yet. Live.
 * [`ARCHITECTURE.md`](./ARCHITECTURE.md): the design, the upstream files the fork hooks (§1.2), and the 29 invariants (`C1`–`C23`, `C25`–`C30`). Live.
 * [`REVIEW.md`](./REVIEW.md): the current open findings summary, the original M8 code review snapshot, and findings `R1`–`R41`. Live.
 * [`PLAYBACK_PARAMETERS.md`](./PLAYBACK_PARAMETERS.md): Media3 ExoPlayer (TV + phones/tablets) and shared Kotlin thread ripper parameters, M18 before/after metrics, and live reproduction commands. Live.
