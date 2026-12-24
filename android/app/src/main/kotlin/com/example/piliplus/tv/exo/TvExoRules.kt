@@ -377,6 +377,15 @@ object TvExoRules {
         return v
     }
 
+    /**
+     * Whether Android closes the app's stopped pages at the next garbage
+     * collection: its own check in every app (`ActivityThread`), at more than
+     * 3/4 of the Java heap's [limit] in use. The page of a 4K video went that
+     * way with 136 to 180 MB of 192 in use (`M20.18`), 100 MB of it the buffer
+     * that a return plays from.
+     */
+    fun releasesPages(used: Long, limit: Long): Boolean = used > 3 * limit / 4
+
     /** A frame's header, subframe headers and CRC, with room to spare. */
     const val FLAC_FRAME_OVERHEAD = 64
     const val FLAC_INPUT_FALLBACK = 256 * 1024

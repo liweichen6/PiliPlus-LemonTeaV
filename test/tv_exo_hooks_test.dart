@@ -964,8 +964,12 @@ void main() {
 
     test('a phone\'s ExoPlayer buffer defaults follow the heap too, and the '
         'user\'s own value is never clamped (M21.7)', () async {
-      TvExoSettings.heapLimit = 128 << 20;
-      addTearDown(() => TvExoSettings.heapLimit = null);
+      TvExoSettings.normalHeap = 128 << 20;
+      // With `largeHeap` (`M20.18`): the defaults don't grow with it.
+      TvExoSettings.heapLimit = 512 << 20;
+      addTearDown(
+        () => TvExoSettings.normalHeap = TvExoSettings.heapLimit = null,
+      );
       expect(
         TvExoSettings.decimalKey(SettingBoxKey.bufferSize, 4.0),
         ('tvExoBufferSize', 64.0),
@@ -1333,7 +1337,9 @@ void main() {
         'heap_defaults_test',
         bytes: Uint8List(0),
       );
-      TvExoSettings.heapLimit = 96 << 20;
+      TvExoSettings.normalHeap = 96 << 20;
+      // With `largeHeap` (`M20.18`): the defaults don't grow with it.
+      TvExoSettings.heapLimit = 512 << 20;
       await TvPlatform.seedTvDefaultsToBox(box);
       expect(box.get(SettingBoxKey.bufferSize), 32.0);
       expect(box.get(SettingBoxKey.liveBufferSize), 32.0);
@@ -1345,19 +1351,24 @@ void main() {
         'heap_defaults_tv_test',
         bytes: Uint8List(0),
       );
-      TvExoSettings.heapLimit = 192 << 20;
+      TvExoSettings.normalHeap = 192 << 20;
       await TvPlatform.seedTvDefaultsToBox(tv);
       expect(tv.get(SettingBoxKey.bufferSize), 100.0);
       expect(tv.get(SettingBoxKey.liveBufferSize), 64.0);
       await tv.close();
-      TvExoSettings.heapLimit = null;
+      TvExoSettings.normalHeap = TvExoSettings.heapLimit = null;
     });
 
     test('the buffer descriptions show the heap limit', () async {
       _mockBridge(
-        (call) async => call.method == 'heapLimit' ? 192 << 20 : null,
+        (call) async => switch (call.method) {
+          'heapLimit' => 512 << 20,
+          'normalHeap' => 192 << 20,
+          _ => null,
+        },
       );
       await TvExoSettings.load();
+      expect(TvExoSettings.normalHeap, 192 << 20);
       await GStorage.setting.putAll(<String, Object>{
         SettingBoxKey.bufferSize: 100.0,
         SettingBoxKey.bufferSec: 180.0,
@@ -1371,12 +1382,12 @@ void main() {
         TvExoSettings.liveBufferSize,
         TvExoSettings.liveBufferSec,
       ]) {
-        expect(text, contains('Java 堆，本机上限 192 MB'));
+        expect(text, contains('Java 堆，本机上限 512 MB'));
         expect(text, isNot(contains('mpv')));
       }
       expect(TvExoSettings.liveBufferSize, startsWith('当前：64MB。'));
       expect(TvExoSettings.liveBufferSec, startsWith('当前：不限制。'));
-      TvExoSettings.heapLimit = null;
+      TvExoSettings.normalHeap = TvExoSettings.heapLimit = null;
       expect(TvExoSettings.heapNote(null), isNot(contains('MB')));
     });
 

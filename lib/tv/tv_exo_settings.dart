@@ -18,20 +18,28 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 abstract final class TvExoSettings {
-  /// This device's Java heap limit in bytes (`Runtime.maxMemory()`), read
-  /// once from the bridge at start-up; `null` until then or if it can't be.
+  /// The app's Java heap limit in bytes (`Runtime.maxMemory()`), read once
+  /// from the bridge at start-up; `null` until then or if it can't be. The
+  /// manifest's `largeHeap` makes it bigger than [normalHeap] (`M20.18`).
   static int? heapLimit;
+
+  /// The Java heap this device gives an app that doesn't ask for more
+  /// (`ActivityManager.getMemoryClass`), in bytes, read like [heapLimit].
+  /// 192 MB on `<physical-tv>`. The buffer's defaults follow it, so the
+  /// bigger heap doesn't make them grow.
+  static int? normalHeap;
 
   /// Who made this device's SoC (`Build.SOC_MANUFACTURER`), read once from
   /// the bridge at start-up, for [widenNonWide]'s default; `null` until then.
   @visibleForTesting
   static String? socMaker;
 
-  /// Reads [heapLimit] and [socMaker] from the bridge. Called once at
+  /// Reads [heapLimit], [normalHeap] and [socMaker] from the bridge. Called once at
   /// start-up on the TV and on an Android phone or tablet.
   static Future<void> load() async {
     for (final (method, set) in <(String, void Function(Object?))>[
       ('heapLimit', (v) => heapLimit = v as int?),
+      ('normalHeap', (v) => normalHeap = v as int?),
       ('socMaker', (v) => socMaker = v as String?),
     ]) {
       try {
@@ -70,25 +78,26 @@ abstract final class TvExoSettings {
 
   /// A size cap's default for this device: [cap] MB (100 for 缓冲大小, 64
   /// for 直播缓冲大小), or the heap less [heapReserveMb] where that's less,
-  /// and at least [minBufferMb]. [cap] while [heapLimit] isn't known. Every
+  /// and at least [minBufferMb]. [heap] is [normalHeap]; [cap] while it isn't
+  /// known. Every
   /// heap of 164 MB or more keeps the caps: `<physical-tv>`'s 192 MB and
   /// `<phone-2>`'s 256 MB. Only a default: what the user sets is never
   /// clamped (`M17.6`, decision 10).
   @visibleForTesting
-  static double bufferDefault(double cap, int? heapLimit) {
-    if (heapLimit == null || heapLimit <= 0) return cap;
-    final room = heapLimit ~/ 0x100000 - heapReserveMb;
+  static double bufferDefault(double cap, int? heap) {
+    if (heap == null || heap <= 0) return cap;
+    final room = heap ~/ 0x100000 - heapReserveMb;
     return room.toDouble().clamp(minBufferMb, cap).toDouble();
   }
 
-  /// [value], the default for [key], sized by [heapLimit] for 缓冲大小 and
+  /// [value], the default for [key], sized by [normalHeap] for 缓冲大小 and
   /// 直播缓冲大小; any other key's as it is. The TV's seed (C1) and a
   /// phone's ExoPlayer keys both read it.
   static Object sizedDefault(String key, Object value) =>
       value is double &&
           (key == SettingBoxKey.bufferSize ||
               key == SettingBoxKey.liveBufferSize)
-      ? bufferDefault(value, heapLimit)
+      ? bufferDefault(value, normalHeap)
       : value;
 
   // ---- ExoPlayer's buffer (M17.6, decision 10; M20.3, decision 4) ----
