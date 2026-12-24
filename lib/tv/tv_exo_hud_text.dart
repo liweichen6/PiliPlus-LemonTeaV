@@ -37,7 +37,9 @@ abstract final class TvExoHudText {
 
   /// 播放信息's 音量均衡: what is done to the sound, not the setting's name
   /// alone, since 标准 and 高动态 do nothing for a video Bilibili sent no
-  /// measured loudness for (`M20.11`). The gain is the one sent.
+  /// measured loudness for (`M20.11`). The gain is the one sent, and shows
+  /// once the audio format is known: until then the sound may still turn out
+  /// to be passed through.
   static String normalization(TvExoFacts facts) {
     if (facts.live) return '直播不做均衡';
     if (facts.audioPassthrough) return '直通，不调整';
@@ -51,6 +53,7 @@ abstract final class TvExoHudText {
     );
     return switch (now.sent) {
       _ when why != null => '$title · $why',
+      _ when facts.audioMime == null => title,
       TvExoNormalization(:final gainDb?) => '$title · 调整 ${_decibels(gainDb)}',
       TvExoNormalization(mode: 'dynamic') => '$title · 随播放调整',
       _ => title,

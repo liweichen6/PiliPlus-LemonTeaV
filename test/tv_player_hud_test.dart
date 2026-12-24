@@ -5804,6 +5804,7 @@ void _exoTests() {
       ),
       play: false,
     );
+    exo.facts.setAudio({'mime': 'audio/mp4a-latm'});
     const String applied = '标准 (-14 LUFS) · 调整 +5.4 dB';
     await expectOnTv(applied);
     await expectOnPhone(applied);

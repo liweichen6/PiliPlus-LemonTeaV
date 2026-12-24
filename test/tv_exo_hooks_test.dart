@@ -2389,6 +2389,7 @@ void main() {
         const standard = TvExoNormalization.standard;
         const high = TvExoNormalization.highDynamic;
         expect(row(), '—', reason: 'nothing opened yet');
+        facts.setAudio({'mime': 'audio/mp4a-latm', 'codecs': 'mp4a.40.2'});
 
         // On, and applied: the gain sent.
         expect(sent(standard, measured: -19.4), '标准 (-14 LUFS) · 调整 +5.4 dB');
@@ -2444,6 +2445,45 @@ void main() {
         facts.dispose();
       });
 
+      test('播放信息\'s 音量均衡 claims no gain until the audio format is '
+          'known (M20.11)', () {
+        const standard = TvExoNormalization.standard;
+        final facts = TvExoFacts();
+        String row() => TvExoHudText.normalization(facts);
+        void send(String setting, {double? measured}) => facts.setNormalization(
+          setting,
+          TvExoNormalization.resolve(
+            config: setting,
+            fallback: '0',
+            filter: null,
+            measured: measured,
+            live: false,
+          ),
+          measured,
+        );
+
+        // Opened, and the sound may still be passed through undecoded.
+        send('1');
+        expect(row(), '动态压缩');
+        send(standard, measured: -19.4);
+        expect(row(), '标准 (-14 LUFS)');
+        facts.setAudio({'mime': 'audio/eac3', 'codecs': 'ec-3'});
+        expect(row(), '直通，不调整');
+
+        // The next video's sound is decoded.
+        facts.clear();
+        send(standard, measured: -19.4);
+        expect(row(), '标准 (-14 LUFS)');
+        facts.setAudio({'mime': 'audio/mp4a-latm', 'codecs': 'mp4a.40.2'});
+        expect(row(), '标准 (-14 LUFS) · 调整 +5.4 dB');
+
+        // Without loudness data nothing is adjusted either way.
+        facts.clear();
+        send(standard);
+        expect(row(), '标准 (-14 LUFS) · 本视频无响度数据，不调整');
+        facts.dispose();
+      });
+
       test('播放信息\'s 音量均衡 follows what was sent, not a setting changed '
           'since (M20.11)', () async {
         _mockBridge((_) async => null);
@@ -2463,6 +2503,7 @@ void main() {
           ),
           play: false,
         );
+        player.facts.setAudio({'mime': 'audio/mp4a-latm'});
         expect(row(), '标准 (-14 LUFS) · 调整 +5.4 dB');
         // 播放设置 on a phone: heard from the next open on.
         await GStorage.setting.put(

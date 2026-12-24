@@ -2664,10 +2664,12 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * on, and applied: `标准 (-14 LUFS) · 调整 +5.4 dB`, the gain really sent; `调整 0 dB` for a video already at the target; `动态压缩 · 随播放调整`;
   * on, with no loudness data: `标准 (-14 LUFS) · 本视频无响度数据，不调整`;
   * on, for a video measured below the floor: `标准 (-14 LUFS) · 本视频响度低于 -28 LUFS，不调整`;
-  * 关闭: `关闭`; a live room: `直播不做均衡`; audio passed through: `直通，不调整`. These three are as before.
+  * 关闭: `关闭`; a live room: `直播不做均衡`; audio passed through: `直通，不调整`. These three are as before;
+  * just after an open, before the audio format is known: only the setting's name, `标准 (-14 LUFS)`, unless a reason is already certain, such as no loudness data.
 * **Design notes**:
   * One source: `TvExoHudText.normalization` makes the text, and both 播放信息 take it from `infoRows`. The two copies of the old line are gone. The reasons are those of the HUD's toast (`TvExoNormalization.whyOff`), so the two can't give different ones.
   * The row reads what was sent, kept in `TvExoFacts.normalization` at each open and at a change from the TV's HUD, and not the setting of now. On a phone a change in 播放设置 waits for the next open, and a gain worked out from the new setting would have been one nobody hears.
   * What is applied didn't change, no setting was added, and mpv's 播放信息 is still upstream's.
-* **Verification**: `flutter analyze` on `lib` and `test`, 0 errors, 0 warnings, 65 infos; 641 of 641 Dart tests, 3 of them new: every case of the row; the row after a change of the setting that wasn't sent; and both 播放信息 by widget, with the TV's row on one line and not cut off. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0. No Kotlin changed, so its tests are left to CI.
+  * An independent review the same day found that the row claimed a gain before the audio format was known, when the sound may still turn out to be passed through (`直通，不调整`). It now waits for the format (`TvExoFacts.audioMime`).
+* **Verification**: `flutter analyze` on `lib` and `test`, 0 errors, 0 warnings, 65 infos; 642 of 642 Dart tests, 4 of them new: every case of the row; no gain before the audio format is known (it fails without that fix); the row after a change of the setting that wasn't sent; and both 播放信息 by widget, with the TV's row on one line and not cut off. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0. No Kotlin changed, so its tests are left to CI.
 * **Next**: the check on `<physical-tv>` and a phone (`PLAN.md`, the task's Steps), then the merge.
