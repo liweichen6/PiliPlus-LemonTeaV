@@ -66,7 +66,8 @@ abstract final class TvTouchPlayer {
   /// 更多设置's 稍后再看 for a video that's already added, in the HUD's words
   /// and highlighted; a tap takes it out, as upstream's row does. `null` for
   /// one that isn't, and on the TV: upstream's row stands. The page only knows
-  /// of a video opened from 稍后再看, or added on it.
+  /// of a video opened from 稍后再看, or added on it, and only of that one: the
+  /// intro controllers set it anew at the next video.
   static Widget? watchLaterRow(CommonIntroController intro) {
     if (TvPlatform.isTv || !intro.hasLater.value) return null;
     return ListTile(

@@ -5,6 +5,8 @@
 import 'dart:io';
 
 import 'package:PiliPlus/common/widgets/marquee.dart';
+import 'package:PiliPlus/http/api.dart';
+import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/super_resolution_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/video_decode_type.dart';
@@ -16,6 +18,7 @@ import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
+import 'package:PiliPlus/pages/download/download/controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/local/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/pgc/controller.dart';
@@ -31,6 +34,7 @@ import 'package:PiliPlus/tv/tv_touch_player.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:dio/dio.dart' show InterceptorsWrapper, Response;
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,7 +92,19 @@ class _Pl extends Fake implements PlPlayerController {
   DataSource dataSource = NetworkSource(videoSource: '', audioSource: null);
 }
 
-class _Page extends Fake implements VideoDetailController {
+/// GetX's own calls at `Get.put` and `Get.delete`.
+mixin _Put on Fake implements GetxController {
+  @override
+  final InternalFinalCallback<void> onStart = InternalFinalCallback(
+    callback: () {},
+  );
+  @override
+  final InternalFinalCallback<void> onDelete = InternalFinalCallback(
+    callback: () {},
+  );
+}
+
+class _Page extends Fake with _Put implements VideoDetailController {
   _Page(this.plPlayerController, TickerProvider vsync)
     : toolbarAnimCtr = AnimationController(
         vsync: vsync,
@@ -125,19 +141,32 @@ class _Page extends Fake implements VideoDetailController {
   VideoDecodeFormatType currentDecodeFormats = VideoDecodeFormatType.AVC;
   @override
   RxList<Subtitle> subtitles = RxList<Subtitle>();
+
+  // What a downloaded video's own controller asks of the page.
+  @override
+  Map get args => const {'title': '上'};
+  @override
+  int aid = 1;
+  @override
+  String bvid = 'BV1';
+  @override
+  void onReset({bool isStein = false}) {}
+  @override
+  void initFileSource(BiliDownloadEntryInfo entry) {}
+  @override
+  Future<void>? initPlayerIfNeeded(bool autoFullScreenFlag) => null;
+}
+
+class _Downloads extends Fake with _Put implements DownloadController {
+  @override
+  final List<BiliDownloadEntryInfo> episodes = [
+    _entry(3001, '视频名', '上'),
+    _entry(3002, '视频名', '下'),
+    _entry(4001, '另一个视频', '另一个视频', avid: 2),
+  ];
 }
 
 mixin _Intro on Fake implements CommonIntroController {
-  /// GetX's own calls at `Get.put` and `Get.delete`.
-  @override
-  final InternalFinalCallback<void> onStart = InternalFinalCallback(
-    callback: () {},
-  );
-  @override
-  final InternalFinalCallback<void> onDelete = InternalFinalCallback(
-    callback: () {},
-  );
-
   @override
   bool get isShowOnlineTotal => false;
 
@@ -152,7 +181,7 @@ mixin _Intro on Fake implements CommonIntroController {
   }
 }
 
-class _Ugc extends Fake with _Intro implements UgcIntroController {
+class _Ugc extends Fake with _Put, _Intro implements UgcIntroController {
   @override
   final Rx<VideoDetailData> videoDetail = VideoDetailData(
     title: '视频名',
@@ -166,7 +195,7 @@ class _Ugc extends Fake with _Intro implements UgcIntroController {
 
 /// A 番剧 with two episodes and a PV (2009) that isn't one of them. Upstream
 /// puts the playing one's name into the detail's title.
-class _Pgc extends Fake with _Intro implements PgcIntroController {
+class _Pgc extends Fake with _Put, _Intro implements PgcIntroController {
   @override
   final Rx<VideoDetailData> videoDetail = VideoDetailData(title: '第2话 归来').obs;
 
@@ -180,7 +209,7 @@ class _Pgc extends Fake with _Intro implements PgcIntroController {
   );
 }
 
-class _Local extends Fake with _Intro implements LocalIntroController {
+class _Local extends Fake with _Put, _Intro implements LocalIntroController {
   @override
   final RxList<BiliDownloadEntryInfo> list = [
     _entry(3001, '视频名', '上'),
@@ -192,8 +221,12 @@ class _Local extends Fake with _Intro implements LocalIntroController {
   final Rx<VideoDetailData> videoDetail = VideoDetailData(title: '下').obs;
 }
 
-BiliDownloadEntryInfo _entry(int cid, String title, String part) =>
-    BiliDownloadEntryInfo(
+BiliDownloadEntryInfo _entry(
+  int cid,
+  String title,
+  String part, {
+  int avid = 1,
+}) => BiliDownloadEntryInfo(
       mediaType: 2,
       hasDashAudio: true,
       isCompleted: true,
@@ -205,8 +238,8 @@ BiliDownloadEntryInfo _entry(int cid, String title, String part) =>
       guessedTotalBytes: 0,
       totalTimeMilli: 0,
       danmakuCount: 0,
-      avid: 1,
-      bvid: 'BV1',
+      avid: avid,
+      bvid: 'BV$avid',
       pageData: PageInfo(
         cid: cid,
         page: 1,
@@ -239,6 +272,12 @@ class _Scene {
         Get.put<PgcIntroController>(c, tag: _tag);
       case final LocalIntroController c:
         page.isFileSource = true;
+        pl.dataSource = FileSource(
+          dir: '/d',
+          typeTag: '80',
+          isMp4: true,
+          hasDashAudio: true,
+        );
         Get.put<LocalIntroController>(c, tag: _tag);
       case final c:
         Get.put<UgcIntroController>(c as UgcIntroController, tag: _tag);
@@ -517,12 +556,6 @@ void main() {
       scene.page.cid.value = 3002;
       await scene.pump();
       final TvExoPlayer exo = await scene.exo();
-      scene.pl.dataSource = FileSource(
-        dir: '/d',
-        typeTag: '80',
-        isMp4: true,
-        hasDashAudio: true,
-      );
       await scene.openMore();
       expect(await scene.under('音量均衡'), '当前：关闭');
       await exo.dispose();
@@ -650,6 +683,71 @@ void main() {
 
       await scene.openMore();
       expect(find.text(add), findsOneWidget);
+    });
+
+    // Upstream's own controller, and what it sends: its list is every
+    // download, so the next one is often another video.
+    testWidgets('a downloaded video\'s parts share it, and the next video '
+        'starts without it', (tester) async {
+      final List<(String, Object?)> sent = [];
+      final sender = InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.data case final Map data) {
+            sent.add((options.path, data['bvid'] ?? data['resources']));
+          }
+          handler.resolve(
+            Response(
+              requestOptions: options,
+              statusCode: 200,
+              // A new account's own request reads `data`.
+              data: {'code': 0, 'data': {}},
+            ),
+          );
+        },
+      );
+      Request();
+      Request.dio.interceptors.insert(0, sender);
+      addTearDown(() => Request.dio.interceptors.remove(sender));
+      Get.routing.args = {'heroTag': _tag};
+      addTearDown(() => Get.routing.args = null);
+
+      final LocalIntroController intro = LocalIntroController();
+      final _Scene scene = _Scene(tester, intro: intro);
+      scene.page.cid.value = 3001;
+      Get
+        ..put<VideoDetailController>(scene.page, tag: _tag)
+        ..put<DownloadController>(_Downloads());
+      await scene.pump();
+
+      Future<void> tapRow(String title) async {
+        await tester.tap(scene.row(title));
+        await tester.pumpAndSettle();
+        await scene.toastGone();
+      }
+
+      await scene.openMore();
+      await tapRow(add);
+      expect(sent, [(Api.toViewLater, 'BV1')]);
+
+      // 下一集 is the same video's second part.
+      expect(intro.nextPlay(), isTrue);
+      await scene.openMore();
+      expect(scene.title, '视频名 · 下');
+      expect(find.text(added), findsOneWidget);
+      Get.back();
+      await tester.pumpAndSettle();
+
+      // And then another video, which a tap adds and doesn't take out.
+      expect(intro.nextPlay(), isTrue);
+      await scene.openMore();
+      expect(scene.title, '另一个视频');
+      expect(find.text(added), findsNothing);
+      sent.clear();
+      await tapRow(add);
+      expect(sent, [(Api.toViewLater, 'BV2')]);
+      await scene.openMore();
+      await tapRow(added);
+      expect(sent.last, (Api.toViewDel, 2));
     });
 
     testWidgets('the TV\'s 完整设置 keeps upstream\'s row', (tester) async {

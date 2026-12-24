@@ -103,6 +103,9 @@ class LocalIntroController extends CommonIntroController {
     BiliDownloadEntryInfo? entry,
   }) {
     entry ??= list[index];
+    // Another video: 稍后再看's state was the last one's, as online
+    // (docs/tv/PLAN.md, M20.14).
+    if (entry.avid != aid) hasLater.value = false;
     videoDetailCtr
       ..onReset()
       ..cover.value = entry.cover

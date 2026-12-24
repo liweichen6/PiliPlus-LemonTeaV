@@ -639,10 +639,10 @@ Ideas weighed and left out of the milestones, each with what would bring it back
         3. The full title in fullscreen: the video with its part, the 番剧 with its episode.
         4. 稍后再看 shows whether the video is already added.
         5. Under ExoPlayer, 超分辨率 (番剧, 国创) and 播放器音量 (live rooms) are hidden, since they do nothing there.
-      * **In code** (2026-12-24, all but 2; nothing changes on the TV):
+      * **In code** (2026-12-24, all but 2; the TV keeps what it has, but for the fix in 4):
         * **1**: 更多设置 has 音量均衡 with `当前：…`, under ExoPlayer only, for a downloaded video too. A tap opens the TV's five options in a sheet like 选择画质's, with the TV's words (本机 for 电视). A pick closes it, is kept for the next videos and reaches the playing one with nothing opened again; the toast says why when it does nothing. 自定义's text box opens over the list. On a sound passed through undecoded the row says `直通不调整`, and a tap says why. mpv has no such row: it reads the setting once for each player.
         * **3**: `视频名 · P2 分P名` and `番名 · 第1话 …`, on upstream's one moving line, under both players. A 番剧's PV has the show's name too, which the TV's HUD leaves out, and a downloaded video its own name before the part's.
-        * **4**: the row reads `已在稍后再看`, highlighted; a tap takes the video out, as before. Under both players. As on the TV, the app only knows of a video opened from 稍后再看 or added on this page.
+        * **4**: the row reads `已在稍后再看`, highlighted; a tap takes the video out, as before. Under both players. The app only knows of a video opened from 稍后再看 or added on this page, and starts anew at the next video; the TV's HUD knows no more, and has no such entry for a downloaded video. Upstream's page didn't start anew for a downloaded one: after an add, the next video in the list also read as added, and a tap asked Bilibili to take that one out (found in review). Now it does, on every device; parts of the same video keep it.
         * **5**: as picked; under mpv both stay.
       * **The device check to come**, on `<phone-2>`, 1080p and below. Its logs need the user's tags, so 播放信息 is what decides:
         1. **`BV1fiHN6zEfx`** (measured at −19.4), fullscreen: 音量均衡 → 标准. The video plays on with no jump and no spinner, and 播放信息 reads `标准 (-14 LUFS) · 调整 +5.4 dB`; then 高动态, `调整 -4.6 dB`; then 关闭. The row in 更多设置 follows each time.
@@ -650,10 +650,10 @@ Ideas weighed and left out of the milestones, each with what would bring it back
         3. **自定义**, held sideways with the keyboard up: 取消 and 确定 can be reached, and 取消 leaves the list open. `loudnorm=I=-18` on case 1's video reads `调整 +1.4 dB`.
         4. **A video with parts**, fullscreen: the title is the video's name with the part, follows 下一集, moves when it's long, and covers no button. A video with one part shows its name alone.
         5. **A 番剧**, fullscreen: the show's name with the episode; no 超分辨率 in the bottom bar, the other buttons as before.
-        6. **稍后再看** on a video that isn't in it: 添加至「稍后再看」, a tap, then `已在稍后再看` highlighted; a second tap takes it out again, so the user's list ends as it was.
+        6. **稍后再看** on a video that isn't in it: 添加至「稍后再看」, a tap, then `已在稍后再看` highlighted; a second tap takes it out again, so the user's list ends as it was. If the phone has two different videos downloaded: add the first, go to the other with 下一集, and the row reads 添加至「稍后再看」 again. Don't tap it; take the first one out on 稍后再看's own page.
         7. **A live room**: ⋮ has 切换路线 and 播放信息, and no 播放器音量.
         8. **播放器内核 on mpv**: no 音量均衡 in 更多设置, 超分辨率 back in the 番剧's bar, 播放器音量 back in the live room, the titles of 4 and 5 as there. Then back to ExoPlayer, and 音量均衡 to what it was.
-      * **Files**: `lib/tv/tv_touch_player.dart` (new: 3 and 4), `tv_exo_touch.dart`, `tv_exo_picks.dart`, `tv_exo_settings.dart` and `tv_exo_hud_text.dart` (1, with what the HUD had moved there), hooks in `video/widgets/header_control.dart`, `live_room/widgets/header_control.dart` and `pl_player/view/view.dart`.
+      * **Files**: `lib/tv/tv_touch_player.dart` (new: 3 and 4), `tv_exo_touch.dart`, `tv_exo_picks.dart`, `tv_exo_settings.dart` and `tv_exo_hud_text.dart` (1, with what the HUD had moved there), hooks in `video/widgets/header_control.dart`, `video/introduction/local/controller.dart` (4, a downloaded video), `live_room/widgets/header_control.dart` and `pl_player/view/view.dart`.
       * **Not picked**: 下个视频 stays out (the user: "Leave 下个视频 out"), and so does the rest of the 13 rows.
       * **Noted on the way, and not part of the pick** (found by reading only): 选择音质 can list the last part's tracks after a change of part. It's upstream's bug (`lib/pages/video/widgets/header_control.dart`, `late final videoInfo`).
       * **Done when**: the five picks work on a phone, so it stays open for pick 2. **Size** of pick 2: small, one spot in `live_room/widgets/bottom_control.dart` and the TV's `TvExoHudText.qualityLabel`.
