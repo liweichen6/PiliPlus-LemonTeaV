@@ -199,6 +199,34 @@ object TvExoRules {
         frames * 1000.0 / ms / speed
 
     /**
+     * The highest operating rate to ask of a video decoder at a size of
+     * [pixels] (`M20.12`): what it declares there, since `<physical-tv>` ends
+     * a decoder that is asked for more than it has (4K: 75 taken, 89.91 not).
+     *
+     * That is [range], the top of Android's frame-rate range for the size,
+     * and no more than [uhdFps], the decoder's performance point at
+     * 3840 × 2160, where it lists one. The range alone can say too much:
+     * Android narrows it by the decoder's levels, and has none for Dolby
+     * Vision. Up to 1080p the point stands for its pixels a second, or it
+     * would cut 1080p down to its own 60. Above, it stays as it is: by its
+     * pixels, 3840 × 1600 would get 81, more than that TV was ever seen to
+     * take above 1080p.
+     *
+     * With no range (a size past the decoder's own), or only Android's
+     * default, it's [UNDECLARED_FPS]: what a 60 fps video asks for at 1x,
+     * which that TV took every time at 4K.
+     */
+    fun rateCap(range: Double?, uhdFps: Int?, pixels: Long): Float {
+        val point = when {
+            uhdFps == null -> ANDROID_MAX_FPS
+            pixels > HD_PIXELS -> uhdFps.toDouble()
+            else -> uhdFps * UHD_PIXELS / pixels
+        }
+        val declared = minOf(range ?: 0.0, point)
+        return if (declared >= 1 && declared < ANDROID_MAX_FPS) declared.toFloat() else UNDECLARED_FPS
+    }
+
+    /**
      * A small set of error kinds from Media3's error code, for Dart's retry
      * and messages. `recoverable` kinds are worth a bounded retry; a live
      * room reconnects on them.
@@ -334,6 +362,15 @@ object TvExoRules {
 
     const val FOR_PLAYBACK_US = 1_000_000L
     const val AFTER_REBUFFER_US = 2_000_000L
+
+    const val UNDECLARED_FPS = 60f
+    private const val UHD_PIXELS = 3840.0 * 2160
+
+    /** 1080p, with the 1088 lines a decoder may align it to. */
+    private const val HD_PIXELS = 1920L * 1088
+
+    /** The top of Android's own frame-rate range, for a decoder that names none. */
+    private const val ANDROID_MAX_FPS = 960.0
 
     const val LOOPBACK = "127.0.0.1"
 

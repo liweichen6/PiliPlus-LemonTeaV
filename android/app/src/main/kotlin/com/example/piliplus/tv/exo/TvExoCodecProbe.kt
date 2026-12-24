@@ -2,6 +2,7 @@ package com.example.piliplus.tv.exo
 
 import android.app.Activity
 import android.content.Context
+import android.media.MediaCodecInfo.VideoCapabilities.PerformancePoint
 import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
@@ -31,7 +32,7 @@ import kotlin.math.floor
  * media service off the main thread ([offMain], M19.6).
  */
 @OptIn(UnstableApi::class)
-class TvExoCodecProbe(
+open class TvExoCodecProbe(
     private val context: Context,
     private val main: Handler,
 ) {
@@ -88,6 +89,27 @@ class TvExoCodecProbe(
             Log.i(TAG, "declared ${format.codecs} ${w}x$h@$fps by ${found.name}")
         }
         return found != null
+    }
+
+    /**
+     * The highest operating rate to ask of [d] at [format]'s size
+     * ([TvExoRules.rateCap]), aligned up as Media3 aligns it. Android throws
+     * for a size the decoder doesn't declare. Open for the JVM tests, where
+     * no decoder declares anything.
+     */
+    open fun rateCap(d: MediaCodecInfo?, format: Format): Float {
+        val video = d?.capabilities?.videoCapabilities
+        val range = try {
+            d?.alignVideoSize(format.width, format.height)
+                ?.let { video?.getSupportedFrameRatesFor(it.x, it.y)?.upper }
+        } catch (_: Throwable) {
+            null
+        }
+        val points = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) video?.supportedPerformancePoints else null
+        val uhdFps = UHD_FPS.firstOrNull { fps ->
+            points?.any { it.covers(PerformancePoint(3840, 2160, fps)) } == true
+        }
+        return TvExoRules.rateCap(range, uhdFps, format.width.toLong() * format.height)
     }
 
     /** The video decoders and what each declares, for Dart and 播放信息. */
@@ -485,6 +507,9 @@ class TvExoCodecProbe(
             MimeTypes.VIDEO_AV1,
             MimeTypes.VIDEO_DOLBY_VISION,
         )
+
+        /** Android's named performance points at 3840 × 2160, fastest first. */
+        private val UHD_FPS = listOf(240, 200, 120, 100, 60, 50, 30, 25, 24)
 
         /** What Dart's `TvExoPlayer.mediaServiceHungCode` matches. */
         private const val MEDIA_SERVICE_HUNG = "mediaServiceHung"

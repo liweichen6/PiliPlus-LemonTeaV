@@ -1,6 +1,7 @@
 package com.example.piliplus.tv.exo
 
 import android.content.Context
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.SystemClock
@@ -993,8 +994,9 @@ class TvExoEngine(
             notes.note(TvExoNotes.SEEKS) { "decoder reset to=${(positionUs - streamOffsetUs) / 1000}" }
         }
 
-        // `fps` is what Media3 goes by, measured where the media names none;
-        // `rateSent` is what this decoder was told, the fps times the speed.
+        // [fps] is none only for a player's first decoder and after a
+        // failure; `rateSent` is what this one was made with: the fps times
+        // the speed, up to its cap.
         override fun onCodecInitialized(
             name: String,
             configuration: MediaCodecAdapter.Configuration,
@@ -1002,31 +1004,95 @@ class TvExoEngine(
             initializationDurationMs: Long,
         ) {
             super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs)
+            decoding = configuration.format
+            measured = false
             notedRate = Float.NaN
             notes.note(TvExoNotes.DECODERS) {
-                val fps = super.getCodecOperatingRateV23(1f, configuration.format, streamFormats)
                 "decoder start $name speed=$playbackSpeed fps=${TvExoNotes.rate(fps)} " +
                     "rateSent=${TvExoNotes.rate(codecOperatingRate)}"
             }
         }
 
-        // Asked when the speed, the format or the measured frame rate
-        // changes. Media3 then tells the running decoder a rate it doesn't
-        // have yet.
+        /**
+         * The stream the decoder is at, for its size: the one it was made
+         * for, then the one whose frames it gives out. A switch that keeps
+         * the decoder asks for the next stream's rate before it gets there.
+         */
+        private var decoding: Format? = null
+
+        /**
+         * Whether the frame rate Media3 measures is [decoding]'s own. Until
+         * the first frame comes out, it's still the last stream's.
+         */
+        private var measured = false
+
+        /**
+         * The last frame rate Media3 knew. Bilibili's media names none, so
+         * Media3 measures it, and has none while it makes a decoder or for
+         * 16 frames after a start or a seek. It asks again only when its
+         * measure changes: at the same speed and frame rate, a new decoder
+         * was never told (`M20.12`: another app, the next video), and a speed
+         * picked in those frames was lost.
+         */
+        private var fps = Format.NO_VALUE.toFloat()
+
+        /**
+         * After a failure the next decoder is told no rate, as Media3 has it.
+         * If a decoder ever refuses what it's made with, 重试 gets out, and
+         * doesn't ask for the same again.
+         */
+        override fun onCodecError(codecError: Exception) {
+            fps = Format.NO_VALUE.toFloat()
+            super.onCodecError(codecError)
+        }
+
+        /**
+         * Not only for the log, unlike the hooks above: Media3's rate, the
+         * frame rate times the speed, up to what the decoder declares
+         * ([TvExoCodecProbe.rateCap]). A request for more ends the decoder on
+         * `<physical-tv>` (`M20.12`).
+         *
+         * The cap is for the speed. A video's own frame rate, once measured,
+         * is asked for as Media3 does, over the cap too. On that TV this is
+         * what ends 仍要尝试 on a 4K120 stream, which may stutter on without.
+         *
+         * Asked when a decoder is made, and when the speed, the format or
+         * the measured frame rate changes. Media3 then tells the running
+         * decoder a rate it doesn't have yet. -1, for no frame rate, stays.
+         */
         override fun getCodecOperatingRateV23(
             targetPlaybackSpeed: Float,
             format: Format,
             streamFormats: Array<Format>,
         ): Float {
-            val rate = super.getCodecOperatingRateV23(targetPlaybackSpeed, format, streamFormats)
-            if (notes.on && codec != null && rate != notedRate) {
-                notedRate = rate
+            val known = super.getCodecOperatingRateV23(1f, format, streamFormats)
+            if (known > 0) fps = known
+            val wanted = if (fps > 0) fps * targetPlaybackSpeed else known
+            val own = if (measured && format == decoding) known else 0f
+            val sizes = listOfNotNull(format, decoding.takeIf { codec != null })
+            val cap = maxOf(own, sizes.minOf { probe.rateCap(codecInfo, it) })
+            val rate = minOf(wanted, cap)
+            val sends = rate > 0 && rate != codecOperatingRate
+            if (notes.on && codec != null && (sends || wanted != notedRate)) {
+                notedRate = wanted
                 notes.note(TvExoNotes.DECODERS) {
-                    "rate wanted=${TvExoNotes.rate(rate)} speed=$targetPlaybackSpeed " +
-                        "had=${TvExoNotes.rate(codecOperatingRate)}"
+                    "rate wanted=${TvExoNotes.rate(wanted)} cap=${TvExoNotes.rate(cap)} " +
+                        "sent=${if (sends) TvExoNotes.rate(rate) else "no"} speed=$targetPlaybackSpeed " +
+                        "had=${TvExoNotes.rate(codecOperatingRate)} size=${format.width}x${format.height}"
                 }
             }
             return rate
+        }
+
+        override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
+            val resized = decoding?.let { it.width != format.width || it.height != format.height } == true
+            decoding = format
+            measured = false
+            // The new size's cap holds from here on. Asked first, since
+            // Media3 drops its measured frame rate below.
+            if (resized) updateCodecOperatingRate()
+            super.onOutputFormatChanged(format, mediaFormat)
+            measured = true
         }
 
         // On the TV a lost surface releases the decoder (`M17.6` decision 3).

@@ -99,7 +99,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ✅ Done (2026-12-05; the user's pick: keep `PiliPlus TV` and `com.lemontea.piliplus.tv`; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.10` | A Paused Video Jumps Ahead After Another App | 🔄 In progress (**the cause is found on both phones, 2026-12-24, and the fix is in progress**: the position never moves, and each paused return draws a later picture: the next keyframe on `<phone>`, 5 s further each time, where Play then leaves the picture still, and one frame on `<phone-2>`; on `<physical-tv>` the picture stands still for about 14 s at Play after three paused returns from Home, and once for 3.4 s after one (2026-12-23), taken with this task as the user agreed; the user took back that the progress bar moves; in code since 2026-12-23: the surface's flags in a class with tests, and a dev build's `m2010` log; recorded 2026-12-17 from the user's phone use, with more of what they saw on 2026-12-22; first in group 2 of the order in `PLAN.md`'s M27 section) | `TvExoSurfaceState.kt`, `TvExoNotes.kt`, `TvExoEngine.kt` (`bind`), `TvExoRules.kt`, `lib/tv/tv_exo_session.dart`, `<phone>`, `<phone-2>`, `<physical-tv>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.11` | 音量均衡's 标准 and 高动态, Heard on a Phone | ✅ Done 2026-12-24 (PR #186; they work where the video has loudness data, the user on `<phone-2>`, 2026-12-23: "it is working, it's just some videos don't have loudness info"; on `<phone-2>` the same day 标准 added 3.6 dB, and 高动态 took 6.4 and 4.6 dB off, on videos at −17.6 and −19.4; 播放信息 says when a video has none, and else the gain sent, checked on `<physical-tv>` and `<phone-2>` on 2026-12-24; recorded 2026-12-17 from the user's phone use) | `lib/tv/tv_exo_hud_text.dart`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_touch.dart`, `lib/tv/tv_hud_exo.dart` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.12` | Seek / Playback Speed Triggers `ERROR_CODE_DECODING_FAILED` | ⏳ Planned (**the bug is open, and it is about the TV, not a phone**: the user, 2026-12-23; first lead: on `<physical-tv>` a request for a rate of 120 ended the decoder at 4K120 on 2026-12-04, and 4K60 at 2x asks for the same; a dev build's `m2012` log is in code since 2026-12-23; the run on `<phone-2>` that day, at up to 3x on 4K60, didn't reproduce it, which says little for the TV; a decoder started at 2x isn't told its rate there, 8 of 8, with no link to dropped frames shown; after 重试 the video lags, cause not proven; recorded 2026-12-22; group 2 of the order in `PLAN.md`'s M27 section) | `TvExoEngine.kt`, `TvExoRules.kt`, `<physical-tv>` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.12` | Seek / Playback Speed Triggers `ERROR_CODE_DECODING_FAILED` | ✅ Done 2026-12-24 (PR #189; at 4K the TV refuses a decoder rate of 89.91 and more, so a higher speed now asks for no more than the decoder declares, and a new decoder is made with the rate; checked on `<physical-tv>` and `<phone-2>` the same day: no speed failure in any case run; it's about the TV, not a phone, the user, 2026-12-23; recorded 2026-12-22) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoCodecProbe.kt`, `TvExoDecoderRateTest.kt`, `<physical-tv>`, `<phone-2>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.13` | Leaving Fullscreen After Pinch Zoom Keeps Inline Player Zoomed/Shifted | ✅ Done 2026-12-23 (PR #175; the user's check on `<phone-2>` passed, all five steps, 画中画 included: "All working correctly"; from `M23.2`, triaged in `M24.1` 2026-12-22) | `lib/tv/tv_player_zoom.dart`, `lib/plugin/pl_player/view/view.dart` (a hook), `test/tv_exo_player_test.dart`, `<phone-2>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.17` | A 倍速 Pick With 杜比全景声 直通 Is Undone | ⏳ Planned (added 2026-12-24, found in `M20.12`'s run on `<physical-tv>`: 3 of 3 picks undone by Media3, with a still picture of 6.5 to 9.5 s; right after `M20.12`, with the user's yes) | `TvExoEngine.kt`, `TvExoAudio.kt`, `<physical-tv>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.14` | What the TV's HUD Has and the Phone's Player Lacks | ⏳ Planned (added 2026-12-24, the user's "Add it" of 2026-12-23; the comparison is done and the user picked five parts the same day, 下个视频 left out; after `M27.9`, its live room part after `M27.10`) | `lib/tv/tv_hud_actions.dart` (read), `lib/tv/`, small hooks |
@@ -2698,3 +2698,57 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **`M20.10`** (PR #185) waits for its check on `<phone>`, which the user doesn't have at hand now.
 * **Verification**: `privacy_check.sh` and `agents_sync.sh --check` exit 0. No Flutter tests, since only docs changed.
 * **Next**: group 2 as it stands: `M20.10`'s check on `<phone>`, `M20.12`, `M20.17`, `M27.9`, then `M20.14`.
+
+### [2026-12-24] Milestone M20 (Task `M20.12`): A Higher 倍速 No Longer Asks a 4K Decoder for More Than It Declares — in Code
+
+* **Status**: in code, on `claude/tv-m20-12-rate-cap`. The device check came later the same day: the next entry.
+* **Files Changed**: `exo/TvExoRules.kt`, `exo/TvExoCodecProbe.kt` and `exo/TvExoEngine.kt`; `TvExoRulesTest.kt` and the new `TvExoDecoderRateTest.kt`; `docs/tv/PLAN.md`, `PLAYBACK_PARAMETERS.md` (§1), `ARCHITECTURE.md` (the count of Kotlin tests), `DEVICES.md` (§2, §8) and this file. No Dart and no upstream file.
+* **Reproduced on `<physical-tv>`** the same morning (03:45 to 04:51 EST, `main`'s player): 23 failures, all from Media3's request for a decoder rate, the frame rate times the speed. At 4K the TV took everything up to 75 and refused everything from 89.91. The table and the rest of the figures are in the task.
+* **What changes**, in two parts so that each can be tried on the TV: `d2b18cf92` is the cap alone, `d49034e0f` both parts.
+  * A higher speed never asks a decoder for more than it declares for the video's size. At 4K60 on the TV that is 60 at every speed from 1x up.
+  * A new decoder (another app, the next video) is made with the rate. It was never told one.
+* **Changed after PR 189's review** (the same day; an independent reader found three things, and all three held up in the code and the saved logs):
+  * **A decoder made with a rate has never run on a device**, and if one refused it, 重试 would have asked for the same again. After a decoder failure the next decoder is now told nothing, as on `main`. The device check names the cases, and a failure at a decoder's start sends the second part back.
+  * **3840 × 1600 got a cap of 81**, and 2560 × 1440 one of 135, since the decoder's 60 at 4K was scaled by pixels. The TV was never seen to take more than 75 above 1080p, so 60 stays 60 above 1080p. 1080p keeps its 120.
+  * **仍要尝试 on a 4K120 stream lost the refusal that ended it** (the log of 2026-12-04: asked for 120, "not enough", `NO_MEMORY`, twice). The cap now holds the speed's part only, and a video's own measured frame rate is asked for as before.
+  * The second part was reverted and put back on top of the corrected cap, so that the cap alone can be built from a commit.
+* **Design notes**:
+  * Media3 has one method for the rate, `getCodecOperatingRateV23`. It is asked when a decoder is made and when the speed, the stream or the measured frame rate changes, so an override there covers every path (Media3 1.11.1's classes read).
+  * A kept decoder is asked for the next stream's rate while it is still at the old size. So the cap is the lower of the two sizes', and the rate is asked for again at the new size's first frame.
+  * Android's frame-rate range alone isn't safe as a cap: it has no levels for 杜比视界 to narrow it by. The decoder's performance point at 4K bounds it.
+  * Media3's measure is the last stream's until the new one's first frame is out. It doesn't count as the new video's own until then, or 1080p at 120 fps would take the next 4K video over its cap.
+  * Asking again just after a decoder is made isn't enough: after a paused return Media3 has measured nothing. The renderer keeps the last frame rate it knew. A video of another frame rate starts with the last one's, up to the cap, for about 16 frames.
+  * Left as they were: the speeds offered, `4006`, and no automatic retry after a decoder error.
+* **Verification**: 207 of 207 Kotlin tests, 14 of them new (202 of 202 at the cap alone). `TvExoDecoderRateTest` runs the app's own renderer on Media3's, with a decoder that gives back each frame it's fed: without the cap it is told 62.5 to 150 at 4K, and without the second part a new decoder is told nothing. Each of the changes after the review was taken out in turn, and a test failed each time. `flutter analyze` on `lib` and `test`, 0 errors, 0 warnings, 65 infos; 642 of 642 Dart tests. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Next**: the device check on `<physical-tv>`, then `<phone-2>`, as listed in the task: first the cap alone, then both parts.
+
+### [2026-12-24] Milestone M20 (Task `M20.12`): The Device Check Passed, and Both Parts Stay — Done
+
+* **Status**: ✅ Done, PR #189. This entry's commit changes docs only.
+* **Files Changed**: `docs/tv/PLAN.md` (the task shortened, M20's row and status, the order, a row in Not Scheduled), `DEVICES.md` (§2, §8), `PLAYBACK_PARAMETERS.md` (§1) and this file.
+* **The run**: 08:03 to 09:41 EST on `<physical-tv>`, through the guard (0 stops), then on `<phone-2>`. A is the cap alone (`d2b18cf92`), B both parts (`d49034e0f`). Two analysts worked from the raw log, apart from the runner and from each other; where they differ from the runner's report, their figures are the ones here.
+* **Failures**: none from a speed pick, 重载视频 or a change of 画质, on either build, and none after 485 seeks. The one `NO_MEMORY` (4003) was 仍要尝试's on the 4K120 video, on B: made with 60, asked for the video's own 120, and on the failure screen 3.3 s in.
+* **Decoders made with a rate** (B): 43, at 1x to 3x, and none failed at its start. So 重试 after such a failure never came up.
+* **Dropped frames**, stretches of about 22 s from about the same place, 6 to 9 s after a new decoder was made by going to 设置 and back; one figure for each stretch:
+
+  | | A | B |
+  | :--- | :--- | :--- |
+  | 杜比视界, 2x | 26.5 %, 29.6 % | 7.7 %, 6.9 % |
+  | 1080P60 AVC, 2x | 17.4 %, 10.7 % | 2.4 %, 0.2 % |
+  | 4K60 HDR10, 1.5x | 25.6 %, 47.1 %, 33.3 % | 43.9 %, 42.0 % |
+  | 4K60 AVC, 1.5x | 30.0 %, 27.4 %, 26.3 % | 37.8 %, 12.8 % |
+  | 4K60 HDR10, 2x | 92.5 % | 92.5 % |
+  | 4K60 AVC, 2x | 81.0 % | 78.7 % |
+  | 4K60 HDR10, 1.25x, the decoder kept | 0.8 % | 2.6 % |
+  | 4K60 AVC, 1.25x, the decoder kept | 4.3 % | 2.1 % |
+
+  * A always ran before B, and two stretches against two can't pass a test. Over all of 杜比视界's play at 2x, the first seconds and the play after jumps included, A dropped 29 % and B 18 %.
+  * At 4K60 1.5x the stretches start at different places, and HDR10's share follows the place whatever the build. So no gain, and a small loss can't be ruled out.
+  * In stretches of 12 s on B, 1080P60 at 3x dropped 52 to 78 %, and 4K60 HEVC at 2x 56 %.
+  * At 1x on B, 4K60 AVC dropped 0 of 6717 frames in 110 s, and 32 in the 12 s before. `main` dropped 55 in the first 22 s of the same video that morning.
+* **The page closed after a leave at 4K** (11 of 31): found in this run, very likely older than this change. It's in `PLAN.md`'s Not Scheduled, without a task ID or a place in the order: both are the user's.
+* **`M20.17` seen again**: with 杜比全景声 passed through, a 2x left over from before went back to 1.0 at the open.
+* **Not run**: a 4K video wider than 16:9 (none turned up), and the panel by eye. On `<phone-2>` the app's log was off, so what 3x asked for there isn't known, nor a new AVC decoder at 2x.
+* **At the end**: B is the dev app on both devices, the user's settings were read back, and the TV is asleep.
+* **Verification**: `privacy_check.sh` and `agents_sync.sh --check` exit 0. No Flutter or Kotlin tests, since only docs changed after the code's checks (the entry above).
+* **Next**: `M20.17`; `M20.10` still waits for `<phone>`.

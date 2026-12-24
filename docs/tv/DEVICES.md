@@ -23,6 +23,9 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 * Home alone uses about 1.4 cores. A load average near 20 at idle is kernel threads waiting, not a busy TV.
 * The dev app (`PiliPlus TV dev`) carries the Mac's debug key, so device runs are built on the Mac: a build from another machine can't `adb install -r` over it. Never uninstall it: it's signed in.
 * Each decoder start logs `hwRender:1, secure:0, gdec:0`. `hwRender:0` can come from the launcher's home-screen preview, not the app: check that the dev app is on top before acting on it.
+* **Its video decoders' operating rates** (the frame rate times the speed; 2026-12-24, `M20.12`). At 4K they take up to 75 and refuse 89.91 and more (nothing between was tried): `NO_MEMORY` 5 to 49 ms after the request, and the decoder is gone. At 1080p the AVC decoder takes 119.88 and 120; HEVC was only asked for 60 there. They declare 60 at 4K (AVC, HEVC, AV1 and 杜比视界) and 120 at 1080p (AVC and HEVC), and since `M20.12` a higher speed asks for no more than that.
+* **4K60 isn't smooth from 1.5x up**, whatever the rate: 13 to 47 % of the frames dropped at 1.5x, about 80 to 92 % at 2x on AVC and HDR10 (2026-12-24).
+* **Leaving a 4K video can close its page** (11 of 31 leaves on 2026-12-24, 0 of 6 at 1080p): `logcat -b events` has `wm_destroy_activity … low-mem` up to 9 s after the leave, in the same process, and the return lands on the app's home page. So a script checks that the player is on top before each key after a return, and reads 无痕模式 back in the new page. The cause that fits is in `PLAN.md`'s Not Scheduled.
 * The AVC 1080p decoder holds about 350 ms of input before its first output.
 * Flutter has no `1.ui` thread here: the UI runs on the main thread (`piliplus.tv.dev`).
 * `/system/etc/preloaded-classes` holds `com.android.okhttp.ConfigAwareConnectionPool`, so `HttpURLConnection`'s limit of 5 idle connections is fixed in the zygote, and `http.maxConnections` set by the app likely does nothing (2026-12-12).
@@ -166,7 +169,7 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 * `BV1fiHN6zEfx`: 5:31; resumed at 1:09.
 * `BV1kX4y197P4`: Dolby Vision Profile 5, 3996 wide (p1), and Profile 8.4 (p2).
 * `BV1KqfzBqEhT`: Hi-Res FLAC.
-* `BV1beNcz2ECq`: four parts; p1's HDR 真彩 (HEVC level 5.2, 4K120) is refused, and 仍要尝试 fails cleanly in the decoder about 3 s in.
+* `BV1beNcz2ECq`: four parts; p1's HDR 真彩 (HEVC level 5.2, 4K120) is refused, and 仍要尝试 fails cleanly in the decoder about 3 s in: the TV refuses the rate of 120 its frame rate asks for (2026-12-04, twice; again on 2026-12-24 with `M20.12`'s cap, 3.3 s in). A second try straight after a failed one wasn't asked for it, and didn't fail (once, paused).
 * Live room `7734200`: default 原画 may be above 1080p. Room `53428`'s 原画 was 1080p60 HEVC (2026-11-15). No room offered 2K or 4K by qn on 2026-11-17.
 
 ## 9. How a Run Ends
