@@ -1216,6 +1216,14 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     await _invoke('pause');
   }
 
+  /// The app is about to pause [player] only while it's away (后台播放 off),
+  /// and plays it on when it's back. Its surface can be back before that
+  /// play, and a video paused for longer seeks there, which on the TV loads
+  /// it all again (`M20.10`).
+  static void playsOnReturn(Player player) {
+    if (player is TvExoPlayer) unawaited(player._invoke('playsOnReturn'));
+  }
+
   @override
   Future<void> playOrPause({bool notify = true, bool synchronized = true}) =>
       state.playing ? pause() : play();

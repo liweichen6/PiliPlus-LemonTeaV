@@ -43,6 +43,15 @@ class TvExoSurfaceState<S : Any> {
     @Volatile
     var drawnStill = false
 
+    /**
+     * The video is paused only while the app is away (后台播放 off), and the
+     * app plays it on when it's back. That play comes before the new surface
+     * or about 20 ms after it, so [onBound] takes the video as playing either
+     * way: a paused one's seek would have the TV load again all it has
+     * buffered (`M20.10`). Set before that pause, and over at the play.
+     */
+    var playsOnReturn = false
+
     /** The last surface went with no other to take over. */
     private var surfaceLost = false
     private var lostWhileOpen = false
@@ -57,6 +66,7 @@ class TvExoSurfaceState<S : Any> {
     fun onOpen() {
         lostWhileOpen = false
         surfaceLost = false
+        playsOnReturn = false
         hadSurface = bound != null
     }
 
@@ -69,13 +79,14 @@ class TvExoSurfaceState<S : Any> {
      * The player gets the new [bound] surface; [playerState] is its state,
      * null with no player. A video that plays on asks for a seek only when
      * the last surface was lost, a [paused] one on any surface after its
-     * first ([TvExoRules.seekOnRebind]).
+     * first ([TvExoRules.seekOnRebind]). One that [playsOnReturn] plays on.
      */
     fun onBound(keepDecoder: Boolean, picture: Boolean, playerState: Int?, paused: Boolean): Return {
         val afterLoss = lostWhileOpen
         lostWhileOpen = false
-        val seek = hadSurface && (surfaceLost || paused) &&
-            TvExoRules.seekOnRebind(keepDecoder, detached, picture, playerState, paused, drawnStill)
+        val still = paused && !playsOnReturn
+        val seek = hadSurface && (surfaceLost || still) &&
+            TvExoRules.seekOnRebind(keepDecoder, detached, picture, playerState, still, drawnStill)
         surfaceLost = false
         hadSurface = true
         return Return(afterLoss, seek)

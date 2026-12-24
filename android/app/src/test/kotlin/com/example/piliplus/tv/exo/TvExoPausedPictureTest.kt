@@ -74,6 +74,35 @@ class TvExoPausedPictureTest {
         assertEquals(listOf("surface"), returned(engine(phone = false), aheadMs = 5))
     }
 
+    /**
+     * 后台播放 off: the app pauses the video as it goes, and its play can
+     * come just after the new surface. The TV must not seek there: it would
+     * load again all it has buffered.
+     */
+    @Test
+    fun theAppsOwnPauseReturnsAsAVideoThatPlays() {
+        val tv = engine(phone = false)
+        repeat(3) {
+            tv.play()
+            tv.playsOnReturn()
+            tv.pause()
+            assertEquals(listOf("surface"), returned(tv))
+        }
+        // The play is over by the next pause, which is the user's.
+        tv.play()
+        tv.pause()
+        assertEquals(listOf("seek 4588", "seek 4587", "surface"), returned(tv))
+    }
+
+    // It stands still until the play, so a phone's seek takes the step.
+    @Test
+    fun aPhoneSeeksAfterTheAppsOwnPauseToo() {
+        val phone = engine(phone = true)
+        phone.playsOnReturn()
+        phone.pause()
+        assertEquals(listOf("seek 4588", "seek 4587", "surface"), returned(phone))
+    }
+
     // It plays, but stands still: its seek was dropped like a paused one's.
     @Test
     fun aVideoThatWaitsForDataStepsToo() {
@@ -166,6 +195,7 @@ class TvExoPausedPictureTest {
                 "getPlaybackState" -> state
                 "getPlayWhenReady" -> play
                 "isPlaying" -> play && state == Player.STATE_READY
+                "play", "pause" -> run { play = method.name == "play" }
                 "getCurrentPosition" -> positionUs / 1000 + aheadMs
                 "getBufferedPosition", "getDuration" -> 200_000L
                 "isLoading", "isCurrentMediaItemLive" -> false

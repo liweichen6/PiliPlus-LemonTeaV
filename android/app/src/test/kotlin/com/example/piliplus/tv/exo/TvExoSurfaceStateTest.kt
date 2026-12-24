@@ -84,6 +84,27 @@ class TvExoSurfaceStateTest {
     }
 
     @Test
+    fun aVideoTheAppPausedWhileAwayReturnsAsOneThatPlays() {
+        for (phone in listOf(true, false)) {
+            opened()
+            state.playsOnReturn = true
+            lose(ready)
+            assertEquals(back(afterLoss = true, seek = phone), bind(second, ready, phone, paused = true))
+        }
+        // Where the decoder stayed, not even once it has drawn a frame.
+        opened()
+        state.detached = true
+        state.drawnStill = true
+        state.playsOnReturn = true
+        lose(ready)
+        assertEquals(back(afterLoss = true, seek = false), bind(second, ready, paused = true))
+        // Another video opens meanwhile: the pause was the last one's.
+        state.onOpen()
+        lose(ready)
+        assertEquals(back(afterLoss = true, seek = true), bind(first, ready, paused = true))
+    }
+
+    @Test
     fun aPausedVideoSeeksOnASurfaceThatTookOverOrCameBackAfterADrop() {
         opened()
         lose(ready, others = true)

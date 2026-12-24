@@ -331,7 +331,13 @@ class TvExoEngine(
     }
 
     fun play() {
+        surfaceState.playsOnReturn = false
         player?.play()
+    }
+
+    /** The next pause is the app's own ([TvExoSurfaceState.playsOnReturn]). */
+    fun playsOnReturn() {
+        surfaceState.playsOnReturn = true
     }
 
     fun pause() {
@@ -1123,7 +1129,8 @@ class TvExoEngine(
         if (p != null) {
             notes.note(TvExoNotes.SEEKS) {
                 "surface ${if (afterLoss) "rebound" else "bound"} seek=$seek detached=${surfaceState.detached} " +
-                    "drawnStill=${surfaceState.drawnStill} skippedIn=${skippedIn(p)} ${where(p)}"
+                    "drawnStill=${surfaceState.drawnStill} playsOn=${surfaceState.playsOnReturn} " +
+                    "skippedIn=${skippedIn(p)} ${where(p)}"
             }
         }
         if (p != null && seek) seekToPicture(p) { p.setVideoSurface(surface) } else p?.setVideoSurface(surface)
