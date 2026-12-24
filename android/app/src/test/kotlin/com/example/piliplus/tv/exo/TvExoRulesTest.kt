@@ -194,6 +194,19 @@ class TvExoRulesTest {
     }
 
     @Test
+    fun aSpeedHasThePassedThroughSoundDecodedOrIsRefused() {
+        // M20.17: 直通 at 1x, and nobody asks for a decoder there.
+        assertEquals(TvExoRules.SpeedPath.PASS, TvExoRules.speedPath(1f) { error("asked") })
+        for (speed in listOf(0.5f, 1.25f, 3f)) {
+            assertEquals(TvExoRules.SpeedPath.DECODE, TvExoRules.speedPath(speed) { true })
+            assertEquals(TvExoRules.SpeedPath.REFUSE, TvExoRules.speedPath(speed) { false })
+        }
+        assertTrue(TvExoRules.passable("audio/eac3-joc"))
+        assertFalse(TvExoRules.passable("audio/mp4a-latm"))
+        assertFalse(TvExoRules.passable(null))
+    }
+
+    @Test
     fun theDecoderCountersReadInOneLine() {
         // M19.4: the still-picture log's counters.
         val c = DecoderCounters().apply {
@@ -230,6 +243,44 @@ class TvExoRulesTest {
         assertEquals(30.0, TvExoRules.contentFps(120, 2000, 2f), 1e-9)
         assertEquals(60.0, TvExoRules.contentFps(120, 2000, 1f), 1e-9)
         assertEquals(24.0, TvExoRules.contentFps(36, 3000, 0.5f), 1e-9)
+    }
+
+    // What `<physical-tv>` and the phones declare, as Android gives it (`M20.12`).
+    @Test
+    fun aDecoderIsAskedForNoMoreThanItDeclares() {
+        val uhd = 3840L * 2160
+        val hd = 1920L * 1080
+        // The TV's AVC decoder, then one whose range no level narrows.
+        assertEquals(60f, TvExoRules.rateCap(64.0, 60, uhd))
+        assertEquals(60f, TvExoRules.rateCap(120.0, 60, uhd))
+        assertEquals(60f, TvExoRules.rateCap(960.0, 60, uhd))
+        // 4K a little wider than its performance point.
+        assertEquals(60f, TvExoRules.rateCap(61.44, 60, 3996L * 2160))
+        // The sizes between the two: 2.40:1 4K, and 1440p either way up.
+        assertEquals(60f, TvExoRules.rateCap(86.4, 60, 3840L * 1600))
+        assertEquals(60f, TvExoRules.rateCap(144.0, 60, 2560L * 1440))
+        // 1080p keeps the rates it plays at 2x with, aligned or not.
+        assertEquals(120f, TvExoRules.rateCap(120.0, 60, hd))
+        assertEquals(120f, TvExoRules.rateCap(120.0, 60, 1920L * 1088))
+        // The phones: 4K60 at 3x asks for 180.
+        assertEquals(240f, TvExoRules.rateCap(240.0, 240, uhd))
+        assertEquals(240f, TvExoRules.rateCap(324.0, 240, 3840L * 1600))
+        assertEquals(480f, TvExoRules.rateCap(480.0, 240, hd))
+        assertEquals(60f, TvExoRules.rateCap(60.0, 240, 7680L * 4320))
+        // No performance point at 4K, as on `<vm-tv>`.
+        assertEquals(64f, TvExoRules.rateCap(64.0, null, uhd))
+    }
+
+    @Test
+    fun aDecoderThatDeclaresNothingUsefulIsAskedForLittle() {
+        val uhd = 3840L * 2160
+        // A size past its own, Android's default range, and nonsense.
+        for (range in listOf(null, 960.0, 0.0, Double.NaN)) {
+            assertEquals(60f, TvExoRules.rateCap(range, null, uhd))
+        }
+        assertEquals(60f, TvExoRules.rateCap(null, 60, 7680L * 4320))
+        // A video of unknown size has no range either.
+        assertEquals(60f, TvExoRules.rateCap(null, 60, 1))
     }
 
     @Test

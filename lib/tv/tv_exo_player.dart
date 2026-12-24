@@ -501,6 +501,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         facts.setMeasuredFps(_positive(args['fps']));
       case 'tracks':
         _onTracks(args);
+      case 'rateRefused':
+        _onRateRefused(args);
       case 'error':
         _onError(args);
     }
@@ -1037,8 +1039,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     live: _live,
   );
 
-  /// Notes what was [sent], at the [open] of that generation or at a change.
+  /// Notes what was [sent], for 播放信息 and in a dev build's log, at the
+  /// [open] of that generation or at a change.
   void _noteNormalization(TvExoNormalization sent, {int? open}) {
+    facts.setNormalization(Pref.audioNormalization, sent, measuredLoudness);
     TvExoNotes.note(
       TvExoNotes.loudness,
       () =>
@@ -1324,6 +1328,33 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     state.rate = rate;
     await _invoke('setRate', <String, Object>{'rate': rate});
   }
+
+  /// 倍速 refused (`M20.17`): the sound goes out undecoded, nothing here
+  /// decodes it, and only a decoded sound can be sped up. A pick and a speed
+  /// left over from the last video end here alike. The page takes over the
+  /// speed that plays, so its own 倍速 is true.
+  void _onRateRefused(Map args) {
+    final double asked = args['asked'], rate = args['rate'];
+    // Another pick since: that one gets its own answer.
+    if ((state.rate - asked).abs() > 0.001) return;
+    rateToast('当前音轨直通${TvPlatform.deviceWord}音频输出，不能变速；换成 192K 等音质后可以变速');
+    final page = ratePage();
+    if (page == null || page.videoPlayerController != this) {
+      state.rate = rate;
+      return;
+    }
+    // 长按倍速 is over too, and letting go changes nothing.
+    page.longPressStatus.value = false;
+    unawaited(page.setPlaybackSpeed(rate));
+    page.lastPlaybackSpeed = rate;
+  }
+
+  @visibleForTesting
+  static void Function(String text) rateToast = SmartDialog.showToast;
+
+  @visibleForTesting
+  static PlPlayerController? Function() ratePage = _ratePage;
+  static PlPlayerController? _ratePage() => PlPlayerController.instance;
 
   @override
   Future<void> setVolume(double volume, {bool synchronized = true}) async {
@@ -1673,13 +1704,29 @@ class TvExoFacts extends ChangeNotifier {
   bool live = false;
   bool hls = false;
 
+  /// 音量均衡 as last sent for this media: the setting it came from, what was
+  /// sent, and the loudness Bilibili measured. On a phone a change in 播放设置
+  /// waits for the next open, so the setting of now can be another
+  /// (`M20.11`).
+  ({String setting, TvExoNormalization sent, double? measured})? normalization;
+
   void clear() {
     videoMime = videoCodecs = videoDecoder = hdr = null;
     audioMime = audioCodecs = audioDecoder = null;
     width = height = dolbyVisionProfile = sampleRate = channels = null;
     frameRate = measuredFps = null;
     firstFrameMs = null;
+    normalization = null;
     dropped = 0;
+    notifyListeners();
+  }
+
+  void setNormalization(
+    String setting,
+    TvExoNormalization sent,
+    double? measured,
+  ) {
+    normalization = (setting: setting, sent: sent, measured: measured);
     notifyListeners();
   }
 

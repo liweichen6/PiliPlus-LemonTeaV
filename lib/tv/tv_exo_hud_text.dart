@@ -2,6 +2,7 @@
 // the HUD so tests can read them: the quality label, 音质's rows, 播放信息
 // and 切换路线's rows and headings.
 import 'package:PiliPlus/tv/tv_exo_player.dart';
+import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
 
@@ -34,11 +35,42 @@ abstract final class TvExoHudText {
     };
   }
 
+  /// 播放信息's 音量均衡: what is done to the sound, not the setting's name
+  /// alone, since 标准 and 高动态 do nothing for a video Bilibili sent no
+  /// measured loudness for (`M20.11`). The gain is the one sent, and shows
+  /// once the audio format is known: until then the sound may still turn out
+  /// to be passed through.
+  static String normalization(TvExoFacts facts) {
+    if (facts.live) return '直播不做均衡';
+    if (facts.audioPassthrough) return '直通，不调整';
+    final now = facts.normalization;
+    if (now == null) return '—'; // Nothing opened yet.
+    final String title = TvExoSettings.normalizationTitle(now.setting);
+    final String? why = TvExoNormalization.whyOff(
+      now.setting,
+      now.sent,
+      measured: now.measured,
+    );
+    return switch (now.sent) {
+      _ when why != null => '$title · $why',
+      _ when facts.audioMime == null => title,
+      TvExoNormalization(:final gainDb?) => '$title · 调整 ${_decibels(gainDb)}',
+      TvExoNormalization(mode: 'dynamic') => '$title · 随播放调整',
+      _ => title,
+    };
+  }
+
+  /// "+5.4 dB", "-4.6 dB", and "0 dB" for what rounds to none.
+  static String _decibels(double db) {
+    final String text = db.abs().toStringAsFixed(1);
+    if (text == '0.0') return '0 dB';
+    return '${db < 0 ? '-' : '+'}$text dB';
+  }
+
   /// The rows of 播放信息 from [facts]; [origin] is the CDN host behind the
   /// thread ripper's loopback proxy, when known.
   static List<(String, String)> infoRows(
     TvExoFacts facts, {
-    required String normalization,
     String? origin,
   }) {
     String or(String? v) => v == null || v.isEmpty ? '—' : v;
@@ -82,7 +114,7 @@ abstract final class TvExoHudText {
             ? '直通${TvPlatform.deviceWord}音频输出（不解码）'
             : or(facts.audioDecoder),
       ),
-      ('音量均衡', facts.live ? '直播不做均衡' : normalization),
+      ('音量均衡', normalization(facts)),
       ('首帧', facts.firstFrameMs == null ? '—' : '${facts.firstFrameMs} ms'),
       ('封装', container),
       (

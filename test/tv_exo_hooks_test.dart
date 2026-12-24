@@ -2359,9 +2359,164 @@ void main() {
         );
         facts.setAudio({'mime': 'audio/eac3', 'codecs': 'ec-3'});
         expect(facts.audioPassthrough, isTrue);
-        final rows = TvExoHudText.infoRows(facts, normalization: '标准');
+        final rows = TvExoHudText.infoRows(facts);
         expect(rows.firstWhere((r) => r.$1 == '音频解码').$2, '直通电视音频输出（不解码）');
         facts.dispose();
+      });
+
+      test('播放信息\'s 音量均衡 says what is done to the sound (M20.11)', () {
+        final facts = TvExoFacts();
+        String row() => TvExoHudText.infoRows(
+          facts,
+        ).firstWhere((r) => r.$1 == '音量均衡').$2;
+        // As an open does: resolved from the setting and the loudness, then
+        // sent and kept.
+        String sent(String setting, {double? measured, String fallback = '0'}) {
+          facts.setNormalization(
+            setting,
+            TvExoNormalization.resolve(
+              config: setting,
+              fallback: fallback,
+              filter: null,
+              measured: measured,
+              live: facts.live,
+            ),
+            measured,
+          );
+          return row();
+        }
+
+        const standard = TvExoNormalization.standard;
+        const high = TvExoNormalization.highDynamic;
+        expect(row(), '—', reason: 'nothing opened yet');
+        facts.setAudio({'mime': 'audio/mp4a-latm', 'codecs': 'mp4a.40.2'});
+
+        // On, and applied: the gain sent.
+        expect(sent(standard, measured: -19.4), '标准 (-14 LUFS) · 调整 +5.4 dB');
+        expect(sent(high, measured: -19.4), '高动态 (-24 LUFS) · 调整 -4.6 dB');
+        // A video already at the target, as many are.
+        expect(sent(standard, measured: -14), '标准 (-14 LUFS) · 调整 0 dB');
+        expect(sent(standard, measured: -13.97), '标准 (-14 LUFS) · 调整 0 dB');
+        expect(sent('1'), '动态压缩 · 随播放调整');
+        expect(sent('loudnorm=I=-18', measured: -20), '自定义 · 调整 +2.0 dB');
+        expect(sent('dynaudnorm=f=100'), '自定义 · 随播放调整');
+        // 预设 loudnorm, stored before M17.9, and its fallback.
+        expect(sent('2', measured: -22.5), '预设 loudnorm · 调整 +6.5 dB');
+        expect(sent('2', fallback: '1'), '预设 loudnorm · 随播放调整');
+
+        // On, but the video has no loudness data; 0.001 is Bilibili's word
+        // for a video it never measured.
+        for (final measured in [null, 0.001]) {
+          expect(
+            sent(standard, measured: measured),
+            '标准 (-14 LUFS) · 本视频无响度数据，不调整',
+          );
+          expect(
+            sent(high, measured: measured),
+            '高动态 (-24 LUFS) · 本视频无响度数据，不调整',
+          );
+        }
+        expect(sent('2'), '预设 loudnorm · 本视频无响度数据，不调整');
+
+        // Nothing by design: too quiet a video, a filter Media3 can't run.
+        expect(
+          sent(standard, measured: -31.2),
+          '标准 (-14 LUFS) · 本视频响度低于 -28 LUFS，不调整',
+        );
+        expect(
+          sent('acompressor=threshold=0.1', measured: -20),
+          '自定义 · 此播放器只支持 loudnorm 和 dynaudnorm，不调整',
+        );
+
+        // 关闭, with and without data.
+        expect(sent('0', measured: -19.4), '关闭');
+        expect(sent('0'), '关闭');
+
+        // Passed through undecoded, whatever was sent.
+        facts.setAudio({'mime': 'audio/eac3', 'codecs': 'ec-3'});
+        expect(sent(standard, measured: -19.4), '直通，不调整');
+
+        // A live room.
+        facts.setSource('https://cdn/live.flv', live: true, hls: false);
+        expect(sent(standard), '直播不做均衡');
+
+        facts.clear();
+        expect(facts.normalization, isNull, reason: 'another video');
+        facts.dispose();
+      });
+
+      test('播放信息\'s 音量均衡 claims no gain until the audio format is '
+          'known (M20.11)', () {
+        const standard = TvExoNormalization.standard;
+        final facts = TvExoFacts();
+        String row() => TvExoHudText.normalization(facts);
+        void send(String setting, {double? measured}) => facts.setNormalization(
+          setting,
+          TvExoNormalization.resolve(
+            config: setting,
+            fallback: '0',
+            filter: null,
+            measured: measured,
+            live: false,
+          ),
+          measured,
+        );
+
+        // Opened, and the sound may still be passed through undecoded.
+        send('1');
+        expect(row(), '动态压缩');
+        send(standard, measured: -19.4);
+        expect(row(), '标准 (-14 LUFS)');
+        facts.setAudio({'mime': 'audio/eac3', 'codecs': 'ec-3'});
+        expect(row(), '直通，不调整');
+
+        // The next video's sound is decoded.
+        facts.clear();
+        send(standard, measured: -19.4);
+        expect(row(), '标准 (-14 LUFS)');
+        facts.setAudio({'mime': 'audio/mp4a-latm', 'codecs': 'mp4a.40.2'});
+        expect(row(), '标准 (-14 LUFS) · 调整 +5.4 dB');
+
+        // Without loudness data nothing is adjusted either way.
+        facts.clear();
+        send(standard);
+        expect(row(), '标准 (-14 LUFS) · 本视频无响度数据，不调整');
+        facts.dispose();
+      });
+
+      test('播放信息\'s 音量均衡 follows what was sent, not a setting changed '
+          'since (M20.11)', () async {
+        _mockBridge((_) async => null);
+        addTearDown(
+          () => GStorage.setting.delete(SettingBoxKey.audioNormalization),
+        );
+        final player = await TvExoPlayer.create(isLive: () => false);
+        String row() => TvExoHudText.normalization(player.facts);
+        await GStorage.setting.put(
+          SettingBoxKey.audioNormalization,
+          TvExoNormalization.standard,
+        );
+        await player.open(
+          const Media(
+            'https://cdn/v.m4s',
+            extras: {TvExoNormalization.loudnessKey: '-19.4'},
+          ),
+          play: false,
+        );
+        player.facts.setAudio({'mime': 'audio/mp4a-latm'});
+        expect(row(), '标准 (-14 LUFS) · 调整 +5.4 dB');
+        // 播放设置 on a phone: heard from the next open on.
+        await GStorage.setting.put(
+          SettingBoxKey.audioNormalization,
+          TvExoNormalization.highDynamic,
+        );
+        expect(row(), '标准 (-14 LUFS) · 调整 +5.4 dB');
+        // The TV's HUD sends a change at once.
+        await player.applyNormalization();
+        expect(row(), '高动态 (-24 LUFS) · 调整 -4.6 dB');
+        await player.open(const Media('https://cdn/w.m4s'), play: false);
+        expect(row(), '高动态 (-24 LUFS) · 本视频无响度数据，不调整');
+        await player.dispose();
       });
     });
 

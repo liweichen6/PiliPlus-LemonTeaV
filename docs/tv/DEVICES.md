@@ -23,6 +23,9 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 * Home alone uses about 1.4 cores. A load average near 20 at idle is kernel threads waiting, not a busy TV.
 * The dev app (`PiliPlus TV dev`) carries the Mac's debug key, so device runs are built on the Mac: a build from another machine can't `adb install -r` over it. Never uninstall it: it's signed in.
 * Each decoder start logs `hwRender:1, secure:0, gdec:0`. `hwRender:0` can come from the launcher's home-screen preview, not the app: check that the dev app is on top before acting on it.
+* **Its video decoders' operating rates** (the frame rate times the speed; 2026-12-24, `M20.12`). At 4K they take up to 75 and refuse 89.91 and more (nothing between was tried): `NO_MEMORY` 5 to 49 ms after the request, and the decoder is gone. At 1080p the AVC decoder takes 119.88 and 120; HEVC was only asked for 60 there. They declare 60 at 4K (AVC, HEVC, AV1 and 杜比视界) and 120 at 1080p (AVC and HEVC), and since `M20.12` a higher speed asks for no more than that.
+* **4K60 isn't smooth from 1.5x up**, whatever the rate: 13 to 47 % of the frames dropped at 1.5x, about 80 to 92 % at 2x on AVC and HDR10 (2026-12-24).
+* **Leaving a 4K video can close its page** (11 of 31 leaves on 2026-12-24, 0 of 6 at 1080p): `logcat -b events` has `wm_destroy_activity … low-mem` up to 9 s after the leave, in the same process, and the return lands on the app's home page. So a script checks that the player is on top before each key after a return, and reads 无痕模式 back in the new page. The cause that fits is in `PLAN.md`'s Not Scheduled.
 * The AVC 1080p decoder holds about 350 ms of input before its first output.
 * Flutter has no `1.ui` thread here: the UI runs on the main thread (`piliplus.tv.dev`).
 * `/system/etc/preloaded-classes` holds `com.android.okhttp.ConfigAwareConnectionPool`, so `HttpURLConnection`'s limit of 5 idle connections is fixed in the zygote, and `http.maxConnections` set by the app likely does nothing (2026-12-12).
@@ -60,6 +63,11 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 * The guard dies with adb (`GUARD: logcat stream ended (adb dropped?)` or `GUARD: dumpsys SurfaceFlinger no answer over adb` mid-run, and `media.player: no answer over adb` at cleanup) and then nothing stops the video: on 2026-12-12 a bench build played 4K unguarded for 4 min. During long guarded runs, watch `${M12_RUNS}/m17-guard-NAME.txt` for `logcat stream ended` or `no answer` and stop playback as soon as adb is back.
 * `C2BqBuffer failures` in `run.sh`'s count can be a stale thread in the codec service, not the run: read the `consecutive failures` line's "last successful dequeue" age.
 * **The media service hang** (`M16.3`, again on 2026-11-19 and `M19.6`). `dumpsys -t 6 media.player` answers in about 0.15 s when healthy; a timeout means the media service is stuck and every new process hangs on the codec list. Since `M19.6` (2026-11-30), `解码能力` runs its codec query off the main thread (`TvExoCodecProbe.kt`) with a timeout and a stuck-service message instead of ANRing. ANR traces come from `adb bugreport` (`FS/data/anr/`). Only a TV restart clears a stuck service, and that's the user's: stop and tell them.
+  * **The cause** (traced on 2026-12-23, with the same stacks as on 2026-11-19): not the app. The preview on Google TV's home screen has a decoder of its own, and it deadlocks in the vendor's codec service when an app starts seconds after the home screen shows. That time it was at 21:17:27 EST, after `install -r` over a playing app, then `am start`. From then on each preview on the home screen takes one of the media service's 17 threads for good. The 17th went at 23:16:26 EST, two hours later, and from there no video plays in any app. The app can't prevent it.
+  * **Early signs in logcat**: a line `MediaCodec::reclaim(…)` from the launcher's process (`keep callback message for reclaim` in the app's own is ordinary), or `cannot dequeue buffer -19` going on for more than about 5 s. **At either, stop the run and tell the user.** `health.sh quick` doesn't see it coming: it says ok until the last thread is gone (`M27.8`).
+  * **In a run**: leave the player before `install -r` or a force-stop. Don't drop to the home screen and start the app again within seconds: put another screen in front first, such as the TV's own 设置, which should stop the preview (inferred).
+  * **A way out without a restart, not tried**: ending the launcher's process. Ask the user first. The stuck decoder would stay until a restart.
+* **A start that never comes up** (2026-12-23, 23:08 EST; 1 of 116 starts of the dev app in the logs since 2026-12-21): the screen stays black, logcat has `failed to attach` or `start timeout` 10 s after `Start proc`, and no line from the new process. It stops right after the zygote's fork, before ART's first line (normally after about 18 ms), so before any of the app's code. The next start is fine. It's no reason to blame a build. If it happens again, save `ps -A -T -o PID,TID,S,PRI,SCH,TIME+,WCHAN,NAME` for that process and the zygote within the 10 s.
 * A kernel panic shuts the TV down; it doesn't reboot. Tell the user at once (power on, turn 无线调试 back on).
 
 ### The Player HUD and Key Traps
@@ -79,7 +87,7 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 * `screencap` composes the layers in software from SurfaceFlinger's numbers, so it can look right while the panel doesn't. The TV's vendor video path (`DispService`, `HuiVout`, `HISMW`) redraws the plane by its own 图像比例: on 自动 a source narrower than 16:9 is drawn 4:3 (log: `bIsWideRatio = 0`). Ask the user how the panel looks; grep those tags for what the TV did.
 * The video layer is the app's newest `SurfaceView`: `dumpsys SurfaceFlinger | awk '/Output Layer/{n=$0} /hwc: layer/{print n " => " $0}'`. Its dataspace tells the mode: HDR10 `BT2020_ITU_PQ`, HLG `BT2020_ITU_HLG`, Dolby Vision the vendor's `0x10860000`. The TV reports no HDR/SDR ratio, so `getHdrSdrRatio()` is useless there.
 * The TV shows a "Dolby Vision Max 2" badge for about a second as a Dolby Vision video starts (the user, 2026-11-15): ask them to watch the first second.
-* Bilibili offers this TV no HDR Vivid (129); such uploads arrive as 125. 杜比全景声 passes through (no audio decoder starts).
+* Bilibili offers this TV no HDR Vivid (129); such uploads arrive as 125. 杜比全景声 passes through at 1x (no audio decoder starts). At any other speed `c2.mtk.ac3.decoder` decodes it (E-AC-3, with or without Atmos) to 2 channels at most, so it's stereo then; the log's `NoSupport` for its 6 channels is harmless (`M20.17`, 2026-12-24).
 
 ### The Keyboard
 
@@ -117,7 +125,7 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 
 ## 4. `<phone-2>`
 
-* nubia RedMagic, RedMagicOS 11, Android 16, arm64, 1216x2688 at 144 Hz (panel 120 Hz in the frame checks: one missed vsync is a 16.6 ms interval). HDR10 and HLG only: no Dolby Vision display or decoder.
+* nubia RedMagic, RedMagicOS 11, Android 16, arm64, 1216x2688 at 144 Hz (panel 120 Hz in the frame checks: one missed vsync is a 16.6 ms interval). HDR10 and HLG only: no Dolby Vision display or decoder. No AC-3 or E-AC-3 decoder either, so 音质 doesn't offer 杜比全景声 (2026-12-24).
 * RedMagic OS sets `log.tag=S`, so logcat shows nothing from any app. The user runs `adb -d shell setprop log.tag.flutter V` and `setprop log.tag.TvExoPlayer V` by hand (Claude's auto-mode check refuses them, `DEV_NOTES.md` §7); give them the commands, and to undo `setprop log.tag.flutter "''"` (or a restart). Every other tag stays silent and the drop box is empty, so a crash shows only as a pid change.
 * Without logs: 更多设置 → 播放信息 names the player and the decoder; a play link's `deadline` (fetch time + 2 h) shows whether a fresh link was fetched; the Java heap in `dumpsys meminfo` shows the buffer cap; `dumpsys gpu` shows `createdVulkanSwapchain` 1 under Impeller on Vulkan.
 * `dumpsys SurfaceFlinger --latency` needs the layer's name with its hex prefix, as `--list` prints it (e.g. `34e15bd SurfaceView[…](BLAST)#N`); without it the dump is empty.
@@ -161,7 +169,7 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 * `BV1fiHN6zEfx`: 5:31; resumed at 1:09.
 * `BV1kX4y197P4`: Dolby Vision Profile 5, 3996 wide (p1), and Profile 8.4 (p2).
 * `BV1KqfzBqEhT`: Hi-Res FLAC.
-* `BV1beNcz2ECq`: four parts; p1's HDR 真彩 (HEVC level 5.2, 4K120) is refused, and 仍要尝试 fails cleanly in the decoder about 3 s in.
+* `BV1beNcz2ECq`: four parts; p1's HDR 真彩 (HEVC level 5.2, 4K120) is refused, and 仍要尝试 fails cleanly in the decoder about 3 s in: the TV refuses the rate of 120 its frame rate asks for (2026-12-04, twice; again on 2026-12-24 with `M20.12`'s cap, 3.3 s in). A second try straight after a failed one wasn't asked for it, and didn't fail (once, paused).
 * Live room `7734200`: default 原画 may be above 1080p. Room `53428`'s 原画 was 1080p60 HEVC (2026-11-15). No room offered 2K or 4K by qn on 2026-11-17.
 
 ## 9. How a Run Ends
@@ -169,6 +177,6 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 The last run of a chain ends with these steps, in the same chain, not left for a later session (on 2026-12-16 a chain ended without them and the TV stayed awake 5.5 h):
 
 1. Stop what the run started: force-stop the app if it's a test build, remove pushed files (`/data/local/tmp/m12/` and others), and put back any setting the run changed (线程撕裂者 after a ripper-off baseline, 开启硬解 on `<vm-tv>`, a phone's volume and 默认画质).
-2. Install a clean build of `origin/main` as the dev app.
+2. Install a clean build of `origin/main` as the dev app, with the player left first (on the TV, section 2's media service hang).
 3. Read back 默认画质 1080P 60帧, 线程撕裂者 on and 无痕模式 on.
 4. `adb shell input keyevent KEYCODE_SLEEP`, and say in the report that the TV is asleep.

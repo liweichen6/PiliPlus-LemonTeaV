@@ -1,6 +1,7 @@
 package com.example.piliplus.tv.exo
 
 import android.content.Context
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.SystemClock
@@ -13,6 +14,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -33,7 +35,6 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
@@ -93,7 +94,7 @@ class TvExoEngine(
         val gen: Int,
     )
 
-    /** The log of `M20.10`, `M20.11`, `M20.12` and `M27.18`, in a dev build only. */
+    /** The log of `M20.10`, `M20.11`, `M20.12`, `M20.17` and `M27.18`, in a dev build only. */
     private val notes = TvExoNotes(TvBridge.isDevPackage(context.packageName))
 
     private var player: ExoPlayer? = null
@@ -122,6 +123,9 @@ class TvExoEngine(
     /** While [asOne] runs. */
     private var inOne = false
     private var rateSpeed = 1f
+
+    /** The speed Dart asked for last. */
+    private var askedRate = 1f
 
     /** Pixels a video may have; 0 for no limit. Read on the playback thread. */
     @Volatile
@@ -164,6 +168,7 @@ class TvExoEngine(
     fun create(keepDecoder: Boolean) {
         this.keepDecoder = keepDecoder
         release()
+        askedRate = 1f
         val l = TvExoLoudnessProcessor().also { it.current = loudness.current }
         val d = TvExoDynamicNormalizer().also { it.current = dynamic.current }
         l.notes = notes
@@ -194,8 +199,9 @@ class TvExoEngine(
                 )
             }
 
-            // Media3's own audio renderer but for FLAC's input size; the
-            // extension renderers are off below, so it is the only one.
+            // Media3's own audio renderer but for 倍速 with 直通 and FLAC's
+            // input size; the extension renderers are off below, so it is
+            // the only one.
             override fun buildAudioRenderers(
                 context: Context,
                 extensionRendererMode: Int,
@@ -207,14 +213,15 @@ class TvExoEngine(
                 out: ArrayList<Renderer>,
             ) {
                 out.add(
-                    SizedAudioRenderer(
+                    TvExoAudioRenderer(
                         context,
                         getCodecAdapterFactory(),
                         mediaCodecSelector,
                         enableDecoderFallback,
                         eventHandler,
                         eventListener,
-                        audioSink,
+                        audioSink as TvExoSpeedSink,
+                        notes,
                     ),
                 )
             }
@@ -223,11 +230,15 @@ class TvExoEngine(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioOutputPlaybackParameters: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
-                .setAudioProcessors(arrayOf(l, d))
-                .build()
+            ): AudioSink {
+                val chain = TvExoSpeedChain(l, d)
+                val sink = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+                    .setAudioProcessorChain(chain)
+                    .build()
+                return TvExoSpeedSink(sink, chain, notes, probe::decodes)
+            }
         }
             .setEnableDecoderFallback(false)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
@@ -357,6 +368,7 @@ class TvExoEngine(
         player?.let { p ->
             notes.note(TvExoNotes.DECODERS) { "setRate from=${p.playbackParameters.speed} to=$rate ${where(p)}" }
         }
+        askedRate = rate
         player?.setPlaybackSpeed(rate)
     }
 
@@ -515,6 +527,16 @@ class TvExoEngine(
 
         // Dart's "caught up" signal for the thread ripper reads `loading`.
         override fun onIsLoadingChanged(isLoading: Boolean) = sendState()
+
+        // A speed comes back other than asked for when it's refused
+        // ([TvExoSpeedSink], `M20.17`). Dart takes it over and says why.
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            val speed = playbackParameters.speed
+            if (speed == askedRate) return
+            Log.i(TAG, "speed $askedRate refused, playing at $speed")
+            send("rateRefused", mapOf("asked" to askedRate.toDouble(), "rate" to speed.toDouble()))
+            askedRate = speed
+        }
 
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
@@ -962,34 +984,6 @@ class TvExoEngine(
     }
 
     /**
-     * The audio renderer. A FLAC stream with no input size from its
-     * container (DASH's fragmented MP4) gets one from its STREAMINFO
-     * ([TvExoRules.flacMaxInputSize], `M19.16`). The decoder's default 32 KB
-     * failed a Hi-Res video at its first larger frame.
-     */
-    private class SizedAudioRenderer(
-        context: Context,
-        factory: MediaCodecAdapter.Factory,
-        selector: MediaCodecSelector,
-        fallback: Boolean,
-        handler: Handler,
-        listener: AudioRendererEventListener,
-        sink: AudioSink,
-    ) : MediaCodecAudioRenderer(context, factory, selector, fallback, handler, listener, sink) {
-        override fun getCodecMaxInputSize(
-            codecInfo: MediaCodecInfo,
-            format: Format,
-            streamFormats: Array<Format>,
-        ): Int {
-            val size = super.getCodecMaxInputSize(codecInfo, format, streamFormats)
-            if (size != Format.NO_VALUE || format.sampleMimeType != MimeTypes.AUDIO_FLAC) return size
-            return TvExoRules.flacMaxInputSize(format.initializationData.firstOrNull()).also {
-                Log.i(TAG, "flac maxInputSize=$it by ${codecInfo.name}")
-            }
-        }
-    }
-
-    /**
      * The video renderer: no placeholder surface (M17.2, decision 3), and
      * [TvExoRules.videoFormatSupport] decides during track selection.
      */
@@ -1041,8 +1035,9 @@ class TvExoEngine(
             notes.note(TvExoNotes.SEEKS) { "decoder reset to=${(positionUs - streamOffsetUs) / 1000}" }
         }
 
-        // `fps` is what Media3 goes by, measured where the media names none;
-        // `rateSent` is what this decoder was told, the fps times the speed.
+        // [fps] is none only for a player's first decoder and after a
+        // failure; `rateSent` is what this one was made with: the fps times
+        // the speed, up to its cap.
         override fun onCodecInitialized(
             name: String,
             configuration: MediaCodecAdapter.Configuration,
@@ -1050,31 +1045,95 @@ class TvExoEngine(
             initializationDurationMs: Long,
         ) {
             super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs)
+            decoding = configuration.format
+            measured = false
             notedRate = Float.NaN
             notes.note(TvExoNotes.DECODERS) {
-                val fps = super.getCodecOperatingRateV23(1f, configuration.format, streamFormats)
                 "decoder start $name speed=$playbackSpeed fps=${TvExoNotes.rate(fps)} " +
                     "rateSent=${TvExoNotes.rate(codecOperatingRate)}"
             }
         }
 
-        // Asked when the speed, the format or the measured frame rate
-        // changes. Media3 then tells the running decoder a rate it doesn't
-        // have yet.
+        /**
+         * The stream the decoder is at, for its size: the one it was made
+         * for, then the one whose frames it gives out. A switch that keeps
+         * the decoder asks for the next stream's rate before it gets there.
+         */
+        private var decoding: Format? = null
+
+        /**
+         * Whether the frame rate Media3 measures is [decoding]'s own. Until
+         * the first frame comes out, it's still the last stream's.
+         */
+        private var measured = false
+
+        /**
+         * The last frame rate Media3 knew. Bilibili's media names none, so
+         * Media3 measures it, and has none while it makes a decoder or for
+         * 16 frames after a start or a seek. It asks again only when its
+         * measure changes: at the same speed and frame rate, a new decoder
+         * was never told (`M20.12`: another app, the next video), and a speed
+         * picked in those frames was lost.
+         */
+        private var fps = Format.NO_VALUE.toFloat()
+
+        /**
+         * After a failure the next decoder is told no rate, as Media3 has it.
+         * If a decoder ever refuses what it's made with, 重试 gets out, and
+         * doesn't ask for the same again.
+         */
+        override fun onCodecError(codecError: Exception) {
+            fps = Format.NO_VALUE.toFloat()
+            super.onCodecError(codecError)
+        }
+
+        /**
+         * Not only for the log, unlike the hooks above: Media3's rate, the
+         * frame rate times the speed, up to what the decoder declares
+         * ([TvExoCodecProbe.rateCap]). A request for more ends the decoder on
+         * `<physical-tv>` (`M20.12`).
+         *
+         * The cap is for the speed. A video's own frame rate, once measured,
+         * is asked for as Media3 does, over the cap too. On that TV this is
+         * what ends 仍要尝试 on a 4K120 stream, which may stutter on without.
+         *
+         * Asked when a decoder is made, and when the speed, the format or
+         * the measured frame rate changes. Media3 then tells the running
+         * decoder a rate it doesn't have yet. -1, for no frame rate, stays.
+         */
         override fun getCodecOperatingRateV23(
             targetPlaybackSpeed: Float,
             format: Format,
             streamFormats: Array<Format>,
         ): Float {
-            val rate = super.getCodecOperatingRateV23(targetPlaybackSpeed, format, streamFormats)
-            if (notes.on && codec != null && rate != notedRate) {
-                notedRate = rate
+            val known = super.getCodecOperatingRateV23(1f, format, streamFormats)
+            if (known > 0) fps = known
+            val wanted = if (fps > 0) fps * targetPlaybackSpeed else known
+            val own = if (measured && format == decoding) known else 0f
+            val sizes = listOfNotNull(format, decoding.takeIf { codec != null })
+            val cap = maxOf(own, sizes.minOf { probe.rateCap(codecInfo, it) })
+            val rate = minOf(wanted, cap)
+            val sends = rate > 0 && rate != codecOperatingRate
+            if (notes.on && codec != null && (sends || wanted != notedRate)) {
+                notedRate = wanted
                 notes.note(TvExoNotes.DECODERS) {
-                    "rate wanted=${TvExoNotes.rate(rate)} speed=$targetPlaybackSpeed " +
-                        "had=${TvExoNotes.rate(codecOperatingRate)}"
+                    "rate wanted=${TvExoNotes.rate(wanted)} cap=${TvExoNotes.rate(cap)} " +
+                        "sent=${if (sends) TvExoNotes.rate(rate) else "no"} speed=$targetPlaybackSpeed " +
+                        "had=${TvExoNotes.rate(codecOperatingRate)} size=${format.width}x${format.height}"
                 }
             }
             return rate
+        }
+
+        override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
+            val resized = decoding?.let { it.width != format.width || it.height != format.height } == true
+            decoding = format
+            measured = false
+            // The new size's cap holds from here on. Asked first, since
+            // Media3 drops its measured frame rate below.
+            if (resized) updateCodecOperatingRate()
+            super.onOutputFormatChanged(format, mediaFormat)
+            measured = true
         }
 
         // On the TV a lost surface releases the decoder (`M17.6` decision 3).

@@ -1,10 +1,28 @@
 package com.example.piliplus.tv.exo
 
+import android.content.Context
+import android.media.MediaFormat
+import android.os.Handler
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.FormatHolder
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.min
@@ -15,7 +33,8 @@ import kotlin.math.sqrt
  * Audio normalization on ExoPlayer (M17.6, decision 13): two audio processors
  * on decoded PCM, in place of mpv's `loudnorm` and `dynaudnorm` filters.
  * Passthrough tracks (杜比全景声, E-AC-3) never reach a processor, so they
- * aren't normalized.
+ * aren't normalized, but for while a speed other than 1x has them decoded
+ * ([TvExoSpeedSink]).
  *
  * Adapted from loneshu7/PiliPlusPlus (GPL-3.0), commit 5bdf4bfd6,
  * `AudioNormalizationProcessor.kt`: the PCM handling, the RMS window and the
@@ -260,5 +279,264 @@ class TvExoDynamicNormalizer : TvExoNormalizer() {
             val wanted = if (s.targetRms > 0 && rms > 0) min(s.targetRms / rms, toPeak) else toPeak
             return wanted.coerceIn(MIN_GAIN, most)
         }
+    }
+}
+
+/**
+ * Media3's processors for the sink, but with the clock at 1x while a sound
+ * goes out undecoded (`M20.17`). Media3 1.11.1 turns what has been played
+ * into media time by the last speed its speed changer was set to, and never
+ * sets it for an undecoded sound. After a video at 1.5x, the clock and the
+ * picture ran at 1.5x over a 杜比全景声 that played at 1x, and the next speed
+ * pick held the picture until the sound had caught up.
+ */
+@OptIn(UnstableApi::class)
+class TvExoSpeedChain(vararg processors: AudioProcessor) :
+    DefaultAudioSink.DefaultAudioProcessorChain(*processors) {
+    /** The sound now going out is undecoded: [TvExoSpeedSink] says so. */
+    var undecoded = false
+
+    // The sink only calls this for PCM, as that takes over.
+    override fun applyPlaybackParameters(playbackParameters: PlaybackParameters): PlaybackParameters {
+        undecoded = false
+        return super.applyPlaybackParameters(playbackParameters)
+    }
+
+    override fun getMediaDuration(playoutDuration: Long): Long =
+        if (undecoded) playoutDuration else super.getMediaDuration(playoutDuration)
+}
+
+/**
+ * The audio sink, with 倍速 for a sound the output takes undecoded (直通:
+ * 杜比全景声, E-AC-3; `M20.17`). Only PCM can be sped up, and Media3 puts the
+ * speed of an undecoded sound back to 1x without a word. Here
+ * [TvExoRules.speedPath] decides: at any other speed the sink takes that
+ * sound only decoded, and [TvExoAudioRenderer] moves it over. With nothing to
+ * decode it, the speed is refused at once and reads 1x.
+ *
+ * Runs on the playback thread, but for its making.
+ */
+@OptIn(UnstableApi::class)
+class TvExoSpeedSink(
+    sink: AudioSink,
+    private val chain: TvExoSpeedChain,
+    private val notes: TvExoNotes,
+    private val decodes: (Format) -> Boolean,
+) : ForwardingAudioSink(sink) {
+    /** The speed picked last, or 1x once refused. */
+    private var asked = PlaybackParameters.DEFAULT
+
+    /** What the sink was last set up for: PCM, or an undecoded sound. */
+    private var input: Format? = null
+
+    /** The sink couldn't take the last buffer whole, and waits for the rest of it. */
+    private var partial = false
+
+    /** The kinds of sound whose decoder failed here, for the player's life. */
+    private val failed = HashSet<String?>()
+
+    private fun path(format: Format): TvExoRules.SpeedPath =
+        TvExoRules.speedPath(asked.speed) { format.sampleMimeType !in failed && decodes(format) }
+
+    private fun undecoded(format: Format?) = format != null && format.sampleMimeType != MimeTypes.AUDIO_RAW
+
+    /** Whether the output takes [format] undecoded, so a decoder is only ever here for the speed. */
+    fun passes(format: Format): Boolean =
+        undecoded(format) && super.getFormatSupport(format) != SINK_FORMAT_UNSUPPORTED
+
+    private fun decodesForSpeed(format: Format): Boolean =
+        passes(format) && path(format) == TvExoRules.SpeedPath.DECODE
+
+    override fun supportsFormat(format: Format): Boolean = getFormatSupport(format) != SINK_FORMAT_UNSUPPORTED
+
+    override fun getFormatSupport(format: Format): Int =
+        if (decodesForSpeed(format)) SINK_FORMAT_UNSUPPORTED else super.getFormatSupport(format)
+
+    override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+        asked = playbackParameters
+        val now = input
+        when {
+            now == null || !undecoded(now) -> super.setPlaybackParameters(playbackParameters)
+            path(now) == TvExoRules.SpeedPath.REFUSE -> refuse(now, "no decoder")
+            // Else it waits for the PCM, in [configure]: given now, the sink
+            // would undo it with the next undecoded sample.
+        }
+    }
+
+    override fun getPlaybackParameters(): PlaybackParameters =
+        if (undecoded(input)) asked else super.getPlaybackParameters()
+
+    override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+        super.configure(audioSinkConfig)
+        val format = audioSinkConfig.format
+        input = format
+        if (undecoded(format)) {
+            // A speed left over from the last video.
+            if (path(format) == TvExoRules.SpeedPath.REFUSE) refuse(format, "no decoder")
+        } else if (super.getPlaybackParameters() != asked) {
+            super.setPlaybackParameters(asked)
+        }
+    }
+
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        val taken = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        partial = !taken
+        // Only now: until then the sound before it may still be playing out.
+        if (taken && undecoded(input)) chain.undecoded = true
+        return taken
+    }
+
+    /** The sound of an open is over; the next one's isn't known yet. */
+    fun closed() {
+        input = null
+    }
+
+    /** [format]'s decoder failed: it goes out undecoded from here on, at 1x. */
+    fun giveUp(format: Format) {
+        failed += format.sampleMimeType
+        // The rest of that buffer goes with its decoder, and Media3's sink
+        // takes no other until it's flushed.
+        if (partial) flush()
+        if (asked.speed == 1f) {
+            // It was still handing out what it had after a pick back to 1x.
+            notes.note(TvExoNotes.SOUND) { "the decoder failed at speed 1.0, ${format.sampleMimeType}" }
+        } else {
+            refuse(format, "the decoder failed")
+        }
+    }
+
+    private fun refuse(format: Format, why: String) {
+        notes.note(TvExoNotes.SOUND) { "speed ${asked.speed} refused: $why, ${format.sampleMimeType}" }
+        asked = PlaybackParameters.DEFAULT
+    }
+}
+
+/**
+ * The audio renderer. It moves a sound between 直通 and PCM as the speed is
+ * picked, as [TvExoSpeedSink] wants it (`M20.17`), by telling Media3 that the
+ * same format starts over: what the output already has plays out, and the next
+ * samples take the other path. No seek, no load and no new video decoder.
+ *
+ * A FLAC stream with no input size from its container (DASH's fragmented MP4)
+ * gets one from its STREAMINFO ([TvExoRules.flacMaxInputSize], `M19.16`). The
+ * decoder's default 32 KB failed a Hi-Res video at its first larger frame.
+ */
+@OptIn(UnstableApi::class)
+class TvExoAudioRenderer(
+    context: Context,
+    factory: MediaCodecAdapter.Factory,
+    selector: MediaCodecSelector,
+    fallback: Boolean,
+    handler: Handler,
+    listener: AudioRendererEventListener,
+    private val sink: TvExoSpeedSink,
+    private val notes: TvExoNotes,
+) : MediaCodecAudioRenderer(context, factory, selector, fallback, handler, listener, sink) {
+    /** The sound as the video has it. */
+    private var format: Format? = null
+
+    /** A speed was picked, and the sound may have to change paths. */
+    private var due = false
+
+    /** Media3 was told to start over, and no sample has come out since. */
+    private var restarting = false
+
+    /** The path last noted in the log. */
+    private var noted: Pair<Format, Boolean>? = null
+
+    override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+        super.setPlaybackParameters(playbackParameters)
+        due = true
+    }
+
+    override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+        format = formatHolder.format
+        return super.onInputFormatChanged(formatHolder)
+    }
+
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        followSpeed()
+        try {
+            super.render(positionUs, elapsedRealtimeUs)
+        } catch (e: ExoPlaybackException) {
+            val sound = format
+            if (sound == null || isBypassEnabled || TvExoRules.errorKind(e.errorCode) != "decoder" ||
+                !sink.passes(sound)
+            ) {
+                throw e
+            }
+            // This decoder is only here for the speed, so the video goes on
+            // without it. The speed may be back at 1x by now.
+            sink.giveUp(sound)
+            releaseCodec()
+            startOver(sound)
+        }
+    }
+
+    private fun followSpeed() {
+        // Once the end is read, what is left plays out on the path it's on:
+        // Media3 never feeds a decoder made after that, so two picks would
+        // leave the video without an end. A seek back follows the pick.
+        if (!due || restarting || hasReadStreamToEnd()) return
+        due = false
+        val sound = format ?: return
+        val undecoded = shouldUseBypass(sound)
+        if (undecoded == isBypassEnabled) return
+        notes.note(TvExoNotes.SOUND) {
+            "sound to ${path(undecoded)} for speed ${playbackParameters.speed}, ${sound.sampleMimeType}"
+        }
+        startOver(sound)
+    }
+
+    private fun startOver(sound: Format) {
+        restarting = true
+        onInputFormatChanged(FormatHolder().apply { format = sound })
+    }
+
+    override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
+        super.onOutputFormatChanged(format, mediaFormat)
+        restarting = false
+        val now = format to isBypassEnabled
+        if (now != noted && this.format?.let { TvExoRules.passable(it.sampleMimeType) } == true) {
+            notes.note(TvExoNotes.SOUND) {
+                "sound is ${path(isBypassEnabled)} at speed ${playbackParameters.speed}, ${format.sampleMimeType}"
+            }
+        }
+        noted = now
+    }
+
+    private fun path(undecoded: Boolean) = if (undecoded) "passthrough" else "pcm"
+
+    override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
+        super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
+        // A seek makes Media3 forget that it was told to start over.
+        if (restarting) {
+            restarting = false
+            due = true
+        }
+    }
+
+    override fun onDisabled() {
+        format = null
+        restarting = false
+        noted = null
+        sink.closed()
+        super.onDisabled()
+    }
+
+    override fun getCodecMaxInputSize(
+        codecInfo: MediaCodecInfo,
+        format: Format,
+        streamFormats: Array<Format>,
+    ): Int {
+        val size = super.getCodecMaxInputSize(codecInfo, format, streamFormats)
+        if (size != Format.NO_VALUE || format.sampleMimeType != MimeTypes.AUDIO_FLAC) return size
+        return TvExoRules.flacMaxInputSize(format.initializationData.firstOrNull()).also {
+            Log.i(TAG, "flac maxInputSize=$it by ${codecInfo.name}")
+        }
+    }
+
+    private companion object {
+        const val TAG = "TvExoPlayer"
     }
 }

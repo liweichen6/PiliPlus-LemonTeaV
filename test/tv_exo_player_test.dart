@@ -609,6 +609,49 @@ void main() {
       },
     );
 
+    // M20.17: 杜比全景声 goes to the output undecoded, and nothing decodes it.
+    test('a refused 倍速 is taken back with a reason, on the page too', () async {
+      final bridge = _Bridge();
+      final player = await TvExoPlayer.create(isLive: () => false);
+      final toasts = <String>[];
+      TvExoPlayer.rateToast = toasts.add;
+      final page = _SpeedController(player);
+      addTearDown(() {
+        TvExoPlayer.rateToast = (_) {};
+        TvExoPlayer.ratePage = () => null;
+      });
+      await player.open(const Media('https://example.com/video.m4s'));
+      Future<void> refuse(double asked) =>
+          bridge.send('rateRefused', {'asked': asked, 'rate': 1.0});
+
+      // No page: a player on its own.
+      TvExoPlayer.ratePage = () => null;
+      await player.setRate(1.5);
+      await refuse(1.5);
+      expect(player.state.rate, 1.0);
+      expect(toasts.single, contains('不能变速'));
+
+      // The page shows 1x again, and 长按倍速 ends with it.
+      TvExoPlayer.ratePage = () => page;
+      page.longPressStatus.value = true;
+      await page.setPlaybackSpeed(3);
+      await refuse(3);
+      await pumpEventQueue();
+      expect(player.state.rate, 1.0);
+      expect(page.playbackSpeed, 1.0);
+      expect(page.lastPlaybackSpeed, 1.0);
+      expect(page.longPressStatus.value, isFalse);
+      expect(bridge.argsOf('setRate'), {'rate': 1.0});
+      expect(toasts, hasLength(2));
+
+      // The answer to a pick that another one replaced.
+      await player.setRate(1.25);
+      await refuse(2);
+      expect(player.state.rate, 1.25);
+      expect(toasts, hasLength(2));
+      await player.dispose();
+    });
+
     test('听视频 turns the video track off and on; mpv\'s other properties '
         'and commands do nothing', () async {
       final bridge = _Bridge();
@@ -3377,7 +3420,7 @@ void main() {
           'dynamic.current }',
         ),
       );
-      expect(create, contains('.setAudioProcessors(arrayOf(l, d))'));
+      expect(create, contains('TvExoSpeedChain(l, d)'));
     });
   });
 
@@ -4989,6 +5032,31 @@ class _CountPaints extends CustomPainter {
 
   @override
   bool shouldRepaint(_CountPaints oldDelegate) => false;
+}
+
+/// The page's half of 倍速, as upstream has it.
+class _SpeedController extends Fake implements PlPlayerController {
+  _SpeedController(this.videoPlayerController);
+
+  @override
+  final TvExoPlayer videoPlayerController;
+
+  @override
+  double playbackSpeed = 1;
+
+  @override
+  double lastPlaybackSpeed = 1;
+
+  @override
+  final RxBool longPressStatus = false.obs;
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    lastPlaybackSpeed = playbackSpeed;
+    if (speed == videoPlayerController.state.rate) return;
+    await videoPlayerController.setRate(speed);
+    playbackSpeed = speed;
+  }
 }
 
 /// What upstream's player view reads of its controller for a live room, whose
