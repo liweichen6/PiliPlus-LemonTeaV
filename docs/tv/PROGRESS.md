@@ -2678,3 +2678,11 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Not seen: a literal `measured=none`, in about 20 videos. `BV1xx411c7XZ` logs `measured=0.001`, which counts as no data and gives the same text; the unit tests cover a video with no measurement at all.
   * 音量均衡 is back at 关闭 on both, as found.
 * **Next**: `M20.10`'s fix, then `M20.12` (the order in `PLAN.md`'s M27 section). 音量均衡 during playback on a phone is on `M20.14`'s list.
+
+### [2026-12-24] A New Look for the TV Player's HUD Joins Not Scheduled
+
+* **Status**: recorded, not scheduled. Docs only; no app code changed.
+* **Files Changed**: `docs/tv/PLAN.md` (a new last row in the Roadmap's "Not Scheduled") and this file.
+* **Why**: the user, 2026-12-24: "The TV HUD works but it looks too basic. Add a task to not scheduled to revamp it." The row says what a style has to respect and what was seen on today's HUD.
+* **Checked**: `privacy_check.sh` and `agents_sync.sh --check` exit 0. No Flutter tests, since only docs changed.
+* **Next**: concept images of a few styles for the user to pick from. The work starts when they have picked one and given it a place in the order.
