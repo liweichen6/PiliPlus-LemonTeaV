@@ -1,12 +1,15 @@
 package com.example.piliplus.tv.exo
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import com.example.piliplus.tv.TvBridge
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -92,6 +95,7 @@ class TvExoPlayer private constructor(
                 }
                 "stats" -> result.success(engine.stats())
                 "heapLimit" -> result.success(Runtime.getRuntime().maxMemory())
+                "normalHeap" -> result.success(normalHeap(host.activity))
                 "socMaker" -> result.success(TvExoCodecProbe.socMaker())
                 "decoders" -> probe.offMain(call.method, result) { probe.decoders() }
                 "supports" -> {
@@ -203,18 +207,34 @@ class TvExoPlayer private constructor(
             val exo = TvExoPlayer(activity, channel)
             channel.setMethodCallHandler(exo)
             players[flutterEngine] = exo
+            val heapLog = TvExoHeapLog(
+                activity,
+                exo.main,
+                TvExoNotes(TvBridge.isDevPackage(activity.packageName)),
+                exo.engine::bufferBytes,
+            )
+            heapLog.start()
             flutterEngine.addEngineLifecycleListener(
                 object : FlutterEngine.EngineLifecycleListener {
                     // A hot restart: Dart starts over and makes a new player.
                     override fun onPreEngineRestart() = exo.release()
 
                     override fun onEngineWillDestroy() {
+                        heapLog.stop()
                         exo.release()
                         players.remove(flutterEngine)
                     }
                 },
             )
         }
+
+        /**
+         * The Java heap Android gives an app here that doesn't ask for more,
+         * in bytes. The buffer's defaults follow it, not the larger one that
+         * `android:largeHeap` gives this app (`M20.18`).
+         */
+        private fun normalHeap(context: Context): Long =
+            context.getSystemService(ActivityManager::class.java).memoryClass.toLong() shl 20
 
         /**
          * Releases every player and its decoders, for 退出应用 and 重启应用,
