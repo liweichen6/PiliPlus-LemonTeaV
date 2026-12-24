@@ -484,6 +484,27 @@ void main() {
         hook,
         lessThan(view.indexOf('return PopupMenuButton<int>(\n', qa)),
       );
+      // What only mpv does is off the phone's bars under ExoPlayer (M20.14):
+      // 超分辨率 beside a 番剧's time bar, and a live room's 播放器音量 above
+      // 100 %. One inserted `if` before each.
+      expect(
+        view,
+        contains(
+          '      if (!TvExoChoice.active)\n'
+          '      if (plPlayerController.isAnim) .superResolution,\n',
+        ),
+      );
+      final liveHeader = read('lib/pages/live_room/widgets/header_control.dart');
+      final volume = liveHeader.indexOf(
+        '          if (!TvExoChoice.active)\n'
+        '          if (PlatformUtils.isMobile)\n'
+        '            PopupMenuItem(\n',
+      );
+      expect(volume, greaterThan(0));
+      expect(
+        liveHeader.indexOf("'播放器音量: "),
+        inInclusiveRange(volume, volume + 500),
+      );
       expect(
         read('lib/pages/live_room/controller.dart'),
         allOf(

@@ -268,25 +268,21 @@ extension _TvHudExo on _TvHudActionTable {
   TvHudAction? _audioNormalizationAction() {
     final TvExoPlayer? exo = _exo;
     if (exo == null || !_isVideo || _pl.isPipMode) return null;
-    final String title = TvExoSettings.normalizationTitle(
-      Pref.audioNormalization,
-    );
+    final String label = '音量均衡: ${TvExoHudText.normalizationEntry(exo.facts)}';
     if (exo.facts.audioPassthrough) {
       return _single(
         TvHudActionId.audioNormalization,
         icon: Icons.equalizer_rounded,
-        label: '音量均衡: 直通不调整',
+        label: label,
         dimmed: true,
-        onPressed: () => SmartDialog.showToast(
-          '当前音轨（${exo.facts.audioCodecs ?? exo.facts.audioMime}）'
-          '直通到电视的音频输出，不做音量均衡',
-        ),
+        onPressed: () =>
+            SmartDialog.showToast(TvExoHudText.passthroughNote(exo.facts)),
       );
     }
     return _single(
       TvHudActionId.audioNormalization,
       icon: Icons.equalizer_rounded,
-      label: '音量均衡: $title',
+      label: label,
       active: Pref.audioNormalization != TvExoSettings.off,
       onPressed: () => _showNormalizationDialog(exo),
     );
@@ -294,24 +290,16 @@ extension _TvHudExo on _TvHudActionTable {
 
   Future<void> _showNormalizationDialog(TvExoPlayer exo) async {
     final String stored = Pref.audioNormalization;
-    final String selected = TvExoSettings.isCustom(stored)
-        ? TvExoSettings.customRow
-        : stored;
     final String? picked = await _showTvDialog<String>((dialogContext) {
       return _TvOptionListDialog(
         title: '音量均衡',
         items: [
-          for (final (String value, String title)
-              in TvExoSettings.normalizationOptions)
+          for (final row in TvExoSettings.normalizationRows(stored))
             _TvDialogOptionItem(
-              title:
-                  value == TvExoSettings.customRow &&
-                      TvExoSettings.isCustom(stored)
-                  ? '$title：$stored'
-                  : title,
-              subtitle: TvExoSettings.normalizationHelp(value),
-              selected: value == selected,
-              onSelect: () => Navigator.of(dialogContext).pop(value),
+              title: row.title,
+              subtitle: row.help,
+              selected: row.current,
+              onSelect: () => Navigator.of(dialogContext).pop(row.value),
             ),
         ],
       );
@@ -323,27 +311,13 @@ extension _TvHudExo on _TvHudActionTable {
       // other dialogs do, so focus comes back to the player after it
       // (`M19.7`, `N16`).
       final String? typed = await _showTvDialog<String>(
-        (_) => TvExoSettings.customFilterDialog(
-          TvExoSettings.isCustom(stored) ? stored : TvExoNormalization.standard,
-        ),
+        (_) =>
+            TvExoSettings.customFilterDialog(TvExoSettings.customStart(stored)),
       );
       if (typed == null || typed.isEmpty || !mounted) return;
       next = typed;
     }
-    await GStorage.setting.put(SettingBoxKey.audioNormalization, next);
-    final TvExoNormalization? now = await exo.applyNormalization();
-    final String? why = now == null
-        ? null
-        : TvExoNormalization.whyOff(
-            next,
-            now,
-            measured: exo.measuredLoudness,
-            live: exo.isLive,
-          );
-    SmartDialog.showToast(
-      '音量均衡：${TvExoSettings.normalizationTitle(next)}'
-      '${why == null ? '' : '（$why）'}',
-    );
+    await TvExoPicks.normalization(exo, next);
   }
 
   // ---- 播放信息 ----

@@ -3,21 +3,26 @@
 // 选择解码格式 and 播放信息 are upstream's. Under ExoPlayer these open in their
 // place, in upstream's sheet and dialog: a greyed row says why it can't play
 // (`M17.10`) and takes a tap for the reason or 仍要尝试, and 播放信息 shows
-// what Media3 reports instead of mpv's properties. The picks and the words
-// are the TV's (`TvExoPicks`, `TvExoHudText`). Each hook in
-// `header_control.dart` is one line that returns `false` on mpv.
+// what Media3 reports instead of mpv's properties. 更多设置 also has the TV's
+// 音量均衡 (M20.14). The picks and the words are the TV's (`TvExoPicks`,
+// `TvExoHudText`). Each hook in `header_control.dart` is one line that returns
+// `false`, or no row, on mpv.
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
 import 'package:PiliPlus/tv/tv_exo_picks.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/tv/tv_exo_recovery.dart';
+import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
 // Upstream's Material, whose theme the app sets.
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show Player;
@@ -227,6 +232,71 @@ abstract final class TvExoTouch {
       );
     });
     return true;
+  }
+
+  /// 更多设置's 音量均衡 under ExoPlayer on a phone or tablet (`M20.14`): the
+  /// TV HUD's entry, for the playing video, a downloaded one too. Its list
+  /// opens in upstream's [sheet], as 选择画质's does. `null` on mpv, which
+  /// reads the setting once for each player, and on the TV, whose HUD has it.
+  static Widget? normalizationRow(
+    VideoDetailController ctr,
+    TvExoSheet sheet,
+  ) {
+    final TvExoPlayer? exo = _exo(ctr.plPlayerController.videoPlayerController);
+    if (exo == null || !TvExoChoice.offered) return null;
+    return ListTile(
+      dense: true,
+      leading: const Icon(Icons.equalizer_rounded, size: 20),
+      title: const Text('音量均衡', style: _titleStyle),
+      subtitle: Text(
+        '当前：${TvExoHudText.normalizationEntry(exo.facts)}',
+        style: _subtitleStyle,
+      ),
+      onTap: () {
+        if (exo.facts.audioPassthrough) {
+          SmartDialog.showToast(TvExoHudText.passthroughNote(exo.facts));
+          return;
+        }
+        Get.back();
+        _normalization(exo, sheet);
+      },
+    );
+  }
+
+  /// 音量均衡's list: a pick closes it and is heard at once. 自定义's text box
+  /// opens over it, and 取消 there leaves it open.
+  static void _normalization(TvExoPlayer exo, TvExoSheet sheet) {
+    final String stored = Pref.audioNormalization;
+    sheet((context, setState) {
+      final ColorScheme colors = ColorScheme.of(context);
+      return _panel(
+        context,
+        title: '音量均衡',
+        rows: [
+          for (final row in TvExoSettings.normalizationRows(stored))
+            _row(
+              colors,
+              title: row.title,
+              detail: row.help,
+              dimmed: false,
+              current: row.current,
+              onTap: () async {
+                String value = row.value;
+                if (value == TvExoSettings.customRow) {
+                  final String? typed = await TvExoSettings.customDialog(
+                    context,
+                    TvExoSettings.customStart(stored),
+                  );
+                  if (typed == null || typed.isEmpty) return;
+                  value = typed;
+                }
+                if (context.mounted) Navigator.of(context).pop();
+                await TvExoPicks.normalization(exo, value);
+              },
+            ),
+        ],
+      );
+    });
   }
 
   /// A tap on a row that can't play: the reason, or with 仍要尝试 on, a

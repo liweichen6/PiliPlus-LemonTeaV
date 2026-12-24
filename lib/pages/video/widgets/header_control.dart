@@ -38,6 +38,7 @@ import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_touch.dart';
+import 'package:PiliPlus/tv/tv_touch_player.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService, ShutdownPanel;
 import 'package:PiliPlus/utils/accounts.dart';
@@ -267,6 +268,11 @@ class HeaderControlState extends State<HeaderControl>
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 14),
               children: [
+                // Already added: the row says so (docs/tv/PLAN.md, M20.14).
+                if (TvTouchPlayer.watchLaterRow(introController)
+                    case final row?)
+                  row
+                else
                 ListTile(
                   dense: true,
                   onTap: () {
@@ -551,6 +557,8 @@ class HeaderControlState extends State<HeaderControl>
                     ),
                   ),
                 ],
+                // ExoPlayer on a phone (docs/tv/PLAN.md, M20.14).
+                ?TvExoTouch.normalizationRow(videoDetailCtr, showBottomSheet_),
                 PopupListTile(
                   dense: true,
                   leading: const Icon(Icons.repeat, size: 20),
@@ -1529,7 +1537,8 @@ class HeaderControlState extends State<HeaderControl>
           videoDetail.title!;
     }
     return MarqueeText(
-      title,
+      // With the video's or the 番剧's name (docs/tv/PLAN.md, M20.14).
+      TvTouchPlayer.title(introController, videoDetailCtr.cid.value, title),
       spacing: 30,
       velocity: 30,
       strutStyle: const StrutStyle(fontSize: 16, leading: 0),

@@ -43,6 +43,7 @@ import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_exo_touch.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
+import 'package:PiliPlus/tv/tv_touch_player.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
@@ -979,30 +980,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       if (liveTitle != null && liveTitle.isNotEmpty) return liveTitle;
       return '直播间';
     }
-    if (widget.introController case final PgcIntroController pgcCtr) {
-      final baseTitle = pgcCtr.pgcItem.title ?? '';
-      final ep = pgcCtr.pgcItem.episodes?.firstWhereOrNull(
-        (e) => e.cid == cid,
-      );
-      final sub = ep?.showTitle ?? ep?.longTitle ?? ep?.title ?? '';
-      if (sub.isNotEmpty && sub != baseTitle) {
-        return '$baseTitle · $sub';
-      }
-      if (baseTitle.isNotEmpty) return baseTitle;
-    }
-    if (widget.introController case final intro?) {
-      final detail = intro.videoDetail.value;
-      final baseTitle = detail.title ?? '';
-      final pages = detail.pages;
-      if (pages != null && pages.length > 1) {
-        final currPart = pages.firstWhereOrNull((p) => p.cid == cid);
-        if (currPart?.part != null && currPart!.part!.isNotEmpty) {
-          return '$baseTitle · P${currPart.page ?? ''} ${currPart.part}';
-        }
-      }
-      if (baseTitle.isNotEmpty) return baseTitle;
-    }
-    return '';
+    return TvTouchPlayer.fullTitle(widget.introController, cid);
   }
 
   @override
