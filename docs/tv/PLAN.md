@@ -636,7 +636,7 @@ Ideas weighed and left out of the milestones, each with what would bring it back
       * **The fix** (in code 2026-12-24): when a pick ends 直通, the new PCM output plays once it holds 0.1 s. Its buffer stays 0.5 s and fills up while it plays, so the cushion against a stutter comes back within a second or so.
         * **Up to 2x only.** Above that the decoder can't fill an output that already plays, so 3x starts as before.
         * **Expected**: about 0.31 s of silence at 1.5x (0.19 s less) and 0.29 s at 2x (0.30 s less). 3x and the way back to 直通 stay as they are. The TV's mute at the start of PCM may eat some of it, which only an ear can tell.
-        * Every other output starts Android's way: AAC, live rooms, an open or a seek at another speed, 直通, and Android before 12.
+        * Every other output starts Android's way: AAC, live rooms, an open or a seek at another speed, 直通, and Android before 12. So does the output after a seek that comes before the new one is made: the seek has cut the old sound off by then.
       * **What more would take** (not built):
         * **Back to 直通**, a PCM buffer of 0.25 s for this sound: the change comes about 0.25 s sooner, the silence is as long, and the cushion at other speeds is half.
         * **Two outputs at once**, the new one opened while the old one plays out: at most 0.05 s less to PCM if it's only made early, up to 0.25 s if it also starts early, and at most 0.09 s to 直通. Whether the TV then mutes or clicks the old sound isn't known, and Media3's sink has no place for it.
@@ -647,7 +647,7 @@ Ideas weighed and left out of the milestones, each with what would bring it back
         3. **Select held for 3x**, 3 times: about 0.73 s as before, the output full first, no more `audioUnderrun` than on `main`.
         4. **Back to 1x** after each: 直通 again, silent for 0.35 to 0.54 s as before.
         5. **2 minutes at 1.5x and at 2x at 4K** (through the guard): the measured speed, no `audioUnderrun`, no still picture.
-        6. **A seek right after a pick, and an open with 1.5x left over**: the speed holds, and the output fills up first.
+        6. **A seek right after a pick, and an open with 1.5x left over**: the speed holds, and the output fills up first. For the seek, pause, pick 1.5x, seek and play: the new output is made only after the seek then, and the log says `plays once it has 96000 of 96000 bytes`. The open logs no `m2019` line.
         7. **192K at 1.5x, and a live room**: no `m2019` line, and the sound as before.
         8. **An ear at the TV**, when the user is there: no click and no missing first word at 1.5x and 2x, lips and sound together.
       * **Done when**: the app's part is as short as it gets, measured both ways on `<physical-tv>` against the figures above, with a pick still holding as in `M20.17`.

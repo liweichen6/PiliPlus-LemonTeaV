@@ -441,7 +441,47 @@ class TvExoSpeedSinkTest {
         renderer.resetPosition(positionUs, true)
         play(1_000)
         assertEquals("pcm", outputs.last())
+        // Another video, right after 直通.
+        speed(1f)
+        play(2_000)
+        assertEquals("joc", outputs.last())
+        open(aac)
+        play(1_000)
+        assertEquals("pcm", outputs.last())
         assertEquals(listOf(4_800), early)
+    }
+
+    /**
+     * A seek after the pick, before the new output is made: it cuts the old
+     * sound off, so no move is left to shorten. A pick after a seek is one.
+     */
+    @Test
+    fun aSeekSoonAfterThePickFillsUpFirst() {
+        for (picked in listOf(1.5f, 2f)) for (paused in listOf(false, true)) {
+            for (after in listOf(0, 10, 50, 100, 200, 300)) {
+                early.clear()
+                outputs.clear()
+                onTheTv()
+                if (paused) renderer.stop()
+                speed(picked)
+                play(after)
+                val case = "$picked, $after ms, paused $paused"
+                assertEquals(case, listOf("joc"), outputs)
+                renderer.resetPosition(positionUs, true)
+                if (paused) renderer.start()
+                play(1_000)
+                assertEquals(case, "pcm", outputs.last())
+                assertEquals(case, emptyList<Int>(), early)
+                assertPlaysAt(picked)
+                speed(1f)
+                play(1_000)
+                renderer.resetPosition(positionUs, true)
+                play(500)
+                speed(picked)
+                play(1_000)
+                assertEquals(case, listOf(4_800), early)
+            }
+        }
     }
 
     /** Each part of the silence, for the device check. */

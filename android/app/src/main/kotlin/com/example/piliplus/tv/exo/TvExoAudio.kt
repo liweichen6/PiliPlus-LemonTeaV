@@ -333,8 +333,8 @@ class TvExoSpeedSink(
     /** The sink couldn't take the last buffer whole, and waits for the rest of it. */
     private var partial = false
 
-    /** The sound is PCM now, right after 直通, and none of it has gone out yet. */
-    private var fromUndecoded = false
+    /** The sound that went out last did so undecoded, and nothing has cut it off since. */
+    private var lastUndecoded = false
 
     /** The kinds of sound whose decoder failed here, for the player's life. */
     private val failed = HashSet<String?>()
@@ -373,7 +373,6 @@ class TvExoSpeedSink(
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         super.configure(audioSinkConfig)
         val format = audioSinkConfig.format
-        fromUndecoded = !undecoded(format) && (fromUndecoded || undecoded(input))
         input = format
         if (undecoded(format)) {
             // A speed left over from the last video.
@@ -385,19 +384,25 @@ class TvExoSpeedSink(
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         // For the output that the sink makes here, once the old one is done.
+        val fromUndecoded = lastUndecoded && !undecoded(input)
         outputs.startMs = if (fromUndecoded) TvExoRules.startMs(asked.speed) else null
         val taken = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         partial = !taken
-        if (taken) fromUndecoded = false
         // Only now: until then the sound before it may still be playing out.
-        if (taken && undecoded(input)) chain.undecoded = true
+        if (taken) lastUndecoded = undecoded(input)
+        if (taken && lastUndecoded) chain.undecoded = true
         return taken
+    }
+
+    /** A seek or the end of an open: the next output follows on from no sound. */
+    override fun flush() {
+        lastUndecoded = false
+        super.flush()
     }
 
     /** The sound of an open is over; the next one's isn't known yet. */
     fun closed() {
         input = null
-        fromUndecoded = false
     }
 
     /** The sound is told to move to [path]. */
