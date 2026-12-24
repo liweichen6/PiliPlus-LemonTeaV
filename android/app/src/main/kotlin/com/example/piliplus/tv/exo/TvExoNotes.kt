@@ -20,8 +20,8 @@ import kotlin.math.roundToInt
  * note is an event's (an open, a seek, a load, a surface, a decoder), never a
  * frame's.
  *
- * `lib/tv/tv_exo_notes.dart` has Dart's half, under the same prefixes; `M20.17`
- * and `M27.18` have none there.
+ * `lib/tv/tv_exo_notes.dart` has Dart's half, under the same prefixes; `M20.17`,
+ * `M20.18` and `M27.18` have none there.
  */
 class TvExoNotes(
     val on: Boolean,
@@ -45,6 +45,9 @@ class TvExoNotes(
 
         /** `M20.17`: a sound moved between 直通 and PCM for the speed, or a speed refused. */
         const val SOUND = "m2017"
+
+        /** `M20.18`: the Java heap around a leave ([TvExoHeapLog]). */
+        const val HEAP = "m2018"
 
         /** `M27.18`: the byte each load of a video asks for, and which seeks cut one. */
         const val LOADS = "m2718"
