@@ -141,7 +141,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.15` | The Longest Files Split | ⏳ Planned (added 2026-12-22; after `M27.7`) | `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart`, `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.16` | The Privacy Hook and `AGENTS.md` | ⏳ Planned (added 2026-12-22; nothing starts without the user's own yes) | `.claude/hooks/privacy_check.sh`, `AGENTS.md`, `.agents/agents/coordinator/` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.17` | When That Code Is Next Touched | ⏳ Planned (added 2026-12-22; only with other work, never keeps M27 open) | `TvRipperLive.kt`, `TvRipperProxy.kt`, `TvExoCodecProbe.kt`, `tv_exo_player.dart` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | 🔄 In progress (added 2026-12-23 from `M27.3`'s TV check; the investigation done the same day, its cause proven on the JVM and seen on the TV; the fix written the same day, to go in before M18 closes (the user), its TV check pending) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetry.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ✅ Done 2026-12-23 (added the same day from `M27.3`'s TV check; the cause proven on the JVM and seen on the TV; the fix in before M18 closes, as the user chose, its TV check passed; the phones not checked) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetry.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
 
 ---
 
@@ -2465,3 +2465,23 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification** (after the review's changes): Kotlin 176 of 176, none skipped, and the seek tests 30 of 30 more runs; analyze 0 errors, 0 warnings, 65 infos; 603 of 603 Dart tests; `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **Not checked yet**: anything on a device. The phones share this code, and the planned check is on the TV only. The parse error itself isn't in the JVM tests, whose parser is a stand-in.
 * **Next**: the device check in `PLAN.md` on `<physical-tv>`. The two `m2718` log lines stay until it has passed.
+
+### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — the Fix's TV Check, Done
+
+* **Status**: ✅ Done with PR #181. The fix is in before M18 closes, as the user chose; closing M18 stays the user's.
+* **Files Changed**: `docs/tv/PLAN.md`, this file. The code is as in the entry above.
+* **The check** (`<physical-tv>`, 17:28–18:21 EST, 1080p AVC, two videos; `main` ran on one of them; every count confirmed by two analysts from the raw log):
+  * Rewind held 7 s to 0:00 failed 5 of 5 times on `main` and 0 of 21 with the fix. Three Rewinds from about 0:07: 5 of 5, and 0 of 21. `main`'s ten failures: 2 parse errors, 8 network errors.
+  * With the fix only: Fast Forward held 7 s to the end, 0 of 21; three Fast Forwards while a video opens, 0 of 5, three of them started near the end, so weak.
+  * No wrong cut in 746, and no video open at a wrong byte. One `loadError` from the loopback, on a real seek's own cut, did no harm.
+  * The price: one wait of 6.9 s at 0:00, for the audio (the reason inferred). The next longest was 3.9 s, at the end.
+* **Seeks out of the buffer** (`M18.3`): 30 jumps with each build, in turns, all with a cut: a median of 1.47 s with the fix, 1.49 s on `main`. An earlier run, not in turns, had made the fix look slower (1.11 and 0.94 s against 0.60 s). Two analysts are deriving the jump times again; no result yet.
+* **The same fault away from the edges**: presses that ask for the same spot, right after a cold start, held the picture still for 15.8 s while the sound ran, 1 of 2 on `main` and 0 of 4 with the fix. So the freeze in `PLAN.md`'s Not Scheduled has one cause found and fixed. Its row stays until normal viewing shows no freeze.
+* **Not checked**: the phones, which share the code, and a release build. Why the keys miss the HUD after such a start isn't known.
+* **Next**: PR #176, which puts the two `m2718` log lines behind its dev-only notes.
+
+### [2026-12-23] The Order of the Open Work, and 空降助手's Server
+
+* **Files Changed**: `docs/tv/PLAN.md` ("Order of the open work" in M27's section, the Not Scheduled row for SponsorBlock), this file.
+* **The order** (the user, 2026-12-23: "The order works"): PR #176, `M27.12`, a release the user starts, one session on `<phone-2>`, the fixes of `M20.10`, `M20.12` and `M20.11`, `M27.9`, group 3 once the user closes M18, then upkeep, M22 and M21. So `M27.12` moved up from group 4.
+* **空降助手** (the user, the same day: "Check it, put the switch to not scheduled for now."): it works on `<physical-tv>` with the default server upstream moved to on 2026-12-15, `https://bsb.prts.cc`. 服务器状态 read 正常, and 3 of 3 videos skipped their marked part by themselves. Not tried: Select on a 手动跳过 prompt. What is still wanted is in the row.
