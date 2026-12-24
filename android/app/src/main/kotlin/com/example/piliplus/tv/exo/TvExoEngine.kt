@@ -994,9 +994,9 @@ class TvExoEngine(
             notes.note(TvExoNotes.SEEKS) { "decoder reset to=${(positionUs - streamOffsetUs) / 1000}" }
         }
 
-        // `fps` is what Media3 goes by, measured where the media names none;
-        // `rateSent` is what this decoder was told: the fps times the speed,
-        // up to its cap.
+        // [fps] is none only for a player's first decoder and after a
+        // failure; `rateSent` is what this one was made with: the fps times
+        // the speed, up to its cap.
         override fun onCodecInitialized(
             name: String,
             configuration: MediaCodecAdapter.Configuration,
@@ -1008,7 +1008,6 @@ class TvExoEngine(
             measured = false
             notedRate = Float.NaN
             notes.note(TvExoNotes.DECODERS) {
-                val fps = super.getCodecOperatingRateV23(1f, configuration.format, streamFormats)
                 "decoder start $name speed=$playbackSpeed fps=${TvExoNotes.rate(fps)} " +
                     "rateSent=${TvExoNotes.rate(codecOperatingRate)}"
             }
@@ -1026,6 +1025,26 @@ class TvExoEngine(
          * the first frame comes out, it's still the last stream's.
          */
         private var measured = false
+
+        /**
+         * The last frame rate Media3 knew. Bilibili's media names none, so
+         * Media3 measures it, and has none while it makes a decoder or for
+         * 16 frames after a start or a seek. It asks again only when its
+         * measure changes: at the same speed and frame rate, a new decoder
+         * was never told (`M20.12`: another app, the next video), and a speed
+         * picked in those frames was lost.
+         */
+        private var fps = Format.NO_VALUE.toFloat()
+
+        /**
+         * After a failure the next decoder is told no rate, as Media3 has it.
+         * If a decoder ever refuses what it's made with, 重试 gets out, and
+         * doesn't ask for the same again.
+         */
+        override fun onCodecError(codecError: Exception) {
+            fps = Format.NO_VALUE.toFloat()
+            super.onCodecError(codecError)
+        }
 
         /**
          * Not only for the log, unlike the hooks above: Media3's rate, the
@@ -1046,8 +1065,10 @@ class TvExoEngine(
             format: Format,
             streamFormats: Array<Format>,
         ): Float {
-            val wanted = super.getCodecOperatingRateV23(targetPlaybackSpeed, format, streamFormats)
-            val own = if (measured && format == decoding) super.getCodecOperatingRateV23(1f, format, streamFormats) else 0f
+            val known = super.getCodecOperatingRateV23(1f, format, streamFormats)
+            if (known > 0) fps = known
+            val wanted = if (fps > 0) fps * targetPlaybackSpeed else known
+            val own = if (measured && format == decoding) known else 0f
             val sizes = listOfNotNull(format, decoding.takeIf { codec != null })
             val cap = maxOf(own, sizes.minOf { probe.rateCap(codecInfo, it) })
             val rate = minOf(wanted, cap)

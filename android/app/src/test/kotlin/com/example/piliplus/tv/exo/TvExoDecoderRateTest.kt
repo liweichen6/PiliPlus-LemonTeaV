@@ -15,6 +15,7 @@ import androidx.media3.common.util.Clock
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.ThrowingRunnable
 import androidx.media3.decoder.DecoderInputBuffer
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RendererConfiguration
@@ -27,6 +28,7 @@ import androidx.media3.exoplayer.source.SampleStream
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
@@ -94,6 +96,77 @@ class TvExoDecoderRateTest {
         open(uhd)
         play()
         assertEquals(emptyList<Any>(), told())
+    }
+
+    /** Home and back. The next video can make a new one too. */
+    @Test
+    fun aNewDecoderIsToldTheRateAsItStarts() {
+        open(uhd)
+        play()
+        speed(2f)
+        told()
+        leaveAndReturn()
+        assertEquals(listOf<Any>("new", 60f), told())
+        // With one frame out, as after a pause, Media3 has nothing measured.
+        play(2)
+        leaveAndReturn()
+        assertEquals(listOf<Any>("new", 60f), told())
+        play()
+        assertEquals(emptyList<Any>(), told())
+    }
+
+    /** 重试 must not ask for what may have ended the decoder. */
+    @Test
+    fun aDecoderAfterAFailureIsToldNothingUntilTheNextSpeedPick() {
+        open(hd)
+        play()
+        speed(2f)
+        told()
+        fail()
+        open(hd)
+        play()
+        assertEquals(listOf<Any>("new"), told())
+        speed(1.5f)
+        assertEquals(listOf<Any>(75f), told())
+    }
+
+    /** The same where the decoder refuses the rate it's made with. */
+    @Test
+    fun aDecoderAfterOneThatDidNotStartIsToldNothing() {
+        open(hd)
+        play()
+        speed(2f)
+        renderer.handleMessage(Renderer.MSG_SET_VIDEO_OUTPUT, null)
+        told()
+        renderer.handleMessage(Renderer.MSG_SET_VIDEO_OUTPUT, surface)
+        fail()
+        assertEquals(emptyList<Any>(), told())
+        open(hd)
+        play()
+        assertEquals(listOf<Any>("new"), told())
+    }
+
+    @Test
+    fun aSpeedPickedInADecodersFirstFramesIsKept() {
+        open(hd)
+        play()
+        leaveAndReturn()
+        play(3)
+        told()
+        speed(2f)
+        assertEquals(listOf<Any>(100f), told())
+    }
+
+    @Test
+    fun aVideoOfAnotherFrameRateGetsItsOwnOnceMeasured() {
+        open(hd)
+        play()
+        told()
+        frameUs = 40_000
+        open(hd)
+        assertEquals(emptyList<Any>(), told())
+        play()
+        assertEquals(listOf<Any>(25f), told())
     }
 
     /**
@@ -186,6 +259,33 @@ class TvExoDecoderRateTest {
         render()
     }
 
+    /** Home and back on the TV, where the decoder goes with the surface. */
+    private fun leaveAndReturn() {
+        renderer.handleMessage(Renderer.MSG_SET_VIDEO_OUTPUT, null)
+        renderer.handleMessage(Renderer.MSG_SET_VIDEO_OUTPUT, surface)
+        render()
+    }
+
+    /** The decoder fails, or the next one doesn't start, and the player stops. */
+    private fun fail() {
+        failing = true
+        assertThrows(ExoPlaybackException::class.java) { render() }
+        failing = false
+        renderer.stop()
+        renderer.disable()
+        renderer.reset()
+    }
+
+    private var failing = false
+
+    private fun failIfDue() {
+        if (!failing) return
+        // Media3 knows a decoder's error by where it was thrown.
+        throw IllegalStateException().apply {
+            stackTrace = arrayOf(StackTraceElement("android.media.MediaCodec", "native", null, -2))
+        }
+    }
+
     private fun speed(speed: Float) {
         renderer.setPlaybackSpeed(speed, speed)
         noteRate()
@@ -235,12 +335,14 @@ class TvExoDecoderRateTest {
 
     /** A decoder that gives back each frame it's fed. */
     private fun decoder(): MediaCodecAdapter {
+        failIfDue()
         told.add("new")
         last = -1f
         val fed = ArrayDeque<Long>()
         var formatDue = true
         val input = ByteBuffer.allocate(16)
         return proxy { method, args ->
+            if (method != "release") failIfDue()
             when (method) {
                 "useBuffer" -> (args[0] as ThrowingRunnable<*>).run()
                 "dequeueInputBufferIndex" -> 0
