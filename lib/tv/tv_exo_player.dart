@@ -1037,8 +1037,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     live: _live,
   );
 
-  /// Notes what was [sent], at the [open] of that generation or at a change.
+  /// Notes what was [sent], for 播放信息 and in a dev build's log, at the
+  /// [open] of that generation or at a change.
   void _noteNormalization(TvExoNormalization sent, {int? open}) {
+    facts.setNormalization(Pref.audioNormalization, sent, measuredLoudness);
     TvExoNotes.note(
       TvExoNotes.loudness,
       () =>
@@ -1665,13 +1667,29 @@ class TvExoFacts extends ChangeNotifier {
   bool live = false;
   bool hls = false;
 
+  /// 音量均衡 as last sent for this media: the setting it came from, what was
+  /// sent, and the loudness Bilibili measured. On a phone a change in 播放设置
+  /// waits for the next open, so the setting of now can be another
+  /// (`M20.11`).
+  ({String setting, TvExoNormalization sent, double? measured})? normalization;
+
   void clear() {
     videoMime = videoCodecs = videoDecoder = hdr = null;
     audioMime = audioCodecs = audioDecoder = null;
     width = height = dolbyVisionProfile = sampleRate = channels = null;
     frameRate = measuredFps = null;
     firstFrameMs = null;
+    normalization = null;
     dropped = 0;
+    notifyListeners();
+  }
+
+  void setNormalization(
+    String setting,
+    TvExoNormalization sent,
+    double? measured,
+  ) {
+    normalization = (setting: setting, sent: sent, measured: measured);
     notifyListeners();
   }
 

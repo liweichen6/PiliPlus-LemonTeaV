@@ -5742,6 +5742,75 @@ void _exoTests() {
     await exo.dispose();
   });
 
+  testWidgets('播放信息\'s 音量均衡 says when a video has no loudness data, on '
+      'the TV and on a phone alike (M20.11)', (tester) async {
+    _mockExoBridge();
+    await GStorage.setting.put(
+      SettingBoxKey.audioNormalization,
+      TvExoNormalization.standard,
+    );
+    addTearDown(
+      () => GStorage.setting.put(SettingBoxKey.audioNormalization, '0'),
+    );
+    final _ActionScene scene = _ActionScene();
+    final TvHudActionSource source = await scene.pump(tester);
+    final TvExoPlayer exo = await _exoOn(scene);
+
+    // The TV's row, one line and not cut off.
+    Future<void> expectOnTv(String text) async {
+      TvPlatform.setTvModeForTesting(true);
+      _one(source, TvHudActionId.playerInfo).onPressed();
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 8; i++) {
+        await _press(tester, dpadDown);
+      }
+      await tester.pumpAndSettle();
+      expect(_rowTexts(tester, 8), ['音量均衡', text]);
+      expect(
+        tester.renderObject<RenderParagraph>(find.text(text)).didExceedMaxLines,
+        isFalse,
+      );
+      Navigator.of(tester.element(_optionList)).pop();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> expectOnPhone(String text) async {
+      TvPlatform.setTvModeForTesting(false);
+      expect(
+        TvExoTouch.playerInfo(tester.element(find.byType(TvPlayerHud)), exo),
+        isTrue,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.widgetWithText(ListTile, '音量均衡'),
+          matching: find.text(text),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+    }
+
+    await exo.open(const Media('https://cdn/v.m4s'), play: false);
+    const String none = '标准 (-14 LUFS) · 本视频无响度数据，不调整';
+    await expectOnTv(none);
+    await expectOnPhone(none);
+
+    await exo.open(
+      const Media(
+        'https://cdn/w.m4s',
+        extras: {TvExoNormalization.loudnessKey: '-19.4'},
+      ),
+      play: false,
+    );
+    exo.facts.setAudio({'mime': 'audio/mp4a-latm'});
+    const String applied = '标准 (-14 LUFS) · 调整 +5.4 dB';
+    await expectOnTv(applied);
+    await expectOnPhone(applied);
+    await exo.dispose();
+  });
+
   // ---- Upstream's touch panels on a phone (M20.6) ----
 
   testWidgets('touch 选择画质 under ExoPlayer greys a quality with its reason, '
