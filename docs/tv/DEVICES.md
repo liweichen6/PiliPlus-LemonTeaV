@@ -87,7 +87,7 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 * `screencap` composes the layers in software from SurfaceFlinger's numbers, so it can look right while the panel doesn't. The TV's vendor video path (`DispService`, `HuiVout`, `HISMW`) redraws the plane by its own 图像比例: on 自动 a source narrower than 16:9 is drawn 4:3 (log: `bIsWideRatio = 0`). Ask the user how the panel looks; grep those tags for what the TV did.
 * The video layer is the app's newest `SurfaceView`: `dumpsys SurfaceFlinger | awk '/Output Layer/{n=$0} /hwc: layer/{print n " => " $0}'`. Its dataspace tells the mode: HDR10 `BT2020_ITU_PQ`, HLG `BT2020_ITU_HLG`, Dolby Vision the vendor's `0x10860000`. The TV reports no HDR/SDR ratio, so `getHdrSdrRatio()` is useless there.
 * The TV shows a "Dolby Vision Max 2" badge for about a second as a Dolby Vision video starts (the user, 2026-11-15): ask them to watch the first second.
-* Bilibili offers this TV no HDR Vivid (129); such uploads arrive as 125. 杜比全景声 passes through (no audio decoder starts).
+* Bilibili offers this TV no HDR Vivid (129); such uploads arrive as 125. 杜比全景声 passes through at 1x (no audio decoder starts). Whether the TV has a decoder for it isn't known yet; the check of `M20.17` shows it.
 
 ### The Keyboard
 

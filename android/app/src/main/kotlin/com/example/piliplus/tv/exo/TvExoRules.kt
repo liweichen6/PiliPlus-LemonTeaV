@@ -190,6 +190,28 @@ object TvExoRules {
     const val STATE_READY = 3
     const val STATE_ENDED = 4
 
+    /** What a sound that the output takes undecoded does at a speed. */
+    enum class SpeedPath { PASS, DECODE, REFUSE }
+
+    /**
+     * 倍速 with 直通 (`M20.17`): at 1x the sound goes out undecoded. Only PCM
+     * can be sped up, so at any other speed it's decoded where something here
+     * [decodes] it, and else the speed is refused, with the sound left alone.
+     */
+    fun speedPath(speed: Float, decodes: () -> Boolean): SpeedPath = when {
+        speed == 1f -> SpeedPath.PASS
+        decodes() -> SpeedPath.DECODE
+        else -> SpeedPath.REFUSE
+    }
+
+    /** The sounds an output may take undecoded, for the log. */
+    fun passable(mime: String?): Boolean = mime in PASSABLE
+
+    private val PASSABLE = setOf(
+        MimeTypes.AUDIO_E_AC3_JOC, MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_AC3, MimeTypes.AUDIO_AC4,
+        MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_TRUEHD,
+    )
+
     /**
      * Frames per second of the video itself, from the [frames] the decoder
      * put out over [ms] of wall clock at [speed] (`V20`, M19.14). At 2×, twice

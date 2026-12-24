@@ -194,6 +194,19 @@ class TvExoRulesTest {
     }
 
     @Test
+    fun aSpeedHasThePassedThroughSoundDecodedOrIsRefused() {
+        // M20.17: 直通 at 1x, and nobody asks for a decoder there.
+        assertEquals(TvExoRules.SpeedPath.PASS, TvExoRules.speedPath(1f) { error("asked") })
+        for (speed in listOf(0.5f, 1.25f, 3f)) {
+            assertEquals(TvExoRules.SpeedPath.DECODE, TvExoRules.speedPath(speed) { true })
+            assertEquals(TvExoRules.SpeedPath.REFUSE, TvExoRules.speedPath(speed) { false })
+        }
+        assertTrue(TvExoRules.passable("audio/eac3-joc"))
+        assertFalse(TvExoRules.passable("audio/mp4a-latm"))
+        assertFalse(TvExoRules.passable(null))
+    }
+
+    @Test
     fun theDecoderCountersReadInOneLine() {
         // M19.4: the still-picture log's counters.
         val c = DecoderCounters().apply {

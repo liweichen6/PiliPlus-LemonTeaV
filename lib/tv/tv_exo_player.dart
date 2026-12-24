@@ -501,6 +501,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         facts.setMeasuredFps(_positive(args['fps']));
       case 'tracks':
         _onTracks(args);
+      case 'rateRefused':
+        _onRateRefused(args);
       case 'error':
         _onError(args);
     }
@@ -1318,6 +1320,33 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     state.rate = rate;
     await _invoke('setRate', <String, Object>{'rate': rate});
   }
+
+  /// 倍速 refused (`M20.17`): the sound goes out undecoded, nothing here
+  /// decodes it, and only a decoded sound can be sped up. A pick and a speed
+  /// left over from the last video end here alike. The page takes over the
+  /// speed that plays, so its own 倍速 is true.
+  void _onRateRefused(Map args) {
+    final double asked = args['asked'], rate = args['rate'];
+    // Another pick since: that one gets its own answer.
+    if ((state.rate - asked).abs() > 0.001) return;
+    rateToast('当前音轨直通${TvPlatform.deviceWord}音频输出，不能变速；换成 192K 等音质后可以变速');
+    final page = ratePage();
+    if (page == null || page.videoPlayerController != this) {
+      state.rate = rate;
+      return;
+    }
+    // 长按倍速 is over too, and letting go changes nothing.
+    page.longPressStatus.value = false;
+    unawaited(page.setPlaybackSpeed(rate));
+    page.lastPlaybackSpeed = rate;
+  }
+
+  @visibleForTesting
+  static void Function(String text) rateToast = SmartDialog.showToast;
+
+  @visibleForTesting
+  static PlPlayerController? Function() ratePage = _ratePage;
+  static PlPlayerController? _ratePage() => PlPlayerController.instance;
 
   @override
   Future<void> setVolume(double volume, {bool synchronized = true}) async {
