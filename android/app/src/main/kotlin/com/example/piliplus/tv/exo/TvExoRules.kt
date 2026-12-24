@@ -240,6 +240,15 @@ object TvExoRules {
         else -> SpeedPath.REFUSE
     }
 
+    /**
+     * How much of a sound just moved from 直通 to PCM its new output has to
+     * hold before it plays, in ms (`M20.19`), or null for all it can.
+     * `<physical-tv>` decodes 2.9 s of 杜比全景声 a second. Up to 2x the output
+     * still fills up while it plays; at 3x it doesn't, and what it holds at
+     * the start is all it ever has against a stutter.
+     */
+    fun startMs(speed: Float): Int? = if (speed <= 2f) 100 else null
+
     /** The sounds an output may take undecoded, for the log. */
     fun passable(mime: String?): Boolean = mime in PASSABLE
 

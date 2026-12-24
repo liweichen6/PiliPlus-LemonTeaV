@@ -605,7 +605,7 @@ Ideas weighed and left out of the milestones, each with what would bring it back
       * **What a dev build logs** (`grep m2017`): `sound is passthrough at speed 1.0`, `sound to pcm for speed 1.5`, `sound is pcm at speed 1.5`, `sound to passthrough for speed 1.0`, `speed 1.5 refused: no decoder` or `: the decoder failed`, and `the decoder failed at speed 1.0` after a pick back to 1x, each with the kind of sound. Every build logs `speed 1.5 refused, playing at 1.0`.
       * **The device check** (2026-12-24, 11:32 to 12:15 EST, `<physical-tv>` and `<phone-2>`, build `bc05e7f72`; one pass each, and no analyst derived the figures again). `BV1NGZtBwELa` at 1080P+:
         * **The pick holds on `<physical-tv>`**, with no refusal in the run: 1.5x measured at 1.500x over 15.2 s, `倍速: 1.5x` on the HUD, the decoder `c2.mtk.ac3.decoder` in 播放信息, and no still picture for seconds. Back at 1x, 直通 returns. It also holds with a speed left over at an open, after a seek, with Select held for 3x, and across 音质 changes and 听视频.
-        * **What a change costs**: 0.46 to 0.63 s of silence to PCM (4 changes) and at most 0.96 to 1.20 s back to 直通 (5). That second figure is an upper bound: one switch read closely puts the real gap nearer 0.4 to 0.6 s (`M20.19`). The picture stops for 0.27 to 0.37 s (3). From 1.5x to 2x the sound stays PCM and the picture doesn't stop. Only an ear at the TV can tell clicks and lip sync.
+        * **What a change costs**: 0.46 to 0.63 s of silence to PCM (4 changes) and at most 0.96 to 1.20 s back to 直通 (5). That second figure is an upper bound: the silence itself is 0.35 to 0.54 s (`M20.19`). The picture stops for 0.27 to 0.37 s (3). From 1.5x to 2x the sound stays PCM and the picture doesn't stop. Only an ear at the TV can tell clicks and lip sync.
         * **听视频 off at 1.5x**: no picture for 4.0 s, once. The video was loaded again, and the decoder skipped 153 frames from its keyframe. Nothing in the log ties it to this change; a video with AAC took about 2 s.
         * **Near the end**: run as three Select holds in the last 2.9 s, not as 2x, 1x, 2x from the list, whose later picks came after the end. Both videos ended normally.
         * **`<phone-2>`** has no E-AC-3 decoder and isn't offered 杜比全景声 at all; 192K holds its speed there. So the refusal with its message has only run in tests.
@@ -619,17 +619,39 @@ Ideas weighed and left out of the milestones, each with what would bring it back
       * **What the fix must keep**: a return while playing loads nothing again and starts at once (`M17.6`, `M20.10`), the position is exact, the buffer at 4K stays as big while the video is on screen, and 线程撕裂者 stays on.
       * **Done when**: 20 leaves and returns in a row at 4K, some minutes into the video, keep the page and the position.
       * **Depends on**: nothing. `M20.10` (PR #185, open) changes nearby code.
-    * **Task M20.19 (`⏳ Planned`; about the TV, right after `M20.18` and before `M27.9`) — A Shorter Sound Gap When 杜比全景声 直通 and 倍速 Change Places**: since `M20.17` a pick of another speed moves 杜比全景声 from 直通 to PCM, and 1x moves it back, each with a short silence. Offered faster switching, or sound that stays decoded after a return to 1x, the user picked "faster switching" (2026-12-24). So 直通 still comes back at once at 1x.
-      * **Measured in `M20.17`'s run** (one switch each way read closely):
+    * **Task M20.19 (`🔄 In progress`: in code 2026-12-24, device check to come; about the TV, right after `M20.18` and before `M27.9`) — A Shorter Sound Gap When 杜比全景声 直通 and 倍速 Change Places**: since `M20.17` a pick of another speed moves 杜比全景声 from 直通 to PCM, and 1x moves it back, each with a short silence. Offered faster switching, or sound that stays decoded after a return to 1x, the user picked "faster switching" (2026-12-24). So 直通 still comes back at once at 1x.
+      * **Measured first**, from the log of `M20.17`'s run (2026-12-24, no device): the 9 of its switches that no seek or open mixed with, 4 to PCM and 5 to 直通. **Silent** is from the old output's end to Media3's word that the new one plays:
 
-        | Switch | Pick to the old track's `stop` | From there to the new sound |
-        | :--- | :--- | :--- |
-        | to PCM | 0.26 s, 0.11 of it the decoder's start | 0.79 s, about 0.47 s of it silent |
-        | to 直通 | 0.42 s | the old PCM plays on for about 0.6 s, and the sound comes about 0.35 s after that |
+        | Switch | Pick to the new sound | Silent | The app's part of the silence | The TV's part |
+        | :--- | :--- | :--- | :--- | :--- |
+        | to PCM, 1.5x (2) | 1.00 and 1.07 s | 0.50 s | filling the new output: 0.18 and 0.20 s | about 0.25 s from a full output to the sound |
+        | to PCM, 2x (1) | 1.06 s | 0.59 s | the same: 0.32 s | the same |
+        | to PCM, 3x (1) | 1.38 s | 0.73 s | the same: 0.46 s | the same |
+        | to 直通 (5) | 1.08 to 1.64 s | 0.35 to 0.54 s | 0.03 s at most | opening its undecoded output, joining it to eARC, and the start |
 
-      * **So the real gap back to 直通** is nearer 0.4 to 0.6 s than the 0.96 to 1.20 s in `M20.17`'s section, which is an upper bound.
-      * **Starts by measuring** what part of each gap is the app's and what part the TV's. If the app's part is small, the figures go to the user and nothing is built.
-      * **Done when**: the app's part is as short as it gets, measured both ways on `<physical-tv>` against the figures above, with a pick still holding as in `M20.17`; or the user has the figures and nothing is built.
+        * **Before the silence**, with the old sound still playing: to PCM the decoder's start (0.07 to 0.11 s), its first sound (0.06 to 0.13 s) and what the old output still held (0.23 to 0.34 s). To 直通 the decoded sound left over (0.10 to 0.43 s) and the 0.58 to 0.66 s the PCM output still held. That is a wait, not silence.
+        * **To PCM, what's left** (0.02 to 0.07 s) is making the new output while the old one closes.
+        * **eARC's format never changes**: the TV sends MAT to the soundbar for both sounds. It logs a mute of its own of 0.25 s at each start of 直通, and of 0.04 to 0.11 s at each start of PCM. What is heard past the TV's audio driver can't be read from a log.
+      * **Why filling takes that long**: Android plays a new output only once its whole buffer is full, 0.5 s of PCM. At 1.5x that is 0.75 s of the video's sound and at 3x 1.5 s, and the TV decodes about 2.9 s of it a second.
+      * **The fix** (in code 2026-12-24): when a pick ends 直通, the new PCM output plays once it holds 0.1 s. Its buffer stays 0.5 s and fills up while it plays, so the cushion against a stutter comes back within a second or so.
+        * **Up to 2x only.** Above that the decoder can't fill an output that already plays, so 3x starts as before.
+        * **Expected**: about 0.31 s of silence at 1.5x (0.19 s less) and 0.29 s at 2x (0.30 s less). 3x and the way back to 直通 stay as they are. The TV's mute at the start of PCM may eat some of it, which only an ear can tell.
+        * Every other output starts Android's way: AAC, live rooms, an open or a seek at another speed, 直通, and Android before 12.
+      * **What more would take** (not built):
+        * **Back to 直通**, a PCM buffer of 0.25 s for this sound: the change comes about 0.25 s sooner, the silence is as long, and the cushion at other speeds is half.
+        * **Two outputs at once**, the new one opened while the old one plays out: at most 0.05 s less to PCM if it's only made early, up to 0.25 s if it also starts early, and at most 0.09 s to 直通. Whether the TV then mutes or clicks the old sound isn't known, and Media3's sink has no place for it.
+      * **What a dev build logs** (`grep m2019`), in ms since the sound was told to move, a line for each part: `to pcm at speed 1.5` (or `to undecoded`), `the old track has all its sound, and plays out`, `the old track is done`, `16bit track made in …ms, plays once it has … of … bytes`, `told to play`, `has … bytes, enough to play`, and `heard …ms ago, silent for …ms`. The table's silence is the last line's two figures added up, since the old log had only the moment it was noticed.
+      * **The device check to come** (`<physical-tv>`, `BV1NGZtBwELa`, with 杜比全景声 直通):
+        1. **1x to 1.5x**, 5 times, 20 s apart: silent for about 0.31 s, against 0.50; `plays once it has 19200 of 96000 bytes`; no `audioUnderrun`.
+        2. **1x to 2x**, 5 times: about 0.29 s, against 0.59, with no `audioUnderrun`.
+        3. **Select held for 3x**, 3 times: about 0.73 s as before, the output full first, no more `audioUnderrun` than on `main`.
+        4. **Back to 1x** after each: 直通 again, silent for 0.35 to 0.54 s as before.
+        5. **2 minutes at 1.5x and at 2x at 4K** (through the guard): the measured speed, no `audioUnderrun`, no still picture.
+        6. **A seek right after a pick, and an open with 1.5x left over**: the speed holds, and the output fills up first.
+        7. **192K at 1.5x, and a live room**: no `m2019` line, and the sound as before.
+        8. **An ear at the TV**, when the user is there: no click and no missing first word at 1.5x and 2x, lips and sound together.
+      * **Done when**: the app's part is as short as it gets, measured both ways on `<physical-tv>` against the figures above, with a pick still holding as in `M20.17`.
+      * **Files**: `exo/TvExoOutputs.kt` (new), `exo/TvExoRules.kt` (`startMs`), `exo/TvExoAudio.kt` (`TvExoSpeedSink`), `exo/TvExoEngine.kt`, `exo/TvExoNotes.kt`.
       * **Depends on**: `M20.18`, by the order.
   * **Epic M20.6: what the phone's player lacks** (added 2026-12-24; at the end of group 2 of the order in M27's section)
     * **Task M20.14 (`⏳ Planned`; the comparison done and the user's pick made 2026-12-24) — What the TV's HUD Has and the Phone's Player Lacks**: the user finds it "a bit annoying" that the TV's HUD has settings that the phone's player, which keeps upstream's HUD, lacks. Offered as a plan item, the user said "Add it" (2026-12-23, 23:53 EST).

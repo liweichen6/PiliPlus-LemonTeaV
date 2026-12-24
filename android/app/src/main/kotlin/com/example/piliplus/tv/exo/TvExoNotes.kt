@@ -49,6 +49,9 @@ class TvExoNotes(
         /** `M27.18`: the byte each load of a video asks for, and which seeks cut one. */
         const val LOADS = "m2718"
 
+        /** `M20.19`: the silence as a sound moves between 直通 and PCM, part by part ([TvExoOutputs]). */
+        const val GAP = "m2019"
+
         private const val TAG = "TvExoPlayer"
 
         /** Causes in one line: a chain that names itself again ends here. */

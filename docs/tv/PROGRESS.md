@@ -103,7 +103,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.13` | Leaving Fullscreen After Pinch Zoom Keeps Inline Player Zoomed/Shifted | ✅ Done 2026-12-23 (PR #175; the user's check on `<phone-2>` passed, all five steps, 画中画 included: "All working correctly"; from `M23.2`, triaged in `M24.1` 2026-12-22) | `lib/tv/tv_player_zoom.dart`, `lib/plugin/pl_player/view/view.dart` (a hook), `test/tv_exo_player_test.dart`, `<phone-2>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.17` | A 倍速 Pick With 杜比全景声 直通 Is Undone | ✅ Done 2026-12-24 (PR #190; found in `M20.12`'s run the same day: 3 of 3 picks undone by Media3, with a still picture of 6.5 to 9.5 s. On `<physical-tv>` the pick now holds, 1.500x at 1.5x, in stereo while the speed isn't 1x; where nothing decodes the sound it's refused with a reason, which has only run in tests) | `TvExoEngine.kt`, `TvExoAudio.kt`, `<physical-tv>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.18` | Leaving a 4K Video Can Close Its Page | ⏳ Planned, first in the order (added 2026-12-24, the user: "Fix it next"; found in `M20.12`'s run on the TV: 11 of 31 leaves at 4K, 0 of 6 at 1080p; the app's Java heap over 3/4 of its limit) | `exo/`, `lib/tv/`, `<physical-tv>` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.19` | A Shorter Sound Gap When 杜比全景声 直通 and 倍速 Change Places | ⏳ Planned, right after `M20.18` (added 2026-12-24, the user picked faster switching; starts by measuring what is the app's part) | `TvExoAudio.kt`, `<physical-tv>` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.19` | A Shorter Sound Gap When 杜比全景声 直通 and 倍速 Change Places | 🔄 In progress, in code 2026-12-24, device check to come (added the same day, the user picked faster switching). Measured: to PCM 0.18 to 0.46 s of the 0.50 to 0.73 s of silence is the app's, back to 直通 almost none. The new PCM output now plays at 0.1 s up to 2x | `TvExoOutputs.kt`, `TvExoAudio.kt`, `<physical-tv>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.14` | What the TV's HUD Has and the Phone's Player Lacks | ⏳ Planned (added 2026-12-24, the user's "Add it" of 2026-12-23; the comparison is done and the user picked five parts the same day, 下个视频 left out; after `M27.9`, its live room part after `M27.10`) | `lib/tv/tv_hud_actions.dart` (read), `lib/tv/`, small hooks |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.15` | 截图 in ExoPlayer | ⏳ Planned (added 2026-12-24, the user's "Add it"; normal videos first, then HDR 真彩 and 杜比视界; takes back decision 5 of 2026-12-05 for the screenshot only; after `M20.14`) | `lib/tv/`, `exo/`, `pl_player/controller.dart` (`takeScreenshot`) |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.16` | 动态截图 in MP4 | ⏳ Planned (added 2026-12-24, the user: "Mp4 is a must"; starts with an exploration of cutting the stream without encoding it, transcoding kept as an open option, and the user picks after the findings; after `M20.15`) | `lib/tv/`, small hooks in `mpv_convert_webp.dart` and `pl_player/view/view.dart` |
@@ -2817,3 +2817,22 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Found on the way**: a live room after Home came back about 15 s behind the live edge, once. It's in `M27.6`.
 * **Verification**: `main` is merged in, without conflicts. `privacy_check.sh` and `agents_sync.sh --check` exit 0. The tests and analyze of the merged code are CI's.
 * **Next**: `M20.18`'s device check.
+
+### [2026-12-24] Milestone M20 (Task `M20.19`): A Shorter Silence When a 倍速 Pick Ends 直通 — in Code, Device Check to Come
+
+* **Status**: in code. No device was used: the figures below for before are from `M20.17`'s log, and those for after are expected, not measured.
+* **Files Changed**: the new `exo/TvExoOutputs.kt`; `exo/TvExoAudio.kt`, `exo/TvExoRules.kt`, `exo/TvExoEngine.kt` and `exo/TvExoNotes.kt`; `TvExoSpeedSinkTest.kt`; `docs/tv/PLAN.md`, `ARCHITECTURE.md`, `PLAYBACK_PARAMETERS.md` (§1) and this file. No upstream file.
+* **Where the silence goes**, from 9 switches in that log:
+  * **To PCM**: 0.50 s at 1.5x, 0.59 at 2x, 0.73 at 3x. Of that 0.18 to 0.46 s is the app's: Android plays a new output only once its 0.5 s buffer is full, and the TV decodes 2.9 s of sound a second. About 0.25 s is the TV's own start.
+  * **To 直通**: 0.35 to 0.54 s, all but 0.03 s of it the TV's.
+  * What the TV does past its audio driver can't be read from a log.
+* **What changes**: on the TV, picking 1.5x or 2x with 杜比全景声 should be silent for about 0.3 s instead of 0.5 to 0.6. 3x, and the way back to 1x, are as before.
+* **Design notes**:
+  * The new output plays once it holds 0.1 s (`AudioTrack.setStartThresholdInFrames`, Android 12). The buffer is as big as before, so it still guards against a stutter once it has filled up.
+  * Not above 2x: there the decoder is about as fast as the sound plays, so what the output holds at the start is all it ever has.
+  * The level is asked for as each buffer goes to the sink, not at the pick, since the output is made later and the speed can change in between.
+  * Only for the first output after 直通. A seek or an open at another speed fills up first, as before.
+  * Media3 takes an output provider of the app's own for this. It's the one Media3 makes for itself, in a thin wrapper. In a release build the outputs aren't wrapped.
+* **A dev build logs** each part under `m2019`. The device check's eight cases are in `PLAN.md`.
+* **Verification**: 245 of 245 Kotlin tests, 5 of them new. They run Media3's own renderer and sink over an output that starts when it's full enough and a decoder at the TV's pace: at most 0.05 s of silence at 1.5x and 2x with no gap after it, against more than 0.3 s at 3x (the TV's own 0.25 s comes on top). The rule was taken out, used at every speed, and never cleared, in turn, and a test failed for each. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos; 646 of 646 Dart tests. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Next**: the device check on `<physical-tv>`.
