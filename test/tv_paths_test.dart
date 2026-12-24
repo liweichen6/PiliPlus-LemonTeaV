@@ -9,8 +9,11 @@
 // where that's cheap: `NavigationRail`, the scrollable `TabBar`,
 // `ExtendedNestedScrollView`, `SimpleScaffold`, upstream's `ListTile` and
 // `iconButton`, `SelectDialog`, `SliderDialog` and the home grid's delegate.
+import 'dart:io' show File;
+
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart' as upstream;
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
 import 'package:PiliPlus/tv/tv_navigation.dart';
@@ -735,6 +738,235 @@ class _LaterScene {
   );
 }
 
+// ---------------------------------------------------------------------------
+// The video page's 评论 beside its player: the sort button in a floating
+// header, `ReplyItemGrpc`'s cards with their buttons, and 发表评论 floating
+// over the list, as `VideoReplyPanel` builds them. The list loads more as it
+// scrolls, so it has no end.
+
+class _CommentsScene {
+  final FocusNode fullscreen = pathNode('全屏');
+  final FocusNode follow = pathNode('关注');
+  final FocusNode sort = pathNode('按热度');
+  final FocusNode reply = pathNode('发表评论');
+  final Map<String, FocusNode> _nodes = <String, FocusNode>{};
+  int replies = 0;
+
+  /// A control of comment [i]: the card, or one of its buttons.
+  FocusNode at(int i, [String button = '评论']) =>
+      _nodes.putIfAbsent('$button $i', () => pathNode('$button $i'));
+
+  Widget _button(int i, String label) => TextButton(
+    focusNode: at(i, label),
+    style: const ButtonStyle(
+      visualDensity: VisualDensity.compact,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: WidgetStatePropertyAll(EdgeInsets.zero),
+    ),
+    onPressed: () {},
+    child: Text(label),
+  );
+
+  Widget _comment(int i) => Material(
+    type: MaterialType.transparency,
+    child: InkWell(
+      focusNode: at(i),
+      onTap: () {},
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 14, 8, 5),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('user $i'),
+            Text('comment $i'),
+            Padding(
+              padding: const EdgeInsets.only(left: 36),
+              child: Row(
+                spacing: 2,
+                children: [
+                  _button(i, '回复'),
+                  const Spacer(),
+                  _button(i, '点踩'),
+                  _button(i, '点赞'),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget build() => Scaffold(
+    body: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 560,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: 315,
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: ElevatedButton(
+                    focusNode: fullscreen,
+                    onPressed: () {},
+                    child: const Text('全屏'),
+                  ),
+                ),
+              ),
+              ElevatedButton(
+                focusNode: follow,
+                onPressed: () {},
+                child: const Text('关注'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ScaffoldLayout(
+            body: CustomScrollView(
+              slivers: [
+                SliverFloatingHeaderWidget(
+                  backgroundColor: Colors.black,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 2.5, 6, 2.5),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('热门评论'),
+                        TextButton.icon(
+                          focusNode: sort,
+                          onPressed: () {},
+                          icon: const Icon(Icons.sort, size: 16),
+                          label: const Text('按热度'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SliverList.builder(itemBuilder: (_, int i) => _comment(i)),
+              ],
+            ),
+            fab: SlideTransition(
+              position: const AlwaysStoppedAnimation(Offset.zero),
+              child: Padding(
+                padding: const EdgeInsets.only(
+                  right: kFloatingActionButtonMargin,
+                  bottom: kFloatingActionButtonMargin,
+                ),
+                child: FloatingActionButton(
+                  focusNode: reply,
+                  heroTag: null,
+                  onPressed: () => replies++,
+                  tooltip: '发表评论',
+                  child: const Icon(Icons.reply),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// A live room's 弹幕 list with the 发送弹幕 bar under it, beside the player, as
+// `LiveRoomPage._buildInputWidget` builds the bar: a `GestureDetector` around
+// its buttons.
+
+class _LiveRoomScene {
+  final FocusNode fullscreen = pathNode('全屏');
+  final FocusNode danmaku = pathNode('弹幕开关');
+  final FocusNode like = pathNode('👍');
+  final FocusNode emoji = pathNode('😀');
+  final List<bool> sends = <bool>[];
+
+  Widget _iconButton(FocusNode node, IconData icon, VoidCallback onPressed) =>
+      SizedBox.square(
+        dimension: 34,
+        child: IconButton(
+          focusNode: node,
+          style: const ButtonStyle(
+            padding: WidgetStatePropertyAll(EdgeInsets.zero),
+          ),
+          onPressed: onPressed,
+          icon: Icon(icon, size: 22),
+        ),
+      );
+
+  Widget build() => Scaffold(
+    body: Row(
+      children: [
+        SizedBox(
+          width: 560,
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: ElevatedButton(
+              focusNode: fullscreen,
+              onPressed: () {},
+              child: const Text('全屏'),
+            ),
+          ),
+        ),
+        Expanded(
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView.builder(
+                  itemCount: 50,
+                  itemBuilder: (_, int i) => Text('user: danmaku $i'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 5, left: 10, right: 10),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => sends.add(false),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 5, bottom: 10),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: Row(
+                        spacing: 6,
+                        children: [
+                          _iconButton(danmaku, Icons.subtitles, () {}),
+                          const Expanded(child: Text('发送弹幕')),
+                          Material(
+                            type: MaterialType.transparency,
+                            child: InkWell(
+                              focusNode: like,
+                              customBorder: const CircleBorder(),
+                              onTapDown: (_) {},
+                              onTapUp: (_) {},
+                              child: const SizedBox.square(
+                                dimension: 34,
+                                child: Icon(Icons.thumb_up_off_alt, size: 22),
+                              ),
+                            ),
+                          ),
+                          _iconButton(
+                            emoji,
+                            Icons.emoji_emotions_outlined,
+                            () => sends.add(true),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 Future<void> _pump(WidgetTester tester, Widget home) async {
   useTvScreen(tester);
   await tester.pumpWidget(_app(home));
@@ -1069,6 +1301,140 @@ void main() {
           for (int r = 1; r < 6; r++) (dpadDown, 'card $r.1'),
           (dpadDown, '播放全部'),
         ],
+      );
+    });
+  });
+
+  // The two controls the D-pad missed (M27.12). Before, Right stopped at 点赞
+  // and at 按热度, and the bar's buttons were all that the bar had.
+  group('发表评论 and 发送弹幕 (M27.12)', () {
+    testWidgets('Right past a comment\'s last button reaches 发表评论, Select '
+        'presses it, and Left goes back', (tester) async {
+      final _CommentsScene s = _CommentsScene();
+      await _pump(tester, s.build());
+      await focusForPath(tester, s.at(1));
+      await walkPath(tester, '评论 1', [
+        (dpadRight, '回复 1'),
+        (dpadRight, '点踩 1'),
+        (dpadRight, '点赞 1'),
+        (dpadRight, '发表评论'),
+        (dpadRight, '发表评论'),
+        (dpadSelect, '发表评论'),
+        (dpadLeft, '点赞 1'),
+        (dpadRight, '发表评论'),
+        // Up is the comment above the button.
+        (dpadUp, '评论 3'),
+        (dpadDown, '评论 4'),
+      ]);
+      expect(s.replies, 1);
+    });
+
+    testWidgets('Right from the sort button reaches 发表评论 too', (
+      tester,
+    ) async {
+      final _CommentsScene s = _CommentsScene();
+      await _pump(tester, s.build());
+      await focusForPath(tester, s.sort);
+      await walkPath(tester, '按热度', [
+        (dpadRight, '发表评论'),
+        (dpadLeft, '按热度'),
+      ]);
+    });
+
+    testWidgets('Left from 发表评论 goes to the comment beside it with '
+        'nothing to go back to', (tester) async {
+      final _CommentsScene s = _CommentsScene();
+      await _pump(tester, s.build());
+      await focusForPath(tester, s.reply);
+      await walkPath(tester, '发表评论', [
+        (dpadLeft, '评论 4|评论 5'),
+        (dpadLeft, '全屏|关注'),
+      ]);
+    });
+
+    testWidgets('Down still walks the comments, and Left leaves them', (
+      tester,
+    ) async {
+      final _CommentsScene s = _CommentsScene();
+      await _pump(tester, s.build());
+      await focusForPath(tester, s.at(0));
+      await walkPath(tester, '评论 0', [
+        for (int i = 1; i < 12; i++) (dpadDown, '评论 $i'),
+        (dpadLeft, '全屏|关注'),
+      ]);
+    });
+
+    testWidgets('a floating button that Down reaches isn\'t on the right', (
+      tester,
+    ) async {
+      final _LaterScene s = _LaterScene();
+      await _pump(tester, s.build());
+      await focusForPath(tester, s.card(4, 1));
+      await walkPath(tester, 'card 4.1', [
+        (dpadRight, '× 4.1'),
+        (dpadRight, '× 4.1'),
+      ]);
+    });
+
+    testWidgets('the 发送弹幕 bar takes focus before its buttons, and Select '
+        'opens its input box', (tester) async {
+      final _LiveRoomScene s = _LiveRoomScene();
+      await _pump(tester, s.build());
+      await focusForPath(tester, s.fullscreen);
+      await walkPath(tester, '全屏', [
+        (dpadRight, '发送弹幕'),
+        (dpadSelect, '发送弹幕'),
+      ]);
+      expect(s.sends, [false]);
+      await walkPath(tester, '发送弹幕', [
+        (dpadRight, '弹幕开关'),
+        (dpadRight, '👍'),
+        (dpadRight, '😀'),
+        (dpadRight, '😀'),
+        (dpadSelect, '😀'),
+        (dpadLeft, '👍'),
+        (dpadLeft, '弹幕开关'),
+        (dpadLeft, '发送弹幕'),
+        (dpadLeft, '全屏'),
+      ]);
+      expect(s.sends, [false, true]);
+    });
+
+    // The scenes copy upstream's widgets, and the adapters look for them. When
+    // one of these fails, upstream changed the control: fix its adapter.
+    test('upstream still builds both as the adapters look for them', () {
+      for (final String page in [
+        'video/reply',
+        'main_reply',
+        'common/dyn/common_dyn_page.dart',
+      ]) {
+        final String path = page.endsWith('.dart') ? page : '$page/view.dart';
+        expect(
+          File('lib/pages/$path').readAsStringSync(),
+          matches(
+            RegExp(
+              r'FloatingActionButton\((?:(?!FloatingActionButton).)*?'
+              r'child: const Icon\(Icons\.reply\),',
+              dotAll: true,
+            ),
+          ),
+          reason: 'TvReplyAdapter, for $path',
+        );
+      }
+      expect(
+        File('lib/pages/live_room/view.dart').readAsStringSync(),
+        matches(
+          RegExp(
+            r'GestureDetector\(\s*behavior: \.opaque,\s*'
+            r'onTap: liveController\.onSendDanmaku,\s*'
+            r'child: Padding\(\s*padding: [^\n]*\n\s*'
+            r'child: Align\(\s*alignment: [^\n]*\n\s*'
+            r'child: Row\((?:(?!GestureDetector).)*?'
+            r"const Expanded\(\s*child: Text\(\s*'发送弹幕'",
+            dotAll: true,
+          ),
+        ),
+        reason: 'TvCardAdapter, for the 发送弹幕 bar',
       );
     });
   });

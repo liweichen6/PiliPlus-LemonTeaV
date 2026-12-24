@@ -1,17 +1,14 @@
 diff --git a/lib/tv/tv_navigation.dart b/lib/tv/tv_navigation.dart
-index bf29428..5cdc828 100644
+index 22758cef0..57a2d041e 100644
 --- a/lib/tv/tv_navigation.dart
 +++ b/lib/tv/tv_navigation.dart
-@@ -2,6 +2,7 @@ import 'dart:math' as math;
+@@ -2,4 +2,5 @@ import 'dart:async' show Timer;
+ import 'dart:math' as math;
  
++import 'package:PiliPlus/tv/tv_step_probe.dart';
  import 'package:PiliPlus/tv/adapters/tv_adapters.dart';
  import 'package:PiliPlus/tv/tv_platform.dart';
-+import 'package:PiliPlus/tv/tv_step_probe.dart';
- import 'package:flutter/rendering.dart'
-     show
-         BoxParentData,
-@@ -1397,7 +1398,10 @@ class _TvDirectionalFocusAction extends Action<DirectionalFocusIntent> {
-     if (primaryFocus == null || primaryFocus.context == null) {
+@@ -1404,5 +1405,8 @@ class _TvDirectionalFocusAction extends Action<DirectionalFocusIntent> {
        return false;
      }
 -    return policy.inDirection(primaryFocus, intent.direction);
@@ -21,9 +18,7 @@ index bf29428..5cdc828 100644
 +    return handled;
    }
  }
- 
-@@ -1412,7 +1416,10 @@ class _TvArrowFocusAction extends Action<_TvArrowFocusIntent> {
-     if (primaryFocus == null || primaryFocus.context == null) {
+@@ -1419,5 +1423,8 @@ class _TvArrowFocusAction extends Action<_TvArrowFocusIntent> {
        return false;
      }
 -    return policy.inDirection(primaryFocus, intent.direction);
@@ -33,10 +28,8 @@ index bf29428..5cdc828 100644
 +    return handled;
    }
  }
- 
-@@ -1537,8 +1544,11 @@ class _TvNavigationState extends State<TvNavigation>
-   static bool _frameCallbackInstalled = false;
-   static FocusManager? _escapeHandlerOwner;
+@@ -1602,6 +1609,9 @@ class _TvNavigationState extends State<TvNavigation>
+   static FocusManager? _keyHandlerOwner;
  
 -  static void _onPersistentFrame(Duration timeStamp) =>
 -      _mounted?._onFrame(timeStamp);
@@ -47,39 +40,44 @@ index bf29428..5cdc828 100644
 +  }
  
    final GlobalKey _key = GlobalKey();
-   final TvFocusTraversalPolicy _policy = TvFocusTraversalPolicy();
-@@ -1589,6 +1599,7 @@ class _TvNavigationState extends State<TvNavigation>
-   @override
+@@ -1660,4 +1670,5 @@ class _TvNavigationState extends State<TvNavigation>
    void initState() {
      super.initState();
 +    TvStepProbe.start();
      WidgetsBinding.instance.addObserver(this);
      HardwareKeyboard.instance.addHandler(_observeHardwareKeyEvent);
-     FocusManager.instance.addListener(_onFocus);
-@@ -1632,6 +1643,7 @@ class _TvNavigationState extends State<TvNavigation>
-   }
+@@ -1706,4 +1717,5 @@ class _TvNavigationState extends State<TvNavigation>
  
    bool _observeHardwareKeyEvent(KeyEvent event) {
 +    TvStepProbe.key(event);
      if (!TvPlatform.isTv) return false;
      final LogicalKeyboardKey key = event.logicalKey;
-     final bool isSelect =
-@@ -2029,6 +2041,7 @@ class _TvNavigationState extends State<TvNavigation>
-   void _updateRect(Rect? next) {
+@@ -1769,4 +1781,10 @@ class _TvNavigationState extends State<TvNavigation>
+   /// sets the ring itself.
+   void _reconcile(_TvPass pass) {
++    final Stopwatch timer = Stopwatch()..start();
++    _reconcileTimed(pass);
++    TvStepProbe.pass(timer.elapsedMicroseconds);
++  }
++
++  void _reconcileTimed(_TvPass pass) {
+     final _TvReconcileReason reason = pass.reason;
+     if (reason == _TvReconcileReason.ring) {
+@@ -2106,4 +2124,5 @@ class _TvNavigationState extends State<TvNavigation>
      if (!_sameRect(next, _rectNotifier.value)) {
        _rectNotifier.value = next;
 +      TvStepProbe.ring();
      }
    }
- 
 diff --git a/lib/tv/tv_step_probe.dart b/lib/tv/tv_step_probe.dart
 new file mode 100644
-index 0000000..e1b8c47
+index 000000000..64bc68c8e
 --- /dev/null
 +++ b/lib/tv/tv_step_probe.dart
-@@ -0,0 +1,175 @@
-+// TEMPORARY, never committed: D-pad step and frame timing for M13.0. Applied with
-+// tool/tv_m13/logging.patch, and read by tool/tv_m13/steps.py.
+@@ -0,0 +1,230 @@
++// TEMPORARY, never committed: D-pad step and frame timing for M13.0, and Select
++// presses since M27.12. Applied with tool/tv_m13/logging.patch, and read by
++// tool/tv_m13/steps.py.
 +// ignore_for_file: avoid_print
 +import 'dart:developer' show Timeline;
 +import 'dart:ui' show FramePhase, FrameTiming;
@@ -99,6 +97,17 @@ index 0000000..e1b8c47
 +  int? ringUs;
 +}
 +
++/// A Select press, and the engine's work in the frames after it.
++class _Select {
++  _Select(this.startUs);
++
++  final int startUs;
++  int engineUs = 0;
++  int maxUs = 0;
++  int passes = 0;
++  int frames = 0;
++}
++
 +/// All times are CLOCK_MONOTONIC microseconds: Android's event time, and
 +/// `Timeline.now` and `FrameTiming` from the engine. Android's embedder sends
 +/// `getEventTime()` in milliseconds in the field Dart reads as microseconds, so
@@ -112,7 +121,11 @@ index 0000000..e1b8c47
 +
 +  static bool _started = false;
 +  static int _windowStartUs = 0;
++  // Past the 4 frames after a press and the 4 after its release, at 30 fps.
++  static const int _selectUs = 500000;
++
 +  static _Step? _last;
++  static _Select? _select;
 +  static final List<_Step> _steps = <_Step>[];
 +  static final List<int> _build = <int>[];
 +  static final List<int> _raster = <int>[];
@@ -138,6 +151,13 @@ index 0000000..e1b8c47
 +  }
 +
 +  static void key(KeyEvent event) {
++    if (event is KeyDownEvent &&
++        (event.logicalKey == LogicalKeyboardKey.select ||
++            event.logicalKey == LogicalKeyboardKey.enter)) {
++      _endSelect();
++      _select = _Select(Timeline.now);
++      return;
++    }
 +    if (event is KeyUpEvent) return;
 +    final name = _name(event.logicalKey);
 +    if (name == null) return;
@@ -168,6 +188,38 @@ index 0000000..e1b8c47
 +  static void perFrame(int micros) {
 +    _perFrame.add(micros);
 +    _frameNow.add(Timeline.now);
++    final _Select? select = _select;
++    if (select == null) return;
++    if (Timeline.now - select.startUs > _selectUs) {
++      _endSelect();
++      return;
++    }
++    select.frames++;
++    _addToSelect(select, micros);
++  }
++
++  /// A reconcile pass, which runs after the frame or in the key's own handling
++  /// and so isn't in [perFrame] or in the frame's build time.
++  static void pass(int micros) {
++    final _Select? select = _select;
++    if (select == null) return;
++    select.passes++;
++    _addToSelect(select, micros);
++  }
++
++  static void _addToSelect(_Select select, int micros) {
++    select.engineUs += micros;
++    if (micros > select.maxUs) select.maxUs = micros;
++  }
++
++  static void _endSelect() {
++    final _Select? select = _select;
++    _select = null;
++    if (select == null) return;
++    print(
++      '[m13] select frames=${select.frames} passes=${select.passes} '
++      'engine=${select.engineUs} max=${select.maxUs}',
++    );
 +  }
 +
 +  // The clock check. The engine records buildFinish when the scene is rendered,
