@@ -954,6 +954,9 @@ class TvExoEngine(
         send("position", mapOf("pos" to now[0], "buf" to now[1], "dur" to now[2], "live" to p.isCurrentMediaItemLive))
     }
 
+    /** What the player's buffer holds of the Java heap. */
+    val bufferBytes: Int get() = loadControl?.totalBytesAllocated ?: 0
+
     /** For 播放信息 and the device runs. */
     fun stats(): Map<String, Any?> {
         val p = player ?: return mapOf("player" to false)
