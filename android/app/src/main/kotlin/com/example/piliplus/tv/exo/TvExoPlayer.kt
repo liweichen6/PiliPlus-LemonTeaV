@@ -58,6 +58,10 @@ class TvExoPlayer private constructor(
                     engine.pause()
                     result.success(null)
                 }
+                "playsOnReturn" -> {
+                    engine.playsOnReturn()
+                    result.success(null)
+                }
                 "seek" -> {
                     engine.seek(call.argument<Number>("ms")!!.toLong())
                     result.success(null)

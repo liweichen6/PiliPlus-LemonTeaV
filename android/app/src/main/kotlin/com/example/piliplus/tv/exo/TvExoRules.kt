@@ -141,15 +141,51 @@ object TvExoRules {
         surface?.let { "#" + Integer.toHexString(System.identityHashCode(it)) } ?: "none"
 
     /**
-     * Whether a new surface should seek to where the video plays (`M20.8`):
-     * on a phone or tablet ([keepDecoder]) whose decoder didn't stay on a
-     * detached surface, for a video (not a live room) that is loaded
-     * ([state] is Media3's buffering or ready). The TV keeps its released
-     * decoder's wait for a keyframe (`M17.6` decision 3, `M19.4`).
+     * Whether a new surface needs a seek to where the video is, for the
+     * picture that belongs there (`M20.8`, `M20.10`). [state] is Media3's,
+     * and only a loaded video seeks. [picture] is false for a live room and
+     * for 听视频, which have none to put right.
+     *
+     * - A decoder that stayed on a [detached] surface goes on from its next
+     *   frame. That's the right one, unless the video is [paused] and a frame
+     *   was already [drawnStill] there: then each return showed one frame
+     *   more.
+     * - A decoder that went with the surface starts again at the next
+     *   keyframe, up to 5 s on. A [paused] picture then stood still from
+     *   Play until the sound caught up, on every device.
+     * - The same while playing, on a phone or tablet ([keepDecoder]). The TV
+     *   keeps its wait for that keyframe (`M17.6` decision 3, `M19.4`).
      */
-    fun seekOnRebind(keepDecoder: Boolean, detached: Boolean, live: Boolean, state: Int?): Boolean =
-        keepDecoder && !detached && !live &&
-            (state == STATE_BUFFERING || state == STATE_READY)
+    fun seekOnRebind(
+        keepDecoder: Boolean,
+        detached: Boolean,
+        picture: Boolean,
+        state: Int?,
+        paused: Boolean,
+        drawnStill: Boolean,
+    ): Boolean = picture && (state == STATE_BUFFERING || state == STATE_READY) &&
+        when {
+            detached -> paused && drawnStill
+            paused -> true
+            else -> keepDecoder
+        }
+
+    /**
+     * The seeks that start the decoder again where the video is (`M20.10`).
+     * Media3 1.11.1 drops a seek to the millisecond it's at, while it's
+     * buffering or ready (`ExoPlayerImplInternal.seekToInternal`). A video
+     * that's [moving] is past [positionMs] by the time the seek arrives. One
+     * that stands still is there, so it steps [STEP_MS] on and back: both
+     * run, and it ends at its own millisecond, however often it's done.
+     *
+     * On and not back: a video paused on its keyframe, as after a seek to
+     * 1:00, would have nothing before it in the buffer.
+     */
+    fun rebindSeeks(positionMs: Long, moving: Boolean): List<Long> =
+        if (moving) listOf(positionMs) else listOf(positionMs + STEP_MS, positionMs)
+
+    /** See [rebindSeeks]; [TvExoLoadControl] keeps this much behind the position. */
+    const val STEP_MS = 1L
 
     /**
      * Whether a seek discontinuity left Media3's buffer empty and cancelled its
