@@ -13,6 +13,7 @@ import 'package:PiliPlus/pages/video/widgets/header_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/time_battery_mixin.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
 import 'package:PiliPlus/utils/android/android_helper.dart';
@@ -269,6 +270,8 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
             onTap: () =>
                 HeaderControlState.showPlayerInfo(context, player: player),
           ),
+          // ExoPlayer stops at 100 % (docs/tv/PLAN.md, M20.14).
+          if (!TvExoChoice.active)
           if (PlatformUtils.isMobile)
             PopupMenuItem(
               height: 35,

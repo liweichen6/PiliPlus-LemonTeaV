@@ -397,6 +397,25 @@ abstract final class TvExoSettings {
     _ => '',
   };
 
+  /// The options as the player lists them, on the TV and a phone (`M20.14`):
+  /// 自定义 with its filter, and `current` for the [stored] one.
+  static List<({String value, String title, String help, bool current})>
+  normalizationRows(String stored) => [
+    for (final (value, title) in normalizationOptions)
+      (
+        value: value,
+        title: value == customRow && isCustom(stored)
+            ? '$title：$stored'
+            : title,
+        help: normalizationHelp(value),
+        current: value == (isCustom(stored) ? customRow : stored),
+      ),
+  ];
+
+  /// What 自定义's text box starts from.
+  static String customStart(String stored) =>
+      isCustom(stored) ? stored : TvExoNormalization.standard;
+
   /// The title of a stored value on TV: one of the four, or upstream's for a
   /// value stored before M17.9 (预设 loudnorm, 自定义参数).
   static String normalizationTitle(String value) {
@@ -479,10 +498,7 @@ abstract final class TvExoSettings {
     if (res == null || !context.mounted) return;
     var value = res;
     if (res == customRow) {
-      final typed = await customDialog(
-        context,
-        isCustom(stored) ? stored : TvExoNormalization.standard,
-      );
+      final typed = await customDialog(context, customStart(stored));
       if (typed == null || typed.isEmpty) return;
       value = typed;
     }
@@ -542,6 +558,8 @@ class _CustomFilterDialogState extends State<_CustomFilterDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    // A phone held sideways has little room above its keyboard (`M20.14`).
+    scrollable: TvExoChoice.offered,
     title: const Text('自定义'),
     content: Column(
       mainAxisSize: MainAxisSize.min,
