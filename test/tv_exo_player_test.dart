@@ -2154,10 +2154,12 @@ void main() {
     });
 
     test('a phone whose decoder went with the surface seeks where it plays '
-        'on the next one, from the keyframe it kept (M20.8)', () {
-      // The rule is TvExoRules.seekOnRebind (TvExoRulesTest), and the flags
-      // are TvExoSurfaceState's (TvExoSurfaceStateTest); <phone>'s Home and
-      // back is the record. This keeps the wiring.
+        'on the next one, from the keyframe it kept (M20.8), and a paused '
+        'video on every device (M20.10)', () {
+      // The rule is TvExoRules.seekOnRebind (TvExoRulesTest), the flags are
+      // TvExoSurfaceState's (TvExoSurfaceStateTest), and what the engine
+      // asks of the player, in its order, is TvExoPausedPictureTest's; Home
+      // and back on the devices is the record. This keeps the wiring.
       final kotlin = File(
         'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
       ).readAsStringSync();
@@ -2183,32 +2185,27 @@ void main() {
         lose,
         contains(
           'player?.clearVideoSurface(surface)\n'
-          '        surfaceState.onLost(others, keepDecoder, live, '
-          'player?.playbackState)',
+          '        surfaceState.onLost(others, player?.playbackState)',
         ),
       );
-      final bind = kotlin.substring(
-        kotlin.indexOf('override fun bind(surface: Surface) {'),
+      // Whether a decoder that stayed is past the paused picture: a frame
+      // drawn while the renderer stands still, until it plays again.
+      final renderer = kotlin.substring(
+        kotlin.indexOf('override fun onStarted() {'),
+        kotlin.indexOf('override fun handleMessage('),
       );
       expect(
-        bind,
-        contains('if (seek) p?.let { it.seekTo(it.currentPosition) }'),
-      );
-      expect(
-        bind.indexOf('p?.setVideoSurface(surface)'),
+        renderer,
         allOf(
-          isNonNegative,
-          lessThan(
-            bind.indexOf(
-              'val (afterLoss, seek) = surfaceState.onBound(keepDecoder, live, '
-              'p?.playbackState)',
-            ),
+          contains(
+            'super.onStarted()\n'
+            '            surfaceState.drawnStill = false',
+          ),
+          contains(
+            'if (state != Renderer.STATE_STARTED) '
+            'surfaceState.drawnStill = true',
           ),
         ),
-      );
-      expect(
-        bind.indexOf('surfaceState.onBound('),
-        allOf(isNonNegative, lessThan(bind.indexOf('if (seek)'))),
       );
       // A new media starts from its own keyframe: no extra seek.
       final open = kotlin.substring(
@@ -2226,7 +2223,8 @@ void main() {
             'Boolean = keepKeyframe',
           ),
           contains(
-            'override fun getBackBufferDurationUs(playerId: PlayerId): Long = 0',
+            'override fun getBackBufferDurationUs(playerId: PlayerId): Long = '
+            'TvExoRules.STEP_MS * 1000',
           ),
         ),
       );

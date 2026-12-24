@@ -6,7 +6,7 @@ package com.example.piliplus.tv.exo
  * flags only; the engine makes the player's calls and hands in the player's
  * state as it reads it after them. [S] is `Surface`, or anything in a test.
  *
- * All of it is the main thread's but [detached].
+ * All of it is the main thread's but [detached] and [drawnStill].
  */
 class TvExoSurfaceState<S : Any> {
     /** What a new surface finds: see [onBound]. */
@@ -35,19 +35,29 @@ class TvExoSurfaceState<S : Any> {
     var detached = false
 
     /**
-     * A video's surface went while its decoder couldn't stay, so the next
-     * bind seeks to where it plays ([TvExoEngine.bind], `M20.8`).
+     * Whether the decoder has drawn a frame since the video last played. Then
+     * its next one is past the picture that belongs there, and each new
+     * surface shows the next one at once (`M20.10`). Written on the playback
+     * thread.
      */
+    @Volatile
+    var drawnStill = false
+
+    /** The last surface went with no other to take over. */
     private var surfaceLost = false
     private var lostWhileOpen = false
 
+    /** The open media has had a surface, so its decoder has read on from the start. */
+    private var hadSurface = false
+
     /**
      * A new media opens. It decodes from its own start's keyframe: no seek on
-     * the next bind (`M20.8`).
+     * its first surface (`M20.8`).
      */
     fun onOpen() {
         lostWhileOpen = false
         surfaceLost = false
+        hadSurface = bound != null
     }
 
     /** The open ended: a stop or a release. */
@@ -56,15 +66,18 @@ class TvExoSurfaceState<S : Any> {
     }
 
     /**
-     * The player has the new [bound] surface; [playerState] is its state, null
-     * with no player. A phone's video whose decoder went with the last surface
-     * asks for a seek ([TvExoRules.seekOnRebind]), once.
+     * The player gets the new [bound] surface; [playerState] is its state,
+     * null with no player. A video that plays on asks for a seek only when
+     * the last surface was lost, a [paused] one on any surface after its
+     * first ([TvExoRules.seekOnRebind]).
      */
-    fun onBound(keepDecoder: Boolean, live: Boolean, playerState: Int?): Return {
+    fun onBound(keepDecoder: Boolean, picture: Boolean, playerState: Int?, paused: Boolean): Return {
         val afterLoss = lostWhileOpen
         lostWhileOpen = false
-        val seek = surfaceLost && TvExoRules.seekOnRebind(keepDecoder, detached, live, playerState)
+        val seek = hadSurface && (surfaceLost || paused) &&
+            TvExoRules.seekOnRebind(keepDecoder, detached, picture, playerState, paused, drawnStill)
         surfaceLost = false
+        hadSurface = true
         return Return(afterLoss, seek)
     }
 
@@ -72,9 +85,9 @@ class TvExoSurfaceState<S : Any> {
      * The player let the [bound] surface go, since it's going away; [others]
      * says whether another is left to take over, and then nothing was lost.
      */
-    fun onLost(others: Boolean, keepDecoder: Boolean, live: Boolean, playerState: Int?) {
+    fun onLost(others: Boolean, playerState: Int?) {
         bound = null
-        surfaceLost = !others && TvExoRules.seekOnRebind(keepDecoder, detached, live, playerState)
+        surfaceLost = !others
         if (!others && loaded(playerState)) lostWhileOpen = true
     }
 

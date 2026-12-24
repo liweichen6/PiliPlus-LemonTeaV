@@ -393,24 +393,50 @@ class TvExoRulesTest {
         assertSame(plain, TvExoRules.withoutStartTag(plain))
     }
 
+    private fun seekOnRebind(
+        phone: Boolean = true,
+        detached: Boolean = false,
+        picture: Boolean = true,
+        state: Int? = Player.STATE_READY,
+        paused: Boolean = false,
+        drawnStill: Boolean = false,
+    ) = TvExoRules.seekOnRebind(phone, detached, picture, state, paused, drawnStill)
+
     @Test
-    fun seekOnRebindOnlyForAPhoneVideoWhoseDecoderWent() {
+    fun aPlayingVideoSeeksOnlyOnAPhoneWhoseDecoderWent() {
         // The constants are Media3's.
         assertEquals(Player.STATE_BUFFERING, TvExoRules.STATE_BUFFERING)
         assertEquals(Player.STATE_READY, TvExoRules.STATE_READY)
-        val ready = Player.STATE_READY
-        // A phone whose decoder went with the surface: seek, playing or buffering.
-        assertTrue(TvExoRules.seekOnRebind(true, false, false, ready))
-        assertTrue(TvExoRules.seekOnRebind(true, false, false, Player.STATE_BUFFERING))
+        assertTrue(seekOnRebind())
+        assertTrue(seekOnRebind(state = Player.STATE_BUFFERING))
         // The TV keeps its wait (M17.6 decision 3).
-        assertFalse(TvExoRules.seekOnRebind(false, false, false, ready))
+        assertFalse(seekOnRebind(phone = false))
         // The decoder stayed on a detached surface.
-        assertFalse(TvExoRules.seekOnRebind(true, true, false, ready))
-        // A live room, nothing loaded, or the end.
-        assertFalse(TvExoRules.seekOnRebind(true, false, true, ready))
-        assertFalse(TvExoRules.seekOnRebind(true, false, false, Player.STATE_IDLE))
-        assertFalse(TvExoRules.seekOnRebind(true, false, false, Player.STATE_ENDED))
-        assertFalse(TvExoRules.seekOnRebind(true, false, false, null))
+        assertFalse(seekOnRebind(detached = true))
+        assertFalse(seekOnRebind(detached = true, drawnStill = true))
+    }
+
+    @Test
+    fun aPausedVideoSeeksWhereverItsDecoderIsPastThePicture() {
+        // The decoder went: on the TV too (M20.10).
+        assertTrue(seekOnRebind(paused = true))
+        assertTrue(seekOnRebind(paused = true, phone = false))
+        assertTrue(seekOnRebind(paused = true, phone = false, state = Player.STATE_BUFFERING))
+        // It stayed: only once it has drawn a frame since the pause.
+        assertFalse(seekOnRebind(paused = true, detached = true))
+        assertTrue(seekOnRebind(paused = true, detached = true, drawnStill = true))
+    }
+
+    @Test
+    fun noSeekOnRebindWithoutAPictureToPutRight() {
+        for (paused in listOf(false, true)) {
+            // A live room, or 听视频.
+            assertFalse(seekOnRebind(paused = paused, picture = false))
+            // Nothing loaded, or the end: a seek there would end it again.
+            for (state in listOf(Player.STATE_IDLE, Player.STATE_ENDED, null)) {
+                assertFalse(seekOnRebind(paused = paused, state = state))
+            }
+        }
     }
 
     @Test
