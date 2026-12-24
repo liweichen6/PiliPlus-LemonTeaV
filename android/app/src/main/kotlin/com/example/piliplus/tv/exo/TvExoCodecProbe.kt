@@ -201,6 +201,16 @@ open class TvExoCodecProbe(
     }
 
     /**
+     * Whether a decoder here takes [format]'s sound (`M20.17`). An E-AC-3
+     * decoder counts for 杜比全景声: it gives the same sound in 5.1.
+     */
+    fun decodes(format: Format): Boolean = try {
+        MediaCodecUtil.getDecoderInfosSoftMatch(MediaCodecSelector.DEFAULT, format, false, false).isNotEmpty()
+    } catch (_: MediaCodecUtil.DecoderQueryException) {
+        false
+    }
+
+    /**
      * Why [format] can't play here, from what the decoders declare (M17.10),
      * checked in the order a stream meets them: a decoder for the codec, the
      * profile, the level, the size (aligned, as Media3 aligns it), then the

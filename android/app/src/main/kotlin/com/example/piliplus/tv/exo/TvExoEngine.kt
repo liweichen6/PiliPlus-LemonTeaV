@@ -14,6 +14,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -34,7 +35,6 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
@@ -94,7 +94,7 @@ class TvExoEngine(
         val gen: Int,
     )
 
-    /** The log of `M20.10`, `M20.11`, `M20.12` and `M27.18`, in a dev build only. */
+    /** The log of `M20.10`, `M20.11`, `M20.12`, `M20.17` and `M27.18`, in a dev build only. */
     private val notes = TvExoNotes(TvBridge.isDevPackage(context.packageName))
 
     private var player: ExoPlayer? = null
@@ -128,6 +128,9 @@ class TvExoEngine(
      */
     private var opening = false
     private var rateSpeed = 1f
+
+    /** The speed Dart asked for last. */
+    private var askedRate = 1f
 
     /** Pixels a video may have; 0 for no limit. Read on the playback thread. */
     @Volatile
@@ -170,6 +173,7 @@ class TvExoEngine(
     fun create(keepDecoder: Boolean) {
         this.keepDecoder = keepDecoder
         release()
+        askedRate = 1f
         val l = TvExoLoudnessProcessor().also { it.current = loudness.current }
         val d = TvExoDynamicNormalizer().also { it.current = dynamic.current }
         l.notes = notes
@@ -200,8 +204,9 @@ class TvExoEngine(
                 )
             }
 
-            // Media3's own audio renderer but for FLAC's input size; the
-            // extension renderers are off below, so it is the only one.
+            // Media3's own audio renderer but for 倍速 with 直通 and FLAC's
+            // input size; the extension renderers are off below, so it is
+            // the only one.
             override fun buildAudioRenderers(
                 context: Context,
                 extensionRendererMode: Int,
@@ -213,14 +218,15 @@ class TvExoEngine(
                 out: ArrayList<Renderer>,
             ) {
                 out.add(
-                    SizedAudioRenderer(
+                    TvExoAudioRenderer(
                         context,
                         getCodecAdapterFactory(),
                         mediaCodecSelector,
                         enableDecoderFallback,
                         eventHandler,
                         eventListener,
-                        audioSink,
+                        audioSink as TvExoSpeedSink,
+                        notes,
                     ),
                 )
             }
@@ -229,11 +235,15 @@ class TvExoEngine(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioOutputPlaybackParameters: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
-                .setAudioProcessors(arrayOf(l, d))
-                .build()
+            ): AudioSink {
+                val chain = TvExoSpeedChain(l, d)
+                val sink = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+                    .setAudioProcessorChain(chain)
+                    .build()
+                return TvExoSpeedSink(sink, chain, notes, probe::decodes)
+            }
         }
             .setEnableDecoderFallback(false)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
@@ -358,6 +368,7 @@ class TvExoEngine(
         player?.let { p ->
             notes.note(TvExoNotes.DECODERS) { "setRate from=${p.playbackParameters.speed} to=$rate ${where(p)}" }
         }
+        askedRate = rate
         player?.setPlaybackSpeed(rate)
     }
 
@@ -512,6 +523,16 @@ class TvExoEngine(
 
         // Dart's "caught up" signal for the thread ripper reads `loading`.
         override fun onIsLoadingChanged(isLoading: Boolean) = sendState()
+
+        // A speed comes back other than asked for when it's refused
+        // ([TvExoSpeedSink], `M20.17`). Dart takes it over and says why.
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            val speed = playbackParameters.speed
+            if (speed == askedRate) return
+            Log.i(TAG, "speed $askedRate refused, playing at $speed")
+            send("rateRefused", mapOf("asked" to askedRate.toDouble(), "rate" to speed.toDouble()))
+            askedRate = speed
+        }
 
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
@@ -944,34 +965,6 @@ class TvExoEngine(
         val limit = maxPixels
         return limit <= 0 || format.width <= 0 || format.height <= 0 ||
             format.width.toLong() * format.height <= limit
-    }
-
-    /**
-     * The audio renderer. A FLAC stream with no input size from its
-     * container (DASH's fragmented MP4) gets one from its STREAMINFO
-     * ([TvExoRules.flacMaxInputSize], `M19.16`). The decoder's default 32 KB
-     * failed a Hi-Res video at its first larger frame.
-     */
-    private class SizedAudioRenderer(
-        context: Context,
-        factory: MediaCodecAdapter.Factory,
-        selector: MediaCodecSelector,
-        fallback: Boolean,
-        handler: Handler,
-        listener: AudioRendererEventListener,
-        sink: AudioSink,
-    ) : MediaCodecAudioRenderer(context, factory, selector, fallback, handler, listener, sink) {
-        override fun getCodecMaxInputSize(
-            codecInfo: MediaCodecInfo,
-            format: Format,
-            streamFormats: Array<Format>,
-        ): Int {
-            val size = super.getCodecMaxInputSize(codecInfo, format, streamFormats)
-            if (size != Format.NO_VALUE || format.sampleMimeType != MimeTypes.AUDIO_FLAC) return size
-            return TvExoRules.flacMaxInputSize(format.initializationData.firstOrNull()).also {
-                Log.i(TAG, "flac maxInputSize=$it by ${codecInfo.name}")
-            }
-        }
     }
 
     /**

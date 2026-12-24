@@ -1,0 +1,663 @@
+package com.example.piliplus.tv.exo
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.media.AudioDeviceInfo
+import android.media.MediaCodec
+import android.media.MediaFormat
+import android.os.Handler
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaLibraryInfo
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.util.Clock
+import androidx.media3.common.util.Log
+import androidx.media3.common.util.ThrowingRunnable
+import androidx.media3.decoder.DecoderInputBuffer
+import androidx.media3.exoplayer.FormatHolder
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RendererConfiguration
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.audio.AudioOutput
+import androidx.media3.exoplayer.audio.AudioOutputProvider
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.SampleStream
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.lang.reflect.Proxy
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * `M20.17`: 倍速 with a sound that goes out undecoded, on Media3 1.11.1's own
+ * audio renderer and sink, over an output and a decoder made here. Each step
+ * is 10 ms of playing. The output takes 杜比全景声 as it is, as
+ * `<physical-tv>`'s does over eARC, and holds 0.4 s of sound, as the run of
+ * 2026-12-24 showed there.
+ */
+class TvExoSpeedSinkTest {
+    private val atmos = format(MimeTypes.AUDIO_E_AC3_JOC)
+    private val aac = format(MimeTypes.AUDIO_AAC)
+
+    /** Whether something here decodes 杜比全景声, and whether that fails. */
+    private var decodable = true
+    private var failing = false
+
+    /** How many packets a decoder holds before it takes no more. */
+    private var held = 4
+
+    /** Every output opened, `joc` or `pcm`, and the one open now. */
+    private val outputs = ArrayList<String>()
+    private var output: Output? = null
+
+    /** The dev build's log. */
+    private val lines = ArrayList<String>()
+
+    private lateinit var renderer: MediaCodecAudioRenderer
+    private lateinit var stream: Stream
+    private var endUs = Long.MAX_VALUE
+    private var positionUs = 0L
+
+    // ---- What Media3 does on its own: the cause ----
+
+    /**
+     * The log of 2026-12-24, 04:09: after a video at 1.5x, 杜比全景声 plays at
+     * 1x while the clock runs at 1.5x, and the next pick is undone and holds
+     * the picture until the sound has caught up. Once this fails, a newer
+     * Media3 may no longer need [TvExoSpeedChain].
+     */
+    @Test
+    fun media3AloneRunsTheClockAwayFromTheSoundAndThenHoldsThePicture() {
+        make(alone = true)
+        open(aac)
+        speed(1.5f)
+        play(2_000)
+        open(atmos)
+        play(10_000)
+        assertEquals(1f, speed())
+        assertEquals(5.0, behind(), 0.2)
+        speed(2f)
+        val still = play(12_000)
+        assertEquals(1f, speed())
+        assertTrue("still for $still ms", still > 3_000)
+    }
+
+    // ---- Decoded for the speed ----
+
+    @Test
+    fun aSpeedPickHoldsAndTheSoundIsDecodedForIt() {
+        make()
+        open(atmos)
+        play(3_000)
+        assertEquals(listOf("joc"), outputs)
+        for (picked in listOf(1.5f, 2f)) {
+            speed(picked)
+            val still = play(1_000)
+            assertTrue("still for $still ms", still < 100)
+            assertEquals(picked, speed())
+            assertPlaysAt(picked)
+        }
+        assertEquals(listOf("joc", "pcm"), outputs)
+    }
+
+    @Test
+    fun atOneTheSoundGoesOutUndecodedAgainAndTheClockStaysWithIt() {
+        make()
+        open(atmos)
+        play(1_000)
+        speed(2f)
+        play(3_000)
+        speed(1f)
+        val still = play(1_500)
+        assertTrue("still for $still ms", still < 100)
+        assertEquals(listOf("joc", "pcm", "joc"), outputs)
+        assertPlaysAt(1f)
+        assertEquals(0.0, behind(), 0.05)
+    }
+
+    @Test
+    fun aSpeedLeftOverIsTreatedAsAPick() {
+        make()
+        open(aac)
+        speed(1.5f)
+        play(1_000)
+        open(atmos)
+        play(1_000)
+        assertEquals(listOf("pcm", "pcm"), outputs)
+        assertEquals(1.5f, speed())
+        assertPlaysAt(1.5f)
+    }
+
+    /** A seek between the pick and the switch, which Media3 then forgets. */
+    @Test
+    fun aSeekRightAfterThePickLosesNothing() {
+        // The output takes a packet every 32 ms, so one of these finds it full.
+        for (steps in 0..3) {
+            make()
+            open(atmos)
+            play(1_000 + steps * 10)
+            speed(1.5f)
+            step()
+            renderer.resetPosition(positionUs, true)
+            play(1_000)
+            assertEquals("pcm", outputs.last())
+            assertPlaysAt(1.5f)
+            speed(1f)
+            step()
+            renderer.resetPosition(positionUs, true)
+            play(1_000)
+            assertEquals("joc", outputs.last())
+            assertPlaysAt(1f)
+            assertEquals(0.0, behind(), 0.05)
+        }
+    }
+
+    /**
+     * A pick in a video's last moments, with some or all of it read, which
+     * then plays again from the start.
+     */
+    @Test
+    fun aPickJustBeforeTheEndStillLetsTheVideoEnd() {
+        for (left in 0..60) for ((first, then) in listOf(1f to 1.5f, 1.5f to 1f)) {
+            make()
+            endUs = 4_000_000
+            open(atmos)
+            speed(first)
+            play(((4_000 - left * 10) / first).toInt())
+            speed(then)
+            play(1_500)
+            assertTrue("$left, $first", renderer.isEnded)
+            positionUs = 0
+            stream.nextUs = 0
+            renderer.resetPosition(0, true)
+            play(500)
+            assertEquals(if (then == 1f) "joc" else "pcm", outputs.last())
+            assertPlaysAt(then)
+        }
+    }
+
+    /**
+     * Two picks in a video's last moments, back to the speed it had, with the
+     * decoder still handing out what it holds. Media3 never feeds a decoder
+     * made after the end was read, so it must not be told to start over then.
+     */
+    @Test
+    fun twoPicksJustBeforeTheEndStillLetTheVideoEnd() {
+        for (packets in listOf(4, 16)) for (left in 0..140) for (gap in listOf(1, 2, 5, 10)) {
+            for ((first, then) in listOf(1f to 2f, 2f to 1f)) {
+                make()
+                held = packets
+                endUs = 4_000_000
+                open(atmos)
+                speed(first)
+                play(((4_000 - left * 10) / first).toInt())
+                speed(then)
+                play(gap * 10)
+                speed(first)
+                play(1_500)
+                assertTrue("$packets, $left, $gap, $first", renderer.isEnded)
+            }
+        }
+    }
+
+    /** Holding Select for 3x and letting go at once. */
+    @Test
+    fun quickPicksEndOnTheLastOne() {
+        make()
+        open(atmos)
+        play(1_000)
+        for (picked in listOf(3f, 1f, 3f, 1f)) {
+            speed(picked)
+            step()
+        }
+        play(2_000)
+        assertEquals("joc", outputs.last())
+        assertPlaysAt(1f)
+        speed(3f)
+        play(2_000)
+        assertEquals("pcm", outputs.last())
+        assertPlaysAt(3f)
+        // While the decoder is still handing out what it has.
+        for (picked in listOf(1f, 3f, 1f)) {
+            speed(picked)
+            step()
+        }
+        play(2_000)
+        assertEquals("joc", outputs.last())
+        assertPlaysAt(1f)
+    }
+
+    // ---- Refused ----
+
+    @Test
+    fun withNoDecoderThePickIsRefusedAtOnceAndNothingStops() {
+        make()
+        decodable = false
+        open(atmos)
+        play(3_000)
+        speed(1.5f)
+        assertEquals(1f, speed())
+        val still = play(3_000)
+        assertTrue("still for $still ms", still < 100)
+        assertEquals(listOf("joc"), outputs)
+        assertPlaysAt(1f)
+        assertEquals(0.0, behind(), 0.05)
+    }
+
+    @Test
+    fun withNoDecoderASpeedLeftOverIsRefusedAndTheClockGoesWithTheSound() {
+        make()
+        decodable = false
+        open(aac)
+        speed(1.5f)
+        play(2_000)
+        open(atmos)
+        play(10_000)
+        assertEquals(1f, speed())
+        assertEquals(0.0, behind(), 0.05)
+        speed(2f)
+        val still = play(3_000)
+        assertTrue("still for $still ms", still < 100)
+        assertEquals(0.0, behind(), 0.05)
+    }
+
+    @Test
+    fun aDecoderThatFailsGivesTheSoundBackAtOne() {
+        make()
+        open(atmos)
+        play(1_000)
+        failing = true
+        speed(1.5f)
+        play(2_000)
+        assertEquals(1f, speed())
+        assertEquals("joc", outputs.last())
+        assertPlaysAt(1f)
+        speed(2f)
+        assertEquals(1f, speed())
+        // The rest goes on as before.
+        failing = false
+        speed(1.5f)
+        assertEquals(1f, speed())
+        open(aac)
+        speed(1.5f)
+        play(1_000)
+        assertPlaysAt(1.5f)
+    }
+
+    /**
+     * A decoder that fails once it plays, with the output full, and one that
+     * fails right after Select is let go: it still hands out what it has, but
+     * 1x is asked for by then.
+     */
+    @Test
+    fun aDecoderThatFailsLaterGivesTheSoundBackToo() {
+        for (packets in listOf(4, 16)) for (decoded in listOf(10, 50, 400, 1_000)) for (then in listOf(1f, 3f)) {
+            make()
+            held = packets
+            failing = false
+            lines.clear()
+            open(atmos)
+            play(1_000)
+            speed(3f)
+            play(decoded)
+            failing = true
+            speed(then)
+            play(2_000)
+            assertEquals("joc", outputs.last())
+            assertPlaysAt(1f)
+            assertEquals(0.0, behind(), 0.05)
+            val why = if (then == 1f) "the decoder failed at speed 1.0" else "speed 3.0 refused: the decoder failed"
+            assertTrue("$lines", "m2017 $why, audio/eac3-joc" in lines)
+            speed(3f)
+            assertEquals(1f, speed())
+        }
+    }
+
+    /** The same in a video's last moments, with some or all of it read. */
+    @Test
+    fun aDecoderThatFailsJustBeforeTheEndStillLetsTheVideoEnd() {
+        for (left in 0..140) for (then in listOf(1f, 1.5f)) {
+            make()
+            failing = false
+            endUs = 4_000_000
+            open(atmos)
+            speed(1.5f)
+            play(((4_000 - left * 10) / 1.5).toInt())
+            failing = true
+            speed(then)
+            play(1_500)
+            assertTrue("$left, $then", renderer.isEnded)
+        }
+    }
+
+    // ---- What isn't passed through ----
+
+    @Test
+    fun aDecodedSoundKeepsItsDecoderThroughSpeedPicks() {
+        make()
+        open(aac)
+        play(1_000)
+        for (picked in listOf(1.5f, 1f, 2f)) {
+            speed(picked)
+            play(1_000)
+            assertPlaysAt(picked)
+        }
+        assertEquals(listOf("pcm"), outputs)
+        assertEquals(emptyList<String>(), lines)
+    }
+
+    /** What a device check greps for. */
+    @Test
+    fun theLogSaysWhenTheSoundMovesAndWhy() {
+        make()
+        open(atmos)
+        play(1_000)
+        speed(1.5f)
+        play(1_000)
+        speed(1f)
+        play(1_000)
+        decodable = false
+        speed(2f)
+        assertEquals(
+            listOf(
+                "m2017 sound is passthrough at speed 1.0, audio/eac3-joc",
+                "m2017 sound to pcm for speed 1.5, audio/eac3-joc",
+                "m2017 sound is pcm at speed 1.5, audio/eac3-joc",
+                "m2017 sound to passthrough for speed 1.0, audio/eac3-joc",
+                "m2017 sound is passthrough at speed 1.0, audio/eac3-joc",
+                "m2017 speed 2.0 refused: no decoder, audio/eac3-joc",
+            ),
+            lines,
+        )
+    }
+
+    // ---- The player around it ----
+
+    /** Neither works without Android, as in [TvExoDecoderRateTest]. */
+    @Before
+    fun withoutAndroid() {
+        MediaLibraryInfo.setEnableWorkarounds(false)
+        Log.setLogger(proxy { _, _ -> })
+    }
+
+    @After
+    fun media3AsItWas() {
+        MediaLibraryInfo.setEnableWorkarounds(true)
+        Log.setLogger(Log.Logger.DEFAULT)
+    }
+
+    private fun speed(speed: Float) = renderer.setPlaybackParameters(PlaybackParameters(speed))
+
+    private fun speed(): Float = renderer.playbackParameters.speed
+
+    /** Opens [format] over what plays, as Media3 does: the clock hands the speed over. */
+    private fun open(format: Format) {
+        val left = renderer.playbackParameters
+        if (renderer.state == Renderer.STATE_STARTED) renderer.stop()
+        if (renderer.state == Renderer.STATE_ENABLED) renderer.disable()
+        stream = Stream(format)
+        renderer.enable(
+            RendererConfiguration.DEFAULT, arrayOf(format), stream, positionUs,
+            false, true, positionUs, 0, MediaSource.MediaPeriodId(Any()),
+        )
+        renderer.setCurrentStreamFinal()
+        renderer.setPlaybackParameters(left)
+        renderer.start()
+        step()
+    }
+
+    private fun step() {
+        renderer.render(positionUs, 0)
+        output?.pass(STEP_US)
+        positionUs = renderer.positionUs
+    }
+
+    /** Plays for [ms], and returns the longest time the position stood still. */
+    private fun play(ms: Int): Int {
+        var longest = 0
+        var still = 0
+        repeat(ms / 10) {
+            val before = positionUs
+            step()
+            still = if (positionUs == before) still + 10 else 0
+            longest = maxOf(longest, still)
+        }
+        return longest
+    }
+
+    private fun assertPlaysAt(speed: Float) {
+        val from = positionUs
+        play(1_000)
+        assertEquals(speed.toDouble(), (positionUs - from) / 1e6, 0.05)
+    }
+
+    /** How far the sound is behind the clock, in seconds. */
+    private fun behind(): Double = (positionUs - output!!.heardUs()) / 1e6
+
+    private fun format(mime: String) =
+        Format.Builder().setSampleMimeType(mime).setChannelCount(2).setSampleRate(RATE).build()
+
+    /** A sound up to [endUs], one packet of 32 ms at a time. */
+    private inner class Stream(private val format: Format) : SampleStream {
+        var nextUs = positionUs
+        private var named = false
+
+        override fun isReady() = true
+        override fun maybeThrowError() {}
+        override fun skipData(positionUs: Long) = 0
+        override fun readData(holder: FormatHolder, buffer: DecoderInputBuffer, readFlags: Int): Int {
+            if (!named || readFlags and SampleStream.FLAG_REQUIRE_FORMAT != 0) {
+                named = true
+                holder.format = format
+                return C.RESULT_FORMAT_READ
+            }
+            if (readFlags and SampleStream.FLAG_OMIT_SAMPLE_DATA != 0) return C.RESULT_NOTHING_READ
+            if (nextUs >= endUs) {
+                buffer.setFlags(C.BUFFER_FLAG_END_OF_STREAM)
+                return C.RESULT_BUFFER_READ
+            }
+            buffer.setFlags(C.BUFFER_FLAG_KEY_FRAME)
+            buffer.timeUs = nextUs
+            buffer.ensureSpaceForWrite(PACKET.size)
+            buffer.data!!.put(PACKET)
+            nextUs += PACKET_US
+            return C.RESULT_BUFFER_READ
+        }
+    }
+
+    /** What the sink writes into, which plays it as time passes. */
+    private inner class Output(private val pcm: Boolean) : AudioOutput {
+        private var playing = false
+        private var writtenUs = 0L
+        private var playedUs = 0L
+
+        /** Where in this output each packet begins, and where in the video. */
+        private val packets = ArrayList<Pair<Long, Long>>()
+
+        fun pass(us: Long) {
+            if (playing) playedUs = minOf(playedUs + us, writtenUs)
+        }
+
+        fun heardUs(): Long = packets.last { it.first <= playedUs }.let { it.second + playedUs - it.first }
+
+        override fun write(buffer: ByteBuffer, encodedAccessUnitCount: Int, presentationTimeUs: Long): Boolean {
+            if (writtenUs - playedUs >= HELD_US) return false
+            packets += writtenUs to presentationTimeUs
+            writtenUs += if (pcm) buffer.remaining() / FRAME * 1_000_000L / RATE else PACKET_US
+            buffer.position(buffer.limit())
+            return true
+        }
+
+        override fun play() { playing = true }
+        override fun pause() { playing = false }
+        override fun flush() {}
+        override fun stop() {}
+        override fun release() {}
+        override fun setVolume(volume: Float) {}
+        override fun isOffloadedPlayback() = false
+        override fun getAudioSessionId() = 1
+        override fun getSampleRate() = RATE
+        override fun getBufferSizeInFrames() = HELD_US * RATE / 1_000_000
+        override fun getPositionUs() = playedUs
+        override fun getPlaybackParameters(): PlaybackParameters = PlaybackParameters.DEFAULT
+        override fun isStalled() = false
+        override fun addListener(listener: AudioOutput.Listener) {}
+        override fun removeListener(listener: AudioOutput.Listener) {}
+        override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {}
+        override fun setOffloadDelayPadding(delayInFrames: Int, paddingInFrames: Int) {}
+        override fun setOffloadEndOfStream() {}
+        override fun attachAuxEffect(effectId: Int) {}
+        override fun setAuxEffectSendLevel(level: Float) {}
+        override fun setPreferredDevice(preferredDevice: AudioDeviceInfo?) {}
+        override fun canReuseAudioOutput(
+            current: AudioOutputProvider.OutputConfig,
+            format: AudioOutputProvider.FormatConfig,
+            next: AudioOutputProvider.OutputConfig,
+        ) = current == next
+    }
+
+    private inner class Outputs : AudioOutputProvider {
+        private fun pcm(config: AudioOutputProvider.FormatConfig) = config.format.sampleMimeType == MimeTypes.AUDIO_RAW
+
+        override fun getFormatSupport(config: AudioOutputProvider.FormatConfig): AudioOutputProvider.FormatSupport =
+            AudioOutputProvider.FormatSupport.Builder().setFormatSupportLevel(
+                if (pcm(config) || config.format.sampleMimeType == MimeTypes.AUDIO_E_AC3_JOC) {
+                    AudioOutputProvider.FORMAT_SUPPORTED_DIRECTLY
+                } else {
+                    AudioOutputProvider.FORMAT_UNSUPPORTED
+                },
+            ).build()
+
+        override fun getOutputConfig(config: AudioOutputProvider.FormatConfig): AudioOutputProvider.OutputConfig =
+            AudioOutputProvider.OutputConfig.Builder()
+                .setEncoding(if (pcm(config)) C.ENCODING_PCM_16BIT else C.ENCODING_E_AC3_JOC)
+                .setSampleRate(RATE).setChannelMask(12).setBufferSize(4096).build()
+
+        override fun getAudioOutput(config: AudioOutputProvider.OutputConfig): AudioOutput {
+            val pcm = config.encoding == C.ENCODING_PCM_16BIT
+            outputs += if (pcm) "pcm" else "joc"
+            return Output(pcm).also { output = it }
+        }
+
+        override fun addListener(listener: AudioOutputProvider.Listener) {}
+        override fun removeListener(listener: AudioOutputProvider.Listener) {}
+        override fun release() {}
+    }
+
+    /** A decoder that gives a packet of PCM for each it's fed. */
+    private fun decoder(mime: String): MediaCodecAdapter {
+        val fed = ArrayDeque<Pair<Long, Int>>()
+        var formatDue = true
+        var ended = false
+        return proxy { method, args ->
+            // Media3 knows a decoder's error by where it was thrown.
+            if (failing && mime != MimeTypes.AUDIO_AAC && method.startsWith("dequeue")) {
+                throw IllegalStateException().apply {
+                    stackTrace = arrayOf(StackTraceElement("android.media.MediaCodec", "native", null, -2))
+                }
+            }
+            when (method) {
+                "useBuffer" -> (args[0] as ThrowingRunnable<*>).run()
+                "dequeueInputBufferIndex" -> if (fed.size < held) 0 else -1
+                "getInputBuffer" -> ByteBuffer.allocate(64)
+                "getOutputBuffer" -> ByteBuffer.allocate(PCM_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+                "queueInputBuffer" -> {
+                    check(!ended) { "fed past its end" }
+                    ended = args[4] as Int and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    fed.addLast(args[3] as Long to args[4] as Int)
+                }
+                "dequeueOutputBufferIndex" -> when {
+                    fed.isEmpty() -> MediaCodec.INFO_TRY_AGAIN_LATER
+                    formatDue -> MediaCodec.INFO_OUTPUT_FORMAT_CHANGED.also { formatDue = false }
+                    else -> 0.also {
+                        val (timeUs, flags) = fed.removeFirst()
+                        (args[0] as MediaCodec.BufferInfo).apply {
+                            presentationTimeUs = timeUs
+                            this.flags = flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                            size = if (this.flags != 0) 0 else PCM_BYTES
+                        }
+                    }
+                }
+                "getOutputFormat" -> MediaFormat()
+                "flush" -> fed.clear().also { ended = false }
+                "registerOnBufferAvailableListener", "needsReconfiguration" -> false
+                else -> null
+            }
+        }
+    }
+
+    private inline fun <reified T> proxy(crossinline answer: (String, Array<Any?>) -> Any?): T =
+        Proxy.newProxyInstance(javaClass.classLoader, arrayOf(T::class.java)) { _, method, args ->
+            answer(method.name, args ?: emptyArray())
+        } as T
+
+    private fun make(alone: Boolean = false) {
+        positionUs = 0
+        val context = object : ContextWrapper(null) {
+            override fun getPackageName() = "test"
+            override fun getApplicationContext(): Context = this
+        }
+        val selector = MediaCodecSelector { mime, _, _ ->
+            if (mime == MimeTypes.AUDIO_AAC || decodable) {
+                listOf(MediaCodecInfo.newInstance("c2.test.$mime", mime, mime, null, false, true, false, false, false))
+            } else {
+                emptyList()
+            }
+        }
+        val chain = if (alone) DefaultAudioSink.DefaultAudioProcessorChain() else TvExoSpeedChain()
+        // Android's `MediaFormat` says nothing here, so the PCM is described
+        // on its way into the sink.
+        val media3 = object : ForwardingAudioSink(
+            DefaultAudioSink.Builder(context).setAudioProcessorChain(chain).setAudioOutputProvider(Outputs()).build(),
+        ) {
+            override fun configure(config: AudioSink.AudioSinkConfig) = super.configure(
+                if (config.format.sampleMimeType != MimeTypes.AUDIO_RAW) {
+                    config
+                } else {
+                    AudioSink.AudioSinkConfig.Builder(
+                        config.format.buildUpon().setChannelCount(2).setSampleRate(RATE).build(),
+                    ).build()
+                },
+            )
+        }
+        val adapters = MediaCodecAdapter.Factory { decoder(it.codecInfo.mimeType) }
+        val listener = object : AudioRendererEventListener {}
+        val notes = TvExoNotes(on = true) { lines += it }
+        renderer = if (alone) {
+            MediaCodecAudioRenderer(context, adapters, selector, false, Handler(), listener, media3)
+        } else {
+            val sink = TvExoSpeedSink(media3, chain as TvExoSpeedChain, notes) { decodable }
+            TvExoAudioRenderer(context, adapters, selector, false, Handler(), listener, sink, notes)
+        }
+        renderer.init(0, PlayerId.UNSET, Clock.DEFAULT)
+    }
+
+    private companion object {
+        const val RATE = 48_000
+        const val STEP_US = 10_000L
+        const val HELD_US = 400_000L
+
+        /** 1536 frames, stereo at 16 bits once decoded. */
+        const val PACKET_US = 32_000L
+        const val FRAME = 4
+        const val PCM_BYTES = 1536 * FRAME
+
+        /** As much of an E-AC-3 packet as Media3 reads: its kind and length. */
+        val PACKET = ByteArray(64).also {
+            it[4] = 0x30
+            it[5] = 0x80.toByte()
+        }
+    }
+}
