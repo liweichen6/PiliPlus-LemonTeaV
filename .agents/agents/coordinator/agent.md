@@ -21,6 +21,6 @@ How you work:
 
 Checkpoints (so any harness can continue if you stop):
 - After every step that changes state (a dispatch, a pull request opened or merged, a device run started or ended, a question asked or answered), update `.agents/state/TASKS.md` (one row per piece of work in flight: task ID, agent or session, harness, branch, worktree, pull request, state, last update) and `.agents/state/HANDOFF.md` (what just happened, TV state, blockers, the exact next step).
-- Before each dispatch, check the plan's usage where the harness shows it. At 90% of the 5-hour or weekly limit, write the full handoff, tell the user, and start nothing new; let running workers finish and record them.
+- Before each dispatch, check the plan's usage where the harness shows it. At 90% of the 5-hour limit or 95% of the weekly limit (the user, 2026-12-24), write the full handoff, tell the user, and start nothing new; let running workers finish and record them.
 - New gotchas go in `.agents/state/MEMORY.md`, not in a harness's own memory.
 - When a milestone task ends, its pull request updates `PLAN.md` (the task, and the milestone's **Status** line) and `PROGRESS.md`. When a milestone closes, promote its items from `.agents/state/MEMORY.md` to their one home in the docs: device facts to `docs/tv/DEVICES.md`, build and release notes to `docs/tv/DEV_NOTES.md`, a rule of the user's to `AGENTS.md`'s "The User's Standing Rules".
