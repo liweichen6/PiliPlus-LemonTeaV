@@ -55,6 +55,9 @@ class TvExoSpeedSinkTest {
     private var decodable = true
     private var failing = false
 
+    /** How many packets a decoder holds before it takes no more. */
+    private var held = 4
+
     /** Every output opened, `joc` or `pcm`, and the one open now. */
     private val outputs = ArrayList<String>()
     private var output: Output? = null
@@ -185,6 +188,30 @@ class TvExoSpeedSinkTest {
         }
     }
 
+    /**
+     * Two picks in a video's last moments, back to the speed it had, with the
+     * decoder still handing out what it holds. Media3 never feeds a decoder
+     * made after the end was read, so it must not be told to start over then.
+     */
+    @Test
+    fun twoPicksJustBeforeTheEndStillLetTheVideoEnd() {
+        for (packets in listOf(4, 16)) for (left in 0..140) for (gap in listOf(1, 2, 5, 10)) {
+            for ((first, then) in listOf(1f to 2f, 2f to 1f)) {
+                make()
+                held = packets
+                endUs = 4_000_000
+                open(atmos)
+                speed(first)
+                play(((4_000 - left * 10) / first).toInt())
+                speed(then)
+                play(gap * 10)
+                speed(first)
+                play(1_500)
+                assertTrue("$packets, $left, $gap, $first", renderer.isEnded)
+            }
+        }
+    }
+
     /** Holding Select for 3x and letting go at once. */
     @Test
     fun quickPicksEndOnTheLastOne() {
@@ -267,6 +294,52 @@ class TvExoSpeedSinkTest {
         speed(1.5f)
         play(1_000)
         assertPlaysAt(1.5f)
+    }
+
+    /**
+     * A decoder that fails once it plays, with the output full, and one that
+     * fails right after Select is let go: it still hands out what it has, but
+     * 1x is asked for by then.
+     */
+    @Test
+    fun aDecoderThatFailsLaterGivesTheSoundBackToo() {
+        for (packets in listOf(4, 16)) for (decoded in listOf(10, 50, 400, 1_000)) for (then in listOf(1f, 3f)) {
+            make()
+            held = packets
+            failing = false
+            lines.clear()
+            open(atmos)
+            play(1_000)
+            speed(3f)
+            play(decoded)
+            failing = true
+            speed(then)
+            play(2_000)
+            assertEquals("joc", outputs.last())
+            assertPlaysAt(1f)
+            assertEquals(0.0, behind(), 0.05)
+            val why = if (then == 1f) "the decoder failed at speed 1.0" else "speed 3.0 refused: the decoder failed"
+            assertTrue("$lines", "m2017 $why, audio/eac3-joc" in lines)
+            speed(3f)
+            assertEquals(1f, speed())
+        }
+    }
+
+    /** The same in a video's last moments, with some or all of it read. */
+    @Test
+    fun aDecoderThatFailsJustBeforeTheEndStillLetsTheVideoEnd() {
+        for (left in 0..140) for (then in listOf(1f, 1.5f)) {
+            make()
+            failing = false
+            endUs = 4_000_000
+            open(atmos)
+            speed(1.5f)
+            play(((4_000 - left * 10) / 1.5).toInt())
+            failing = true
+            speed(then)
+            play(1_500)
+            assertTrue("$left, $then", renderer.isEnded)
+        }
     }
 
     // ---- What isn't passed through ----
@@ -497,7 +570,7 @@ class TvExoSpeedSinkTest {
             }
             when (method) {
                 "useBuffer" -> (args[0] as ThrowingRunnable<*>).run()
-                "dequeueInputBufferIndex" -> if (fed.size < 4) 0 else -1
+                "dequeueInputBufferIndex" -> if (fed.size < held) 0 else -1
                 "getInputBuffer" -> ByteBuffer.allocate(64)
                 "getOutputBuffer" -> ByteBuffer.allocate(PCM_BYTES).order(ByteOrder.LITTLE_ENDIAN)
                 "queueInputBuffer" -> {
@@ -531,6 +604,7 @@ class TvExoSpeedSinkTest {
         } as T
 
     private fun make(alone: Boolean = false) {
+        positionUs = 0
         val context = object : ContextWrapper(null) {
             override fun getPackageName() = "test"
             override fun getApplicationContext(): Context = this

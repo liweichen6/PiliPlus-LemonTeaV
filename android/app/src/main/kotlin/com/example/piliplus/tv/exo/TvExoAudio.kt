@@ -329,6 +329,9 @@ class TvExoSpeedSink(
     /** What the sink was last set up for: PCM, or an undecoded sound. */
     private var input: Format? = null
 
+    /** The sink couldn't take the last buffer whole, and waits for the rest of it. */
+    private var partial = false
+
     /** The kinds of sound whose decoder failed here, for the player's life. */
     private val failed = HashSet<String?>()
 
@@ -337,9 +340,12 @@ class TvExoSpeedSink(
 
     private fun undecoded(format: Format?) = format != null && format.sampleMimeType != MimeTypes.AUDIO_RAW
 
-    /** Whether [format] is decoded only for the speed: at 1x it goes out as it is. */
-    fun decodesForSpeed(format: Format): Boolean = undecoded(format) &&
-        super.getFormatSupport(format) != SINK_FORMAT_UNSUPPORTED && path(format) == TvExoRules.SpeedPath.DECODE
+    /** Whether the output takes [format] undecoded, so a decoder is only ever here for the speed. */
+    fun passes(format: Format): Boolean =
+        undecoded(format) && super.getFormatSupport(format) != SINK_FORMAT_UNSUPPORTED
+
+    private fun decodesForSpeed(format: Format): Boolean =
+        passes(format) && path(format) == TvExoRules.SpeedPath.DECODE
 
     override fun supportsFormat(format: Format): Boolean = getFormatSupport(format) != SINK_FORMAT_UNSUPPORTED
 
@@ -374,6 +380,7 @@ class TvExoSpeedSink(
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         val taken = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        partial = !taken
         // Only now: until then the sound before it may still be playing out.
         if (taken && undecoded(input)) chain.undecoded = true
         return taken
@@ -387,7 +394,15 @@ class TvExoSpeedSink(
     /** [format]'s decoder failed: it goes out undecoded from here on, at 1x. */
     fun giveUp(format: Format) {
         failed += format.sampleMimeType
-        refuse(format, "the decoder failed")
+        // The rest of that buffer goes with its decoder, and Media3's sink
+        // takes no other until it's flushed.
+        if (partial) flush()
+        if (asked.speed == 1f) {
+            // It was still handing out what it had after a pick back to 1x.
+            notes.note(TvExoNotes.SOUND) { "the decoder failed at speed 1.0, ${format.sampleMimeType}" }
+        } else {
+            refuse(format, "the decoder failed")
+        }
     }
 
     private fun refuse(format: Format, why: String) {
@@ -445,9 +460,13 @@ class TvExoAudioRenderer(
             super.render(positionUs, elapsedRealtimeUs)
         } catch (e: ExoPlaybackException) {
             val sound = format
-            if (sound == null || TvExoRules.errorKind(e.errorCode) != "decoder" || !sink.decodesForSpeed(sound)) throw e
+            if (sound == null || isBypassEnabled || TvExoRules.errorKind(e.errorCode) != "decoder" ||
+                !sink.passes(sound)
+            ) {
+                throw e
+            }
             // This decoder is only here for the speed, so the video goes on
-            // without it.
+            // without it. The speed may be back at 1x by now.
             sink.giveUp(sound)
             releaseCodec()
             startOver(sound)
@@ -455,7 +474,10 @@ class TvExoAudioRenderer(
     }
 
     private fun followSpeed() {
-        if (!due || restarting) return
+        // Once the end is read, what is left plays out on the path it's on:
+        // Media3 never feeds a decoder made after that, so two picks would
+        // leave the video without an end. A seek back follows the pick.
+        if (!due || restarting || hasReadStreamToEnd()) return
         due = false
         val sound = format ?: return
         val undecoded = shouldUseBypass(sound)

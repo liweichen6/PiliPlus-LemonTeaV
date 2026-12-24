@@ -2760,14 +2760,20 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **The cause**, from Media3 1.11.1's classes and the log of `M20.12`'s run: Media3 puts the speed of a sound that isn't PCM back to 1x, and the app never heard of it. Media3's clock also kept the 1.5x of the video before, so the picture ran ahead of the sound, and at the next pick it waited for the sound to catch up. The waits worked out that way come to 7.6, 9.7 and 6.6 s; the log has 7.4, 9.5 and 6.5 s.
 * **What changes**:
   * A pick of another speed holds with 杜比全景声: the sound is decoded while the speed isn't 1x, and 直通 comes back at 1x. A speed left over from the last video is treated the same.
-  * Where nothing decodes the sound, or its decoder fails, the speed stays 1x, a message says why, and the HUD and 播放信息 show 1x. 长按倍速 ends too.
+  * Where nothing decodes the sound, or its decoder fails, the speed stays 1x, a message says why, and the HUD's 倍速 shows 1.0x. 长按倍速 ends too.
   * The clock goes with the sound at 1x while it isn't decoded.
 * **Design notes**:
   * The switch is Media3's own change of format, asked for again with the same format. It needs no seek, no load and no new video decoder.
   * The speed is given to Media3's sink only once PCM is set up in it. Given at the pick, it would be undone with the next undecoded sample.
   * A seek between the pick and the switch makes Media3 forget the switch, so it is asked for again.
-  * A decoder that fails while it's only there for the speed doesn't end the video. That kind of sound goes out undecoded, and other speeds are refused, until the player is made again.
+  * A decoder that fails while it's only there for the speed doesn't end the video, also when 1x was picked just before. If it failed with the output full, that sound is dropped (about 0.4 s) and the picture skips as far: Media3's sink waits for the rest of a buffer that went with the decoder, and takes no other until it's flushed. That kind of sound goes out undecoded, and other speeds are refused, until the player is made again.
   * The message names 192K instead of changing 音质 by itself: 音质 is the user's pick, and a change of it loads the video again.
+* **After the review of PR #190** (the same day). Each was seen in `TvExoSpeedSinkTest` before it was fixed:
+  * Two picks in the last second or so (2x, 1x, 2x) left the video without an end, so the next episode didn't start. Once the sound has been read to its end, it now stays on the path it's on.
+  * A decoder that failed just after a pick back to 1x ended the video with an error.
+  * Found on the way: a decoder that failed once it had played, with the output full, ended the video too, at any speed.
+  * The test of a pick just before the end now starts each of its runs at 0. Only the first one did, so the others made their pick once the video was over.
+  * The docs said 播放信息 shows the speed; only the HUD's 倍速 does.
 * **Not known**: whether `<physical-tv>` has an E-AC-3 decoder, so which of the two it will show; and how long the sound system is silent at each change.
-* **Verification**: 220 of 220 Kotlin tests, 13 of them new. `TvExoSpeedSinkTest` runs Media3's own audio renderer and sink over an output and a decoder made for the test. One of its tests has Media3 alone, and shows the clock running away and the still picture. Parts of the fix were taken out in turn, and a test failed for each. `flutter analyze` on `lib` and `test`, 0 errors, 0 warnings, 65 infos; 643 of 643 Dart tests. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Verification**: 223 of 223 Kotlin tests, 16 of them new. `TvExoSpeedSinkTest` runs Media3's own audio renderer and sink over an output and a decoder made for the test. One of its tests has Media3 alone, and shows the clock running away and the still picture. Parts of the fix were taken out in turn, and a test failed for each. `flutter analyze` on `lib` and `test`, 0 errors, 0 warnings, 65 infos; 643 of 643 Dart tests. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **Next**: the device check, then `M27.9`.
