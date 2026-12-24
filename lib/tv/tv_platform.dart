@@ -329,34 +329,6 @@ abstract final class TvPlatform {
         results.contains(ConnectivityResult.ethernet);
   }
 
-  /// Locates the [EditableTextState] associated with [node] (or the current
-  /// primary focus if [node] is omitted), checking both ancestors and
-  /// shallow descendants.
-  static EditableTextState? findEditableTextState([FocusNode? node]) {
-    final FocusNode? target = node ?? FocusManager.instance.primaryFocus;
-    final BuildContext? context = target?.context;
-    if (context == null) return null;
-
-    final EditableTextState? ancestor = context
-        .findAncestorStateOfType<EditableTextState>();
-    if (ancestor != null) return ancestor;
-
-    EditableTextState? descendant;
-    void visit(Element element, int depth) {
-      if (descendant != null || depth > 8) return;
-      if (element is StatefulElement && element.state is EditableTextState) {
-        descendant = element.state as EditableTextState;
-        return;
-      }
-      element.visitChildren((Element child) => visit(child, depth + 1));
-    }
-
-    if (context is Element) {
-      visit(context, 0);
-    }
-    return descendant;
-  }
-
   /// The text field that owns [node] (or the current primary focus):
   /// Flutter's `EditableText`, or upstream's own copy that its
   /// `RichTextField` builds (回复, 发评论, a live room's 发弹幕, 私信, 发动态

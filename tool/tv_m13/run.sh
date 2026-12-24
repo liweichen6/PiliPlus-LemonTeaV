@@ -9,7 +9,10 @@
 #
 # KEY is up, down, left or right, and the list repeats until SECS is used up.
 # Back and Select are refused: on a player they leave it or pause it. GAP is
-# the pause between keys, 0.5 s by default.
+# the pause between keys, 0.5 s by default. ALLOW_SELECT=1 takes select too, for
+# timing what a press costs (M27.12): only with focus on a control that has
+# nothing left to do, such as the settings category or the video page's tab
+# that is showing.
 #
 # It only stops its own key loop, never the app. Needs ANDROID_SERIAL and
 # M12_RUNS. Read the results with tool/tv_m13/steps.py.
@@ -32,8 +35,15 @@ for key in "$@"; do
     down) CODES+=" 20" ;;
     left) CODES+=" 21" ;;
     right) CODES+=" 22" ;;
+    select)
+      if [[ "${ALLOW_SELECT:-}" != 1 ]]; then
+        echo "Error: select needs ALLOW_SELECT=1. See the top of this file." >&2
+        exit 2
+      fi
+      CODES+=" 23"
+      ;;
     *)
-      echo "Error: ${key} isn't up, down, left or right." >&2
+      echo "Error: ${key} isn't up, down, left, right or select." >&2
       exit 2
       ;;
   esac

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
@@ -1476,15 +1477,7 @@ void main() {
         // Shifting the focused item's position via scroll offset without
         // changing primaryFocus must synchronize the focus ring overlay rect
         // via _syncFocusRectAfterLayout without rebuilding TvNavigation.child.
-        final Finder ringCustomPaintFinder = find
-            .descendant(
-              of: find.byType(TvNavigation),
-              matching: find.byType(CustomPaint),
-            )
-            .last;
-        final CustomPainter painterBeforeScroll = tester
-            .widget<CustomPaint>(ringCustomPaintFinder)
-            .painter!;
+        final Rect ringBeforeScroll = _ringRect(tester)!;
         final ScrollableState scrollable = tester.state<ScrollableState>(
           find.byType(Scrollable),
         );
@@ -1505,10 +1498,10 @@ void main() {
             )
             .top;
         expect(topAfterScroll, closeTo(topBeforeScroll - 24.0, 0.5));
-        final CustomPainter painterAfterScroll = tester
-            .widget<CustomPaint>(ringCustomPaintFinder)
-            .painter!;
-        expect(painterAfterScroll.shouldRepaint(painterBeforeScroll), isTrue);
+        expect(
+          _ringRect(tester)!.top,
+          closeTo(ringBeforeScroll.top - 24.0, 0.5),
+        );
 
         // Moving focus and updating the focus ring overlay must never rebuild
         // TvNavigation's child widget subtree.
@@ -1927,28 +1920,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(node.hasPrimaryFocus, isTrue);
 
-        final Finder ringFinder = find
-            .descendant(
-              of: find.byType(TvNavigation),
-              matching: find.byType(CustomPaint),
-            )
-            .last;
-        final CustomPainter initialPainter = tester
-            .widget<CustomPaint>(ringFinder)
-            .painter!;
-
-        // Pump multiple idle frames where the focused node has not moved,
-        // scrolled, or changed size.
-        await tester.pump(const Duration(milliseconds: 16));
-        await tester.pump(const Duration(milliseconds: 16));
-        await tester.pump(const Duration(milliseconds: 16));
-
-        final CustomPainter currentPainter = tester
-            .widget<CustomPaint>(ringFinder)
-            .painter!;
-
-        // shouldRepaint must return false because the rect is identical.
-        expect(currentPainter.shouldRepaint(initialPainter), isFalse);
+        // Idle frames where the focused node has not moved, scrolled, or
+        // changed size.
+        await _expectStillRing(tester);
       },
     );
 
@@ -2023,12 +1997,15 @@ void main() {
 
         // Move focus down to nodes[1].
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        expect(renderObject.debugNeedsPaint, isTrue);
         await tester.pumpAndSettle();
         expect(nodes[1].hasPrimaryFocus, isTrue);
 
         final CustomPainter painterAfter = tester
             .widget<CustomPaint>(ringFinder)
             .painter!;
+        // The same painter: it listens to the rect, and nothing rebuilds.
+        expect(painterAfter, same(painterBefore));
         final Rect? rectAfter = (painterAfter as dynamic).rect as Rect?;
         final Rect expectedRect1 = tester.getRect(
           find.widgetWithText(ElevatedButton, 'Node 1'),
@@ -2038,7 +2015,16 @@ void main() {
         // to match the newly focused node geometry.
         expect(rectAfter, expectedRect1);
         expect(rectAfter, isNot(equals(rectBefore)));
-        expect(painterAfter.shouldRepaint(painterBefore), isTrue);
+        expect(renderObject.debugNeedsPaint, isFalse);
+        expect(
+          renderObject,
+          paints..rrect(
+            rrect: RRect.fromRectAndRadius(
+              expectedRect1.inflate(2),
+              const Radius.circular(12),
+            ),
+          ),
+        );
       },
     );
 
@@ -2793,32 +2779,22 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final Finder ringFinder = find
-            .descendant(
-              of: find.byType(TvNavigation),
-              matching: find.byType(CustomPaint),
-            )
-            .last;
-
         // Activate ListTile inside nested FocusScope via D-pad Select to open popup menu near screen bottom.
         await tester.sendKeyEvent(LogicalKeyboardKey.select);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 16));
         await tester.pump(const Duration(milliseconds: 16));
-        final CustomPainter earlyMenuPainter = tester
-            .widget<CustomPaint>(ringFinder)
-            .painter!;
+        final Rect? earlyMenuRing = _ringRect(tester);
 
         await tester.pumpAndSettle();
-        final CustomPainter settledMenuPainter = tester
-            .widget<CustomPaint>(ringFinder)
-            .painter!;
+        final Rect? settledMenuRing = _ringRect(tester);
 
         // As _PopupMenu expands near the bottom of the screen, _PopupMenuRouteLayout
         // shifts its CustomSingleChildLayout ancestor upward; focus ring rect must
         // track the ancestor BoxParentData offset change instead of staying at the
         // early animation position.
-        expect(settledMenuPainter.shouldRepaint(earlyMenuPainter), isTrue);
+        expect(settledMenuRing, isNotNull);
+        expect(settledMenuRing, isNot(earlyMenuRing));
 
         // Verify primary focus moved into the first PopupMenuItem ('顶部').
         final FocusNode? menuFocus = FocusManager.instance.primaryFocus;
@@ -3489,21 +3465,10 @@ void main() {
 
         // Focus promoted into 2nd-layer 评论详情 header close button, and ring rect matches.
         expect(secondLayerCloseNode.hasPrimaryFocus, isTrue);
-        final CustomPainter settledSheetPainter = tester
-            .widget<CustomPaint>(ringFinder)
-            .painter!;
-        expectSameFocusRect(
-          (settledSheetPainter as dynamic).rect as Rect?,
-          secondLayerCloseNode.rect,
-        );
+        expectSameFocusRect(_ringRect(tester), secondLayerCloseNode.rect);
 
         // Verify stationary fast-path works while 2nd-layer sheet is open (zero idle repaints).
-        await tester.pump(const Duration(milliseconds: 16));
-        await tester.pump(const Duration(milliseconds: 16));
-        final CustomPainter idleSheetPainter = tester
-            .widget<CustomPaint>(ringFinder)
-            .painter!;
-        expect(idleSheetPainter.shouldRepaint(settledSheetPainter), isFalse);
+        await _expectStillRing(tester);
 
         // 3. Step Down across 2nd-layer replies: 2nd-layer scrolls while 1st-layer
         //    scroll offset stays strictly unchanged.
@@ -7094,32 +7059,12 @@ void main() {
         // Past the settling window that follows the dialog opening.
         await tester.pump(const Duration(seconds: 1));
 
-        final Finder ring = find
-            .descendant(
-              of: find.byType(TvNavigation),
-              matching: find.byType(CustomPaint),
-            )
-            .last;
-        final CustomPainter before = tester.widget<CustomPaint>(ring).painter!;
-        for (int i = 0; i < 5; i++) {
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        final CustomPainter after = tester.widget<CustomPaint>(ring).painter!;
-        expect(after.shouldRepaint(before), isFalse);
+        await _expectStillRing(tester);
 
         SmartDialog.dismiss();
         await tester.pumpAndSettle();
         await tester.pump(const Duration(seconds: 1));
-        final CustomPainter pageBefore = tester
-            .widget<CustomPaint>(ring)
-            .painter!;
-        for (int i = 0; i < 5; i++) {
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        final CustomPainter pageAfter = tester
-            .widget<CustomPaint>(ring)
-            .painter!;
-        expect(pageAfter.shouldRepaint(pageBefore), isFalse);
+        await _expectStillRing(tester);
         expect(versionNode.hasPrimaryFocus, isTrue);
       },
     );
@@ -9195,19 +9140,546 @@ void main() {
       });
     });
   });
+
+  group('opening an inline sheet (M27.12)', () {
+    late GlobalKey<MiniScaffoldState> scaffold;
+    late GlobalKey<MiniScaffoldState> innerScaffold;
+    late _VisitCounter walks;
+    late Map<String, FocusNode> nodes;
+
+    FocusNode node(String label) => nodes.putIfAbsent(label, () {
+      final FocusNode node = FocusNode(debugLabel: label);
+      addTearDown(node.dispose);
+      return node;
+    });
+
+    setUp(() {
+      TvPlatform.setTvModeForTesting(true);
+      scaffold = GlobalKey<MiniScaffoldState>();
+      innerScaffold = GlobalKey<MiniScaffoldState>();
+      walks = _VisitCounter();
+      nodes = <String, FocusNode>{};
+    });
+
+    tearDown(() => TvPlatform.setTvModeForTesting(false));
+
+    Widget button(
+      String label,
+      VoidCallback onPressed, {
+      bool autofocus = false,
+    }) => ElevatedButton(
+      focusNode: node(label),
+      autofocus: autofocus,
+      onPressed: onPressed,
+      child: Text(label),
+    );
+
+    void showSheet(GlobalKey<MiniScaffoldState> into, Widget child) =>
+        into.currentState!.showBottomSheet(
+          (_) => ColoredBox(color: Colors.black, child: child),
+          constraints: const BoxConstraints(),
+        );
+
+    // The video page's shape: controls on the left, and on the right the
+    // `MiniScaffold` its sheets open in.
+    Future<void> pumpPage(WidgetTester tester, List<Widget> left) async {
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        GetMaterialApp(
+          builder: (context, child) => TvNavigation(child: child!),
+          home: Scaffold(
+            body: _VisitCountingWidget(
+              counter: walks,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 400, child: Column(children: left)),
+                  SizedBox(
+                    width: 500,
+                    height: 540,
+                    child: MiniScaffold(
+                      key: scaffold,
+                      body: Center(child: button('comment', () {})),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      walks.visits = 0;
+    }
+
+    testWidgets('a Select that opens none doesn\'t walk the page', (
+      tester,
+    ) async {
+      int presses = 0;
+      await pumpPage(tester, [button('点赞', () => presses++, autofocus: true)]);
+      expect(node('点赞').hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      expect(presses, 1);
+      expect(walks.visits, 0);
+    });
+
+    // 查看笔记, in the video page's ⋮ menu. The menu is still closing when the
+    // sheet opens, and its item isn't where focus came from or goes back to.
+    testWidgets('from a menu item: it takes focus, and gives it back to the '
+        'menu\'s button', (tester) async {
+      await pumpPage(tester, [
+        PopupMenuButton<void>(
+          child: const SizedBox(width: 80, height: 40, child: Text('⋮')),
+          itemBuilder: (_) => [
+            PopupMenuItem<void>(
+              onTap: () => showSheet(
+                scaffold,
+                Center(child: button('note', () {})),
+              ),
+              child: const Text('查看笔记'),
+            ),
+          ],
+        ),
+      ]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final FocusNode more = FocusManager.instance.primaryFocus!;
+      expect(node('comment').hasPrimaryFocus, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('查看笔记'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('查看笔记'), findsNothing);
+      expect(node('note').hasPrimaryFocus, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('note'), findsNothing);
+      expect(more.hasPrimaryFocus, isTrue);
+    });
+
+    // From a control beside the first sheet, into a layout that came with that
+    // sheet's content after it opened, so nothing but the walk finds it.
+    testWidgets('over another one: it takes focus, and gives it back', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> loaded = ValueNotifier<bool>(false);
+      addTearDown(loaded.dispose);
+      await pumpPage(tester, [
+        button(
+          '评论详情',
+          () => showSheet(
+            scaffold,
+            ValueListenableBuilder<bool>(
+              valueListenable: loaded,
+              builder: (_, bool loaded, _) => loaded
+                  ? MiniScaffold(
+                      key: innerScaffold,
+                      body: Center(child: button('first', () {})),
+                    )
+                  : const Center(child: Text('loading')),
+            ),
+          ),
+          autofocus: true,
+        ),
+        button(
+          '对话列表',
+          () =>
+              showSheet(innerScaffold, Center(child: button('second', () {}))),
+        ),
+      ]);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      loaded.value = true;
+      await tester.pumpAndSettle();
+      expect(node('first').hasPrimaryFocus, isTrue);
+
+      node('对话列表').requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(node('second').hasPrimaryFocus, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(node('对话列表').hasPrimaryFocus, isTrue);
+      expect(find.text('first'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('first'), findsNothing);
+      expect(node('评论详情').hasPrimaryFocus, isTrue);
+    });
+
+    // AI总结 waits for its request, and the user may move on meanwhile.
+    testWidgets('late, after a request: it takes focus from where it is by '
+        'then, and gives it back there', (tester) async {
+      await pumpPage(tester, [
+        button(
+          'AI总结',
+          () => Future<void>.delayed(
+            const Duration(milliseconds: 400),
+            () => showSheet(scaffold, Center(child: button('summary', () {}))),
+          ),
+          autofocus: true,
+        ),
+        button('投币', () {}),
+      ]);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(node('投币').hasPrimaryFocus, isTrue);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(node('summary').hasPrimaryFocus, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(node('投币').hasPrimaryFocus, isTrue);
+    });
+  });
+
+  // The player in fullscreen with the HUD hidden: focus is on a surface that
+  // fills the screen, so no ring shows, and each frame of the video is checked.
+  group('a focused control that fills the screen (M27.12)', () {
+    late _VisitCounter measures;
+    late FocusNode surface;
+    late FocusNode control;
+    late ValueNotifier<
+      ({bool hud, bool offstage, bool ignored, bool control, double inset})
+    >
+    page;
+
+    void show({
+      bool hud = false,
+      bool offstage = false,
+      bool ignored = false,
+      bool control = false,
+      double inset = 0,
+    }) => page.value = (
+      hud: hud,
+      offstage: offstage,
+      ignored: ignored,
+      control: control || hud,
+      inset: inset,
+    );
+
+    setUp(() {
+      TvPlatform.setTvModeForTesting(true);
+      measures = _VisitCounter();
+      surface = FocusNode(debugLabel: 'surface');
+      control = FocusNode(debugLabel: 'control');
+      page = ValueNotifier((
+        hud: false,
+        offstage: false,
+        ignored: false,
+        control: false,
+        inset: 0,
+      ));
+    });
+
+    tearDown(() => TvPlatform.setTvModeForTesting(false));
+
+    Future<void> frames(WidgetTester tester, int count) async {
+      for (int i = 0; i < count; i++) {
+        tester.binding.scheduleFrame();
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    // As `TvPlayerHud` has it: the surface leaves the traversal while the HUD
+    // is up, and focus is moved to the HUD by the code that opens it.
+    Future<void> pumpPlayer(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      addTearDown(surface.dispose);
+      addTearDown(control.dispose);
+      addTearDown(page.dispose);
+      await tester.pumpWidget(
+        GetMaterialApp(
+          builder: (context, child) => TvNavigation(child: child!),
+          navigatorObservers: [TvNavigationObserver()],
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: page,
+              builder: (_, page, _) => Stack(
+                children: [
+                  Offstage(
+                    offstage: page.offstage,
+                    child: Padding(
+                      padding: EdgeInsets.all(page.inset),
+                      child: _MeasureCounting(
+                        counter: measures,
+                        child: IgnorePointer(
+                          ignoring: page.ignored,
+                          child: Focus(
+                            focusNode: surface,
+                            autofocus: true,
+                            skipTraversal: page.hud,
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (page.control)
+                    Align(
+                      alignment: Alignment.bottomLeft,
+                      child: ElevatedButton(
+                        focusNode: control,
+                        onPressed: () {},
+                        child: const Text('暂停'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(surface.hasPrimaryFocus, isTrue);
+      expect(_ringRect(tester), isNull);
+      // Past a layer's 500 ms of re-measuring, if one opened.
+      await frames(tester, 40);
+      measures.visits = 0;
+      await frames(tester, 10);
+      expect(measures.visits, 0, reason: 'still measured at every frame');
+    }
+
+    testWidgets('is checked in full once, not at every frame', (tester) async {
+      await pumpPlayer(tester);
+      await frames(tester, 60);
+      expect(measures.visits, 0);
+      expect(surface.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('loses focus to the HUD that opens over it', (tester) async {
+      await pumpPlayer(tester);
+      show(hud: true);
+      await frames(tester, 3);
+      expect(control.hasPrimaryFocus, isTrue);
+      _expectRingOn(tester, control);
+
+      show();
+      surface.requestFocus();
+      await frames(tester, 3);
+      expect(surface.hasPrimaryFocus, isTrue);
+      expect(_ringRect(tester), isNull);
+      measures.visits = 0;
+      await frames(tester, 10);
+      expect(measures.visits, 0);
+    });
+
+    testWidgets('loses focus when it goes off stage', (tester) async {
+      await pumpPlayer(tester);
+      show(offstage: true, control: true);
+      await frames(tester, 3);
+      expect(control.hasPrimaryFocus, isTrue);
+      _expectRingOn(tester, control);
+    });
+
+    testWidgets('loses focus when it can\'t have it any more', (tester) async {
+      await pumpPlayer(tester);
+      show(hud: true);
+      surface.canRequestFocus = false;
+      await frames(tester, 3);
+      expect(control.hasPrimaryFocus, isTrue);
+    });
+
+    // Not settled: nothing announces the control that focus should go to.
+    testWidgets('is checked on while the D-pad can\'t have it', (tester) async {
+      await pumpPlayer(tester);
+      show(ignored: true);
+      // Focus goes away and comes back, so it's checked again.
+      surface.unfocus();
+      await frames(tester, 2);
+      surface.requestFocus();
+      await frames(tester, 10);
+      expect(surface.hasPrimaryFocus, isTrue);
+      expect(_ringRect(tester), isNull);
+
+      show(ignored: true, control: true);
+      await frames(tester, 3);
+      expect(control.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('gets the ring when it gets smaller', (tester) async {
+      await pumpPlayer(tester);
+      show(inset: 100);
+      await frames(tester, 3);
+      expect(surface.hasPrimaryFocus, isTrue);
+      _expectRingOn(tester, surface);
+    });
+
+    testWidgets('gives focus to a dialog and a page, and has no ring when it '
+        'comes back', (tester) async {
+      await pumpPlayer(tester);
+      final BuildContext context = surface.context!;
+      final FocusNode button = FocusNode(debugLabel: 'button');
+      addTearDown(button.dispose);
+      Widget content() => Center(
+        child: ElevatedButton(
+          focusNode: button,
+          onPressed: () {},
+          child: const Text('1080P'),
+        ),
+      );
+
+      for (final Future<void> Function() open in [
+        () => showDialog<void>(context: context, builder: (_) => content()),
+        () => Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(builder: (_) => Scaffold(body: content())),
+        ),
+      ]) {
+        unawaited(open());
+        await tester.pumpAndSettle();
+        expect(button.hasPrimaryFocus, isTrue);
+        _expectRingOn(tester, button);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(surface.hasPrimaryFocus, isTrue);
+        expect(_ringRect(tester), isNull);
+      }
+      await frames(tester, 40);
+      measures.visits = 0;
+      await frames(tester, 10);
+      expect(measures.visits, 0);
+    });
+  });
+
+  // The traversal and the ring share this rule (M27.12). In the list and the
+  // page other checks hide the control as well.
+  group('a control that its surroundings hide', () {
+    late FocusNode hidden;
+    late ScrollController list;
+    late PageController pages;
+    late ValueNotifier<bool> offstage;
+
+    setUp(() {
+      TvPlatform.setTvModeForTesting(true);
+      hidden = FocusNode(debugLabel: 'hidden');
+      list = ScrollController();
+      pages = PageController();
+      offstage = ValueNotifier<bool>(false);
+    });
+
+    tearDown(() => TvPlatform.setTvModeForTesting(false));
+
+    final Map<String, (Widget Function(Widget), VoidCallback)> places = {
+      'off stage': (
+        (control) => ValueListenableBuilder<bool>(
+          valueListenable: offstage,
+          builder: (_, bool value, _) =>
+              Offstage(offstage: value, child: control),
+        ),
+        () => offstage.value = true,
+      ),
+      'in a list, scrolled away and kept alive': (
+        (control) => ListView.builder(
+          controller: list,
+          itemExtent: 100,
+          itemCount: 100,
+          itemBuilder: (_, int i) =>
+              i == 0 ? _KeepAliveTestPage(child: control) : Text('$i'),
+        ),
+        () => list.jumpTo(5000),
+      ),
+      'on another page': (
+        (control) => PageView(
+          controller: pages,
+          children: [
+            _KeepAliveTestPage(child: control),
+            const Text('page 2'),
+          ],
+        ),
+        () => pages.jumpToPage(1),
+      ),
+    };
+
+    for (final MapEntry(key: place, value: (build, hide)) in places.entries) {
+      testWidgets('$place: no focus and no ring', (tester) async {
+        addTearDown(hidden.dispose);
+        addTearDown(list.dispose);
+        addTearDown(pages.dispose);
+        addTearDown(offstage.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TvNavigation(
+              child: Scaffold(
+                body: SizedBox.expand(
+                  child: build(
+                    Align(
+                      child: TextButton(
+                        focusNode: hidden,
+                        autofocus: true,
+                        onPressed: () {},
+                        child: const Text('control'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(TvFocusTraversalPolicy.isEffectivelyFocusable(hidden), isTrue);
+        _expectRingOn(tester, hidden);
+
+        hide();
+        await tester.pumpAndSettle();
+        expect(hidden.context?.mounted, isTrue);
+        expect(TvFocusTraversalPolicy.isEffectivelyFocusable(hidden), isFalse);
+        expect(_ringRect(tester), isNull);
+      });
+    }
+  });
 }
 
 // The ring is the last CustomPaint under TvNavigation; its painter exposes the
 // rect it draws.
-void _expectRingOn(WidgetTester tester, FocusNode node) {
+Rect? _ringRect(WidgetTester tester) {
   final Finder ring = find
       .descendant(
         of: find.byType(TvNavigation),
         matching: find.byType(CustomPaint),
       )
       .last;
-  final Rect? rect =
-      (tester.widget<CustomPaint>(ring).painter! as dynamic).rect as Rect?;
+  return (tester.widget<CustomPaint>(ring).painter! as dynamic).rect as Rect?;
+}
+
+/// Draws frames that nothing on the page asked for, and expects the ring to
+/// stay as it is, and so not to be painted again.
+Future<void> _expectStillRing(WidgetTester tester) async {
+  final Rect? before = _ringRect(tester);
+  expect(before, isNotNull, reason: 'no focus ring is shown');
+  for (int i = 0; i < 5; i++) {
+    tester.binding.scheduleFrame();
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  expect(_ringRect(tester), same(before));
+}
+
+void _expectRingOn(WidgetTester tester, FocusNode node) {
+  final Rect? rect = _ringRect(tester);
   expect(rect, isNotNull, reason: 'no focus ring is shown');
   expect(rect!.left, closeTo(node.rect.left, 0.5));
   expect(rect.top, closeTo(node.rect.top, 0.5));
@@ -9350,6 +9822,29 @@ class _VisitCountingElement extends StatelessElement {
   void visitChildren(ElementVisitor visitor) {
     (widget as _VisitCountingWidget).counter.visits++;
     super.visitChildren(visitor);
+  }
+}
+
+/// Counts how often a position is worked out through it (`localToGlobal`).
+class _MeasureCounting extends SingleChildRenderObjectWidget {
+  const _MeasureCounting({required this.counter, required super.child});
+
+  final _VisitCounter counter;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasureCounting(counter);
+}
+
+class _RenderMeasureCounting extends RenderProxyBox {
+  _RenderMeasureCounting(this.counter);
+
+  final _VisitCounter counter;
+
+  @override
+  void applyPaintTransform(RenderObject child, Matrix4 transform) {
+    counter.visits++;
+    super.applyPaintTransform(child, transform);
   }
 }
 

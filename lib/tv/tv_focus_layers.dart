@@ -1,5 +1,14 @@
 part of 'tv_navigation.dart';
 
+/// Whether focus can go back to [saved], the control it left for a layer, a
+/// sheet or a page that is gone now: it's still in the tree and focusable, and
+/// nothing covers its page.
+bool _tvCanReturnTo(FocusNode saved) =>
+    (saved.context?.mounted ?? false) &&
+    saved.canRequestFocus &&
+    !tvIsNodeCovered(saved) &&
+    TvFocusTraversalPolicy.isEffectivelyFocusable(saved);
+
 class _TvFocusLayerRecord {
   _TvFocusLayerRecord(
     this.layer, {
@@ -218,13 +227,7 @@ class _TvFocusLayerStack {
   /// (`F3`, M19.12).
   FocusNode? _restoreTarget(_TvFocusLayerRecord closed) {
     final FocusNode? saved = closed.savedFocusNode;
-    if (saved != null &&
-        (saved.context?.mounted ?? false) &&
-        saved.canRequestFocus &&
-        !tvIsNodeCovered(saved) &&
-        TvFocusTraversalPolicy.isEffectivelyFocusable(saved)) {
-      return saved;
-    }
+    if (saved != null && _tvCanReturnTo(saved)) return saved;
     final FocusScopeNode? scope = closed.savedScope;
     if (scope == null ||
         !(scope.context?.mounted ?? false) ||
@@ -280,8 +283,14 @@ class _TvSheetRecord {
 ///
 /// A sheet is found by what can open one, as nothing announces it: a Select
 /// (the focused scope is scanned for a few frames), the focused route starting
-/// to handle pops itself (a sheet adds a local history entry), the focused
-/// node ending up behind a sheet, or a known layout showing a new sheet.
+/// to handle pops itself, the focused node ending up behind a sheet, or a known
+/// layout showing a new sheet.
+///
+/// A scan walks the whole page, so it only runs while the focused route handles
+/// pops itself (`M27.12`). Every inline sheet makes its route do so while it's
+/// open: `MiniScaffold` builds them all in one method, which adds the entry to
+/// the route on top in the same call. A sheet on a page that another route
+/// covers has its entry on that route, and focus can't go to it there.
 class _TvSheetLayers {
   _TvSheetLayers({
     required this.policy,
@@ -311,7 +320,17 @@ class _TvSheetLayers {
   /// Every sheet layout seen so far, for finding a new sheet in one of them.
   final List<Element> _known = <Element>[];
   FocusNode? _lastSelectTrigger;
-  int _pendingSelectCheckFrames = 0;
+
+  /// Frames in which a scan may still run.
+  int _pendingScanFrames = 0;
+
+  /// Whether this frame scans the focused scope: see [_pollRouteWillHandlePop].
+  bool _scanDue = false;
+
+  /// Whether the pending scan is a Select's, and not one that the focused route
+  /// asked for later: a sheet that opens after a request isn't necessarily
+  /// where the last Select was.
+  bool _scanIsSelects = false;
 
   /// Whether something may have changed since the last frame that found the
   /// sheets with nothing to do. While it is `false` and every tracked sheet is
@@ -343,11 +362,14 @@ class _TvSheetLayers {
     if (primary != null && primary is! FocusScopeNode) {
       _lastSelectTrigger = primary;
     }
-    _pendingSelectCheckFrames = 4;
+    _scanAfterSelect();
   }
 
-  void selectReleased() {
-    if (_pendingSelectCheckFrames < 4) _pendingSelectCheckFrames = 4;
+  void selectReleased() => _scanAfterSelect();
+
+  void _scanAfterSelect() {
+    _pendingScanFrames = 4;
+    _scanIsSelects = true;
   }
 
   _TvSheetRecord? _recordOf(Element layout) {
@@ -373,15 +395,16 @@ class _TvSheetLayers {
     if (!_known.contains(layoutEl)) {
       _known.add(layoutEl);
     }
-    final FocusNode? trigger = preferSelectTrigger
-        ? ((_lastSelectTrigger?.context?.mounted ?? false)
-              ? _lastSelectTrigger
-              : (primary is FocusScopeNode ? null : primary))
-        : ((primary != null && primary is! FocusScopeNode)
-              ? primary
-              : ((_lastSelectTrigger?.context?.mounted ?? false)
-                    ? _lastSelectTrigger
-                    : null));
+    final FocusNode? select = (_lastSelectTrigger?.context?.mounted ?? false)
+        ? _lastSelectTrigger
+        : null;
+    final FocusNode? focused = primary is FocusScopeNode ? null : primary;
+    // A menu item that opens a sheet is still there while its menu closes, but
+    // focus has gone back to the page by then (`M27.12`).
+    final FocusNode? trigger =
+        preferSelectTrigger && select != null && !tvIsNodeCovered(select)
+        ? select
+        : focused ?? select;
     final _TvSheetRecord? rec = _recordOf(layoutEl);
     if (rec == null) {
       _tracked.add(
@@ -413,18 +436,24 @@ class _TvSheetLayers {
 
   /// Notes when the route of [primary] starts handling pops itself, which is
   /// what a sheet does by registering a local history entry, and schedules a
-  /// scan for the sheet. A cached route and a boolean: cheap enough for every
-  /// frame.
+  /// scan for the sheet. While the route doesn't, no sheet is open on it, and a
+  /// Select's frames pass without a scan. A cached route and a boolean: cheap
+  /// enough for every frame.
   void _pollRouteWillHandlePop(FocusNode? primary) {
-    if (primary == null) return;
-    final ModalRoute<dynamic>? route = tvRouteOfFocusNode(primary);
-    if (route == null) return;
-    final bool prevWillPop = _routeWillHandlePop[route] ?? false;
-    final bool currWillPop = route.willHandlePopInternally;
-    _routeWillHandlePop[route] = currWillPop;
-    if (!prevWillPop && currWillPop && _pendingSelectCheckFrames <= 0) {
-      _pendingSelectCheckFrames = 1;
+    final ModalRoute<dynamic>? route = primary == null
+        ? null
+        : tvRouteOfFocusNode(primary);
+    final bool currWillPop = route?.willHandlePopInternally ?? false;
+    if (route != null) {
+      final bool prevWillPop = _routeWillHandlePop[route] ?? false;
+      _routeWillHandlePop[route] = currWillPop;
+      if (!prevWillPop && currWillPop && _pendingScanFrames <= 0) {
+        _pendingScanFrames = 1;
+        _scanIsSelects = false;
+      }
     }
+    _scanDue = currWillPop && _pendingScanFrames > 0;
+    if (_pendingScanFrames > 0) _pendingScanFrames--;
   }
 
   /// Whether a known sheet layout has an open sheet that has not been
@@ -452,9 +481,7 @@ class _TvSheetLayers {
   /// tracked sheet is settled and nothing changed since ([_canSkipFrame]).
   bool frameHasWork(FocusNode? node) {
     _pollRouteWillHandlePop(node);
-    if (_tracked.isEmpty &&
-        _pendingSelectCheckFrames <= 0 &&
-        !_hasUnregisteredOpenSheet()) {
+    if (_tracked.isEmpty && !_scanDue && !_hasUnregisteredOpenSheet()) {
       return false;
     }
     if (_canSkipFrame(node)) return false;
@@ -470,18 +497,14 @@ class _TvSheetLayers {
   ///
   /// That holds while nothing marked the sheets dirty (a focus change, a
   /// registration, a reconcile pass, or a tracked sheet's animation status,
-  /// which its [TvSheetLayer] reports), no Select scan is due, every tracked
+  /// which its [TvSheetLayer] reports), no scan is due, every tracked
   /// sheet is still the one shown in its layout and settled, no known layout
   /// shows a new sheet, and every sheet layout around the focused node still
   /// shows the sheet it showed, in the same state. The last check is how a
   /// sheet that is not tracked, but holds or covers the focused node, is seen
   /// to change.
   bool _canSkipFrame(FocusNode? node) {
-    if (_dirty ||
-        _pendingSelectCheckFrames > 0 ||
-        !identical(node, _settledFocus)) {
-      return false;
-    }
+    if (_dirty || _scanDue || !identical(node, _settledFocus)) return false;
     for (int i = 0; i < _tracked.length; i++) {
       final _TvSheetRecord record = _tracked[i];
       final Element layout = record.layout;
@@ -556,8 +579,7 @@ class _TvSheetLayers {
         : primary?.nearestScope;
     final BuildContext? scopeCtx = scope?.context;
 
-    if (_pendingSelectCheckFrames > 0) {
-      _pendingSelectCheckFrames--;
+    if (_scanDue) {
       if (scope != null &&
           !tvIsScopeInactive(scope) &&
           scopeCtx is Element &&
@@ -587,9 +609,9 @@ class _TvSheetLayers {
             sheet,
             primary,
             status,
-            preferSelectTrigger: true,
+            preferSelectTrigger: _scanIsSelects,
           );
-          _pendingSelectCheckFrames = 0;
+          _pendingScanFrames = 0;
         }
       }
     }
@@ -726,11 +748,7 @@ class _TvSheetLayers {
         // A sheet whose button pushed a page leaves its trigger on a covered
         // page: focus stays on the new one (`N8`, M19.12).
         final FocusNode? savedNode = record.savedFocusNode;
-        if (savedNode != null &&
-            savedNode.canRequestFocus &&
-            (savedNode.context?.mounted ?? false) &&
-            !tvIsNodeCovered(savedNode) &&
-            TvFocusTraversalPolicy.isEffectivelyFocusable(savedNode)) {
+        if (savedNode != null && _tvCanReturnTo(savedNode)) {
           focusMoved();
           savedNode
             ..requestFocus()
