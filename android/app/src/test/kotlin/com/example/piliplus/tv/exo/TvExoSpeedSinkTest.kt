@@ -58,6 +58,24 @@ class TvExoSpeedSinkTest {
     /** How many packets a decoder holds before it takes no more. */
     private var held = 4
 
+    /** How much sound the decoder makes in a second, or no limit; it keeps 4 packets ready. */
+    private var pace: Double? = null
+    private var ready = 0.0
+
+    /**
+     * Whether an output plays nothing until it holds as much as it has to, as
+     * an Android track: all it can, but for `M20.19`'s.
+     */
+    private var fills = false
+
+    /** What the outputs that start early have to hold, in frames. */
+    private val early = ArrayList<Int>()
+
+    /** Time since the last sound, and how often an output that played ran out. */
+    private var silentMs = 0
+    private var dry = 0
+    private var nowMs = 0L
+
     /** Every output opened, `joc` or `pcm`, and the one open now. */
     private val outputs = ArrayList<String>()
     private var output: Output? = null
@@ -342,6 +360,155 @@ class TvExoSpeedSinkTest {
         }
     }
 
+    // ---- The silence as the sound moves to PCM (`M20.19`) ----
+
+    /**
+     * `<physical-tv>`'s decoder, which makes 2.9 s of sound a second. Its own
+     * 0.25 s to start a track comes on top of what these tests find.
+     */
+    private fun onTheTv() {
+        make()
+        fills = true
+        held = 16
+        pace = 2.9
+        open(atmos)
+        play(2_000)
+    }
+
+    @Test
+    fun decodedSoundPlaysOnceItsOutputHoldsATenthOfASecond() {
+        for (picked in listOf(1.5f, 2f)) {
+            onTheTv()
+            speed(picked)
+            val silent = silence(2_000)
+            assertEquals("pcm", outputs.last())
+            assertTrue("silent for $silent ms at $picked", silent <= 50)
+            // The output fills up from there, and never runs out.
+            play(8_000)
+            assertEquals("ran out at $picked", 0, dry)
+            assertEquals(HELD_US / 1e6, output!!.leftUs() / 1e6, 0.05)
+            assertPlaysAt(picked)
+        }
+        assertEquals(listOf(4_800, 4_800), early)
+    }
+
+    /**
+     * Above 2x the decoder can't fill an output that already plays, so it
+     * fills up first, as all of them did before.
+     */
+    @Test
+    fun aboveTwoTheOutputFillsUpFirst() {
+        onTheTv()
+        speed(3f)
+        val silent = silence(2_000)
+        assertTrue("silent for $silent ms", silent > 300)
+        assertEquals(emptyList<Int>(), early)
+    }
+
+    /** Select held for 3x just after a pick, before the new output is made. */
+    @Test
+    fun theOutputGoesByTheSpeedAskedForWhenItIsMade() {
+        onTheTv()
+        speed(1.5f)
+        play(200)
+        assertEquals(listOf("joc"), outputs)
+        speed(3f)
+        play(1_000)
+        assertEquals(listOf("joc", "pcm"), outputs)
+        assertEquals(emptyList<Int>(), early)
+    }
+
+    /** Only the move: not another sound, an open, a seek or the way back. */
+    @Test
+    fun everyOtherOutputFillsUpFirst() {
+        make()
+        fills = true
+        open(aac)
+        speed(1.5f)
+        play(1_000)
+        open(atmos)
+        play(1_000)
+        renderer.resetPosition(positionUs, true)
+        play(1_000)
+        assertEquals(listOf("pcm", "pcm", "pcm"), outputs)
+        speed(1f)
+        play(2_000)
+        assertEquals("joc", outputs.last())
+        assertEquals(emptyList<Int>(), early)
+        speed(2f)
+        play(2_000)
+        assertEquals(listOf(4_800), early)
+        renderer.resetPosition(positionUs, true)
+        play(1_000)
+        assertEquals("pcm", outputs.last())
+        // Another video, right after 直通.
+        speed(1f)
+        play(2_000)
+        assertEquals("joc", outputs.last())
+        open(aac)
+        play(1_000)
+        assertEquals("pcm", outputs.last())
+        assertEquals(listOf(4_800), early)
+    }
+
+    /**
+     * A seek after the pick, before the new output is made: it cuts the old
+     * sound off, so no move is left to shorten. A pick after a seek is one.
+     */
+    @Test
+    fun aSeekSoonAfterThePickFillsUpFirst() {
+        for (picked in listOf(1.5f, 2f)) for (paused in listOf(false, true)) {
+            for (after in listOf(0, 10, 50, 100, 200, 300)) {
+                early.clear()
+                outputs.clear()
+                onTheTv()
+                if (paused) renderer.stop()
+                speed(picked)
+                play(after)
+                val case = "$picked, $after ms, paused $paused"
+                assertEquals(case, listOf("joc"), outputs)
+                renderer.resetPosition(positionUs, true)
+                if (paused) renderer.start()
+                play(1_000)
+                assertEquals(case, "pcm", outputs.last())
+                assertEquals(case, emptyList<Int>(), early)
+                assertPlaysAt(picked)
+                speed(1f)
+                play(1_000)
+                renderer.resetPosition(positionUs, true)
+                play(500)
+                speed(picked)
+                play(1_000)
+                assertEquals(case, listOf(4_800), early)
+            }
+        }
+    }
+
+    /** Each part of the silence, for the device check. */
+    @Test
+    fun theLogTimesEachPartOfAMove() {
+        onTheTv()
+        lines.clear()
+        speed(1.5f)
+        play(2_000)
+        assertEquals(
+            """
+            m2019 +0ms to pcm at speed 1.5
+            m2019 +20ms the old track has all its sound, and plays out
+            m2019 +430ms the old track is done
+            m2019 +430ms 16bit track made in 0ms, plays once it has 19200 of 76800 bytes
+            m2019 +430ms told to play, 0ms in the call
+            m2019 +450ms has 20640 bytes, enough to play
+            m2019 +460ms heard 0ms ago, silent for 30ms
+            """.trimIndent(),
+            lines.filter { "m2019" in it }.joinToString("\n"),
+        )
+        lines.clear()
+        renderer.resetPosition(positionUs, true)
+        play(1_000)
+        assertEquals(emptyList<String>(), lines)
+    }
+
     // ---- What isn't passed through ----
 
     @Test
@@ -379,7 +546,7 @@ class TvExoSpeedSinkTest {
                 "m2017 sound is passthrough at speed 1.0, audio/eac3-joc",
                 "m2017 speed 2.0 refused: no decoder, audio/eac3-joc",
             ),
-            lines,
+            lines.filter { "m2017" in it },
         )
     }
 
@@ -419,8 +586,10 @@ class TvExoSpeedSinkTest {
     }
 
     private fun step() {
+        pace?.let { ready = minOf(ready + it * STEP_US / PACKET_US, 4.0) }
         renderer.render(positionUs, 0)
-        output?.pass(STEP_US)
+        nowMs += STEP_US / 1_000
+        silentMs = if (output?.pass(STEP_US) == true) 0 else silentMs + 10
         positionUs = renderer.positionUs
     }
 
@@ -433,6 +602,16 @@ class TvExoSpeedSinkTest {
             step()
             still = if (positionUs == before) still + 10 else 0
             longest = maxOf(longest, still)
+        }
+        return longest
+    }
+
+    /** Plays for [ms], and returns the longest time without any sound. */
+    private fun silence(ms: Int): Int {
+        var longest = 0
+        repeat(ms / 10) {
+            step()
+            longest = maxOf(longest, silentMs)
         }
         return longest
     }
@@ -483,12 +662,30 @@ class TvExoSpeedSinkTest {
         private var writtenUs = 0L
         private var playedUs = 0L
 
+        /** What it holds before it plays anything, and whether it has got there. */
+        var startUs = if (fills) HELD_US else 0L
+        private var started = false
+        private var stopped = false
+        private var listener: AudioOutput.Listener? = null
+
         /** Where in this output each packet begins, and where in the video. */
         private val packets = ArrayList<Pair<Long, Long>>()
 
-        fun pass(us: Long) {
-            if (playing) playedUs = minOf(playedUs + us, writtenUs)
+        /** Plays for [us], and says whether there was any sound. */
+        fun pass(us: Long): Boolean {
+            if (!playing || !started && !stopped && writtenUs < startUs) return false
+            if (!started && writtenUs > 0) {
+                started = true
+                // By the real clock, which isn't this test's: now, at the latest.
+                listener?.onPositionAdvancing(Long.MAX_VALUE)
+            }
+            if (started && !stopped && playedUs + us > writtenUs) dry++
+            val before = playedUs
+            playedUs = minOf(playedUs + us, writtenUs)
+            return playedUs > before
         }
+
+        fun leftUs() = writtenUs - playedUs
 
         fun heardUs(): Long = packets.last { it.first <= playedUs }.let { it.second + playedUs - it.first }
 
@@ -503,7 +700,7 @@ class TvExoSpeedSinkTest {
         override fun play() { playing = true }
         override fun pause() { playing = false }
         override fun flush() {}
-        override fun stop() {}
+        override fun stop() { stopped = true }
         override fun release() {}
         override fun setVolume(volume: Float) {}
         override fun isOffloadedPlayback() = false
@@ -513,7 +710,7 @@ class TvExoSpeedSinkTest {
         override fun getPositionUs() = playedUs
         override fun getPlaybackParameters(): PlaybackParameters = PlaybackParameters.DEFAULT
         override fun isStalled() = false
-        override fun addListener(listener: AudioOutput.Listener) {}
+        override fun addListener(listener: AudioOutput.Listener) { this.listener = this.listener ?: listener }
         override fun removeListener(listener: AudioOutput.Listener) {}
         override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {}
         override fun setOffloadDelayPadding(delayInFrames: Int, paddingInFrames: Int) {}
@@ -543,7 +740,8 @@ class TvExoSpeedSinkTest {
         override fun getOutputConfig(config: AudioOutputProvider.FormatConfig): AudioOutputProvider.OutputConfig =
             AudioOutputProvider.OutputConfig.Builder()
                 .setEncoding(if (pcm(config)) C.ENCODING_PCM_16BIT else C.ENCODING_E_AC3_JOC)
-                .setSampleRate(RATE).setChannelMask(12).setBufferSize(4096).build()
+                .setSampleRate(RATE).setChannelMask(12)
+                .setBufferSize((HELD_US * RATE / 1_000_000).toInt() * FRAME).build()
 
         override fun getAudioOutput(config: AudioOutputProvider.OutputConfig): AudioOutput {
             val pcm = config.encoding == C.ENCODING_PCM_16BIT
@@ -579,9 +777,10 @@ class TvExoSpeedSinkTest {
                     fed.addLast(args[3] as Long to args[4] as Int)
                 }
                 "dequeueOutputBufferIndex" -> when {
-                    fed.isEmpty() -> MediaCodec.INFO_TRY_AGAIN_LATER
+                    fed.isEmpty() || pace != null && ready < 1 -> MediaCodec.INFO_TRY_AGAIN_LATER
                     formatDue -> MediaCodec.INFO_OUTPUT_FORMAT_CHANGED.also { formatDue = false }
                     else -> 0.also {
+                        ready -= 1
                         val (timeUs, flags) = fed.removeFirst()
                         (args[0] as MediaCodec.BufferInfo).apply {
                             presentationTimeUs = timeUs
@@ -616,11 +815,17 @@ class TvExoSpeedSinkTest {
                 emptyList()
             }
         }
+        val notes = TvExoNotes(on = true) { lines += it }
+        val outputs = TvExoOutputs(Outputs(), notes, { nowMs }) { made, frames ->
+            early += frames
+            (made as Output).startUs = frames * 1_000_000L / RATE
+            frames
+        }
         val chain = if (alone) DefaultAudioSink.DefaultAudioProcessorChain() else TvExoSpeedChain()
         // Android's `MediaFormat` says nothing here, so the PCM is described
         // on its way into the sink.
         val media3 = object : ForwardingAudioSink(
-            DefaultAudioSink.Builder(context).setAudioProcessorChain(chain).setAudioOutputProvider(Outputs()).build(),
+            DefaultAudioSink.Builder(context).setAudioProcessorChain(chain).setAudioOutputProvider(outputs).build(),
         ) {
             override fun configure(config: AudioSink.AudioSinkConfig) = super.configure(
                 if (config.format.sampleMimeType != MimeTypes.AUDIO_RAW) {
@@ -634,11 +839,10 @@ class TvExoSpeedSinkTest {
         }
         val adapters = MediaCodecAdapter.Factory { decoder(it.codecInfo.mimeType) }
         val listener = object : AudioRendererEventListener {}
-        val notes = TvExoNotes(on = true) { lines += it }
         renderer = if (alone) {
             MediaCodecAudioRenderer(context, adapters, selector, false, Handler(), listener, media3)
         } else {
-            val sink = TvExoSpeedSink(media3, chain as TvExoSpeedChain, notes) { decodable }
+            val sink = TvExoSpeedSink(media3, chain as TvExoSpeedChain, outputs, notes) { decodable }
             TvExoAudioRenderer(context, adapters, selector, false, Handler(), listener, sink, notes)
         }
         renderer.init(0, PlayerId.UNSET, Clock.DEFAULT)

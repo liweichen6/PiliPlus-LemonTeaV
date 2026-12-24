@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory
@@ -232,12 +233,14 @@ class TvExoEngine(
                 enableAudioOutputPlaybackParameters: Boolean,
             ): AudioSink {
                 val chain = TvExoSpeedChain(l, d)
+                val outputs = TvExoOutputs(AudioTrackAudioOutputProvider.Builder(context).build(), notes)
                 val sink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
                     .setAudioProcessorChain(chain)
+                    .setAudioOutputProvider(outputs)
                     .build()
-                return TvExoSpeedSink(sink, chain, notes, probe::decodes)
+                return TvExoSpeedSink(sink, chain, outputs, notes, probe::decodes)
             }
         }
             .setEnableDecoderFallback(false)

@@ -320,6 +320,7 @@ class TvExoSpeedChain(vararg processors: AudioProcessor) :
 class TvExoSpeedSink(
     sink: AudioSink,
     private val chain: TvExoSpeedChain,
+    private val outputs: TvExoOutputs,
     private val notes: TvExoNotes,
     private val decodes: (Format) -> Boolean,
 ) : ForwardingAudioSink(sink) {
@@ -331,6 +332,9 @@ class TvExoSpeedSink(
 
     /** The sink couldn't take the last buffer whole, and waits for the rest of it. */
     private var partial = false
+
+    /** The sound that went out last did so undecoded, and nothing has cut it off since. */
+    private var lastUndecoded = false
 
     /** The kinds of sound whose decoder failed here, for the player's life. */
     private val failed = HashSet<String?>()
@@ -379,17 +383,30 @@ class TvExoSpeedSink(
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        // For the output that the sink makes here, once the old one is done.
+        val fromUndecoded = lastUndecoded && !undecoded(input)
+        outputs.startMs = if (fromUndecoded) TvExoRules.startMs(asked.speed) else null
         val taken = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         partial = !taken
         // Only now: until then the sound before it may still be playing out.
-        if (taken && undecoded(input)) chain.undecoded = true
+        if (taken) lastUndecoded = undecoded(input)
+        if (taken && lastUndecoded) chain.undecoded = true
         return taken
+    }
+
+    /** A seek or the end of an open: the next output follows on from no sound. */
+    override fun flush() {
+        lastUndecoded = false
+        super.flush()
     }
 
     /** The sound of an open is over; the next one's isn't known yet. */
     fun closed() {
         input = null
     }
+
+    /** The sound is told to move to [path]. */
+    fun moving(path: String) = outputs.moving("to $path at speed ${asked.speed}")
 
     /** [format]'s decoder failed: it goes out undecoded from here on, at 1x. */
     fun giveUp(format: Format) {
@@ -485,6 +502,7 @@ class TvExoAudioRenderer(
         notes.note(TvExoNotes.SOUND) {
             "sound to ${path(undecoded)} for speed ${playbackParameters.speed}, ${sound.sampleMimeType}"
         }
+        sink.moving(path(undecoded))
         startOver(sound)
     }
 
