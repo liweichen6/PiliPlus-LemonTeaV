@@ -15,9 +15,7 @@ import 'package:PiliPlus/tv/tv_exo_picks.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/tv/tv_exo_recovery.dart';
-import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
-import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 // Upstream's Material, whose theme the app sets.
@@ -312,9 +310,6 @@ abstract final class TvExoTouch {
   static List<(String, String)> infoRows(TvExoPlayer exo) =>
       TvExoHudText.infoRows(
         exo.facts,
-        normalization: exo.facts.audioPassthrough
-            ? '直通，不调整'
-            : TvExoSettings.normalizationTitle(Pref.audioNormalization),
         origin: TvExoRecovery.page().originHost(),
       );
 

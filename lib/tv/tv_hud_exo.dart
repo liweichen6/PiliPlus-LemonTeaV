@@ -353,9 +353,6 @@ extension _TvHudExo on _TvHudActionTable {
   Future<void> _showExoPlayerInfo(TvExoPlayer exo) async {
     final List<(String, String)> rows = TvExoHudText.infoRows(
       exo.facts,
-      normalization: exo.facts.audioPassthrough
-          ? '直通，不调整'
-          : TvExoSettings.normalizationTitle(Pref.audioNormalization),
       origin: _originHost,
     );
     await _showTvDialog((dialogContext) {
