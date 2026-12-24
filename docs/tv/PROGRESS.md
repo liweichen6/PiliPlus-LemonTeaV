@@ -141,7 +141,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.15` | The Longest Files Split | ⏳ Planned (added 2026-12-22; after `M27.7`) | `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart`, `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.16` | The Privacy Hook and `AGENTS.md` | ⏳ Planned (added 2026-12-22; nothing starts without the user's own yes) | `.claude/hooks/privacy_check.sh`, `AGENTS.md`, `.agents/agents/coordinator/` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.17` | When That Code Is Next Touched | ⏳ Planned (added 2026-12-22; only with other work, never keeps M27 open) | `TvRipperLive.kt`, `TvRipperProxy.kt`, `TvExoCodecProbe.kt`, `tv_exo_player.dart` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | 🔄 In progress (added 2026-12-23 from `M27.3`'s TV check; the investigation done the same day, its cause proven on the JVM and seen on the TV; the fix waits for the user's choice: before M18 closes, or first in group 3) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ✅ Done 2026-12-23 (added the same day from `M27.3`'s TV check; the cause proven on the JVM and seen on the TV; the fix in before M18 closes, as the user chose, its TV check passed; the phones not checked) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetry.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
 
 ---
 
@@ -2440,6 +2440,51 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Not covered: a second video, the phones, a release build, 重试.
 * **Seen on the way, not explained**: after the video had opened again by itself, the picture froze while the position and 弹幕 went on. It has a row in `PLAN.md`'s Not Scheduled.
 * **Next**: the user's choice about the fix, before M18 closes or first in group 3. Its device check now counts a long 加载中 and a video that opens again by itself as failures too.
+
+### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — the Fix Written
+
+* **Status**: 🔄 The fix is written, on `claude/tv-m27-18-seek-fix`. No device was used: its TV check is pending.
+* **Asked** (the user, 2026-12-23): the fix goes in before M18 closes. The rest of group 3 still waits for M18's close.
+* **Files Changed**: `exo/TvExoRules.kt`, `exo/TvExoEngine.kt`, `exo/TvExoSeekRetry.kt` (new), `TvExoRulesTest.kt`, `TvExoSeekRetryTest.kt`, `docs/tv/PLAN.md`, this file. Nothing in `ripper/`.
+* **No cut for a seek on which Media3 keeps its load**: `shouldAbortStaleLoad` also gets the old and the new position, and says no when they are the same millisecond. That is the check Media3 1.11.1 makes itself, read in its bytecode. Two more cases came from the review (below). Any other seek that leaves the buffer still cuts, so `M18.3`'s quicker seeks stay.
+* **A failed open is tried again at the byte it asked for**: Media3 1.11.1 takes a retry's byte from the parser adapter, which until the new answer comes still counts the load before the seek. `TvExoSeekRetry` wraps each track's source and adapter: an open clears the adapter's position, and the parser getting its answer brings it back.
+  * Cleared at the open and not when the position is read: a load cancelled while its parser asks for another byte never reads it.
+  * Media3 1.12.0 does the same inside its loader (its commit `9cd61d9`, read on its web page), so the class goes with that version.
+  * Every video's tracks have it, through the ripper or not. Live rooms keep Media3's own loading. The choice of parser, its sniffing and its output are Media3's as before.
+* **After the review of PR #181** (two reviewers, the same day), the rule says no in two more cases, each checked in Media3's bytecode:
+  * **A seek back by less than 1 s.** A held Rewind at 0:00 lets the video play for a moment between two presses, so the next one goes from 42 ms to 0. Media3 still has that frame queued and keeps the video's load, and the first version cut it. The TV run's own log shows it (42, 38 and 20 ms to 0, and about 10 ms at the end), read again for this. In a reviewer's JVM runs with Media3's own player, 7 s holds on a video with B-frames ended in a player error in 15 of 33; with both new cases, in none of 33. That harness isn't in the project.
+  * **A seek before the player knows the tracks.** While a video opens, a seek only moves the start, and the index is still being read. `M18.3`'s rule cut that read from the start. It is the same fault, so it is fixed here.
+  * The price: a seek of under 1 s back on which Media3 does start a new load may wait for the old request, as before `M18.3`.
+* **The tests**, all through the engine's own `progressive()`. That `open()` calls it is by reading only: no test runs `open()`, so one that stopped calling it would still pass them all.
+  * Two presses at 0:00: the `@Ignore` is gone, and it passes. With the first part undone it fails ("closed before the head"), and so does the rule's test.
+  * A request the ripper cuts right after a seek, and a 502 after a load cancelled while its parser asked for another byte: both ask again for byte 1050. With the second part undone they ask for 700000 and 1000.
+  * A press at 0:00 after 42 ms of playback, and a seek while the video opens: the load goes on. Each fails without its case in the rule, and so does the rule's own test.
+  * The test of a request cut right after a seek pressed its key at any request to the CDN, so a late one of the load before could set it off too early: 1 of 100 runs failed. It now waits for the seek's own request: 300 of 300 passed. A press that fails now fails its test too.
+  * A load that breaks off after 3000 bytes goes on from there. It passes without the fix too; it fails if the adapter never gives its position.
+  * A live room gets Media3's own adapter.
+* **Verification** (after the review's changes): Kotlin 176 of 176, none skipped, and the seek tests 30 of 30 more runs; analyze 0 errors, 0 warnings, 65 infos; 603 of 603 Dart tests; `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Not checked yet**: anything on a device. The phones share this code, and the planned check is on the TV only. The parse error itself isn't in the JVM tests, whose parser is a stand-in.
+* **Next**: the device check in `PLAN.md` on `<physical-tv>`. The two `m2718` log lines stay until it has passed.
+
+### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — the Fix's TV Check, Done
+
+* **Status**: ✅ Done with PR #181. The fix is in before M18 closes, as the user chose; closing M18 stays the user's.
+* **Files Changed**: `docs/tv/PLAN.md`, this file. The code is as in the entry above.
+* **The check** (`<physical-tv>`, 17:28–18:21 EST, 1080p AVC, two videos; `main` ran on one of them; every count confirmed by two analysts from the raw log):
+  * Rewind held 7 s to 0:00 failed 5 of 5 times on `main` and 0 of 21 with the fix. Three Rewinds from about 0:07: 5 of 5, and 0 of 21. `main`'s ten failures: 2 parse errors, 8 network errors.
+  * With the fix only: Fast Forward held 7 s to the end, 0 of 21; three Fast Forwards while a video opens, 0 of 5, three of them started near the end, so weak.
+  * No wrong cut in 746, and no video open at a wrong byte. One `loadError` from the loopback, on a real seek's own cut, did no harm.
+  * The price: one wait of 6.9 s at 0:00, for the audio (the reason inferred). The next longest was 3.9 s, at the end.
+* **Seeks out of the buffer** (`M18.3`): 30 jumps with each build, in turns, all with a cut: a median of 1.47 s with the fix, 1.49 s on `main`. An earlier run, not in turns, had made the fix look slower (1.11 and 0.94 s against 0.60 s). Two analysts are deriving the jump times again; no result yet.
+* **The same fault away from the edges**: presses that ask for the same spot, right after a cold start, held the picture still for 15.8 s while the sound ran, 1 of 2 on `main` and 0 of 4 with the fix. So the freeze in `PLAN.md`'s Not Scheduled has one cause found and fixed. Its row stays until normal viewing shows no freeze.
+* **Not checked**: the phones, which share the code, and a release build. Why the keys miss the HUD after such a start isn't known.
+* **Next**: PR #176, which puts the two `m2718` log lines behind its dev-only notes.
+
+### [2026-12-23] The Order of the Open Work, and 空降助手's Server
+
+* **Files Changed**: `docs/tv/PLAN.md` ("Order of the open work" in M27's section, the Not Scheduled row for SponsorBlock), this file.
+* **The order** (the user, 2026-12-23: "The order works"): PR #176, `M27.12`, a release the user starts, one session on `<phone-2>`, the fixes of `M20.10`, `M20.12` and `M20.11`, `M27.9`, group 3 once the user closes M18, then upkeep, M22 and M21. So `M27.12` moved up from group 4.
+* **空降助手** (the user, the same day: "Check it, put the switch to not scheduled for now."): it works on `<physical-tv>` with the default server upstream moved to on 2026-12-15, `https://bsb.prts.cc`. 服务器状态 read 正常, and 3 of 3 videos skipped their marked part by themselves. Not tried: Select on a 手动跳过 prompt. What is still wanted is in the row.
 
 ### [2026-12-23] Milestone M27 (Task `M27.12`): The Focus Engine Does Less per Frame and Says Each Rule Once — in Code
 
