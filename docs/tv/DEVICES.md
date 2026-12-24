@@ -89,6 +89,8 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 * The video layer is the app's newest `SurfaceView`: `dumpsys SurfaceFlinger | awk '/Output Layer/{n=$0} /hwc: layer/{print n " => " $0}'`. Its dataspace tells the mode: HDR10 `BT2020_ITU_PQ`, HLG `BT2020_ITU_HLG`, Dolby Vision the vendor's `0x10860000`. The TV reports no HDR/SDR ratio, so `getHdrSdrRatio()` is useless there.
 * The TV shows a "Dolby Vision Max 2" badge for about a second as a Dolby Vision video starts (the user, 2026-11-15): ask them to watch the first second.
 * Bilibili offers this TV no HDR Vivid (129); such uploads arrive as 125. 杜比全景声 passes through at 1x (no audio decoder starts). At any other speed `c2.mtk.ac3.decoder` decodes it (E-AC-3, with or without Atmos) to 2 channels at most, so it's stereo then; the log's `NoSupport` for its 6 channels is harmless (`M20.17`, 2026-12-24).
+* It decodes about 2.9 s of that sound a second, so 3x held for more than about 2.5 s stutters (57 underruns in a 6 s hold); up to 2x there were none (`M20.19`, 2026-12-24).
+* The TV mutes its own output when a sound starts, which the app can't change. At a start of 直通 its eARC output stays muted until 0.42 to 0.48 s after the output is asked for; at a start of PCM after 直通 the mute ends 0.16 to 0.28 s after the old sound's end. eARC carries MAT for both (`M20.19`, 2026-12-24).
 
 ### The Keyboard
 
