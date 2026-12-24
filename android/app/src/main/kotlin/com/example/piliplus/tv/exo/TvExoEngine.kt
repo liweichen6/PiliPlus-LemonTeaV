@@ -1005,6 +1005,7 @@ class TvExoEngine(
         ) {
             super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs)
             decoding = configuration.format
+            measured = false
             notedRate = Float.NaN
             notes.note(TvExoNotes.DECODERS) {
                 val fps = super.getCodecOperatingRateV23(1f, configuration.format, streamFormats)
@@ -1021,10 +1022,20 @@ class TvExoEngine(
         private var decoding: Format? = null
 
         /**
+         * Whether the frame rate Media3 measures is [decoding]'s own. Until
+         * the first frame comes out, it's still the last stream's.
+         */
+        private var measured = false
+
+        /**
          * Not only for the log, unlike the hooks above: Media3's rate, the
          * frame rate times the speed, up to what the decoder declares
          * ([TvExoCodecProbe.rateCap]). A request for more ends the decoder on
          * `<physical-tv>` (`M20.12`).
+         *
+         * The cap is for the speed. A video's own frame rate, once measured,
+         * is asked for as Media3 does, over the cap too. On that TV this is
+         * what ends 仍要尝试 on a 4K120 stream, which may stutter on without.
          *
          * Asked when a decoder is made, and when the speed, the format or
          * the measured frame rate changes. Media3 then tells the running
@@ -1036,8 +1047,9 @@ class TvExoEngine(
             streamFormats: Array<Format>,
         ): Float {
             val wanted = super.getCodecOperatingRateV23(targetPlaybackSpeed, format, streamFormats)
+            val own = if (measured && format == decoding) super.getCodecOperatingRateV23(1f, format, streamFormats) else 0f
             val sizes = listOfNotNull(format, decoding.takeIf { codec != null })
-            val cap = sizes.minOf { probe.rateCap(codecInfo, it) }
+            val cap = maxOf(own, sizes.minOf { probe.rateCap(codecInfo, it) })
             val rate = minOf(wanted, cap)
             val sends = rate > 0 && rate != codecOperatingRate
             if (notes.on && codec != null && (sends || wanted != notedRate)) {
@@ -1054,10 +1066,12 @@ class TvExoEngine(
         override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
             val resized = decoding?.let { it.width != format.width || it.height != format.height } == true
             decoding = format
+            measured = false
             // The new size's cap holds from here on. Asked first, since
             // Media3 drops its measured frame rate below.
             if (resized) updateCodecOperatingRate()
             super.onOutputFormatChanged(format, mediaFormat)
+            measured = true
         }
 
         // On the TV a lost surface releases the decoder (`M17.6` decision 3).

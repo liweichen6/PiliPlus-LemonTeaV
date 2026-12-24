@@ -243,10 +243,15 @@ class TvExoRulesTest {
         assertEquals(60f, TvExoRules.rateCap(960.0, 60, uhd))
         // 4K a little wider than its performance point.
         assertEquals(60f, TvExoRules.rateCap(61.44, 60, 3996L * 2160))
-        // 1080p keeps the rates it plays at 2x with.
+        // The sizes between the two: 2.40:1 4K, and 1440p either way up.
+        assertEquals(60f, TvExoRules.rateCap(86.4, 60, 3840L * 1600))
+        assertEquals(60f, TvExoRules.rateCap(144.0, 60, 2560L * 1440))
+        // 1080p keeps the rates it plays at 2x with, aligned or not.
         assertEquals(120f, TvExoRules.rateCap(120.0, 60, hd))
+        assertEquals(120f, TvExoRules.rateCap(120.0, 60, 1920L * 1088))
         // The phones: 4K60 at 3x asks for 180.
         assertEquals(240f, TvExoRules.rateCap(240.0, 240, uhd))
+        assertEquals(240f, TvExoRules.rateCap(324.0, 240, 3840L * 1600))
         assertEquals(480f, TvExoRules.rateCap(480.0, 240, hd))
         assertEquals(60f, TvExoRules.rateCap(60.0, 240, 7680L * 4320))
         // No performance point at 4K, as on `<vm-tv>`.

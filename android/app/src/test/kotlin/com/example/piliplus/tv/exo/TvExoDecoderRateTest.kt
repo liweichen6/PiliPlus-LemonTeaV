@@ -52,6 +52,9 @@ class TvExoDecoderRateTest {
     private val renderer = renderer()
     private var atUs = 0L
 
+    /** 50 fps. */
+    private var frameUs = 20_000L
+
     @Test
     fun aSpeedPickAsksForNoMoreThanTheDecoderDeclares() {
         open(uhd)
@@ -93,6 +96,53 @@ class TvExoDecoderRateTest {
         assertEquals(emptyList<Any>(), told())
     }
 
+    /**
+     * 仍要尝试 on a 4K stream of 120 fps: `<physical-tv>` refuses the rate,
+     * and that ends the try. No speed adds to it.
+     */
+    @Test
+    fun aVideosOwnFrameRateIsAskedForPastTheCap() {
+        frameUs = 8_000
+        open(uhd)
+        play()
+        assertEquals(listOf<Any>("new", 125f), told())
+        speed(2f)
+        assertEquals(emptyList<Any>(), told())
+    }
+
+    /** Media3 goes by the last video's until it has measured the next one. */
+    @Test
+    fun theLastVideosFrameRateDoesNotPassTheNextOnesCap() {
+        open(uhd)
+        play()
+        told()
+        frameUs = 8_000
+        open(hd)
+        play()
+        assertEquals(listOf<Any>(125f), told())
+        frameUs = 20_000
+        // Down before the first 4K frame goes in, and never up on the way.
+        open(uhd)
+        assertEquals(listOf<Any>(60f), told())
+        play()
+        assertEquals(listOf<Any>(50f), told())
+    }
+
+    /** As above, where the next video gets a new decoder. */
+    @Test
+    fun aSpeedPickedBeforeANewDecodersFirstFrameKeepsToTheCap() {
+        frameUs = 8_000
+        open(hd)
+        play()
+        renderer.handleMessage(Renderer.MSG_SET_VIDEO_OUTPUT, null)
+        open(uhd)
+        told()
+        renderer.handleMessage(Renderer.MSG_SET_VIDEO_OUTPUT, surface)
+        render()
+        speed(2f)
+        assertEquals(listOf<Any>("new", 60f), told())
+    }
+
     /** What a device check greps for. */
     @Test
     fun theLogTellsTheRateWantedItsCapAndTheRateSent() {
@@ -130,9 +180,9 @@ class TvExoDecoderRateTest {
         render()
     }
 
-    /** Half a second of a 50 fps video. */
+    /** Half a second or less. */
     private fun play(frames: Int = 30) = repeat(frames) {
-        atUs += FRAME_US
+        atUs += frameUs
         render()
     }
 
@@ -158,7 +208,7 @@ class TvExoDecoderRateTest {
     private fun format(width: Int, height: Int) =
         Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H264).setWidth(width).setHeight(height).build()
 
-    /** A 50 fps video from [atUs] on, that doesn't name its frame rate. */
+    /** A video from [atUs] on, that doesn't name its frame rate. */
     private inner class Stream(private val format: Format) : SampleStream {
         private var nextUs = atUs
         private var named = false
@@ -178,7 +228,7 @@ class TvExoDecoderRateTest {
             buffer.timeUs = nextUs
             buffer.ensureSpaceForWrite(1)
             buffer.data!!.put(0)
-            nextUs += FRAME_US
+            nextUs += frameUs
             return C.RESULT_BUFFER_READ
         }
     }
@@ -252,7 +302,6 @@ class TvExoDecoderRateTest {
     }
 
     private companion object {
-        const val FRAME_US = 20_000L
         val rateField = MediaCodecRenderer::class.java.getDeclaredField("codecOperatingRate").apply { isAccessible = true }
     }
 }
