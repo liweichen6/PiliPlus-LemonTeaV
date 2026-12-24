@@ -185,8 +185,10 @@ object TvExoRules {
     private const val SHORT_BACK_MS = 1000L
 
     // Media3's `Player.STATE_*`, here so the JVM tests need no player.
+    const val STATE_IDLE = 1
     const val STATE_BUFFERING = 2
     const val STATE_READY = 3
+    const val STATE_ENDED = 4
 
     /**
      * Frames per second of the video itself, from the [frames] the decoder

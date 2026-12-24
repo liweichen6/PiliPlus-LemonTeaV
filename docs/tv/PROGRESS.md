@@ -97,9 +97,9 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.2 | `M20.7` | What ExoPlayer Doesn't Do, on a Phone | ✅ Done (2026-12-06, in code; pinch zoom moves the layer every frame without resizing it, touch 画面比例, 截图's tap, mpv's entries marked; merged with PR #80 after the pass on `<physical-tv>` and `<phone-2>`, checked on `<phone>` 2026-12-08) | `lib/tv/tv_exo_view.dart`, `TvExoPlayer.kt`, `lib/tv/tv_exo_settings.dart`, hooks in `view.dart`, `bottom_control.dart`, `pl_player/controller.dart` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.3 | `M20.8` | Tests, Device Pass and Docs | 🔄 In progress (the cloud parts done 2026-12-06: CI checks every changed upstream file, the docs for phones; a device pass on `<physical-tv>` and `<phone-2>` and the user's pinch zoom passed the same day, with black behind the video; the pass on `<phone>` 2026-12-08, with the picture back at once after Home and the fullscreen 画质 on ExoPlayer's sheet fixed and checked there; the user's use for some days remains; two items of the bar that no pass had run on a phone, a pause past the link's deadline and a refused host recovering, found 2026-12-16 and moved into `M18.7`'s phone run the same day, the user's pick, with `S19`'s tablet dropped; both passed on `<phone-2>` in `M18.7` on 2026-12-21) | `test/tv_exo_*_test.dart`, `.github/workflows/tv-checks.yml`, `<phone>`, `<physical-tv>`, `docs/tv/*` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.4 | `M20.9` | The App's Name and Package | ✅ Done (2026-12-05; the user's pick: keep `PiliPlus TV` and `com.lemontea.piliplus.tv`; nothing renamed) | `android/app/build.gradle.kts`, `string.xml`, the workflows, `tool/tv_m17/`, docs |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.10` | A Paused Video Jumps Ahead After Another App | ⏳ Planned (recorded 2026-12-17 from the user's phone use; likely Media3 dropping `M20.8`'s seek on a new surface while paused; group 2 of the order in `PLAN.md`'s M27 section since 2026-12-22) | `TvExoEngine.kt` (`bind`), `TvExoRules.kt`, `<phone>` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.11` | 音量均衡's 标准 and 高动态, Heard on a Phone | ⏳ Planned (recorded 2026-12-17 from the user's phone use; a change reaches only the next open on a phone, among three causes to check; group 2 of the order in `PLAN.md`'s M27 section since 2026-12-22) | `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_touch.dart`, `TvExoAudio.kt`, `<phone>` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.12` | Seek / Playback Speed Triggers `ERROR_CODE_DECODING_FAILED` | ⏳ Planned (recorded 2026-12-22 from the user's phone use; a rate request ended the decoder on `<physical-tv>`, not proven on a phone; after 重试 the video lags, cause not proven; group 2 of the order in `PLAN.md`'s M27 section since 2026-12-22) | `TvExoEngine.kt`, `TvExoRules.kt`, `<phone>` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.10` | A Paused Video Jumps Ahead After Another App | 🔄 In progress (**the bug is open**; 2026-12-23, in code: the surface's flags in a class with tests, and a dev build's `m2010` log; on `<phone-2>` the same day no jump in 9 paused returns, inline; on `<physical-tv>` the same day a case of the TV's own, on `main` too: the picture stands still for about 14 s at Play after three paused returns from Home, taken with this task as the user agreed; the bottom-bar swipe, `<phone>`'s Dynamic Island and fullscreen are left; recorded 2026-12-17 from the user's phone use; updated 2026-12-22 with what the user saw on `<phone>` (Dynamic Island), on `<phone-2>` (gestures), in Recents while playing, and in release against dev, with more of their testing to follow; the progress bar moves, so Media3 dropping `M20.8`'s seek can't be the whole cause; group 2 of the order in `PLAN.md`'s M27 section since 2026-12-22) | `TvExoSurfaceState.kt`, `TvExoNotes.kt`, `TvExoEngine.kt` (`bind`), `TvExoRules.kt`, `lib/tv/tv_exo_session.dart`, `<phone>`, `<phone-2>` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.11` | 音量均衡's 标准 and 高动态, Heard on a Phone | ⏳ Planned (**the bug is open**; a dev build's `m2011` log is in code since 2026-12-23; on `<phone-2>` the same day the gain is applied, 标准 +3.6 dB and 高动态 −6.4 dB on a video at −17.6; how it sounds, a change with a video open, Hi-Res and E-AC-3 are left; recorded 2026-12-17 from the user's phone use; a change reaches only the next open on a phone, among three causes to check; group 2 of the order in `PLAN.md`'s M27 section since 2026-12-22) | `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_touch.dart`, `TvExoAudio.kt`, `<phone>` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.12` | Seek / Playback Speed Triggers `ERROR_CODE_DECODING_FAILED` | ⏳ Planned (**the bug is open**; a dev build's `m2012` log is in code since 2026-12-23; not reproduced on `<phone-2>` the same day at up to 3x on 4K60; a decoder started at 2x isn't told its rate, 8 of 8, with no link to dropped frames shown; recorded 2026-12-22 from the user's phone use; a rate request ended the decoder on `<physical-tv>`, not on a phone so far; after 重试 the video lags, cause not proven; group 2 of the order in `PLAN.md`'s M27 section since 2026-12-22) | `TvExoEngine.kt`, `TvExoRules.kt`, `<phone>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.13` | Leaving Fullscreen After Pinch Zoom Keeps Inline Player Zoomed/Shifted | ⏳ Planned (from `M23.2`, triaged in `M24.1` 2026-12-22; its cause found in upstream's player view the same day; group 2 of the order in `PLAN.md`'s M27 section since 2026-12-22) | `lib/plugin/pl_player/view/view.dart` (a hook), `<phone>` |
 | **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ✅ Done 2026-12-06, on paper ([`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md)) | `docs/tv/M21_PLAYER_STUDY.md`, `docs/tv/PLAN.md` |
 | **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Planned (M21 moved after M22 by the user, 2026-12-10; seven questions in the study's §9 and the heap's; question 4 and the heap decided 2026-12-10, built as `M21.6` and `M21.7`; the rest, with rules the user sets, in `PLAN.md`'s notes; the stable player has the user's yes since 2026-12-08, to confirm here) | `docs/tv/PLAN.md` |
@@ -2255,6 +2255,19 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `git apply --check`: `no_opener.patch` OK, `start_trace.patch` OK, `bench.patch` Kotlin hunks (`--include='android/*'`) OK (its upstream `lib/plugin/pl_player/controller.dart` hunk drifted in `M25`, outside `M26.2`).
 * **Next**: Run `<physical-tv>` smoke check for `M26.2` (cold launch, `TvBridge` / `TvExoPlayer` / `TvRipperBridge`, 1080p playback with `退出无痕模式` ON, `health.sh quick`, sleep TV), then merge. Next milestone follows the roadmap (`M22` waits on the user's research).
 
+### [2026-12-22] Task M20.10: More Phone Reproduction Details — Recorded
+
+* **Status**: ⏳ Planned (docs only; no code or device run). Kept local on `claude/tv-m20-10-details` while the user does further testing, until they asked on 2026-12-23 to bring it into pull request 176.
+* **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`.
+* **User observations** (`2026-12-22`, the user; more testing to follow):
+  1. **`<phone>` (Xiaomi HyperOS)**: the forward jump appears to happen only when switching to another app, waiting until PiliPlus shows up in the HyperOS Dynamic Island, and then switching back. Switching back fast enough — before PiliPlus's progress displays on the Dynamic Island — leaves the progress bar unmoved.
+  2. **`<phone-2>` (RedMagic)**: in portrait (vertical) mode with the video inline (not fullscreen), so the bottom navigation bar sits over comments or recommended videos. Swiping up to enter Recents, switching to another app, then returning via Recents does not move the progress bar. Using the bottom bar swipe left/right gesture to switch between the previous and current app moves the progress bar a little (smaller jump than on HyperOS).
+  3. **Switching to Recents while playing**: also shows the loading animation, and the time below the animation advances rapidly (jumping forward 3–4 seconds every time), while the actual time on the progress bar stays stable and at the correct time.
+  4. **Release vs dev build**: (3) appears to happen only in the release build; (1) happens in both, though not as badly in the dev build. The user plans to do more testing and add more details.
+* **Code-check leads** (`2026-12-22`, at `42e9adec5`; nothing run on a device): one for each observation, in `PLAN.md` (`M20.10`, "Code-check update"), with what the code has said about them since.
+* **Verification**: `./tool/agents_sync.sh --check` exit 0; `./tool/privacy_check.sh --worktree` exit 0; `./tool/privacy_check.sh --range origin/main` exit 0 (after commit).
+* **Next**: the user does further testing and adds more details.
+
 ### [2026-12-22] Milestone M27 (Task `M27.1`): 检查更新 Offers Each Fork Release at Startup — Added to the Plan
 
 * **Status**: ⏳ Planned, not started. Markdown only, on `claude/tv-m27-plan-updater`. No device was used.
@@ -2441,6 +2454,36 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Seen on the way, not explained**: after the video had opened again by itself, the picture froze while the position and 弹幕 went on. It has a row in `PLAN.md`'s Not Scheduled.
 * **Next**: the user's choice about the fix, before M18 closes or first in group 3. Its device check now counts a long 加载中 and a video that opens again by itself as failures too.
 
+### [2026-12-23] Milestone M20 (Tasks `M20.10`, `M20.11`, `M20.12`): The Log Before the Fixes — Prepared, the Bugs Are Open
+
+* **Status**: 🔄 In progress, on `claude/tv-m20-10-surface-state`. **None of the three bugs is fixed**, and nothing changes for the user. The code was read, built and tested on the Mac, then run on `<phone-2>` the same day, where none of the three showed. The user approved this preparation on 2026-12-23.
+* **Files Changed**: `[NEW] exo/TvExoSurfaceState.kt`, `[NEW] exo/TvExoNotes.kt`, `[NEW] TvExoSurfaceStateTest.kt`, `[NEW] TvExoNotesTest.kt`, `exo/TvExoEngine.kt`, `exo/TvExoAudio.kt`, `exo/TvExoRules.kt` (two of Media3's state numbers), `[NEW] lib/tv/tv_exo_notes.dart`, `[NEW] lib/tv/tv_exo_session.dart`, `lib/tv/tv_exo_player.dart`, `lib/services/audio_handler.dart` (upstream's: an import and one line), `test/tv_exo_player_test.dart`, and `PLAN.md`, `PROGRESS.md`, `ARCHITECTURE.md`, `DEVICES.md`, `README.md`, `README.en.md` in `docs/tv/`.
+* **The surface's flags** (the first commit, no change in behaviour): `bound`, `detached` (`detachedSurface` before; still volatile, written on the playback thread), `surfaceLost` and `lostWhileOpen` moved from `TvExoEngine` to `TvExoSurfaceState`. The engine makes every call to the player as before, in the same order. `lastSeekAt` stays in the engine. Old and new were compared line by line, and by a throwaway test that ran the old code beside the new one through 800,000 random steps: the same answer at each, 800 seeks among them.
+* **The log** (the second commit): `m2010`, `m2011` and `m2012` lines, one group a task, listed with how to read them in `PLAN.md` (Epic M20.5). They're on in a `.dev` or `.debug` app only, and made for events, never per frame. The new overrides in the video renderer return what Media3's return.
+* **Design notes**:
+  * The dev app that runs on devices is built in release mode, where Dart's own player log is off (`kDebugMode`), and Kotlin's is on in the release app too. So the new lines have a switch of their own, the package's name.
+  * `fastForward` isn't in upstream's `audio_handler.dart`, but in `audio_service`. A subclass of upstream's handler logs it and the rest, and the hook stays at one line and an import.
+* **Found by reading** (Media3 1.11.1's class files; all in `PLAN.md`): a seek Media3 drops still reports a jump of the position, so the log has the renderer's own reset beside it. `DefaultAudioSink` turns every PCM format into 16-bit before 音量均衡's processors, so 24-bit audio should be balanced too, against what `M20.11` says. The system's position of a paused video that buffers stands still, so that guess alone moves no bar.
+* **The user's phone notes came in** (docs only, the user's ask on 2026-12-23): the entry "Task M20.10: More Phone Reproduction Details" of 2026-12-22 and its part of `PLAN.md`. The user's jump moves the progress bar, so the dropped seek can't explain it alone.
+* **Verification**: the patches applied (39), `agents_sync.sh --check`, `privacy_check.sh`; `tool/tv_m18/start_trace.patch` still applies.
+  * At `50e25d32e`: CI's lists of then, with `tool/tv_upstream_hooks.sh`, which `M27.7` has since replaced by analyzing all of `lib` and `test`: no error or warning, 536 Dart tests (5 new) and 184 Kotlin tests (17 new).
+  * After the review's corrections, with `M27.7` and `M27.18` merged in: analyze of `lib` and `test` with no error or warning (65 infos); 608 of 608 Dart tests; 186 Kotlin tests, 185 passed and `M27.18`'s ignored one skipped.
+* **Reviewed** (2026-12-23): two readers read the pull request at `affba65fc`. They found no change in playback, and five things to correct, all done the same day:
+  * No test covered `fastForward` and `rewind` in `TvExoSessionHandler`: with either broken, all passed. The test of the system's controls now has both, 10 s on and 10 s back, and fails with either broken.
+  * The release app logged nothing, but made a little of the text first (`seek to=`, `open gen=`, the player's position). It makes none now, and a test holds the session's half to it.
+  * A `session` line gave the paused video's position also when 听音频's page had taken the call for mpv. The line now says where it went: `for=page` or `for=video`.
+  * `decoder reset` isn't a seek's alone: Media3 also logs one whenever the video renderer is enabled. `PLAN.md` and the comment in `TvExoEngine.kt` say when it tells something.
+  * This entry and `ARCHITECTURE.md` had figures and a script from before `main` was merged in.
+* **The run on `<phone-2>`** (2026-12-23, 03:44–04:17 ET, the dev build at `50e25d32e`, 无痕模式 on; the results and what's still open are in `PLAN.md`, under each task):
+  * `M20.12`: no decoder error on 4K60 AVC, HEVC and HDR10 at up to 3x. All 8 decoder starts at 2x began with no operating rate, and 7 never got one while the video stayed at 2x. 13 of 13 speed changes on a kept decoder sent it, and 0 of 18 seeks did. A link to dropped frames isn't shown.
+  * `M20.11`: the gain is applied to 16-bit AAC: 标准 +3.6 dB, 高动态 −6.4 dB, on a video measured at −17.6.
+  * `M20.10`: 9 paused returns, inline at 1080p: the position never moved, and nothing asked for a seek.
+  * **How the figures were checked**: two analysts worked from the logs, apart from the runner's report and from each other. Both did `M20.12`; one did `M20.11` and `M20.10`. They agree. Two of the 9 returns aren't in the runner's step list, so their way back isn't known.
+  * **Also seen**: one read from the loopback server timed out while paused, and playback went on.
+  * **Corrected by it**: `videoDecoder release` reads 0 for every counter; the dropped frames are in the lines of each pause.
+* **Not run**: `<phone>`, and `<physical-tv>` until later the same day ("The Log's TV Check" below); 重试, since nothing failed; 杜比视界, AV1, HLG, Hi-Res and E-AC-3; a change of 音量均衡 with a video open; fullscreen and the bottom-bar swipe for `M20.10`.
+* **Next**: the same on `<phone>`, where the user saw the bigger jump, with what is left on `<phone-2>` (`PLAN.md`, group 2); then the fixes, `M20.10` first.
+
 ### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — the Fix Written
 
 * **Status**: 🔄 The fix is written, on `claude/tv-m27-18-seek-fix`. No device was used: its TV check is pending.
@@ -2464,7 +2507,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * A live room gets Media3's own adapter.
 * **Verification** (after the review's changes): Kotlin 176 of 176, none skipped, and the seek tests 30 of 30 more runs; analyze 0 errors, 0 warnings, 65 infos; 603 of 603 Dart tests; `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **Not checked yet**: anything on a device. The phones share this code, and the planned check is on the TV only. The parse error itself isn't in the JVM tests, whose parser is a stand-in.
-* **Next**: the device check in `PLAN.md` on `<physical-tv>`. The two `m2718` log lines stay until it has passed.
+* **Next**: the device check in `PLAN.md` on `<physical-tv>`. The two `m2718` log lines stay, since PR #176 among its dev-only notes.
 
 ### [2026-12-23] Milestone M27 (Task `M27.18`): Rapid or Held Seeks That Reach 0:00 or the End Stop Playback — the Fix's TV Check, Done
 
@@ -2475,16 +2518,30 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * With the fix only: Fast Forward held 7 s to the end, 0 of 21; three Fast Forwards while a video opens, 0 of 5, three of them started near the end, so weak.
   * No wrong cut in 746, and no video open at a wrong byte. One `loadError` from the loopback, on a real seek's own cut, did no harm.
   * The price: one wait of 6.9 s at 0:00, for the audio (the reason inferred). The next longest was 3.9 s, at the end.
-* **Seeks out of the buffer** (`M18.3`): 30 jumps with each build, in turns, all with a cut: a median of 1.47 s with the fix, 1.49 s on `main`. An earlier run, not in turns, had made the fix look slower (1.11 and 0.94 s against 0.60 s). Two analysts are deriving the jump times again; no result yet.
+* **Seeks out of the buffer** (`M18.3`): 30 jumps with each build, in turns, all with a cut: a median of 1.47 s with the fix, 1.49 s on `main`. An earlier run, not in turns, had made the fix look slower (1.11 and 0.94 s against 0.60 s). Two analysts derived the 60 times again from the raw log and agree with the run (`PLAN.md`): not slower with the fix, though about 0.1 s, by the blocks' medians up to about 0.3 s, can't be ruled out.
 * **The same fault away from the edges**: presses that ask for the same spot, right after a cold start, held the picture still for 15.8 s while the sound ran, 1 of 2 on `main` and 0 of 4 with the fix. So the freeze in `PLAN.md`'s Not Scheduled has one cause found and fixed. Its row stays until normal viewing shows no freeze.
 * **Not checked**: the phones, which share the code, and a release build. Why the keys miss the HUD after such a start isn't known.
-* **Next**: PR #176, which puts the two `m2718` log lines behind its dev-only notes.
+* **Next**: nothing for this task. PR #176 put the two `m2718` log lines behind its dev-only notes the same day.
 
 ### [2026-12-23] The Order of the Open Work, and 空降助手's Server
 
 * **Files Changed**: `docs/tv/PLAN.md` ("Order of the open work" in M27's section, the Not Scheduled row for SponsorBlock), this file.
 * **The order** (the user, 2026-12-23: "The order works"): PR #176, `M27.12`, a release the user starts, one session on `<phone-2>`, the fixes of `M20.10`, `M20.12` and `M20.11`, `M27.9`, group 3 once the user closes M18, then upkeep, M22 and M21. So `M27.12` moved up from group 4.
 * **空降助手** (the user, the same day: "Check it, put the switch to not scheduled for now."): it works on `<physical-tv>` with the default server upstream moved to on 2026-12-15, `https://bsb.prts.cc`. 服务器状态 read 正常, and 3 of 3 videos skipped their marked part by themselves. Not tried: Select on a 手动跳过 prompt. What is still wanted is in the row.
+
+### [2026-12-23] Milestone M20 (Tasks `M20.10`, `M20.11`, `M20.12`): The Log's TV Check, With `M27.18`'s Fix Merged In
+
+* **Status**: 🔄 In progress, on `claude/tv-m20-10-surface-state` (PR #176). The three bugs are open, and nothing changes for the user.
+* **Files Changed**: `exo/TvExoEngine.kt`, `exo/TvExoNotes.kt`, `TvExoNotesTest.kt` (a comment), `PLAN.md`, `ARCHITECTURE.md`, `DEVICES.md` and this file; the rest came with the merge of `claude/tv-m27-18-seek-fix` (PR #181).
+* **The merge**: `TvExoEngine.kt` keeps both sides, and the seek fix does what it did. `M27.18`'s two `m2718` lines go through `TvExoNotes` now, with the same words and in a dev build only.
+* **The check** (`<physical-tv>`, 17:05–17:26 EST, 1080p, at `affba65fc`, before the merge, against `main`'s code): all of it played as on `main`; the list and the times of the returns from Home are in `PLAN.md` (`M20.10`). A short check of the merged build follows.
+* **Two faults found, both on `main` too**:
+  * After three paused returns from Home, Play leaves the picture still while the sound runs: 14.2 s, and 14.6 s on `main`, once each. It fits `M20.10`'s quick look, and the user agreed the same day to take it with that task: its Check and Done when have the case now.
+  * Right after a cold start with a video opened by an intent, Rewind can miss the HUD: 3 of 3 tries, and 2 of 4 on `main`; later 2 of 4 and 2 of 3 on the seek fix's build. Cause not known; a row in Not Scheduled.
+* **Read in the code, not run**: on the TV the app asks for no seek on the new surface, so there is none for Media3 to drop, as the quick look has it for a phone. A fix by that seek has to turn it on there, and to keep the frames back to the last keyframe.
+* **`M27.18`'s jump times** were derived again by two analysts, who agree with the run; its entries say so.
+* **Verification** (the merged tree): analyze of `lib` and `test` with no error or warning (65 infos); 608 of 608 Dart tests; 193 of 193 Kotlin tests, none skipped; `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0; `tool/tv_m18/start_trace.patch` still applies.
+* **Next**: the short TV check of the merged build, then the merge into `main`.
 
 ### [2026-12-23] Milestone M27 (Task `M27.12`): The Focus Engine Does Less per Frame and Says Each Rule Once — in Code
 

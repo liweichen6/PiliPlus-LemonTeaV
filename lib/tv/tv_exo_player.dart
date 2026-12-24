@@ -20,6 +20,7 @@ import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hosts.dart';
+import 'package:PiliPlus/tv/tv_exo_notes.dart';
 import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
@@ -108,6 +109,14 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   static void _log(String text) {
     if (log) debugPrint('[TvExoPlayer] $text');
   }
+
+  /// Where the player on the bridge is, for a dev build's notes
+  /// (`M20.10`), or `null` with none, as under mpv.
+  static String? get whereNow => _owner?._where;
+
+  String get _where =>
+      'at=${state.position.inMilliseconds} playing=${state.playing} '
+      'buffering=${state.buffering}';
 
   /// Whether the TV's `media.player` service stopped answering decoder
   /// queries (M19.6, `R41`). Only a restart of the TV clears that hang, and
@@ -968,6 +977,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       speed: state.rate,
     );
     final normalization = _normalization(media);
+    _noteNormalization(normalization, open: _gen);
     _log(
       'open gen=$_gen live=$_live hls=${_isHls(video)} play=$play '
       'start=${start.inMilliseconds} attempt=$_attempts '
@@ -1027,6 +1037,19 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     live: _live,
   );
 
+  /// Notes what was [sent], at the [open] of that generation or at a change.
+  void _noteNormalization(TvExoNormalization sent, {int? open}) {
+    TvExoNotes.note(
+      TvExoNotes.loudness,
+      () =>
+          '${open == null ? 'change' : 'open gen=$open'} live=$_live '
+          'setting=${TvExoSettings.normalizationTitle(Pref.audioNormalization)} '
+          'measured=${measuredLoudness ?? 'none'} sent=${sent.mode} '
+          'gainDb=${sent.gainDb?.toStringAsFixed(1) ?? 'none'} '
+          'ceilingDb=${sent.ceilingDb ?? 'none'}',
+    );
+  }
+
   /// The open media's measured loudness ([TvExoNormalization.loudnessExtras]),
   /// or `null`.
   double? get measuredLoudness => current.isEmpty
@@ -1041,6 +1064,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   Future<TvExoNormalization?> applyNormalization() async {
     if (current.isEmpty || disposed) return null;
     final normalization = _normalization(current.last);
+    _noteNormalization(normalization);
     _log('normalization now $normalization');
     await _invoke('setNormalization', normalization.toArgs());
     return normalization;
@@ -1199,6 +1223,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   @override
   Future<void> seek(Duration duration, {bool synchronized = true}) async {
     if (_live) return;
+    TvExoNotes.note(
+      TvExoNotes.seeks,
+      () =>
+          'seek asked to=${duration.inMilliseconds} $_where '
+          'by=${TvExoNotes.callers(StackTrace.current, callee: 'TvExoPlayer.seek')}',
+    );
     _tailEnded = false;
     if (failed.value == null &&
         _retryTimer == null &&
