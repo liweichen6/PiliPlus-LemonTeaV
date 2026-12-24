@@ -1,6 +1,7 @@
 package com.example.piliplus.tv.exo
 
 import android.content.Context
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.SystemClock
@@ -994,7 +995,8 @@ class TvExoEngine(
         }
 
         // `fps` is what Media3 goes by, measured where the media names none;
-        // `rateSent` is what this decoder was told, the fps times the speed.
+        // `rateSent` is what this decoder was told: the fps times the speed,
+        // up to its cap.
         override fun onCodecInitialized(
             name: String,
             configuration: MediaCodecAdapter.Configuration,
@@ -1002,6 +1004,7 @@ class TvExoEngine(
             initializationDurationMs: Long,
         ) {
             super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs)
+            decoding = configuration.format
             notedRate = Float.NaN
             notes.note(TvExoNotes.DECODERS) {
                 val fps = super.getCodecOperatingRateV23(1f, configuration.format, streamFormats)
@@ -1010,23 +1013,51 @@ class TvExoEngine(
             }
         }
 
-        // Asked when the speed, the format or the measured frame rate
-        // changes. Media3 then tells the running decoder a rate it doesn't
-        // have yet.
+        /**
+         * The stream the decoder is at, for its size: the one it was made
+         * for, then the one whose frames it gives out. A switch that keeps
+         * the decoder asks for the next stream's rate before it gets there.
+         */
+        private var decoding: Format? = null
+
+        /**
+         * Not only for the log, unlike the hooks above: Media3's rate, the
+         * frame rate times the speed, up to what the decoder declares
+         * ([TvExoCodecProbe.rateCap]). A request for more ends the decoder on
+         * `<physical-tv>` (`M20.12`).
+         *
+         * Asked when a decoder is made, and when the speed, the format or
+         * the measured frame rate changes. Media3 then tells the running
+         * decoder a rate it doesn't have yet. -1, for no frame rate, stays.
+         */
         override fun getCodecOperatingRateV23(
             targetPlaybackSpeed: Float,
             format: Format,
             streamFormats: Array<Format>,
         ): Float {
-            val rate = super.getCodecOperatingRateV23(targetPlaybackSpeed, format, streamFormats)
-            if (notes.on && codec != null && rate != notedRate) {
-                notedRate = rate
+            val wanted = super.getCodecOperatingRateV23(targetPlaybackSpeed, format, streamFormats)
+            val sizes = listOfNotNull(format, decoding.takeIf { codec != null })
+            val cap = sizes.minOf { probe.rateCap(codecInfo, it) }
+            val rate = minOf(wanted, cap)
+            val sends = rate > 0 && rate != codecOperatingRate
+            if (notes.on && codec != null && (sends || wanted != notedRate)) {
+                notedRate = wanted
                 notes.note(TvExoNotes.DECODERS) {
-                    "rate wanted=${TvExoNotes.rate(rate)} speed=$targetPlaybackSpeed " +
-                        "had=${TvExoNotes.rate(codecOperatingRate)}"
+                    "rate wanted=${TvExoNotes.rate(wanted)} cap=${TvExoNotes.rate(cap)} " +
+                        "sent=${if (sends) TvExoNotes.rate(rate) else "no"} speed=$targetPlaybackSpeed " +
+                        "had=${TvExoNotes.rate(codecOperatingRate)} size=${format.width}x${format.height}"
                 }
             }
             return rate
+        }
+
+        override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
+            val resized = decoding?.let { it.width != format.width || it.height != format.height } == true
+            decoding = format
+            // The new size's cap holds from here on. Asked first, since
+            // Media3 drops its measured frame rate below.
+            if (resized) updateCodecOperatingRate()
+            super.onOutputFormatChanged(format, mediaFormat)
         }
 
         // On the TV a lost surface releases the decoder (`M17.6` decision 3).
