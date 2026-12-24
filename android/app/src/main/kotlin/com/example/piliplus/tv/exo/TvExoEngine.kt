@@ -120,13 +120,8 @@ class TvExoEngine(
     /** Logs a picture that stands still while the video plays (`M19.4`). */
     private val frameWatch = TvExoFrameWatch()
 
-    /**
-     * While an open sets up its media: Media3 reports each step at once, and
-     * the first state, from the new media, still carries the last one's
-     * playWhenReady, which Dart read as a moment of playing (`M19.16`, lead
-     * 10). The open sends one state when it's set up.
-     */
-    private var opening = false
+    /** While [asOne] runs. */
+    private var inOne = false
     private var rateSpeed = 1f
 
     /** The speed Dart asked for last. */
@@ -326,8 +321,10 @@ class TvExoEngine(
         frameWatch.reset()
         // 听视频's switch lasts until the next open.
         setVideoEnabled(true)
-        opening = true
-        try {
+        // The first state, from the new media, still carries the last one's
+        // playWhenReady, which Dart read as a moment of playing (`M19.16`,
+        // lead 10).
+        asOne {
             if (live) {
                 // A live room starts at its live edge.
                 p.setMediaSource(source)
@@ -337,10 +334,7 @@ class TvExoEngine(
             p.repeatMode = Player.REPEAT_MODE_OFF
             p.playWhenReady = o.play
             p.prepare()
-        } finally {
-            opening = false
         }
-        sendState()
         // The speed outlives an open, and so may the decoder, which then
         // starts no other (`V22`).
         notes.note(TvExoNotes.DECODERS) { "open gen=${o.gen} speed=${p.playbackParameters.speed} decoder=$videoDecoder" }
@@ -348,7 +342,13 @@ class TvExoEngine(
     }
 
     fun play() {
+        surfaceState.playsOnReturn = false
         player?.play()
+    }
+
+    /** The next pause is the app's own ([TvExoSurfaceState.playsOnReturn]). */
+    fun playsOnReturn() {
+        surfaceState.playsOnReturn = true
     }
 
     fun pause() {
@@ -394,6 +394,10 @@ class TvExoEngine(
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !on)
             .build()
     }
+
+    /** Whether 听视频 has the video track off. */
+    private val videoOff: Boolean
+        get() = player?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_VIDEO) == true
 
     /**
      * Loudness normalization with [loudness]'s settings, dynamic with
@@ -619,8 +623,6 @@ class TvExoEngine(
             )
             // Refused during track selection: no decoder has started.
             val f = refused
-            val videoOff = player?.trackSelectionParameters
-                ?.disabledTrackTypes?.contains(C.TRACK_TYPE_VIDEO) == true
             if (f != null && !videoSelected && !videoOff) {
                 val dv = f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
                 val reason = probe.refusal(f, fits(f))
@@ -907,9 +909,23 @@ class TvExoEngine(
     private fun skippedIn(p: ExoPlayer): Int? =
         p.videoDecoderCounters?.also { it.ensureUpdated() }?.skippedInputBufferCount
 
+    /**
+     * Several [calls] on the player as one for Dart: Media3 reports each step
+     * at once, and Dart gets one state after the last.
+     */
+    private inline fun asOne(calls: () -> Unit) {
+        inOne = true
+        try {
+            calls()
+        } finally {
+            inOne = false
+        }
+        sendState()
+    }
+
     private fun sendState() {
         val p = player ?: return
-        if (opening) return
+        if (inOne) return
         send(
             "state",
             mapOf(
@@ -979,14 +995,46 @@ class TvExoEngine(
     ) : MediaCodecVideoRenderer(builder) {
         override fun shouldUsePlaceholderSurface(codecInfo: MediaCodecInfo): Boolean = false
 
-        // The next three only log, on the playback thread, in a dev build.
+        // On the playback thread, as the rest here.
+        override fun onStarted() {
+            super.onStarted()
+            surfaceState.drawnStill = false
+            pictureAfter = "play"
+        }
+
+        override fun renderOutputBufferV21(
+            codec: MediaCodecAdapter,
+            index: Int,
+            presentationTimeUs: Long,
+            releaseTimeNs: Long,
+        ) {
+            super.renderOutputBufferV21(codec, index, presentationTimeUs, releaseTimeNs)
+            if (state != Renderer.STATE_STARTED) surfaceState.drawnStill = true
+            val after = pictureAfter ?: return
+            pictureAfter = null
+            notes.note(TvExoNotes.SEEKS) { "picture=${presentationTimeUs / 1000} after=$after" }
+        }
+
+        // The rest only log, in a dev build.
+
+        /**
+         * What the next frame drawn is the first after, for its own time in
+         * the log: a surface, a reset, or Play. Null once it's noted.
+         */
+        private var pictureAfter: String? = null
 
         /** The rate last asked of this decoder, so each is noted once. */
         private var notedRate = Float.NaN
 
+        override fun handleMessage(messageType: Int, message: Any?) {
+            super.handleMessage(messageType, message)
+            if (messageType == Renderer.MSG_SET_VIDEO_OUTPUT && message != null) pictureAfter = "surface"
+        }
+
         // A seek Media3 runs moves the renderers; one it drops doesn't.
         override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
             super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
+            pictureAfter = "reset"
             notes.note(TvExoNotes.SEEKS) { "decoder reset to=${(positionUs - streamOffsetUs) / 1000}" }
         }
 
@@ -1138,30 +1186,45 @@ class TvExoEngine(
     override fun bind(surface: Surface) {
         surfaceState.bound = surface
         val p = player
-        p?.setVideoSurface(surface)
-        // A phone whose decoder went with the surface (Home, split screen):
-        // the new decoder would show nothing until the next keyframe, up to
-        // 4.2 s on `<phone>` (`M20.8`). A seek to where it plays decodes from
-        // the keyframe the buffer kept, so the picture is back at once. Off
-        // on the TV, and where the decoder stayed on a detached surface.
-        val (afterLoss, seek) = surfaceState.onBound(keepDecoder, live, p?.playbackState)
+        val (afterLoss, seek) =
+            surfaceState.onBound(keepDecoder, picture = !live && !videoOff, p?.playbackState, paused = p?.playWhenReady != true)
         if (p != null) {
             notes.note(TvExoNotes.SEEKS) {
                 "surface ${if (afterLoss) "rebound" else "bound"} seek=$seek detached=${surfaceState.detached} " +
+                    "drawnStill=${surfaceState.drawnStill} playsOn=${surfaceState.playsOnReturn} " +
                     "skippedIn=${skippedIn(p)} ${where(p)}"
             }
-            if (seek) notes.note(TvExoNotes.SEEKS) { "seek by=rebind to=${p.currentPosition} from ${where(p)}" }
         }
-        if (seek) p?.let { it.seekTo(it.currentPosition) }
+        if (p != null && seek) seekToPicture(p) { p.setVideoSurface(surface) } else p?.setVideoSurface(surface)
         Log.i(TAG, "surfaceBound player=${p != null} seek=$seek afterLoss=$afterLoss surface=${TvExoRules.surfaceId(surface)}")
         if (p != null) send("surfaceBound", mapOf("afterLoss" to afterLoss))
+    }
+
+    /**
+     * The decoder starts again from the keyframe before where the video is,
+     * so the first picture on the new surface is the one that belongs there:
+     * at once after Home on a phone, where it took up to 4.2 s (`M20.8`), and
+     * the paused one after a pause (`M20.10`). [setSurface] comes after the
+     * seeks, or the decoder could draw or skip on from where it had read to.
+     */
+    private inline fun seekToPicture(p: ExoPlayer, setSurface: () -> Unit) {
+        val moving = p.isPlaying
+        val seeks = TvExoRules.rebindSeeks(p.currentPosition, moving)
+        notes.note(TvExoNotes.SEEKS) { "seek by=rebind to=${seeks.last()} seeks=${seeks.size} from ${where(p)}" }
+        // The TV keeps no keyframe in the buffer, so a paused video's seek
+        // loads again, once Media3 has ended the load it has open (`M18.3`).
+        if (!moving && usingRipper) TvRipperBridge.nudgeForSeek()
+        asOne {
+            seeks.forEach(p::seekTo)
+            setSurface()
+        }
     }
 
     override fun lose(surface: Surface, others: Boolean): Boolean {
         if (bound !== surface) return false
         // The decoder goes with the surface; the player stays.
         player?.clearVideoSurface(surface)
-        surfaceState.onLost(others, keepDecoder, live, player?.playbackState)
+        surfaceState.onLost(others, player?.playbackState)
         player?.let { p ->
             notes.note(TvExoNotes.SEEKS) { "surface lost others=$others detached=${surfaceState.detached} ${where(p)}" }
         }

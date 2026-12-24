@@ -2197,10 +2197,12 @@ void main() {
     });
 
     test('a phone whose decoder went with the surface seeks where it plays '
-        'on the next one, from the keyframe it kept (M20.8)', () {
-      // The rule is TvExoRules.seekOnRebind (TvExoRulesTest), and the flags
-      // are TvExoSurfaceState's (TvExoSurfaceStateTest); <phone>'s Home and
-      // back is the record. This keeps the wiring.
+        'on the next one, from the keyframe it kept (M20.8), and a paused '
+        'video on every device (M20.10)', () {
+      // The rule is TvExoRules.seekOnRebind (TvExoRulesTest), the flags are
+      // TvExoSurfaceState's (TvExoSurfaceStateTest), and what the engine
+      // asks of the player, in its order, is TvExoPausedPictureTest's; Home
+      // and back on the devices is the record. This keeps the wiring.
       final kotlin = File(
         'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
       ).readAsStringSync();
@@ -2226,32 +2228,37 @@ void main() {
         lose,
         contains(
           'player?.clearVideoSurface(surface)\n'
-          '        surfaceState.onLost(others, keepDecoder, live, '
-          'player?.playbackState)',
+          '        surfaceState.onLost(others, player?.playbackState)',
         ),
       );
-      final bind = kotlin.substring(
-        kotlin.indexOf('override fun bind(surface: Surface) {'),
+      // Whether a decoder that stayed is past the paused picture: a frame
+      // drawn while the renderer stands still, until it plays again.
+      final renderer = kotlin.substring(
+        kotlin.indexOf('override fun onStarted() {'),
+        kotlin.indexOf('override fun handleMessage('),
       );
       expect(
-        bind,
-        contains('if (seek) p?.let { it.seekTo(it.currentPosition) }'),
-      );
-      expect(
-        bind.indexOf('p?.setVideoSurface(surface)'),
+        renderer,
         allOf(
-          isNonNegative,
-          lessThan(
-            bind.indexOf(
-              'val (afterLoss, seek) = surfaceState.onBound(keepDecoder, live, '
-              'p?.playbackState)',
-            ),
+          contains(
+            'super.onStarted()\n'
+            '            surfaceState.drawnStill = false',
+          ),
+          contains(
+            'if (state != Renderer.STATE_STARTED) '
+            'surfaceState.drawnStill = true',
           ),
         ),
       );
+      // The app's own pause for the background, from "Home with 后台播放 off".
       expect(
-        bind.indexOf('surfaceState.onBound('),
-        allOf(isNonNegative, lessThan(bind.indexOf('if (seek)'))),
+        File(
+          'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoPlayer.kt',
+        ).readAsStringSync(),
+        contains(
+          '"playsOnReturn" -> {\n'
+          '                    engine.playsOnReturn()',
+        ),
       );
       // A new media starts from its own keyframe: no extra seek.
       final open = kotlin.substring(
@@ -2269,7 +2276,8 @@ void main() {
             'Boolean = keepKeyframe',
           ),
           contains(
-            'override fun getBackBufferDurationUs(playerId: PlayerId): Long = 0',
+            'override fun getBackBufferDurationUs(playerId: PlayerId): Long = '
+            'TvExoRules.STEP_MS * 1000',
           ),
         ),
       );
@@ -2573,6 +2581,82 @@ void main() {
           ..value = true
           ..value = false;
       }
+    });
+  });
+
+  group('Home with 后台播放 off (M20.10)', () {
+    /// Upstream's player view over ExoPlayer, playing. Only its lifecycle
+    /// hook counts here, which the binding calls on a phone or a TV.
+    Future<(_Bridge, _BackgroundController, WidgetsBindingObserver)> pumpView(
+      WidgetTester tester,
+    ) async {
+      final bridge = _Bridge();
+      final exo = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(exo.dispose);
+      await exo.open(const Media(_videoUrl));
+      await bridge.state(_ready);
+      final pl = _BackgroundController(exo);
+      final toolbar = AnimationController(vsync: tester, value: 1);
+      addTearDown(toolbar.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PLVideoPlayer(
+            plPlayerController: pl,
+            toolbarAnimCtr: toolbar,
+            headerControl: const SizedBox.shrink(),
+            bottomControl: const SizedBox.shrink(),
+          ),
+        ),
+      );
+      await tester.pump();
+      bridge.calls.clear();
+      return (
+        bridge,
+        pl,
+        tester.state(find.byType(PLVideoPlayer)) as WidgetsBindingObserver,
+      );
+    }
+
+    void homeAndBack(WidgetsBindingObserver view) => const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ].forEach(view.didChangeAppLifecycleState);
+
+    testWidgets('the bridge hears that the video plays on before the app\'s '
+        'own pause', (tester) async {
+      // Its surface can be back before the play, and there a video the user
+      // paused seeks (TvExoSurfaceStateTest, TvExoPausedPictureTest).
+      final (bridge, _, view) = await pumpView(tester);
+      homeAndBack(view);
+      expect(bridge.methods, ['playsOnReturn', 'pause', 'play']);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a video the user paused, and one that plays on in the '
+        'background, say nothing', (tester) async {
+      final (bridge, pl, view) = await pumpView(tester);
+      await pl.pause();
+      homeAndBack(view);
+      expect(bridge.methods, ['pause']);
+
+      await pl.play();
+      bridge.calls.clear();
+      pl.continuePlayInBackground.value = true;
+      homeAndBack(view);
+      expect(bridge.methods, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    test('mpv has no such call', () {
+      final bridge = _Bridge();
+      TvExoPlayer.playsOnReturn(_NotExo());
+      expect(bridge.methods, isEmpty);
     });
   });
 
@@ -5048,4 +5132,21 @@ class _ZoomController extends Fake implements PlPlayerController {
 
   @override
   set controls(bool visible) {}
+}
+
+/// [_ZoomController] with the real one's play and pause, as far as its player
+/// goes.
+class _BackgroundController extends _ZoomController {
+  _BackgroundController(super.videoPlayerController);
+
+  @override
+  final RxBool continuePlayInBackground = false.obs;
+
+  @override
+  Future<void> play({bool repeat = false, bool hideControls = true}) =>
+      videoPlayerController.play();
+
+  @override
+  Future<void> pause({bool notify = true, bool isInterrupt = false}) =>
+      videoPlayerController.pause();
 }

@@ -21,14 +21,18 @@ class TvExoSurfaceStateTest {
     private val ready = Player.STATE_READY
     private val ended = Player.STATE_ENDED
 
-    private fun bind(surface: Any, player: Int?, phone: Boolean = true, live: Boolean = false) =
-        state.run {
-            bound = surface
-            onBound(phone, live, player)
-        }
+    private fun bind(
+        surface: Any,
+        player: Int?,
+        phone: Boolean = true,
+        picture: Boolean = true,
+        paused: Boolean = false,
+    ) = state.run {
+        bound = surface
+        onBound(phone, picture, player, paused)
+    }
 
-    private fun lose(player: Int?, others: Boolean = false, phone: Boolean = true, live: Boolean = false) =
-        state.onLost(others, phone, live, player)
+    private fun lose(player: Int?, others: Boolean = false) = state.onLost(others, player)
 
     private fun drop(player: Int?) = state.run {
         onDrop(player)
@@ -51,10 +55,7 @@ class TvExoSurfaceStateTest {
     }
 
     @Test
-    fun homeAndBackSeeksOncePlayingOrPaused() {
-        // The flags don't know whether the video plays: a playing and a
-        // paused one are both ready, so both ask for the seek. Media3 then
-        // drops the paused one's (`M20.10`), which no flag here shows.
+    fun homeAndBackSeeksOnceWhilePlaying() {
         opened()
         lose(ready)
         assertNull(state.bound)
@@ -65,6 +66,80 @@ class TvExoSurfaceStateTest {
         // A video that waits for data when Home is pressed is the same.
         lose(buffering)
         assertEquals(back(afterLoss = true, seek = true), bind(second, ready))
+    }
+
+    @Test
+    fun everyPausedReturnSeeksOnThePhoneAndTheTv() {
+        for (phone in listOf(true, false)) {
+            opened()
+            repeat(10) {
+                lose(ready)
+                assertEquals(back(afterLoss = true, seek = true), bind(second, ready, phone, paused = true))
+            }
+            // Played on meanwhile, from the media controls: the TV waits for
+            // the next keyframe as before, a phone seeks.
+            lose(ready)
+            assertEquals(back(afterLoss = true, seek = phone), bind(first, ready, phone))
+        }
+    }
+
+    @Test
+    fun aVideoTheAppPausedWhileAwayReturnsAsOneThatPlays() {
+        for (phone in listOf(true, false)) {
+            opened()
+            state.playsOnReturn = true
+            lose(ready)
+            assertEquals(back(afterLoss = true, seek = phone), bind(second, ready, phone, paused = true))
+        }
+        // Where the decoder stayed, not even once it has drawn a frame.
+        opened()
+        state.detached = true
+        state.drawnStill = true
+        state.playsOnReturn = true
+        lose(ready)
+        assertEquals(back(afterLoss = true, seek = false), bind(second, ready, paused = true))
+        // Another video opens meanwhile: the pause was the last one's.
+        state.onOpen()
+        lose(ready)
+        assertEquals(back(afterLoss = true, seek = true), bind(first, ready, paused = true))
+    }
+
+    @Test
+    fun aPausedVideoSeeksOnASurfaceThatTookOverOrCameBackAfterADrop() {
+        opened()
+        lose(ready, others = true)
+        assertEquals(back(afterLoss = false, seek = true), bind(second, ready, paused = true))
+        // With the first still there, the decoder's next frame shows on it.
+        assertEquals(back(afterLoss = false, seek = true), bind(first, ready, paused = true))
+        drop(ready)
+        assertEquals(back(afterLoss = true, seek = true), bind(second, ready, paused = true))
+    }
+
+    @Test
+    fun aPausedVideoOpenedInTheBackgroundStartsAtItsOwnFrame() {
+        opened()
+        lose(ready)
+        state.onOpen()
+        assertEquals(back(afterLoss = false, seek = false), bind(second, ready, paused = true))
+        lose(ready)
+        assertEquals(back(afterLoss = true, seek = true), bind(second, ready, paused = true))
+    }
+
+    @Test
+    fun aDecoderThatStayedSeeksOnlyOnceItHasDrawnAPausedFrame() {
+        opened()
+        state.detached = true
+        // Paused, then Home: its next frame is the one that belongs there.
+        lose(ready)
+        assertEquals(back(afterLoss = true, seek = false), bind(second, ready, paused = true))
+        // The renderer drew it, so from here on the next one is past it.
+        state.drawnStill = true
+        repeat(9) {
+            lose(ready)
+            assertEquals(back(afterLoss = true, seek = true), bind(second, ready, paused = true))
+        }
+        lose(ready)
+        assertEquals(back(afterLoss = true, seek = false), bind(second, ready))
     }
 
     @Test
@@ -126,16 +201,19 @@ class TvExoSurfaceStateTest {
     @Test
     fun aLiveRoomTheTvAndAnEndedVideoLoseTheSurfaceButDontSeek() {
         opened()
-        lose(ready, live = true)
-        assertEquals(back(afterLoss = true, seek = false), bind(second, ready, live = true))
-        lose(ready, phone = false)
+        for (paused in listOf(false, true)) {
+            lose(ready)
+            assertEquals(back(afterLoss = true, seek = false), bind(second, ready, picture = false, paused = paused))
+            lose(ended)
+            assertEquals(back(afterLoss = true, seek = false), bind(second, ended, paused = paused))
+        }
+        // The TV while it plays: `M17.6` decision 3.
+        lose(ready)
         assertEquals(back(afterLoss = true, seek = false), bind(first, ready, phone = false))
-        lose(ended)
-        assertEquals(back(afterLoss = true, seek = false), bind(second, ended))
     }
 
     @Test
-    fun aDroppedLayerIsALossWithNoSeek() {
+    fun aDroppedLayerIsALossWithNoSeekWhilePlaying() {
         // The activity is re-created with its surface still there.
         opened()
         drop(ready)

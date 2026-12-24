@@ -136,7 +136,9 @@ class _TvExoTestPageState extends State<TvExoTestPage>
     // Home and back: the surface goes and comes back; the player stays.
     _log('lifecycle $state');
     if (state == AppLifecycleState.paused) {
-      TvExoTestPage.channel.invokeMethod<void>('pause');
+      TvExoTestPage.channel
+        ..invokeMethod<void>('playsOnReturn')
+        ..invokeMethod<void>('pause');
     } else if (state == AppLifecycleState.resumed) {
       TvExoTestPage.channel.invokeMethod<void>('play');
     }
