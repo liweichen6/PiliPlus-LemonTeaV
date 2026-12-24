@@ -52,6 +52,9 @@ class TvExoDecoderRateTest {
     private val renderer = renderer()
     private var atUs = 0L
 
+    /** 50 fps. */
+    private var frameUs = 20_000L
+
     @Test
     fun aSpeedPickAsksForNoMoreThanTheDecoderDeclares() {
         open(uhd)
@@ -93,6 +96,46 @@ class TvExoDecoderRateTest {
         assertEquals(emptyList<Any>(), told())
     }
 
+    /** 重试 and the next video make one too; this is Home and back. */
+    @Test
+    fun aNewDecoderIsToldTheRateAsItStarts() {
+        open(uhd)
+        play()
+        speed(2f)
+        told()
+        leaveAndReturn()
+        assertEquals(listOf<Any>("new", 60f), told())
+        // With one frame out, as after a pause, Media3 has nothing measured.
+        play(2)
+        leaveAndReturn()
+        assertEquals(listOf<Any>("new", 60f), told())
+        play()
+        assertEquals(emptyList<Any>(), told())
+    }
+
+    @Test
+    fun aSpeedPickedInADecodersFirstFramesIsKept() {
+        open(hd)
+        play()
+        leaveAndReturn()
+        play(3)
+        told()
+        speed(2f)
+        assertEquals(listOf<Any>(100f), told())
+    }
+
+    @Test
+    fun aVideoOfAnotherFrameRateGetsItsOwnOnceMeasured() {
+        open(hd)
+        play()
+        told()
+        frameUs = 40_000
+        open(hd)
+        assertEquals(emptyList<Any>(), told())
+        play()
+        assertEquals(listOf<Any>(25f), told())
+    }
+
     /** What a device check greps for. */
     @Test
     fun theLogTellsTheRateWantedItsCapAndTheRateSent() {
@@ -130,9 +173,16 @@ class TvExoDecoderRateTest {
         render()
     }
 
-    /** Half a second of a 50 fps video. */
+    /** Half a second or more. */
     private fun play(frames: Int = 30) = repeat(frames) {
-        atUs += FRAME_US
+        atUs += frameUs
+        render()
+    }
+
+    /** Home and back on the TV, where the decoder goes with the surface. */
+    private fun leaveAndReturn() {
+        renderer.handleMessage(Renderer.MSG_SET_VIDEO_OUTPUT, null)
+        renderer.handleMessage(Renderer.MSG_SET_VIDEO_OUTPUT, surface)
         render()
     }
 
@@ -158,7 +208,7 @@ class TvExoDecoderRateTest {
     private fun format(width: Int, height: Int) =
         Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H264).setWidth(width).setHeight(height).build()
 
-    /** A 50 fps video from [atUs] on, that doesn't name its frame rate. */
+    /** A video from [atUs] on, that doesn't name its frame rate. */
     private inner class Stream(private val format: Format) : SampleStream {
         private var nextUs = atUs
         private var named = false
@@ -178,7 +228,7 @@ class TvExoDecoderRateTest {
             buffer.timeUs = nextUs
             buffer.ensureSpaceForWrite(1)
             buffer.data!!.put(0)
-            nextUs += FRAME_US
+            nextUs += frameUs
             return C.RESULT_BUFFER_READ
         }
     }
@@ -252,7 +302,6 @@ class TvExoDecoderRateTest {
     }
 
     private companion object {
-        const val FRAME_US = 20_000L
         val rateField = MediaCodecRenderer::class.java.getDeclaredField("codecOperatingRate").apply { isAccessible = true }
     }
 }
