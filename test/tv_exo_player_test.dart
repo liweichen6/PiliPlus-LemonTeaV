@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:PiliPlus/common/widgets/gesture/mouse_interactive_viewer.dart';
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/video/play/url.dart' show Volume;
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
@@ -21,10 +22,15 @@ import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/tv/tv_exo_session.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
+import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
+import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
+import 'package:PiliPlus/plugin/pl_player/view/view.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:PiliPlus/tv/tv_player_zoom.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:audio_service/audio_service.dart';
@@ -36,12 +42,15 @@ import 'package:audio_service_platform_interface/audio_service_platform_interfac
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart'
     show BaseCacheManager;
-import 'package:material_ui/material_ui.dart' show CircularProgressIndicator;
+import 'package:material_ui/material_ui.dart'
+    show CircularProgressIndicator, MaterialApp;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart' show VideoController;
 
 const MethodChannel _channel = TvExoPlayer.channel;
 
@@ -2221,6 +2230,306 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('the zoom ends with fullscreen and in 画中画 (M20.13)', () {
+    final player = find.byType(PLVideoPlayer);
+
+    /// The zoom of the player's video, from its `Transform`.
+    Matrix4 zoomOf(WidgetTester tester) => tester
+        .widget<Transform>(
+          find
+              .descendant(
+                of: find.byType(MouseInteractiveViewer),
+                matching: find.byType(Transform),
+              )
+              .first,
+        )
+        .transform;
+
+    /// Upstream's player view over ExoPlayer, in a box of the screen's size
+    /// in fullscreen and of the small player's otherwise, as its page lays
+    /// it out.
+    Future<_ZoomController> pumpView(
+      WidgetTester tester, {
+      bool fullScreen = true,
+    }) async {
+      _Bridge();
+      final exo = await TvExoPlayer.create(isLive: () => true);
+      addTearDown(exo.dispose);
+      tester.view
+        ..physicalSize = const Size(960, 540)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final pl = _ZoomController(exo)..isFullScreen.value = fullScreen;
+      final toolbar = AnimationController(vsync: tester, value: 1);
+      addTearDown(toolbar.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: Obx(
+              () => SizedBox(
+                width: pl.isFullScreen.value ? 960 : 480,
+                height: pl.isFullScreen.value ? 540 : 270,
+                child: PLVideoPlayer(
+                  plPlayerController: pl,
+                  toolbarAnimCtr: toolbar,
+                  headerControl: const SizedBox.shrink(),
+                  bottomControl: const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(zoomOf(tester), Matrix4.identity());
+      return pl;
+    }
+
+    /// Two fingers down on the video, moved apart to a zoom right of its
+    /// middle. They stay down.
+    Future<(TestGesture, TestGesture)> pinch(WidgetTester tester) async {
+      final center = tester.getCenter(player);
+      final a = await tester.startGesture(center + const Offset(20, 0));
+      final b = await tester.startGesture(center + const Offset(120, 0));
+      for (var i = 1; i <= 5; i++) {
+        final at = Duration(milliseconds: 16 * i);
+        await a.moveBy(const Offset(-4, 0), timeStamp: at);
+        await b.moveBy(const Offset(4, 0), timeStamp: at);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return (a, b);
+    }
+
+    /// Lets go after holding still, so that no fling follows.
+    Future<void> lift(
+      WidgetTester tester,
+      (TestGesture, TestGesture) fingers,
+    ) async {
+      await tester.pump(const Duration(milliseconds: 200));
+      await fingers.$1.up();
+      await fingers.$2.up();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('leaving fullscreen takes the zoom and 还原屏幕 off the small '
+        'player', (tester) async {
+      final pl = await pumpView(tester);
+      await lift(tester, await pinch(tester));
+      expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(1.2));
+      expect(zoomOf(tester).getTranslation().x, isNot(0));
+      expect(find.text('还原屏幕'), findsOneWidget);
+
+      pl.isFullScreen.value = false;
+      await tester.pump();
+      expect(zoomOf(tester), Matrix4.identity());
+      expect(find.text('还原屏幕'), findsNothing);
+
+      // The small player zooms as before, and so does fullscreen.
+      await lift(tester, await pinch(tester));
+      expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(1.2));
+      expect(find.text('还原屏幕'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('entering fullscreen keeps a zoom made on the small player',
+        (tester) async {
+      final pl = await pumpView(tester, fullScreen: false);
+      await lift(tester, await pinch(tester));
+      final zoom = zoomOf(tester);
+      expect(zoom.getMaxScaleOnAxis(), greaterThan(1.2));
+
+      pl.isFullScreen.value = true;
+      await tester.pump();
+      expect(zoomOf(tester), zoom);
+      expect(find.text('还原屏幕'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('还原屏幕\'s animation doesn\'t write over the reset',
+        (tester) async {
+      final pl = await pumpView(tester);
+      await lift(tester, await pinch(tester));
+      await tester.tap(find.text('还原屏幕'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(zoomOf(tester), isNot(Matrix4.identity()));
+
+      pl.isFullScreen.value = false;
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(zoomOf(tester), Matrix4.identity());
+      }
+      await close(tester);
+    });
+
+    testWidgets('nor does a pinch\'s fling, or a pinch that is still going',
+        (tester) async {
+      final pl = await pumpView(tester);
+      // Let go while the fingers move: the zoom flings on.
+      final fingers = await pinch(tester);
+      await fingers.$1.up();
+      await fingers.$2.up();
+      await tester.pump();
+      final released = zoomOf(tester).getMaxScaleOnAxis();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(released));
+      pl.isFullScreen.value = false;
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(zoomOf(tester), Matrix4.identity());
+        expect(find.text('还原屏幕'), findsNothing);
+      }
+
+      // The phone turned upright under the fingers.
+      pl.isFullScreen.value = true;
+      await tester.pump();
+      final (a, b) = await pinch(tester);
+      expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(1.2));
+      pl.isFullScreen.value = false;
+      await tester.pump();
+      for (var i = 0; i < 5; i++) {
+        await a.moveBy(const Offset(-4, 0));
+        await b.moveBy(const Offset(4, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(zoomOf(tester), Matrix4.identity());
+        expect(find.text('还原屏幕'), findsNothing);
+      }
+      await lift(tester, (a, b));
+      expect(zoomOf(tester), Matrix4.identity());
+      await close(tester);
+    });
+
+    /// 画中画 starts or ends as on a phone: the flag, which tells nobody, and
+    /// then the window's new size. The page lays the player out over all of it.
+    void pip(WidgetTester tester, _ZoomController pl, {required bool on}) {
+      pl.isPipMode = on;
+      tester.view.physicalSize = on
+          ? const Size(320, 180)
+          : const Size(960, 540);
+    }
+
+    for (final full in [true, false]) {
+      final from = full ? 'fullscreen' : 'small player';
+      testWidgets('画中画 from a zoomed $from shows the whole picture, and so '
+          'does coming back', (tester) async {
+        final pl = await pumpView(tester, fullScreen: full);
+        await lift(tester, await pinch(tester));
+        final zoom = zoomOf(tester);
+        expect(zoom.getMaxScaleOnAxis(), greaterThan(1.2));
+
+        // Another size alone, as in split screen, keeps the zoom.
+        tester.view.physicalSize = const Size(900, 500);
+        await tester.pump();
+        expect(zoomOf(tester), zoom);
+        expect(find.text('还原屏幕'), findsOneWidget);
+
+        // The small window's first frame has none.
+        pip(tester, pl, on: true);
+        await tester.pump();
+        expect(tester.getSize(player), const Size(320, 180));
+        expect(zoomOf(tester), Matrix4.identity());
+        expect(find.text('还原屏幕'), findsNothing);
+
+        pip(tester, pl, on: false);
+        await tester.pump();
+        expect(pl.isFullScreen.value, full);
+        expect(
+          tester.getSize(player),
+          full ? const Size(960, 540) : const Size(480, 270),
+        );
+        expect(zoomOf(tester), Matrix4.identity());
+        expect(find.text('还原屏幕'), findsNothing);
+
+        // It zooms as before.
+        await lift(tester, await pinch(tester));
+        expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(1.2));
+        expect(find.text('还原屏幕'), findsOneWidget);
+        await close(tester);
+      });
+    }
+
+    testWidgets('还原屏幕\'s animation or a fling from before 画中画 brings no '
+        'zoom back, there or after it', (tester) async {
+      final pl = await pumpView(tester);
+
+      Future<void> thereAndBack() async {
+        for (final on in [true, false]) {
+          pip(tester, pl, on: on);
+          for (var i = 0; i < 5; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(zoomOf(tester), Matrix4.identity());
+            expect(find.text('还原屏幕'), findsNothing);
+          }
+        }
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(zoomOf(tester), Matrix4.identity());
+          expect(find.text('还原屏幕'), findsNothing);
+        }
+      }
+
+      await lift(tester, await pinch(tester));
+      await tester.tap(find.text('还原屏幕'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(zoomOf(tester), isNot(Matrix4.identity()));
+      await thereAndBack();
+
+      final fingers = await pinch(tester);
+      await fingers.$1.up();
+      await fingers.$2.up();
+      await tester.pump();
+      final released = zoomOf(tester).getMaxScaleOnAxis();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(released));
+      await thereAndBack();
+      await close(tester);
+    });
+
+    testWidgets('画中画 on a TV leaves the controller as it was', (tester) async {
+      addTearDown(tester.view.reset);
+      final zoomed = Matrix4.diagonal3Values(2, 2, 1);
+      for (final tv in [true, false]) {
+        TvPlatform.setTvModeForTesting(tv);
+        final button = true.obs;
+        final zoom = TvPlayerZoom(true.obs, button, () => true)..value = zoomed;
+        tester.view.physicalSize = Size(320, tv ? 180 : 181);
+        expect(zoom.value, tv ? zoomed : Matrix4.identity());
+        expect(button.value, tv);
+        zoom.dispose();
+        // Nothing left behind after the view has gone.
+        button.value = true;
+        tester.view.physicalSize = const Size(960, 540);
+        expect(button.value, isTrue);
+      }
+    });
+
+    testWidgets('on a TV it is a plain TransformationController',
+        (tester) async {
+      final zoomed = Matrix4.diagonal3Values(2, 2, 1);
+      for (final tv in [true, false]) {
+        TvPlatform.setTvModeForTesting(tv);
+        final full = true.obs;
+        final button = true.obs;
+        final zoom = TvPlayerZoom(full, button, () => false)..value = zoomed;
+        full.value = false;
+        expect(zoom.value, tv ? zoomed : Matrix4.identity());
+        expect(button.value, tv);
+        zoom.dispose();
+        // Nothing left behind after the view has gone.
+        full
+          ..value = true
+          ..value = false;
+      }
     });
   });
 
@@ -4596,4 +4905,79 @@ class _CountPaints extends CustomPainter {
 
   @override
   bool shouldRepaint(_CountPaints oldDelegate) => false;
+}
+
+/// What upstream's player view reads of its controller for a live room, whose
+/// view has the fewest parts beside the video and the zoom.
+class _ZoomController extends Fake implements PlPlayerController {
+  _ZoomController(this.videoPlayerController);
+
+  @override
+  final TvExoPlayer videoPlayerController;
+
+  @override
+  VideoController get videoController => videoPlayerController.videoController;
+
+  @override
+  final RxBool isFullScreen = false.obs;
+
+  @override
+  final RxBool showControls = true.obs;
+
+  @override
+  final RxBool controlsLock = false.obs;
+
+  @override
+  final Rx<VideoFitType> videoFit = VideoFitType.contain.obs;
+
+  @override
+  final RxDouble volume = 1.0.obs;
+
+  @override
+  final RxBool volumeIndicator = false.obs;
+
+  @override
+  final RxBool isBuffering = false.obs;
+
+  @override
+  final Rx<DataStatus> dataStatus = DataStatus.loaded.obs;
+
+  @override
+  PlayerStatus playerStatus = PlayerStatus.playing;
+
+  @override
+  bool isLive = true;
+
+  @override
+  bool isDesktopPip = false;
+
+  @override
+  bool isPipMode = false;
+
+  @override
+  bool get enableTapDm => false;
+
+  @override
+  bool get enableScrollVolume => false;
+
+  @override
+  bool get enableShrinkVideoSize => false;
+
+  @override
+  bool get enableDragSubtitle => false;
+
+  @override
+  bool get removeSafeArea => true;
+
+  @override
+  bool get showFsLockBtn => false;
+
+  @override
+  bool get showFsScreenshotBtn => false;
+
+  @override
+  int? tmpSubtitlePaddingB;
+
+  @override
+  set controls(bool visible) {}
 }

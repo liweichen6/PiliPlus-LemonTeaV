@@ -53,6 +53,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/simple_video_texture.dart';
 import 'package:PiliPlus/tv/tv_exo_touch.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
+import 'package:PiliPlus/tv/tv_player_zoom.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
@@ -240,7 +241,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       _onControlChanged,
     );
 
-    _transformationController = TransformationController();
+    // The zoom ends with fullscreen and in 画中画 (docs/tv/PLAN.md, M20.13).
+    _transformationController = TvPlayerZoom(
+      plPlayerController.isFullScreen,
+      showRestoreScaleBtn,
+      () => plPlayerController.isPipMode,
+    );
 
     videoController = plPlayerController.videoController!;
 
