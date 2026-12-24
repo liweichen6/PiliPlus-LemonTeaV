@@ -241,10 +241,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       _onControlChanged,
     );
 
-    // The zoom ends with fullscreen (docs/tv/PLAN.md, M20.13).
+    // The zoom ends with fullscreen and in 画中画 (docs/tv/PLAN.md, M20.13).
     _transformationController = TvPlayerZoom(
       plPlayerController.isFullScreen,
       showRestoreScaleBtn,
+      () => plPlayerController.isPipMode,
     );
 
     videoController = plPlayerController.videoController!;

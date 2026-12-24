@@ -2233,7 +2233,7 @@ void main() {
     });
   });
 
-  group('the zoom ends with fullscreen (M20.13)', () {
+  group('the zoom ends with fullscreen and in 画中画 (M20.13)', () {
     final player = find.byType(PLVideoPlayer);
 
     /// The zoom of the player's video, from its `Transform`.
@@ -2408,6 +2408,111 @@ void main() {
       await close(tester);
     });
 
+    /// 画中画 starts or ends as on a phone: the flag, which tells nobody, and
+    /// then the window's new size. The page lays the player out over all of it.
+    void pip(WidgetTester tester, _ZoomController pl, {required bool on}) {
+      pl.isPipMode = on;
+      tester.view.physicalSize = on
+          ? const Size(320, 180)
+          : const Size(960, 540);
+    }
+
+    for (final full in [true, false]) {
+      final from = full ? 'fullscreen' : 'small player';
+      testWidgets('画中画 from a zoomed $from shows the whole picture, and so '
+          'does coming back', (tester) async {
+        final pl = await pumpView(tester, fullScreen: full);
+        await lift(tester, await pinch(tester));
+        final zoom = zoomOf(tester);
+        expect(zoom.getMaxScaleOnAxis(), greaterThan(1.2));
+
+        // Another size alone, as in split screen, keeps the zoom.
+        tester.view.physicalSize = const Size(900, 500);
+        await tester.pump();
+        expect(zoomOf(tester), zoom);
+        expect(find.text('还原屏幕'), findsOneWidget);
+
+        // The small window's first frame has none.
+        pip(tester, pl, on: true);
+        await tester.pump();
+        expect(tester.getSize(player), const Size(320, 180));
+        expect(zoomOf(tester), Matrix4.identity());
+        expect(find.text('还原屏幕'), findsNothing);
+
+        pip(tester, pl, on: false);
+        await tester.pump();
+        expect(pl.isFullScreen.value, full);
+        expect(
+          tester.getSize(player),
+          full ? const Size(960, 540) : const Size(480, 270),
+        );
+        expect(zoomOf(tester), Matrix4.identity());
+        expect(find.text('还原屏幕'), findsNothing);
+
+        // It zooms as before.
+        await lift(tester, await pinch(tester));
+        expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(1.2));
+        expect(find.text('还原屏幕'), findsOneWidget);
+        await close(tester);
+      });
+    }
+
+    testWidgets('还原屏幕\'s animation or a fling from before 画中画 brings no '
+        'zoom back, there or after it', (tester) async {
+      final pl = await pumpView(tester);
+
+      Future<void> thereAndBack() async {
+        for (final on in [true, false]) {
+          pip(tester, pl, on: on);
+          for (var i = 0; i < 5; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(zoomOf(tester), Matrix4.identity());
+            expect(find.text('还原屏幕'), findsNothing);
+          }
+        }
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(zoomOf(tester), Matrix4.identity());
+          expect(find.text('还原屏幕'), findsNothing);
+        }
+      }
+
+      await lift(tester, await pinch(tester));
+      await tester.tap(find.text('还原屏幕'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(zoomOf(tester), isNot(Matrix4.identity()));
+      await thereAndBack();
+
+      final fingers = await pinch(tester);
+      await fingers.$1.up();
+      await fingers.$2.up();
+      await tester.pump();
+      final released = zoomOf(tester).getMaxScaleOnAxis();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(released));
+      await thereAndBack();
+      await close(tester);
+    });
+
+    testWidgets('画中画 on a TV leaves the controller as it was', (tester) async {
+      addTearDown(tester.view.reset);
+      final zoomed = Matrix4.diagonal3Values(2, 2, 1);
+      for (final tv in [true, false]) {
+        TvPlatform.setTvModeForTesting(tv);
+        final button = true.obs;
+        final zoom = TvPlayerZoom(true.obs, button, () => true)..value = zoomed;
+        tester.view.physicalSize = Size(320, tv ? 180 : 181);
+        expect(zoom.value, tv ? zoomed : Matrix4.identity());
+        expect(button.value, tv);
+        zoom.dispose();
+        // Nothing left behind after the view has gone.
+        button.value = true;
+        tester.view.physicalSize = const Size(960, 540);
+        expect(button.value, isTrue);
+      }
+    });
+
     testWidgets('on a TV it is a plain TransformationController',
         (tester) async {
       final zoomed = Matrix4.diagonal3Values(2, 2, 1);
@@ -2415,7 +2520,7 @@ void main() {
         TvPlatform.setTvModeForTesting(tv);
         final full = true.obs;
         final button = true.obs;
-        final zoom = TvPlayerZoom(full, button)..value = zoomed;
+        final zoom = TvPlayerZoom(full, button, () => false)..value = zoomed;
         full.value = false;
         expect(zoom.value, tv ? zoomed : Matrix4.identity());
         expect(button.value, tv);
@@ -4845,6 +4950,9 @@ class _ZoomController extends Fake implements PlPlayerController {
 
   @override
   bool isDesktopPip = false;
+
+  @override
+  bool isPipMode = false;
 
   @override
   bool get enableTapDm => false;
