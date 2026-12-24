@@ -23,6 +23,7 @@ The rules for device work are in `AGENTS.md` ("Device sessions" and "The User's 
 * Home alone uses about 1.4 cores. A load average near 20 at idle is kernel threads waiting, not a busy TV.
 * The dev app (`PiliPlus TV dev`) carries the Mac's debug key, so device runs are built on the Mac: a build from another machine can't `adb install -r` over it. Never uninstall it: it's signed in.
 * Each decoder start logs `hwRender:1, secure:0, gdec:0`. `hwRender:0` can come from the launcher's home-screen preview, not the app: check that the dev app is on top before acting on it.
+* At 4K its video decoders take an operating rate of 75 and refuse 89.91 and more (nothing between was tried): `NO_MEMORY` 5 to 49 ms after the request, and the decoder is gone (23 of 23, 2026-12-24; `M20.12`).
 * The AVC 1080p decoder holds about 350 ms of input before its first output.
 * Flutter has no `1.ui` thread here: the UI runs on the main thread (`piliplus.tv.dev`).
 * `/system/etc/preloaded-classes` holds `com.android.okhttp.ConfigAwareConnectionPool`, so `HttpURLConnection`'s limit of 5 idle connections is fixed in the zygote, and `http.maxConnections` set by the app likely does nothing (2026-12-12).
