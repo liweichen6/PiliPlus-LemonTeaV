@@ -93,8 +93,8 @@ class TvExoEngine(
         val gen: Int,
     )
 
-    /** Whether this build logs `M27.18`'s lines ([note]). */
-    private val dev = TvBridge.isDevPackage(context.packageName)
+    /** The log of `M20.10`, `M20.11`, `M20.12` and `M27.18`, in a dev build only. */
+    private val notes = TvExoNotes(TvBridge.isDevPackage(context.packageName))
 
     private var player: ExoPlayer? = null
     private var loadControl: TvExoLoadControl? = null
@@ -150,24 +150,10 @@ class TvExoEngine(
     @Volatile
     private var keepDecoder = false
 
-    /**
-     * Whether the video renderer's codec keeps running on a detached surface,
-     * as it answered at the codec's start. Many phones' decoders can't
-     * (`feature-detached-surface` 0 on `<phone>`, `M20.8`), and then the
-     * decoder goes with the surface as on the TV.
-     */
-    @Volatile
-    private var detachedSurface = false
-
-    /**
-     * A video's surface went while its decoder couldn't stay, so the next
-     * bind seeks to where it plays ([bind], `M20.8`).
-     */
-    private var surfaceLost = false
-    private var lostWhileOpen = false
-
-    /** The surface the player draws into, from [TvExoSurfaceHost]. */
-    private var bound: Surface? = null
+    /** The surface the player draws into, and what a lost one left. */
+    private val surfaceState = TvExoSurfaceState<Surface>()
+    private val bound: Surface?
+        get() = surfaceState.bound
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -185,6 +171,8 @@ class TvExoEngine(
         release()
         val l = TvExoLoudnessProcessor().also { it.current = loudness.current }
         val d = TvExoDynamicNormalizer().also { it.current = dynamic.current }
+        l.notes = notes
+        d.notes = notes
         loudness = l
         dynamic = d
         val renderers = object : DefaultRenderersFactory(context) {
@@ -282,13 +270,11 @@ class TvExoEngine(
         val p = player ?: throw IllegalStateException("no player")
         val video = o.video
         val audio = o.audio
+        notes.note(TvExoNotes.SEEKS) { "open gen=${o.gen} to=${o.startMs} play=${o.play} live=${o.live} over ${where(p)}" }
         live = o.live
         usingRipper = !live && (video.startsWith("http://127.0.0.1:") || audio?.startsWith("http://127.0.0.1:") == true)
         lastSeekAt = 0L
-        lostWhileOpen = false
-        // A new media decodes from its own start's keyframe: no seek on the
-        // next bind (`M20.8`).
-        surfaceLost = false
+        surfaceState.onOpen()
         val hls = o.hls
         maxPixels = o.maxPixels
         tryAnyway = o.tryAnyway
@@ -300,7 +286,7 @@ class TvExoEngine(
         http.setDefaultRequestProperties(headers)
         val isLive = live
         val upstream = DataSource.Factory {
-            RangeZeroDataSource(http.createDataSource(), isLive, dev)
+            RangeZeroDataSource(http.createDataSource(), isLive, notes)
         }
         val data = DefaultDataSource.Factory(context, upstream)
 
@@ -344,6 +330,9 @@ class TvExoEngine(
             opening = false
         }
         sendState()
+        // The speed outlives an open, and so may the decoder, which then
+        // starts no other (`V22`).
+        notes.note(TvExoNotes.DECODERS) { "open gen=${o.gen} speed=${p.playbackParameters.speed} decoder=$videoDecoder" }
         Log.i(TAG, "open gen=${o.gen} live=$live hls=$hls audio=${audio != null} maxPixels=$maxPixels tryAnyway=$tryAnyway liveAccel=${live && video.startsWith("http://127.0.0.1:")}")
     }
 
@@ -356,6 +345,7 @@ class TvExoEngine(
     }
 
     fun seek(ms: Long) {
+        player?.let { p -> notes.note(TvExoNotes.SEEKS) { "seek by=dart to=$ms from ${where(p)}" } }
         if (!live && usingRipper) {
             lastSeekAt = System.nanoTime()
             TvRipperBridge.nudgeForSeek()
@@ -364,6 +354,9 @@ class TvExoEngine(
     }
 
     fun setRate(rate: Float) {
+        player?.let { p ->
+            notes.note(TvExoNotes.DECODERS) { "setRate from=${p.playbackParameters.speed} to=$rate ${where(p)}" }
+        }
         player?.setPlaybackSpeed(rate)
     }
 
@@ -374,7 +367,7 @@ class TvExoEngine(
     fun stop() {
         usingRipper = false
         lastSeekAt = 0L
-        lostWhileOpen = false
+        surfaceState.onClosed()
         player?.stop()
         player?.clearMediaItems()
     }
@@ -410,7 +403,7 @@ class TvExoEngine(
         frameWatch.reset()
         usingRipper = false
         lastSeekAt = 0L
-        lostWhileOpen = false
+        surfaceState.onClosed()
         player?.let {
             it.removeListener(listener)
             it.removeAnalyticsListener(analytics)
@@ -434,7 +427,7 @@ class TvExoEngine(
     private class RangeZeroDataSource(
         private val inner: HttpDataSource,
         private val live: Boolean,
-        private val dev: Boolean,
+        private val notes: TvExoNotes,
     ) : DataSource {
         override fun addTransferListener(transferListener: TransferListener) =
             inner.addTransferListener(transferListener)
@@ -442,9 +435,11 @@ class TvExoEngine(
         override fun open(dataSpec: DataSpec): Long {
             // A video's two tracks have a source each, which keeps its mark
             // through every seek and retry.
-            note(dev && !live) {
-                "open source=#${Integer.toHexString(System.identityHashCode(this))} " +
-                    "position=${dataSpec.position} loopback=${dataSpec.uri.host == TvExoRules.LOOPBACK}"
+            if (!live) {
+                notes.note(TvExoNotes.LOADS) {
+                    "open source=#${Integer.toHexString(System.identityHashCode(this))} " +
+                        "position=${dataSpec.position} loopback=${dataSpec.uri.host == TvExoRules.LOOPBACK}"
+                }
             }
             if (TvExoRules.needsRangeZero(dataSpec.uri.host, live, dataSpec.position, dataSpec.length)) {
                 inner.setRequestProperty("Range", "bytes=0-")
@@ -522,6 +517,14 @@ class TvExoEngine(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            // Every seek reports one, also a seek Media3 then drops for being
+            // where the player already is. A "decoder reset" right after the
+            // "seek by=" tells that it ran. On its own it tells nothing:
+            // Media3 also resets the video renderer each time it's enabled
+            // (an open, 听视频 turned off again).
+            notes.note(TvExoNotes.SEEKS) {
+                "jump reason=${TvExoNotes.jumpName(reason)} from=${oldPosition.positionMs} to=${newPosition.positionMs}"
+            }
             if (reason != Player.DISCONTINUITY_REASON_SEEK) return
             val seekAt = lastSeekAt
             lastSeekAt = 0L
@@ -535,7 +538,9 @@ class TvExoEngine(
                 // On TV (keepDecoder == false), backward out-of-buffer seeks cancel both tracks;
                 // on forward seeks or phones (keepKeyframe), audio may still hit its buffer.
                 val videoOnly = keepDecoder || newPosition.positionMs >= oldPosition.positionMs
-                note(dev) { "abort old=${oldPosition.positionMs} new=${newPosition.positionMs} videoOnly=$videoOnly" }
+                notes.note(TvExoNotes.LOADS) {
+                    "abort old=${oldPosition.positionMs} new=${newPosition.positionMs} videoOnly=$videoOnly"
+                }
                 TvRipperBridge.abortStaleLoad(seekAt, videoOnly)
             }
         }
@@ -555,6 +560,11 @@ class TvExoEngine(
         override fun onRenderedFirstFrame() {
             val ms = (SystemClock.elapsedRealtime() - openedAt).toInt()
             Log.i(TAG, "firstFrame ${ms}ms")
+            // `skippedIn` grows when a new decoder passes over samples to
+            // the next keyframe: the picture is then later than the position.
+            player?.let { p ->
+                notes.note(TvExoNotes.SEEKS) { "firstFrame skippedIn=${skippedIn(p)} ${where(p)}" }
+            }
             send("firstFrame", mapOf("ms" to ms))
         }
 
@@ -623,6 +633,13 @@ class TvExoEngine(
             val host = http?.let { it.dataSpec.uri.host }
             val chain = causes.joinToString(" <- ") { "${it.javaClass.simpleName}: ${redact(it.message ?: "")}" }
             Log.e(TAG, "error kind=$kind code=${error.errorCodeName} status=$status host=$host $chain")
+            if (kind == "decoder") {
+                notes.note(TvExoNotes.DECODERS) {
+                    val p = player
+                    "error code=${error.errorCodeName}(${error.errorCode}) speed=${p?.playbackParameters?.speed} " +
+                        "at=${p?.currentPosition} decoder=$videoDecoder ${TvExoNotes.chain(error)}"
+                }
+            }
             send(
                 "error",
                 mapOf(
@@ -707,6 +724,11 @@ class TvExoEngine(
             playoutStartSystemTimeMs: Long,
         ) {
             Log.i(TAG, "audioPlayout started ${SystemClock.elapsedRealtime() - openedAt}ms after the open")
+            // With no decoder the audio goes out as it came, past both
+            // processors, and what they last got is an earlier track's.
+            notes.note(TvExoNotes.LOUDNESS) {
+                "playing decoder=$audioDecoder ${loudness.describe()}; ${dynamic.describe()}"
+            }
         }
 
         override fun onAudioUnderrun(
@@ -720,6 +742,7 @@ class TvExoEngine(
 
         override fun onVideoCodecError(eventTime: AnalyticsListener.EventTime, videoCodecError: Exception) {
             Log.w(TAG, "videoCodecError ${videoCodecError.javaClass.simpleName}: ${redact(videoCodecError.message ?: "")}")
+            notes.note(TvExoNotes.DECODERS) { "codecError ${TvExoNotes.chain(videoCodecError)}" }
         }
 
         override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: Exception) {
@@ -728,6 +751,14 @@ class TvExoEngine(
 
         override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
             Log.w(TAG, "audioSinkError ${audioSinkError.javaClass.simpleName}: ${redact(audioSinkError.message ?: "")}")
+        }
+
+        override fun onAudioTrackInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            audioTrackConfig: AudioSink.AudioTrackConfig,
+        ) = notes.note(TvExoNotes.LOUDNESS) {
+            "track ${TvExoNotes.encoding(audioTrackConfig.encoding)}/${audioTrackConfig.sampleRate}Hz " +
+                "offload=${audioTrackConfig.offload}"
         }
 
         override fun onAudioInputFormatChanged(
@@ -846,6 +877,14 @@ class TvExoEngine(
         }
     }
 
+    /** Where [p] is, for a note: `at=131450 ready play=false`. */
+    private fun where(p: Player): String =
+        "at=${p.currentPosition} ${TvExoNotes.stateName(p.playbackState)} play=${p.playWhenReady}"
+
+    /** Samples no decoder took, since the video track was last turned on. */
+    private fun skippedIn(p: ExoPlayer): Int? =
+        p.videoDecoderCounters?.also { it.ensureUpdated() }?.skippedInputBufferCount
+
     private fun sendState() {
         val p = player ?: return
         if (opening) return
@@ -943,12 +982,59 @@ class TvExoEngine(
     ) : MediaCodecVideoRenderer(builder) {
         override fun shouldUsePlaceholderSurface(codecInfo: MediaCodecInfo): Boolean = false
 
+        // The next three only log, on the playback thread, in a dev build.
+
+        /** The rate last asked of this decoder, so each is noted once. */
+        private var notedRate = Float.NaN
+
+        // A seek Media3 runs moves the renderers; one it drops doesn't.
+        override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
+            super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
+            notes.note(TvExoNotes.SEEKS) { "decoder reset to=${(positionUs - streamOffsetUs) / 1000}" }
+        }
+
+        // `fps` is what Media3 goes by, measured where the media names none;
+        // `rateSent` is what this decoder was told, the fps times the speed.
+        override fun onCodecInitialized(
+            name: String,
+            configuration: MediaCodecAdapter.Configuration,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs)
+            notedRate = Float.NaN
+            notes.note(TvExoNotes.DECODERS) {
+                val fps = super.getCodecOperatingRateV23(1f, configuration.format, streamFormats)
+                "decoder start $name speed=$playbackSpeed fps=${TvExoNotes.rate(fps)} " +
+                    "rateSent=${TvExoNotes.rate(codecOperatingRate)}"
+            }
+        }
+
+        // Asked when the speed, the format or the measured frame rate
+        // changes. Media3 then tells the running decoder a rate it doesn't
+        // have yet.
+        override fun getCodecOperatingRateV23(
+            targetPlaybackSpeed: Float,
+            format: Format,
+            streamFormats: Array<Format>,
+        ): Float {
+            val rate = super.getCodecOperatingRateV23(targetPlaybackSpeed, format, streamFormats)
+            if (notes.on && codec != null && rate != notedRate) {
+                notedRate = rate
+                notes.note(TvExoNotes.DECODERS) {
+                    "rate wanted=${TvExoNotes.rate(rate)} speed=$targetPlaybackSpeed " +
+                        "had=${TvExoNotes.rate(codecOperatingRate)}"
+                }
+            }
+            return rate
+        }
+
         // On the TV a lost surface releases the decoder (`M17.6` decision 3).
         // On API 35 and up, Media3 would keep it running on a detached surface
         // instead (`V27`, M19.8), which phones and tablets take (`M20.5`).
         override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean =
             (keepDecoder && super.shouldUseDetachedSurface(codecInfo))
-                .also { detachedSurface = it }
+                .also { surfaceState.detached = it }
 
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int {
             val support = super.supportsFormat(mediaCodecSelector, format)
@@ -988,19 +1074,22 @@ class TvExoEngine(
         get() = player != null
 
     override fun bind(surface: Surface) {
-        bound = surface
+        surfaceState.bound = surface
         val p = player
         p?.setVideoSurface(surface)
-        val afterLoss = lostWhileOpen
-        lostWhileOpen = false
         // A phone whose decoder went with the surface (Home, split screen):
         // the new decoder would show nothing until the next keyframe, up to
         // 4.2 s on `<phone>` (`M20.8`). A seek to where it plays decodes from
         // the keyframe the buffer kept, so the picture is back at once. Off
         // on the TV, and where the decoder stayed on a detached surface.
-        val seek = surfaceLost && p != null &&
-            TvExoRules.seekOnRebind(keepDecoder, detachedSurface, live, p.playbackState)
-        surfaceLost = false
+        val (afterLoss, seek) = surfaceState.onBound(keepDecoder, live, p?.playbackState)
+        if (p != null) {
+            notes.note(TvExoNotes.SEEKS) {
+                "surface ${if (afterLoss) "rebound" else "bound"} seek=$seek detached=${surfaceState.detached} " +
+                    "skippedIn=${skippedIn(p)} ${where(p)}"
+            }
+            if (seek) notes.note(TvExoNotes.SEEKS) { "seek by=rebind to=${p.currentPosition} from ${where(p)}" }
+        }
         if (seek) p?.let { it.seekTo(it.currentPosition) }
         Log.i(TAG, "surfaceBound player=${p != null} seek=$seek afterLoss=$afterLoss surface=${TvExoRules.surfaceId(surface)}")
         if (p != null) send("surfaceBound", mapOf("afterLoss" to afterLoss))
@@ -1010,19 +1099,19 @@ class TvExoEngine(
         if (bound !== surface) return false
         // The decoder goes with the surface; the player stays.
         player?.clearVideoSurface(surface)
-        bound = null
-        surfaceLost = !others &&
-            TvExoRules.seekOnRebind(keepDecoder, detachedSurface, live, player?.playbackState)
-        val p = player
-        if (!others && p != null && p.playbackState != Player.STATE_IDLE) lostWhileOpen = true
+        surfaceState.onLost(others, keepDecoder, live, player?.playbackState)
+        player?.let { p ->
+            notes.note(TvExoNotes.SEEKS) { "surface lost others=$others detached=${surfaceState.detached} ${where(p)}" }
+        }
         return true
     }
 
     override fun drop() {
         val p = player
-        if (p != null && p.playbackState != Player.STATE_IDLE) lostWhileOpen = true
+        surfaceState.onDrop(p?.playbackState)
         bound?.let { p?.clearVideoSurface(it) }
-        bound = null
+        surfaceState.bound = null
+        if (p != null) notes.note(TvExoNotes.SEEKS) { "surface dropped ${where(p)}" }
     }
 
     companion object {
@@ -1049,16 +1138,6 @@ class TvExoEngine(
             TvExoSeekRetry(data, extractors).let { ProgressiveMediaSource.Factory(it, it) }
         }
 
-        /**
-         * Logs [text] for `M27.18`, the seeks to 0:00 or the end that stop
-         * playback: which byte each load asks for, and which seeks cut one.
-         * `grep m2718`. [text] is made only when [on], so in a dev build.
-         */
-        private inline fun note(on: Boolean, text: () -> String) {
-            if (on) Log.i(TAG, "m2718 ${text()}")
-        }
-
-        // Stream URLs carry signed query strings.
-        private fun redact(text: String): String = text.replace(Regex("\\?[^ ]*"), "?…")
+        private fun redact(text: String): String = TvExoNotes.redact(text)
     }
 }

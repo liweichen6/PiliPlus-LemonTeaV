@@ -31,6 +31,16 @@ abstract class TvExoNormalizer : BaseAudioProcessor() {
     private var limiterGain = 1.0
     private var applied: Any? = null
 
+    /** For a dev build's log (`M20.11`), set by the engine that made this. */
+    var notes: TvExoNotes? = null
+
+    /** This processor's name in the log. */
+    protected abstract val label: String
+
+    /** The audio last given to [onConfigure], for [describe]. */
+    @Volatile
+    private var configured: AudioProcessor.AudioFormat? = null
+
     /** The settings now in force, or null to pass audio through. */
     protected abstract val settings: Any?
 
@@ -49,12 +59,24 @@ abstract class TvExoNormalizer : BaseAudioProcessor() {
      * whole audio sink, and the video with it (M17.11 review).
      */
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        configured = inputAudioFormat
+        notes?.note(TvExoNotes.LOUDNESS) { "configured ${describe()}" }
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
         ) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
         return inputAudioFormat
+    }
+
+    /**
+     * For the log: the audio this processor last got, whether it takes that
+     * kind, and the settings in force (`off` passes audio through).
+     */
+    fun describe(): String {
+        val format = configured
+        val takes = format?.encoding == C.ENCODING_PCM_16BIT || format?.encoding == C.ENCODING_PCM_FLOAT
+        return "$label pcm=${TvExoNotes.pcm(format)} active=$takes settings=${settings ?: "off"}"
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -101,6 +123,7 @@ abstract class TvExoNormalizer : BaseAudioProcessor() {
     override fun onReset() = reset(settings)
 
     private fun reset(current: Any?) {
+        if (current != applied) notes?.note(TvExoNotes.LOUDNESS) { "applied $label settings=${current ?: "off"}" }
         applied = current
         limiterGain = 1.0
         resetState(current)
@@ -131,6 +154,8 @@ class TvExoLoudnessProcessor : TvExoNormalizer() {
 
     @Volatile
     var current: Settings? = null
+
+    override val label get() = "loudness"
 
     override val settings: Any? get() = current
 
@@ -181,6 +206,8 @@ class TvExoDynamicNormalizer : TvExoNormalizer() {
 
     @Volatile
     var current: Settings? = null
+
+    override val label get() = "dynamic"
 
     override val settings: Any? get() = current
 
