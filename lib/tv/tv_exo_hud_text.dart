@@ -5,6 +5,7 @@ import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 
 abstract final class TvExoHudText {
   /// "原画 · 1080P60": the server's quality name, then the decoded size and
@@ -34,6 +35,17 @@ abstract final class TvExoHudText {
       _ => '此设备无法播放',
     };
   }
+
+  /// 音量均衡's entry in the player: the setting, or that a sound passed
+  /// through undecoded isn't adjusted.
+  static String normalizationEntry(TvExoFacts facts) => facts.audioPassthrough
+      ? '直通不调整'
+      : TvExoSettings.normalizationTitle(Pref.audioNormalization);
+
+  /// Why that entry has nothing to pick on a sound passed through.
+  static String passthroughNote(TvExoFacts facts) =>
+      '当前音轨（${facts.audioCodecs ?? facts.audioMime}）'
+      '直通到${TvPlatform.deviceWord}的音频输出，不做音量均衡';
 
   /// 播放信息's 音量均衡: what is done to the sound, not the setting's name
   /// alone, since 标准 and 高动态 do nothing for a video Bilibili sent no

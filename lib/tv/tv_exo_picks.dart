@@ -1,13 +1,15 @@
-// What a pick in 画质 or 解码格式 does under ExoPlayer (docs/tv/PLAN.md,
-// M17.10), shared by the TV's HUD and the touch sheets (M20.6, the
-// architecture review's `S22`): upstream's choice of a quality or a codec,
-// 仍要尝试's one try, and the words on a stream's row.
+// What a pick in 画质, 解码格式 or 音量均衡 does under ExoPlayer
+// (docs/tv/PLAN.md, M17.10), shared by the TV's HUD and the touch sheets
+// (M20.6, the architecture review's `S22`; 音量均衡 since M20.14): upstream's
+// choice of a quality or a codec, 仍要尝试's one try, and the words on a
+// stream's row.
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/video_decode_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
+import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -59,6 +61,26 @@ abstract final class TvExoPicks {
       ..currentDecodeFormats = format
       ..updatePlayer();
     SmartDialog.showToast('解码已变为：${format.name}');
+  }
+
+  /// 音量均衡's choice of [value], kept for the next videos and applied to the
+  /// playing one at once (`applyNormalization`). The toast says why when it
+  /// does nothing there (`M19.7`, `N16`).
+  static Future<void> normalization(TvExoPlayer exo, String value) async {
+    await GStorage.setting.put(SettingBoxKey.audioNormalization, value);
+    final TvExoNormalization? now = await exo.applyNormalization();
+    final String? why = now == null
+        ? null
+        : TvExoNormalization.whyOff(
+            value,
+            now,
+            measured: exo.measuredLoudness,
+            live: exo.isLive,
+          );
+    SmartDialog.showToast(
+      '音量均衡：${TvExoSettings.normalizationTitle(value)}'
+      '${why == null ? '' : '（$why）'}',
+    );
   }
 
   /// The stream a greyed quality's 仍要尝试 tries: with it on, the first
