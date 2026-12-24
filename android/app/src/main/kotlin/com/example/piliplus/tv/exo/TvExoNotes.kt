@@ -13,13 +13,15 @@ import kotlin.math.roundToInt
 
 /**
  * What a dev build logs for the bugs from the user's phones (`M20.10`,
- * `M20.11`, `M20.12`), whose causes the plan wants seen before any fix. Each
- * line starts with its task's prefix, so a log can be searched for one:
- * `grep m2010`. Only [on] in a `.dev` or `.debug` package: a release build
- * makes no text at all. Every note is an event's (an open, a seek, a
- * surface, a decoder), never a frame's.
+ * `M20.11`, `M20.12`), whose causes the plan wants seen before any fix, and
+ * for the seeks to 0:00 or the end (`M27.18`). Each line starts with its
+ * task's prefix, so a log can be searched for one: `grep m2010`. Only [on] in
+ * a `.dev` or `.debug` package: a release build makes no text at all. Every
+ * note is an event's (an open, a seek, a load, a surface, a decoder), never a
+ * frame's.
  *
- * `lib/tv/tv_exo_notes.dart` has Dart's half, under the same prefixes.
+ * `lib/tv/tv_exo_notes.dart` has Dart's half, under the same prefixes; `M27.18`
+ * has none there.
  */
 class TvExoNotes(
     val on: Boolean,
@@ -40,6 +42,9 @@ class TvExoNotes(
 
         /** `M20.12`: the speed, the decoders, and their errors. */
         const val DECODERS = "m2012"
+
+        /** `M27.18`: the byte each load of a video asks for, and which seeks cut one. */
+        const val LOADS = "m2718"
 
         private const val TAG = "TvExoPlayer"
 

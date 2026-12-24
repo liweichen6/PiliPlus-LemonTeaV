@@ -13,8 +13,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * The dev build's notes for `M20.10`, `M20.11` and `M20.12`: silent in a
- * release build, and in words a log can be searched for.
+ * The dev build's notes for `M20.10`, `M20.11`, `M20.12` and `M27.18`: silent
+ * in a release build, and in words a log can be searched for.
  */
 class TvExoNotesTest {
     private val lines = mutableListOf<String>()

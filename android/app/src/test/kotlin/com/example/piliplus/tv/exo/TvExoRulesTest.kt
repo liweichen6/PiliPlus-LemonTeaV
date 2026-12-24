@@ -417,16 +417,37 @@ class TvExoRulesTest {
     fun shouldAbortStaleLoadOnlyForOutOfBufferRipperVideoSeeks() {
         val buffering = Player.STATE_BUFFERING
         // Out-of-buffer seek on a ripper-backed video leaves totalBufferedMs <= 0.
-        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L))
-        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, -1L))
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 0L, true, 8_000L, 0L))
+        assertTrue(TvExoRules.shouldAbortStaleLoad(false, true, buffering, -1L, true, 8_000L, 0L))
         // In-buffer seeks still enter STATE_BUFFERING momentarily with totalBufferedMs > 0.
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 1L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 15_000L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 1L, true, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, buffering, 15_000L, true, 8_000L, 0L))
         // Only when Media3 is buffering, not live, and using the ripper.
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_READY, 0L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_IDLE, 0L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_ENDED, 0L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(true, true, buffering, 0L))
-        assertFalse(TvExoRules.shouldAbortStaleLoad(false, false, buffering, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_READY, 0L, true, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_IDLE, 0L, true, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_ENDED, 0L, true, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(true, true, buffering, 0L, true, 8_000L, 0L))
+        assertFalse(TvExoRules.shouldAbortStaleLoad(false, false, buffering, 0L, true, 8_000L, 0L))
+    }
+
+    // Media3 keeps the load it waits for on each of these (M27.18).
+    @Test
+    fun shouldAbortStaleLoadLeavesALoadMedia3Keeps() {
+        fun aborts(oldMs: Long, newMs: Long, tracksKnown: Boolean = true) =
+            TvExoRules.shouldAbortStaleLoad(false, true, Player.STATE_BUFFERING, 0L, tracksKnown, oldMs, newMs)
+        // To the millisecond it is at.
+        assertFalse(aborts(0L, 0L))
+        assertFalse(aborts(331_000L, 331_000L))
+        // Back to the edge after a moment of playback, as the TV's run logged it.
+        assertFalse(aborts(42L, 0L))
+        assertFalse(aborts(331_882L, 331_864L))
+        assertFalse(aborts(999L, 0L))
+        assertTrue(aborts(1_000L, 0L))
+        // Forward, totalBufferedMs has told already.
+        assertTrue(aborts(0L, 1L))
+        assertTrue(aborts(331_663L, 331_864L))
+        // The video is still opening.
+        assertFalse(aborts(0L, 10_000L, tracksKnown = false))
+        assertFalse(aborts(60_000L, 50_000L, tracksKnown = false))
     }
 }
