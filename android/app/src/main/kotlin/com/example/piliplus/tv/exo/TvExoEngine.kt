@@ -49,6 +49,8 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.ParsingLoadable
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
 import com.example.piliplus.tv.TvBridge
 import com.example.piliplus.tv.ripper.TvRipperBridge
 
@@ -307,7 +309,7 @@ class TvExoEngine(
                 .apply { if (live) setPlaylistParserFactory(LiveEdgePlaylistParserFactory()) }
                 .createMediaSource(MediaItem.fromUri(video))
         } else {
-            val progressive = ProgressiveMediaSource.Factory(data)
+            val progressive = progressive(data, live)
             val videoSource = progressive.createMediaSource(MediaItem.fromUri(video))
             if (audio == null) {
                 videoSource
@@ -525,7 +527,10 @@ class TvExoEngine(
             lastSeekAt = 0L
             val p = player
             if (seekAt > 0L && p != null &&
-                TvExoRules.shouldAbortStaleLoad(live, usingRipper, p.playbackState, p.totalBufferedDuration)
+                TvExoRules.shouldAbortStaleLoad(
+                    live, usingRipper, p.playbackState, p.totalBufferedDuration,
+                    !p.currentTracks.isEmpty, oldPosition.positionMs, newPosition.positionMs,
+                )
             ) {
                 // On TV (keepDecoder == false), backward out-of-buffer seeks cancel both tracks;
                 // on forward seeks or phones (keepKeyframe), audio may still hit its buffer.
@@ -1029,6 +1034,20 @@ class TvExoEngine(
         private const val POSITION_MS = 100L
         private const val RATE_WINDOW_MS = 2000L
         private const val MAX_DROPPED_TO_NOTIFY = 50
+
+        /**
+         * Media3's loading of a video's tracks, with [TvExoSeekRetry]'s
+         * retry, or of a live room's FLV, which keeps Media3's own.
+         */
+        internal fun progressive(
+            data: DataSource.Factory,
+            live: Boolean,
+            extractors: ExtractorsFactory = DefaultExtractorsFactory(),
+        ): ProgressiveMediaSource.Factory = if (live) {
+            ProgressiveMediaSource.Factory(data, extractors)
+        } else {
+            TvExoSeekRetry(data, extractors).let { ProgressiveMediaSource.Factory(it, it) }
+        }
 
         /**
          * Logs [text] for `M27.18`, the seeks to 0:00 or the end that stop
