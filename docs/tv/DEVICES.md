@@ -167,7 +167,7 @@ With `config_preventImeStartupUnlessTextEditor` on, Android answers the app's st
 * `BV1fiHN6zEfx`: 5:31; resumed at 1:09.
 * `BV1kX4y197P4`: Dolby Vision Profile 5, 3996 wide (p1), and Profile 8.4 (p2).
 * `BV1KqfzBqEhT`: Hi-Res FLAC.
-* `BV1beNcz2ECq`: four parts; p1's HDR 真彩 (HEVC level 5.2, 4K120) is refused, and 仍要尝试 fails cleanly in the decoder about 3 s in.
+* `BV1beNcz2ECq`: four parts; p1's HDR 真彩 (HEVC level 5.2, 4K120) is refused, and 仍要尝试 fails cleanly in the decoder about 3 s in: the TV refuses the rate of 120 its frame rate asks for (2026-12-04, twice). A second try straight after a failed one wasn't asked for it, and didn't fail (once, paused).
 * Live room `7734200`: default 原画 may be above 1080p. Room `53428`'s 原画 was 1080p60 HEVC (2026-11-15). No room offered 2K or 4K by qn on 2026-11-17.
 
 ## 9. How a Run Ends
