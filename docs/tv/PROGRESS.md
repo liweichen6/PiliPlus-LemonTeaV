@@ -150,6 +150,8 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ✅ Done 2026-12-23 (added the same day from `M27.3`'s TV check; the cause proven on the JVM and seen on the TV; the fix in before M18 closes, as the user chose, its TV check passed; the phones not checked) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetry.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.19` | 相关视频 Can Turn Into a Grey Box After Back | ⏳ Planned (added 2026-12-24 from `M20.17`'s TV check, the user: "Plan these"; the cause isn't known; at the end of group 3, a proposal) | `lib/pages/video/related/controller.dart` (upstream's), `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.20` | A 番剧 Has 超分辨率 Again Under mpv | ✅ Done 2026-12-24 (added the same day from `M20.14`'s phone check, ahead of `M27.9` with the user's yes; checked on `<phone-2>`) | `lib/utils/page_utils.dart` (upstream's), `test/tv_exo_hooks_test.dart`, `<phone-2>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.21` | The Review of 2026-12-24 in Merged Code, First `F1` to `F4` | 🔄 In progress: `F1` to `F3` in code 2026-12-24 (added the same day, ahead of `M20.15`, the user's order); the device check and `F4`, after PR #196, still to come | `TvExoRules.kt`, `TvExoAudio.kt` and their tests, `<physical-tv>`, `<phone-2>`, `<phone>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.22` | The Review of 2026-12-24, `F5` to `F13` | ⏳ Planned (added 2026-12-24, ahead of `M20.15`, the user's order; none checked yet) | `tv/exo/`, `lib/tv/` |
 
 ---
 
@@ -2931,3 +2933,26 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **What changes**: past 90% of the 5-hour limit the coordinator, in every harness, may start a task when it and the running work, with the check, docs and merge, fit in what's left before the reset. Otherwise, or when it can't tell, it waits. Both limits, and the full handoff at them, stay. At 95% of the weekly limit it still starts nothing new: the words were about the 5-hour limit.
 * **Files Changed**: `AGENTS.md` ("Checkpoint / Switch Provider"), which Antigravity and Codex read too; `.agents/agents/coordinator/agent.md` and its copy in `.claude/agents/`; this file.
 * **Verification**: `agents_sync.sh --check` and `privacy_check.sh` exit 0. Docs only, no device.
+
+### [2026-12-24] Milestone M27 (Task `M27.21`): The Review of 2026-12-24, `F1` to `F3` — in Code
+
+* **Status**: 🔄 In progress (`claude/tv-m27-21-review-high`). No device has run it yet. `F4` joins once PR #196 is merged.
+* **Files Changed**: `exo/TvExoRules.kt`, `exo/TvExoAudio.kt`; `TvExoRulesTest.kt`, `TvExoPausedPictureTest.kt`, `TvExoSpeedSinkTest.kt`; `docs/tv/PLAN.md` (`M27.21`, `M27.22`), `PLAYBACK_PARAMETERS.md`, `ARCHITECTURE.md` (the count of Kotlin tests) and this file.
+* **Asked** (the user, 2026-12-24): "work through the merged-code fixes (F1–F13, starting with High/Medium-High F1–F4)". Each finding was traced through the app and Media3 1.11.1, and had to fail in a test before anything changed.
+* **What changes**: on a phone whose decoder goes with the surface (`<phone>`), with 后台播放 on, the picture is there at once after Home and back, instead of after up to about 4 s. A 倍速 refused in a video's last second goes back to 1x and says so. The third changes nothing on the user's devices.
+* **My verdicts**:
+
+  | Finding | Verdict | Why |
+  | :--- | :--- | :--- |
+  | `F1`, a decoder's rate held at 60 | Partly | The rule was wrong for a decoder with a 4K point and no frame-rate range, and Android's 960 is right (`MediaCodecInfo.java`). But no decoder of the user's is one: the phones' name 480 fps, and the TV's logged caps are 120 and 60 |
+  | `F2`, a phone's return while the video plays on | Real | Media3 moves its position once every 10 ms and drops a seek to the same millisecond. The seek came within 1 ms of the reading in all 6 of `<phone>`'s logged returns. No log has a return that fits, so that about 9 in 10 were dropped is inferred. The review's case with 后台播放 off isn't borne out: all 4 logged ones ran |
+  | `F3`, a 倍速 that stays after its decoder failed | Real | Only when the decoder fails in about the last 0.4 to 1 s. The video did end; Dart wasn't told |
+
+* **Design notes**:
+  * `F1`: the 4K point counts by its frame rate, not scaled up to a smaller size. Android's own check compares the frame rate too (`PerformancePoint.covers`). The review's `range ?: Double.MAX_VALUE` would have the TV asked for more than 60 on a portrait video longer than its decoders take, which is what `M20.12` stopped.
+  * `F2`: always two seeks, 1 ms on and back. Asking Media3 where it is just before would leave the same gap. On `<phone>` a paused return's pair took about 0.1 s to its picture (`M20.10`). `TvExoEngine.kt` still hands `moving` in, since PR #196 changes that file.
+  * `F3`: `refuse` now goes through `setPlaybackParameters`, which hands 1x on when the sink holds PCM.
+* **The tests were part of the fault**: `TvExoPausedPictureTest` had the app's position 5 ms ahead of the player's, which Media3 never does. It's now 0 to 30 ms behind. `TvExoSpeedSinkTest`'s output kept only its first listener, so Media3's own sink heard nothing. It keeps all now, and that alone changed no result: 250 of 250 passed before any other change.
+* **Failed before the fix**: `expected:<240.0> but was:<60.0>` (`F1`); `expected:<[seek 4588, seek 4587, surface]> but was:<[surface]>`, and `0 ms on: [surface]` (`F2`); `4, 48, 1.5 expected:<1.0> but was:<1.5>` (`F3`).
+* **Verification**: 252 of 252 Kotlin tests, 2 of them new and 2 rewritten. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. No Dart changed, so the Dart tests are CI's to run. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Next**: `M27.9`'s merge, then `F4` here and the device check, then `M27.22`.

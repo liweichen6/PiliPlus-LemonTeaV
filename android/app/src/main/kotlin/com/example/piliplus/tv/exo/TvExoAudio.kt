@@ -424,7 +424,9 @@ class TvExoSpeedSink(
 
     private fun refuse(format: Format, why: String) {
         notes.note(TvExoNotes.SOUND) { "speed ${asked.speed} refused: $why, ${format.sampleMimeType}" }
-        asked = PlaybackParameters.DEFAULT
+        // For PCM still in the sink too: after a video's last sound, no
+        // [configure] comes to bring the undecoded one's 1x (`M27.21`).
+        setPlaybackParameters(PlaybackParameters.DEFAULT)
     }
 }
 

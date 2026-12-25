@@ -66,12 +66,34 @@ class TvExoPausedPictureTest {
         assertEquals(listOf<Pair<Any?, Any?>>("state" to Player.STATE_BUFFERING, "position" to 4587L), sent)
     }
 
+    /**
+     * A phone whose decoder went with the surface, with the sound playing on
+     * (后台播放). The app reads the player's own position, which only moves
+     * every 10 ms, so a single seek there found the player still at it.
+     */
     @Test
-    fun aVideoThatPlaysOnReturnsAsBefore() {
+    fun aVideoThatPlaysOnReturnsToItsPictureToo() {
         play = true
-        assertEquals(listOf("seek 4592", "surface"), returned(engine(phone = true), aheadMs = 5))
+        assertEquals(listOf("seek 4588", "seek 4587", "surface"), returned(engine(phone = true)))
         // The TV keeps its wait for a keyframe (`M17.6` decision 3).
-        assertEquals(listOf("surface"), returned(engine(phone = false), aheadMs = 5))
+        state = Player.STATE_READY
+        assertEquals(listOf("surface"), returned(engine(phone = false)))
+    }
+
+    /**
+     * The player moves on between the app's reading and the seek, by a step of
+     * 10 ms, or more just after a play, which the app's reading waits for.
+     */
+    @Test
+    fun wherePlaybackHasGotToTheSeekStillRuns() {
+        play = true
+        for (ms in 0L..30L) {
+            state = Player.STATE_READY
+            positionUs = 4_587_400
+            val asked = returned(engine(phone = true), behindMs = ms)
+            assertTrue("$ms ms on: $asked", asked.any { it.startsWith("seek") })
+            assertEquals("$ms ms on", 4_587 - ms, positionUs / 1000)
+        }
     }
 
     /**
@@ -165,16 +187,19 @@ class TvExoPausedPictureTest {
         }
 
     /** Home and back: what the player was asked for the new surface. */
-    private fun returned(engine: TvExoEngine, aheadMs: Long = 0): List<String> {
+    private fun returned(engine: TvExoEngine, behindMs: Long = 0): List<String> {
         engine.lose(surface, others = false)
         calls.clear()
-        this.aheadMs = aheadMs
+        this.behindMs = behindMs
         engine.bind(surface)
         return calls.toList()
     }
 
-    /** How far the app's position is ahead of the player's own while it plays. */
-    private var aheadMs = 0L
+    /**
+     * How far the position the app reads is behind the player's own. Never
+     * ahead: Media3 doesn't reckon on from the last one (`getCurrentPosition`).
+     */
+    private var behindMs = 0L
 
     /** The app's engine with a video open on a surface. */
     private fun engine(phone: Boolean): TvExoEngine {
@@ -196,7 +221,7 @@ class TvExoPausedPictureTest {
                 "getPlayWhenReady" -> play
                 "isPlaying" -> play && state == Player.STATE_READY
                 "play", "pause" -> run { play = method.name == "play" }
-                "getCurrentPosition" -> positionUs / 1000 + aheadMs
+                "getCurrentPosition" -> positionUs / 1000 - behindMs
                 "getBufferedPosition", "getDuration" -> 200_000L
                 "isLoading", "isCurrentMediaItemLive" -> false
                 "getTrackSelectionParameters" -> tracks

@@ -346,9 +346,12 @@ class TvExoSpeedSinkTest {
     /** The same in a video's last moments, with some or all of it read. */
     @Test
     fun aDecoderThatFailsJustBeforeTheEndStillLetsTheVideoEnd() {
-        for (left in 0..140) for (then in listOf(1f, 1.5f)) {
+        var refused = 0
+        for (packets in listOf(4, 16)) for (left in 0..140) for (then in listOf(1f, 1.5f)) {
             make()
+            held = packets
             failing = false
+            lines.clear()
             endUs = 4_000_000
             open(atmos)
             speed(1.5f)
@@ -356,8 +359,16 @@ class TvExoSpeedSinkTest {
             failing = true
             speed(then)
             play(1_500)
-            assertTrue("$left, $then", renderer.isEnded)
+            val case = "$packets, $left, $then"
+            assertTrue(case, renderer.isEnded)
+            // The clock's own speed, by which Dart hears of the refusal. With
+            // all of the sound read, no undecoded one comes to bring 1x.
+            if ("m2017 speed 1.5 refused: the decoder failed, audio/eac3-joc" in lines) {
+                refused++
+                assertEquals(case, 1f, speed())
+            }
         }
+        assertTrue("$refused", refused > 0)
     }
 
     // ---- The silence as the sound moves to PCM (`M20.19`) ----
@@ -666,7 +677,9 @@ class TvExoSpeedSinkTest {
         var startUs = if (fills) HELD_US else 0L
         private var started = false
         private var stopped = false
-        private var listener: AudioOutput.Listener? = null
+
+        /** The app's log and Media3's own sink, which both hear of it. */
+        private val listeners = ArrayList<AudioOutput.Listener>()
 
         /** Where in this output each packet begins, and where in the video. */
         private val packets = ArrayList<Pair<Long, Long>>()
@@ -677,7 +690,7 @@ class TvExoSpeedSinkTest {
             if (!started && writtenUs > 0) {
                 started = true
                 // By the real clock, which isn't this test's: now, at the latest.
-                listener?.onPositionAdvancing(Long.MAX_VALUE)
+                listeners.forEach { it.onPositionAdvancing(Long.MAX_VALUE) }
             }
             if (started && !stopped && playedUs + us > writtenUs) dry++
             val before = playedUs
@@ -710,8 +723,8 @@ class TvExoSpeedSinkTest {
         override fun getPositionUs() = playedUs
         override fun getPlaybackParameters(): PlaybackParameters = PlaybackParameters.DEFAULT
         override fun isStalled() = false
-        override fun addListener(listener: AudioOutput.Listener) { this.listener = this.listener ?: listener }
-        override fun removeListener(listener: AudioOutput.Listener) {}
+        override fun addListener(listener: AudioOutput.Listener) { listeners += listener }
+        override fun removeListener(listener: AudioOutput.Listener) { listeners -= listener }
         override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {}
         override fun setOffloadDelayPadding(delayInFrames: Int, paddingInFrames: Int) {}
         override fun setOffloadEndOfStream() {}
