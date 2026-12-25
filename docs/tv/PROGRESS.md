@@ -84,7 +84,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 ---
 
-### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality, Docs & Hygiene (Milestones M20–M27) — In Progress
+### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality, Docs & Hygiene (Milestones M20–M28) — In Progress
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -144,12 +144,21 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.12` | The Focus Engine Does Less per Frame and Says Each Rule Once | ✅ Done 2026-12-23 (added 2026-12-22; with 发评论's button, the 发送弹幕 bar, `R2` part 1 and `R5` items 1–3; ahead of its group at the user's word; measured on the TV before and after, both bars met, and its check passed; AI总结's sheet not checked) | `tv_navigation.dart`, `tv_focus_layers.dart`, `tv_focus_scorer.dart`, `adapters/`, `tv_platform.dart`, `tool/tv_m13/`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.13` | Player Starts, Seeks and Exit, Measured First | ⏳ Planned (added 2026-12-22; with `R33`; kept or dropped by the numbers) | `TvExoEngine.kt`, `tv_exo_qualities.dart`, `TvBridge.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.14` | Each Milestone's Log in Its Own File | ⏳ Planned (added 2026-12-22; M18's part too, closed since 2026-12-23) | `docs/tv/`, `AGENTS.md`, `.agents/` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.15` | The Longest Files Split | ⏳ Planned (added 2026-12-22; after `M27.7`) | `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart`, `tv_player_hud.dart` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.15` | The Longest Files Split | ⏳ Planned (added 2026-12-22; after `M27.7`) | `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.16` | The Privacy Hook and `AGENTS.md` | ⏳ Planned (added 2026-12-22; the user said yes to both parts on 2026-12-24; with group 4, and the user merges the hook's change themselves) | `.claude/hooks/privacy_check.sh`, `AGENTS.md`, `.agents/agents/coordinator/` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.17` | When That Code Is Next Touched | ⏳ Planned (added 2026-12-22; only with other work, never keeps M27 open) | `TvRipperLive.kt`, `TvRipperProxy.kt`, `TvExoCodecProbe.kt`, `tv_exo_player.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ✅ Done 2026-12-23 (added the same day from `M27.3`'s TV check; the cause proven on the JVM and seen on the TV; the fix in before M18 closes, as the user chose, its TV check passed; the phones not checked) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetry.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.19` | 相关视频 Can Turn Into a Grey Box After Back | ⏳ Planned (added 2026-12-24 from `M20.17`'s TV check, the user: "Plan these"; the cause isn't known; at the end of group 3, a proposal) | `lib/pages/video/related/controller.dart` (upstream's), `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.20` | A 番剧 Has 超分辨率 Again Under mpv | ✅ Done 2026-12-24 (added the same day from `M20.14`'s phone check, ahead of `M27.9` with the user's yes; checked on `<phone-2>`) | `lib/utils/page_utils.dart` (upstream's), `test/tv_exo_hooks_test.dart`, `<phone-2>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.1` | What the HUD Does, Apart From How It Looks | ⏳ Planned (added 2026-12-25; with an item each from `M27.4` and `M27.15`) | `tv_player_hud.dart`, `tv_hud_*.dart`, `test/tv_player_hud_test.dart` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.2` | A 影院 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_cinema.dart`, `tv_navigation.dart`, `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.3` | `界面样式` and `HUD 颜色` | ⏳ Planned (added 2026-12-25; then a stop for the user's look) | `tv_hud_style_picker.dart`, `tv_hud_color_tile.dart`, `color_select.dart` (a hook) |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.4` | C 时间轴 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_timeline.dart`, `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.5` | D 小岛 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_islands.dart`, `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.6` | B 底座 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_dock.dart`, `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.7` | J 贴纸 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_stickers.dart`, `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.8` | A Preview Picture While Seeking | ⏳ Planned (added 2026-12-25; measured first, then the user's yes) | `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.9` | The End | ⏳ Planned (added 2026-12-25; ask the user before `经典` goes) | `lib/tv/`, `docs/tv/`, the READMEs |
 
 ---
 
@@ -3061,3 +3070,13 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **At the end**: the plain build of `d64df0d57` is on both devices, 无痕模式 was read on, and the settings changed for the runs were put back and read back. The TV was put to sleep.
 * **Verification**: CI passed on `d64df0d57`, the code both devices ran: 764 Dart tests and the 250 Kotlin ones, analyze with 0 errors, 0 warnings and 66 infos. Only docs changed since; `privacy_check.sh` exits 0.
 * **Next**: the merge, then `M27.21` and `M27.22` with their device check, then `M20.15`.
+
+### [2026-12-25] Milestone M28 Added: Five New Looks for the TV Player's HUD
+
+* **Status**: ⏳ Planned, nothing built.
+* **Files Changed**: `docs/tv/HUD_STYLES.md` (new), `docs/tv/PLAN.md`, `docs/tv/INDEX.md`, `AGENTS.md` (the list of live docs) and this file. No app code.
+* **Asked**: the user picked five of ten drawn styles (影院, 时间轴, 小岛, 底座, 贴纸): "Plan all five, put into a new milestone. As you suggested, start with A and the switching first. Probably need another setting in 应用主题 for HUD's color: use style's default, use theme color, choose from the list".
+* **In the plan**: `M28.1` to `M28.9`. The row in Not Scheduled went. `M27.4`'s second item (the rebuild on each seek step) and `M27.15`'s second item (the HUD's widgets in a file of their own) are in `M28.1`.
+* **Checked against the code** at `6576bcd7c`: what the design said about today's HUD. `HUD_STYLES.md` has the corrected text. Three of them change the work: upstream's thin bar is drawn under the open HUD too (a TV screenshot shows it), so it would show with three of the styles; a video's `⋮` can have 28 entries, not 22; and the ring's place has to stay known when the ring isn't drawn. The last two are from reading the code.
+* **Verification**: docs only. The contrast figure was worked out again with the app's own colour code. `privacy_check.sh`, `git diff --check` and `agents_sync.sh --check` pass.
+* **Next**: the user says when building starts (asked 2026-12-25). Then `M28.1` to `M28.3`, and a stop for their look at A.
