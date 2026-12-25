@@ -32,7 +32,8 @@ abstract final class TvTouchPlayer {
     if (pages != null && pages.length > 1) {
       final part = pages.firstWhereOrNull((p) => p.cid == cid);
       if (part?.part case final String name when name.isNotEmpty) {
-        return '${detail.title ?? ''} · P${part!.page ?? ''} $name';
+        final int? page = part!.page;
+        return _join(detail.title, page == null ? name : 'P$page $name');
       }
     }
     return detail.title ?? '';
