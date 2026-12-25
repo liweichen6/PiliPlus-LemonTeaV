@@ -621,6 +621,7 @@ abstract final class PageUtils {
             cid: episode.cid!,
             seasonId: response.seasonId!,
             epId: episode.epId!,
+            pgcType: response.type, // isAnim needs it; upstream dropped it
             cover: episode.cover,
             title: episode.title,
             progress: progress,

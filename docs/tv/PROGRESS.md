@@ -149,6 +149,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.17` | When That Code Is Next Touched | ⏳ Planned (added 2026-12-22; only with other work, never keeps M27 open) | `TvRipperLive.kt`, `TvRipperProxy.kt`, `TvExoCodecProbe.kt`, `tv_exo_player.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ✅ Done 2026-12-23 (added the same day from `M27.3`'s TV check; the cause proven on the JVM and seen on the TV; the fix in before M18 closes, as the user chose, its TV check passed; the phones not checked) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetry.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.19` | 相关视频 Can Turn Into a Grey Box After Back | ⏳ Planned (added 2026-12-24 from `M20.17`'s TV check, the user: "Plan these"; the cause isn't known; at the end of group 3, a proposal) | `lib/pages/video/related/controller.dart` (upstream's), `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.20` | A 番剧 Has 超分辨率 Again Under mpv | ✅ Done 2026-12-24 (added the same day from `M20.14`'s phone check, ahead of `M27.9` with the user's yes; checked on `<phone-2>`) | `lib/utils/page_utils.dart` (upstream's), `test/tv_exo_hooks_test.dart`, `<phone-2>` |
 
 ---
 
@@ -2905,3 +2906,28 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: before `main` was merged in, 246 of 246 Kotlin tests, 6 of them new. Two of four whole runs on the Mac had one failure each, in two of `TvRipperProxyTest`'s tests that go by the real clock (`aVideoIsFilledAtThePlayersPaceOnceItHoldsEnough`, `warmUpTimesOutHangingMirrorsAndExcludesThemAtStart`); this task doesn't touch the ripper. The new ones run Media3's own renderer and sink over an output that starts when it's full enough and a decoder at the TV's pace: at most 0.05 s of silence at 1.5x and 2x with no gap after it, against more than 0.3 s at 3x (the TV's own 0.25 s comes on top). The rule was taken out, used at every speed, and never cleared, in turn, and a test failed for each. The test of a seek 0 to 0.3 s after a pick, playing and paused, fails on the first version. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos; 646 of 646 Dart tests. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **After the check** only docs changed here, and `main` was merged in with `M20.14` (PR #193), whose code is the phone's and the HUD's Dart. The merged code wasn't run on the TV, and its tests are CI's to run: 659 Dart and 250 Kotlin.
 * **Next**: `M27.9`.
+
+### [2026-12-24] Milestone M27 (Task `M27.20`): A 番剧 Has 超分辨率 Again Under mpv — Done
+
+* **Status**: ✅ Done, PR #195 (`claude/tv-m27-20-pgc-type`). Checked on `<phone-2>`.
+* **Files Changed**: `lib/utils/page_utils.dart` (upstream's, one line); `test/tv_exo_hooks_test.dart`; `docs/tv/PLAN.md`, `ARCHITECTURE.md` (§1.2's count of upstream files and the count of Dart tests) and this file.
+* **Asked** (the user, 2026-12-24): whether anything else was small enough to bring in right now. This was, and it started at 20:09 EST with their yes, ahead of `M27.9`.
+* **What changes**: under mpv a 番剧 has 超分辨率 in its bar again. By the code, the stored default applies to it on opening again, and the heartbeat has its `sub_type`.
+* **Design notes**: `viewPgc` passes `pgcType: response.type` again, as before upstream's `628290b5c`. Nothing else in the app needed a change.
+* **The check on `<phone-2>`** (20:12 to 20:25 EST, a dev build of `3f246b2f6`, one run of each case):
+  1. ExoPlayer: a 番剧 plays, with no 超分辨率 in the fullscreen bar. So `M20.14`'s hook for pick 5 works.
+  2. mpv, the same episode: the button is there, at 禁用. With 效率 picked, the bar says so and the picture moves. Back on 禁用 it plays on.
+  3. mpv, 下一集: it plays, and the button is still there.
+  4. mpv, an ordinary video from 热门 after that: no 超分辨率.
+* **That 效率 does something**: mpv logs no line for the shader, so one paused frame was compared. 效率 against 禁用 differs by 1.99 of 255 on average, and by more than 8 in 7.7% of the pixels. Two shots with 效率 are identical.
+* **Not covered**: a 番剧 opened with 效率 or 画质 already stored, since it was 禁用 at every open; the heartbeat's `sub_type` on a device, since 无痕模式 stops the heartbeat; and a 番剧 opened from inside an ordinary video's page, which by the code can still lack the button (`isAnim` is `late final` in a player that lives on, upstream's design).
+* **At the end**: the settings were read back as they were found, 播放器内核 on ExoPlayer and 超分辨率 on 禁用. The TV wasn't used.
+* **Verification**: the new test opens a 番剧 of type 4 (国创) through `viewPgc` with a faked answer and reads what the video page is given. Without the line it fails (`Expected: <4>`, `Actual: <null>`). `test/tv_exo_hooks_test.dart`, 77 of 77; `flutter analyze` on `lib` and `test`, 0 errors, 0 warnings, 66 infos. The whole list of Dart tests, 660 with this one, and the Kotlin tests ran in CI only: **TV analyze and tests** passed on `3f246b2f6`, the code the phone ran. No Kotlin changed.
+* **Next**: `M27.9`.
+
+### [2026-12-24] The Last 10% of the 5-Hour Limit
+
+* **Asked** (the user, 2026-12-24, 20:09 EST): "the 90% limit is meant for you to have enough usage to wrap up existing tasks, hence the "start nothing new". You can estimate if 10% is enough and start tasks." Then: "Also leave a note for other agents like Antigravity for follow this usage rule".
+* **What changes**: past 90% of the 5-hour limit the coordinator, in every harness, may start a task when it and the running work, with the check, docs and merge, fit in what's left before the reset. Otherwise, or when it can't tell, it waits. Both limits, and the full handoff at them, stay. At 95% of the weekly limit it still starts nothing new: the words were about the 5-hour limit.
+* **Files Changed**: `AGENTS.md` ("Checkpoint / Switch Provider"), which Antigravity and Codex read too; `.agents/agents/coordinator/agent.md` and its copy in `.claude/agents/`; this file.
+* **Verification**: `agents_sync.sh --check` and `privacy_check.sh` exit 0. Docs only, no device.
