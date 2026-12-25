@@ -78,7 +78,8 @@ class TvExoEngine(
     /**
      * What Dart sends with an open: `video` and an optional `audio` for a
      * video's two tracks, or a live room's single URL; Dart's resolved buffer
-     * caps for this kind of media; and the open's generation.
+     * caps for this kind of media; whether 听视频 has the picture off, for a
+     * retry of the same media (`M27.9`); and the open's generation.
      */
     data class Open(
         val video: String,
@@ -92,6 +93,7 @@ class TvExoEngine(
         val headers: Map<String, String>,
         val startMs: Long,
         val play: Boolean,
+        val videoOff: Boolean,
         val gen: Int,
     )
 
@@ -322,8 +324,9 @@ class TvExoEngine(
         lastPosition = longArrayOf(-1, -1, -1)
         rateFrames = -1
         frameWatch.reset()
-        // 听视频's switch lasts until the next open.
-        setVideoEnabled(true)
+        // 听视频's switch lasts until the page's next open, which Dart tells
+        // from a retry of what was open.
+        setVideoEnabled(!o.videoOff)
         // The first state, from the new media, still carries the last one's
         // playWhenReady, which Dart read as a moment of playing (`M19.16`,
         // lead 10).
