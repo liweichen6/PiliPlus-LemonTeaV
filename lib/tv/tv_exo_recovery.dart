@@ -83,66 +83,145 @@ class TvExoRecovery {
   /// at the same quality and route), which the player uses only for a retry
   /// on its failure screen (`M19.2`, lead 14). `null` for a local file.
   Future<void> Function()? refetch() {
-    if (!_isVideo) return live()?.queryLiveUrl;
+    if (!_isVideo) {
+      final LiveRoomController? room = live();
+      if (room == null) return null;
+      return () => _fetch(
+        _FreshRoom(room, room.currentQn.value),
+        room.queryLiveUrl,
+        room.playerInit,
+      );
+    }
     final VideoDetailController? ctr = video();
     if (ctr == null || ctr.isFileSource) return null;
-    return () async {
-      // The fresh link keeps the quality that was playing, such as
-      // 降低画质's, which upstream's pick by the saved one would undo
-      // (`M19.16`, lead 4), and its 解码格式, set just before the quality
-      // (`M27.9`). Not once the page is at another episode, as on 重试 after
-      // a fetch that 下集 came into: the page's are still the last one's.
-      final PlPlayerController pl = ctr.plPlayerController;
-      final int? playing = pl.cid == ctr.cid.value
-          ? ctr.currentVideoQa.value?.code
+    return () {
+      // On 重试 after a fetch that 下集 came into and that failed, the page is
+      // at another episode, and this is that one's first query: it brings
+      // where it was left, its SponsorBlock and a 番剧's skips.
+      final before = ctr.plPlayerController.cid == ctr.cid.value
+          ? _playUrlOf(ctr)
           : null;
-      final fresh = playing == null
-          ? null
-          : _FreshLink(ctr, playing, pl.cacheVideoQa);
-      if (playing != null) pl.cacheVideoQa = playing;
-      _fresh = fresh;
-      try {
-        await ctr.queryVideoUrl(fromReset: true);
-      } finally {
-        fresh?.restoreQuality();
-        // The setting's order again, for the page's other uses of it.
-        if (fresh?.order case final order?) ctr.preferCodecs = order;
-        if (identical(_fresh, fresh)) _fresh = null;
-      }
+      return _fetch(
+        _FreshVideo(ctr, before),
+        () => ctr.queryVideoUrl(fromReset: before != null),
+        ctr.playerInit,
+      );
     };
   }
 
-  /// The fresh link being fetched, for [codecs].
+  /// The fresh link being fetched, for upstream's hooks below.
   static _FreshLink? _fresh;
 
-  /// The hook in upstream's `_queryVideoUrl`, which reads 首选解码格式 for each
-  /// link (`M27.9`): a fresh link asks for the 解码格式 that was playing, such
-  /// as one picked for this video, then for the rest of [order], the
-  /// setting's. Just [order] for any other query: another page's, one that
-  /// follows a move to another episode ([TvExoPlayer.isStaleQuery]), which
-  /// has the saved 画质 again too, and every one off ExoPlayer.
-  static List<VideoDecodeFormatType> codecs(
-    VideoDetailController page,
-    List<VideoDecodeFormatType> order,
-  ) {
-    final fresh = _fresh;
-    if (fresh == null || !identical(fresh.page, page)) return order;
-    fresh.order = order;
-    final player = page.plPlayerController.videoPlayerController;
-    if (TvExoPlayer.refetchAutoplay(player) == null) {
-      fresh.restoreQuality();
-      return order;
+  static _FreshLink? _freshOf(Object page) =>
+      identical(_fresh?.page, page) ? _fresh : null;
+
+  static Future<void> _fetch(
+    _FreshLink fresh,
+    Future<void> Function() query,
+    Future<void>? Function() reopen,
+  ) async {
+    _fresh = fresh;
+    try {
+      await query();
+    } finally {
+      fresh.restore();
+      if (identical(_fresh, fresh)) _fresh = null;
     }
-    return fresh.codecs(order);
+    // Picked while the fresh link opened, which upstream does once at a time.
+    if (fresh.again && !fresh.moved) await reopen();
   }
 
-  /// The fresh link is there, and the page picks its stream next: by the
-  /// 解码格式 it has now, which a pick during the request changed.
-  static void answered() {
-    final fresh = _fresh;
-    final order = fresh?.order;
-    if (fresh == null || order == null) return;
-    fresh.page.preferCodecs = fresh.codecs(order);
+  /// The hook at the top of upstream's `playerInit`, a video page's and a
+  /// live room's (`M27.9`): whether [page]'s open waits for the fresh link
+  /// on its way. Until its query answers, an open is of the dead link, by a
+  /// pick in 画质, 解码格式, 音质 or 切换路线, or by 听视频: the fresh link
+  /// opens with it, where and as the user left the video, and a query that
+  /// fails ends on the failure screen. False for the fresh link's own open,
+  /// once another page has the player, and always under mpv.
+  static bool holdsOpen(GetxController page) {
+    final fresh = _freshOf(page);
+    if (fresh == null) return false;
+    final player = fresh.pl.videoPlayerController;
+    if (!fresh.answered) {
+      if (!TvExoPlayer.isFetching(player)) return false;
+    } else if (!fresh.opening) {
+      fresh.opening = true;
+      return false;
+    } else {
+      fresh.again = true;
+    }
+    TvExoPlayer.tryAnywayNext = false;
+    // `updatePlayer` cleared the spinner's flag for the open it expects.
+    fresh.pl.isBuffering.value = player?.state.buffering ?? false;
+    fresh.held();
+    return true;
+  }
+
+  /// The hook in upstream's `_queryVideoUrl`, once [page] has its play link
+  /// for [queriedCid]: takes out what can't play here ([TvExoQualities.onTv];
+  /// nothing under mpv), and says whether the page moved on meanwhile and
+  /// queries again ([TvExoPlayer.isStaleQuery]). If not, a fresh link plays
+  /// the 画质 and 解码格式 the page has by now, rather than the settings'
+  /// (`M19.16`, lead 4; `M27.9`).
+  static Future<bool> isStaleAnswer(
+    VideoDetailController page,
+    int queriedCid,
+  ) async {
+    final fresh = _freshOf(page) as _FreshVideo?;
+    final pl = page.plPlayerController;
+    fresh?.order = page.preferCodecs;
+    await TvExoQualities.onTv(
+      page.data,
+      prefer: () {
+        fresh?.takePicks();
+        final moved = page.cid.value != queriedCid;
+        return (
+          quality: moved || (fresh?.tries ?? false) ? null : pl.cacheVideoQa,
+          codecs: page.preferCodecs,
+          audio: moved ? null : pl.cacheAudioQa,
+        );
+      },
+    );
+    if (TvExoPlayer.isStaleQuery(
+      pl.videoPlayerController,
+      queriedCid,
+      page.cid.value,
+    )) {
+      fresh?.moveOn();
+      return true;
+    }
+    if (fresh != null) {
+      fresh
+        ..takePicks()
+        ..answered = true;
+      if (fresh.tries) TvExoQualities.tryAgain(page.data, page.firstVideo);
+    }
+    return false;
+  }
+
+  /// The hook in upstream's `changeQn`: whether [room]'s fresh link is on its
+  /// way, which then asks for the 画质 picked ([isStaleRoom]), rather than a
+  /// second query beside it (`M27.9`). Always false under mpv.
+  static bool holdsQuery(LiveRoomController room) {
+    final fresh = _freshOf(room) as _FreshRoom?;
+    if (fresh == null || fresh.answered) return false;
+    if (!TvExoPlayer.isFetching(fresh.pl.videoPlayerController)) return false;
+    fresh.qn = room.currentQn.value;
+    return true;
+  }
+
+  /// The hook in upstream's `queryLiveUrl`, once [room] has its link for
+  /// [queriedQn]: whether another 画质 was picked meanwhile ([holdsQuery]), so
+  /// the room asks again. Always false under mpv.
+  static bool isStaleRoom(LiveRoomController room, int queriedQn) {
+    final fresh = _freshOf(room) as _FreshRoom?;
+    if (fresh == null || fresh.answered) return false;
+    if (fresh.qn case final qn? when qn.code != queriedQn) {
+      room.currentQn.value = qn;
+      return true;
+    }
+    fresh.answered = true;
+    return false;
   }
 
   // ---- The failure screen's own look (M27.9) ----
@@ -244,25 +323,106 @@ class TvExoRecovery {
   }
 }
 
-/// A fresh link on its way: its page, the 画质 it plays and the saved one, and
-/// the setting's 解码格式 order, once the query has read it.
-class _FreshLink {
-  _FreshLink(this.page, this.playing, this.saved);
+/// A fresh link on its way for [page], on its player [pl].
+abstract class _FreshLink {
+  GetxController get page;
+  PlPlayerController get pl;
 
-  final VideoDetailController page;
-  final int playing;
-  final int? saved;
-  List<VideoDecodeFormatType>? order;
+  /// The query has its link, and what comes next is the page's open of it.
+  bool answered = false;
 
-  /// The page's 解码格式, then the rest of [order].
-  List<VideoDecodeFormatType> codecs(List<VideoDecodeFormatType> order) {
-    final codec = page.currentDecodeFormats;
-    return [codec, ...order.where((c) => c != codec)];
+  /// That open has begun.
+  bool opening = false;
+
+  /// Something was picked since, so the page opens once more.
+  bool again = false;
+
+  /// Whether the page is gone, or at another episode than it plays.
+  bool get moved => page.isClosed;
+
+  /// An open waited ([TvExoRecovery.holdsOpen]).
+  void held() {}
+
+  /// The page's own settings again, once the query is done.
+  void restore() {}
+}
+
+class _FreshVideo extends _FreshLink {
+  /// [before] is the play link that wore out, or `null` once the page is at
+  /// another episode: what the page plays is then still the last one's.
+  _FreshVideo(this.page, this.before)
+    : _saved = page.plPlayerController.cacheVideoQa {
+    takePicks();
   }
 
-  /// The saved 画质 again, unless a pick saved another meanwhile.
-  void restoreQuality() {
-    final pl = page.plPlayerController;
-    if (pl.cacheVideoQa == playing) pl.cacheVideoQa = saved;
+  @override
+  final VideoDetailController page;
+  @override
+  PlPlayerController get pl => page.plPlayerController;
+
+  PlayUrlModel? before;
+
+  /// The 画质 the fresh link asks for, in the place of the saved one.
+  int? _playing;
+  int? _saved;
+
+  /// The setting's 解码格式 order, once the query has read it.
+  List<VideoDecodeFormatType>? order;
+
+  @override
+  bool get moved => super.moved || pl.cid != page.cid.value;
+
+  /// Whether what the page plays now is a 仍要尝试.
+  bool get tries => switch (before) {
+    final before? => TvExoQualities.isTry(before, page.firstVideo),
+    null => false,
+  };
+
+  /// The page's 画质 and 解码格式 now, for upstream's pick by the saved ones.
+  void takePicks() {
+    if (before == null) return;
+    if (page.currentVideoQa.value?.code case final now?) {
+      // A 画质 picked meanwhile and saved is the saved one from here on.
+      if (_playing != null && pl.cacheVideoQa != _playing) {
+        _saved = pl.cacheVideoQa;
+      }
+      pl.cacheVideoQa = _playing = now;
+    }
+    if (order case final order?) {
+      final codec = page.currentDecodeFormats;
+      page.preferCodecs = [codec, ...order.where((c) => c != codec)];
+    }
+  }
+
+  /// The page is at another episode, which plays by the settings.
+  void moveOn() {
+    restore();
+    _playing = before = null;
+  }
+
+  @override
+  void restore() {
+    if (_playing != null && pl.cacheVideoQa == _playing) {
+      pl.cacheVideoQa = _saved;
+    }
+    if (order case final order?) page.preferCodecs = order;
+  }
+}
+
+class _FreshRoom extends _FreshLink {
+  _FreshRoom(this.page, this.qn);
+
+  @override
+  final LiveRoomController page;
+  @override
+  PlPlayerController get pl => page.plPlayerController;
+
+  /// The 画质 asked for.
+  LiveQuality? qn;
+
+  /// 切换路线 set the 画质 to the old link's, which 重试 would ask for.
+  @override
+  void held() {
+    if (!answered) page.currentQn.value = qn;
   }
 }

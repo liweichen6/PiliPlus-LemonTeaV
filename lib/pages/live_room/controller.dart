@@ -33,6 +33,7 @@ import 'package:PiliPlus/services/logger.dart' show logger;
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/tcp/live.dart';
 import 'package:PiliPlus/tv/tv_exo_live_source.dart';
+import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
@@ -126,6 +127,9 @@ class LiveRoomController extends GetxController
     if (videoUrl == null) {
       return null;
     }
+    // TV: a route picked while a fresh link is fetched opens with it
+    // (docs/tv/PLAN.md, M27.9). Nothing under mpv.
+    if (TvExoRecovery.holdsOpen(this)) return null;
     return plPlayerController.setDataSource(
       NetworkSource(videoSource: videoUrl!, audioSource: null),
       isLive: true,
@@ -141,12 +145,18 @@ class LiveRoomController extends GetxController
           ? Pref.liveQuality
           : Pref.liveQualityCellular,
     );
+    final qn = currentQn.value!.code;
     final res = await LiveHttp.liveRoomInfo(
       roomId: roomId,
-      qn: currentQn.value!.code,
+      qn: qn,
       onlyAudio: plPlayerController.onlyPlayAudio.value,
     );
     if (res case Success(:final response)) {
+      // TV: 画质 picked while a fresh link was fetched asks again
+      // (docs/tv/PLAN.md, M27.9). Nothing under mpv.
+      if (TvExoRecovery.isStaleRoom(this, qn)) {
+        return queryLiveUrl(autoFullScreenFlag: autoFullScreenFlag);
+      }
       if (response.liveStatus != 1) {
         _showDialog('当前直播间未开播');
         return;
@@ -311,6 +321,9 @@ class LiveRoomController extends GetxController
       return null;
     }
     currentQn.value = qn;
+    // TV: a fresh link on its way asks for it (docs/tv/PLAN.md, M27.9).
+    // Nothing under mpv.
+    if (TvExoRecovery.holdsQuery(this)) return null;
     return queryLiveUrl();
   }
 

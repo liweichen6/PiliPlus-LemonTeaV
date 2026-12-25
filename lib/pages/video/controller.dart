@@ -53,6 +53,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
+import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/extension/nested_scroll_ext.dart';
@@ -743,11 +744,14 @@ class VideoDetailController extends GetxController
     bool? autoplay,
     bool autoFullScreenFlag = false,
   }) async {
+    // TV: a pick while a fresh play link is fetched opens with it
+    // (docs/tv/PLAN.md, M27.9). Nothing under mpv.
+    if (TvExoRecovery.holdsOpen(this)) return;
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
     // TV: a 仍要尝试 stream reopens as one (docs/tv/PLAN.md, M19.14).
-    // Nothing off TV.
+    // Nothing under mpv.
     if (!isFileSource) TvExoQualities.beforeOpen(data, firstVideo);
     await plPlayerController.setDataSource(
       isFileSource
@@ -786,7 +790,7 @@ class VideoDetailController extends GetxController
       bvid: bvid,
       cid: cid.value,
       // TV: a fresh play link keeps a paused video paused (docs/tv/PLAN.md,
-      // M19.9). Nothing off TV.
+      // M19.9). Nothing under mpv.
       autoplay:
           TvExoPlayer.refetchAutoplay(
             plPlayerController.videoPlayerController,
@@ -903,9 +907,6 @@ class VideoDetailController extends GetxController
               : Pref.defaultAudioQaCellular;
       }
       preferCodecs = isWiFi ? Pref.preferCodecs : Pref.preferCodecsCellular;
-      // TV: a fresh play link keeps this video's 解码格式 (docs/tv/PLAN.md,
-      // M27.9). Nothing off TV.
-      preferCodecs = TvExoPlayer.refetchCodecs(this, preferCodecs);
     }
 
     final queriedCid = cid.value;
@@ -916,20 +917,10 @@ class VideoDetailController extends GetxController
       if (data.dash != null) await _supplementVideoQualities();
       // TV: only the streams ExoPlayer's decoders, the display and the audio
       // output can play, and a toast when the saved quality can't
-      // (docs/tv/PLAN.md, M17.9, M17.10, M19.14). Nothing off TV.
-      await TvExoQualities.onTv(
-        data,
-        preferQuality: plPlayerController.cacheVideoQa,
-        preferCodecs: preferCodecs,
-        preferAudio: plPlayerController.cacheAudioQa,
-      );
-      // TV: 下集 while a fresh link was fetched plays the new episode, not
-      // the old one's link (docs/tv/PLAN.md, M19.9). Nothing off TV.
-      if (TvExoPlayer.isStaleQuery(
-        plPlayerController.videoPlayerController,
-        queriedCid,
-        cid.value,
-      )) {
+      // (docs/tv/PLAN.md, M17.9, M17.10, M19.14). 下集 while a fresh link was
+      // fetched plays the new episode, not the old one's link (M19.9), and a
+      // pick meanwhile holds (M27.9). Nothing under mpv.
+      if (await TvExoRecovery.isStaleAnswer(this, queriedCid)) {
         return _queryVideoUrl(false, autoFullScreenFlag);
       }
 
@@ -1048,7 +1039,7 @@ class VideoDetailController extends GetxController
       await initPlayerIfNeeded(autoFullScreenFlag);
     } else {
       // TV: a fresh link that can't be fetched ends on ExoPlayer's failure
-      // screen, in fullscreen (docs/tv/PLAN.md, M19.9). Nothing off TV.
+      // screen, in fullscreen (docs/tv/PLAN.md, M19.9). Nothing under mpv.
       if (TvExoPlayer.isRefetching(plPlayerController.videoPlayerController)) {
         result.toast();
         return;

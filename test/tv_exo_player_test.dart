@@ -16,7 +16,8 @@ import 'package:PiliPlus/common/widgets/gesture/mouse_interactive_viewer.dart';
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/video_decode_type.dart';
-import 'package:PiliPlus/models/video/play/url.dart' show VideoItem, Volume;
+import 'package:PiliPlus/models/video/play/url.dart'
+    show PlayUrlModel, VideoItem, Volume;
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/services/audio_session.dart';
@@ -1260,7 +1261,7 @@ void main() {
       var fetched = 0;
       hooks(() async {
         fetched++;
-        await player.open(fresh);
+        await player.open(fresh, play: false);
       });
       await player.open(const Media(_videoUrl));
       await bridge.state(_ready);
@@ -1361,6 +1362,9 @@ void main() {
         play: TvExoPlayer.refetchAutoplay(player) ?? true,
       );
 
+      /// The link after [fresh]: each fetch brings another.
+      const fresher = Media('https://upos-sz-mirrorcos.bilivideo.com/v2.m4s');
+
       testWidgets('a paused video\'s fresh link opens paused, and a playing '
           'one\'s plays (F4)', (tester) async {
         final bridge = _Bridge();
@@ -1368,7 +1372,7 @@ void main() {
         final seen = <bool?>[];
         hooks(() async {
           seen.add(TvExoPlayer.refetchAutoplay(player));
-          await reopen(player, fresh);
+          await reopen(player, seen.length == 1 ? fresh : fresher);
         });
         await player.open(const Media(_videoUrl));
         await bridge.state(_ready, play: false);
@@ -1394,9 +1398,10 @@ void main() {
         final bridge = _Bridge();
         final player = await TvExoPlayer.create(isLive: () => false);
         var gate = Completer<void>();
+        var link = fresh;
         hooks(() async {
           await gate.future;
-          await reopen(player, fresh);
+          await reopen(player, link);
         });
         await player.open(const Media(_videoUrl));
         await bridge.state(_ready);
@@ -1411,6 +1416,7 @@ void main() {
         expect(bridge.lastOpen['play'], isFalse);
 
         gate = Completer<void>();
+        link = fresher;
         await bridge.state(_ready, play: false);
         await bridge.error('http', recoverable: true, status: 403);
         await tester.pump();
@@ -1919,6 +1925,19 @@ void main() {
         await close(tester);
       });
 
+      testWidgets('paused, the sound alone isn\'t waited on for a picture, '
+          'whichever of its tracks and its state comes first', (tester) async {
+        await open(tester, paused: true);
+        listen(true);
+        await refuse(tester);
+        await bridge.state(_ready, play: false);
+        // Any picture might still come.
+        expect(exo().recovering.value, '正在恢复画面…');
+        await bridge.tracks(video: 0);
+        expect(exo().recovering.value, isNull);
+        await close(tester);
+      });
+
       testWidgets('paused, a retry with the picture off stops waiting for it '
           'too', (tester) async {
         await open(tester, paused: true);
@@ -2043,7 +2062,7 @@ void main() {
         page.changeEpisode(2);
         await tester.pump();
         await answer(tester);
-        expect(page.asked, hasLength(3));
+        expect(page.asked, hasLength(2));
         expect(page.asked.last, _VideoPage.order);
         expect(bridge.lastOpen['video'], contains('/2-AVC.'));
         expect(page.preferCodecs, _VideoPage.order);
@@ -2064,7 +2083,7 @@ void main() {
           ..answer = Completer()
           ..refused = true;
         await refuse(tester);
-        expect(page.askedQa.last, VideoQuality.clear480.code);
+        expect(pl.cacheVideoQa, VideoQuality.clear480.code);
         page.changeEpisode(2);
         await tester.pump();
         await answer(tester);
@@ -2073,30 +2092,11 @@ void main() {
         page.refused = false;
         await pl.play();
         await tester.pump();
-        expect(page.asked, hasLength(3));
+        expect(page.asked, hasLength(2));
         expect(page.asked.last, _VideoPage.order);
         expect(page.askedQa.last, VideoQuality.high1080.code);
         expect(bridge.lastOpen['video'], contains('/2-AVC.'));
         expect(exo().state.playing, isTrue);
-        await close(tester);
-      });
-
-      testWidgets('counts too when it\'s picked while 正在刷新链接… shows', (
-        tester,
-      ) async {
-        await open(tester);
-        page.answer = Completer();
-        await refuse(tester);
-        expect(page.asked.last.first, VideoDecodeFormatType.AVC);
-        page
-          ..currentDecodeFormats = VideoDecodeFormatType.AV1
-          ..updatePlayer();
-        await tester.pump();
-        expect(bridge.lastOpen['video'], contains('/1-AV1.m4s?link=1'));
-        await answer(tester);
-        expect(bridge.lastOpen['video'], contains('/1-AV1.m4s?link=2'));
-        expect(exo().state.playing, isTrue);
-        expect(page.preferCodecs, _VideoPage.order);
         await close(tester);
       });
     });
@@ -2109,7 +2109,7 @@ void main() {
         ..currentVideoQa.value = VideoQuality.clear480
         ..answer = Completer();
       await refuse(tester);
-      expect(page.askedQa.last, VideoQuality.clear480.code);
+      expect(pl.cacheVideoQa, VideoQuality.clear480.code);
       page.changeEpisode(2);
       await tester.pump();
       await answer(tester);
@@ -2196,7 +2196,7 @@ void main() {
     // Every command in every state: a state one command forgot is how the
     // first two bugs came about. `after` is what the bridge is asked once the
     // state has run its course: `open <ms>`, a play or a pause, or a seek.
-    group('play, pause and seek', () {
+    group('play, pause and seek, a pick and 加载中', () {
       /// Puts the player in the state, and lets it run its course.
       final states =
           <
@@ -2238,10 +2238,18 @@ void main() {
         'play': () => pl.play(),
         'pause': () => pl.pause(),
         'seek': () => pl.seekTo(to),
+        // 解码格式, as any menu's pick that ends in `updatePlayer`.
+        'a pick': () async => page
+          ..currentDecodeFormats = VideoDecodeFormatType.AV1
+          ..updatePlayer(),
+        // Upstream's loading sign, which its own retry reopens by too.
+        'a tap on 加载中': () async => pl.refreshPlayer(),
       };
 
       /// The state, whether the video was paused there, the command: what the
-      /// bridge is asked, whether it plays then, and where it is.
+      /// bridge is asked, whether it plays then, and where it is. Upstream
+      /// plays on after a pick, also of a paused video; a fresh link keeps it
+      /// as it was left.
       const table = <(String, bool, String), (List<String>, bool, int)>{
         ('open', false, 'play'): (['play'], true, 60),
         ('open', false, 'pause'): (['pause'], false, 60),
@@ -2249,24 +2257,40 @@ void main() {
         ('open', true, 'play'): (['play'], true, 60),
         ('open', true, 'pause'): (['pause'], false, 60),
         ('open', true, 'seek'): (['seek 90000'], false, 60),
+        ('open', false, 'a pick'): (['open 60000 AV1'], true, 60),
+        ('open', true, 'a pick'): (['open 60000 AV1'], true, 60),
+        ('open', false, 'a tap on 加载中'): (['open 60000'], true, 60),
         ('retrying', false, 'play'): (['open 60000'], true, 60),
         ('retrying', false, 'pause'): (['open 60000'], false, 60),
         ('retrying', false, 'seek'): (['open 90000'], true, 90),
         ('retrying', true, 'play'): (['open 60000'], true, 60),
         ('retrying', true, 'pause'): (['open 60000'], false, 60),
         ('retrying', true, 'seek'): (['open 90000'], false, 90),
+        ('retrying', false, 'a pick'): (['open 60000 AV1'], true, 60),
+        ('retrying', true, 'a pick'): (['open 60000 AV1'], true, 60),
+        ('retrying', false, 'a tap on 加载中'): (['open 60000'], true, 60),
         ('fetching a link', false, 'play'): (['open 60000'], true, 60),
         ('fetching a link', false, 'pause'): (['open 60000'], false, 60),
         ('fetching a link', false, 'seek'): (['open 90000'], true, 90),
         ('fetching a link', true, 'play'): (['open 60000'], true, 60),
         ('fetching a link', true, 'pause'): (['open 60000'], false, 60),
         ('fetching a link', true, 'seek'): (['open 90000'], false, 90),
+        ('fetching a link', false, 'a pick'): (['open 60000 AV1'], true, 60),
+        ('fetching a link', true, 'a pick'): (['open 60000 AV1'], false, 60),
+        ('fetching a link', false, 'a tap on 加载中'): (['open 60000'], true, 60),
+        ('fetching a link', true, 'a tap on 加载中'): (['open 60000'], false, 60),
         ('failed', false, 'play'): (['open 60000'], true, 60),
         ('failed', false, 'pause'): ([], false, 60),
         ('failed', false, 'seek'): ([], false, 90),
+        ('failed', false, 'a pick'): (['open 60000 AV1'], true, 60),
+        ('failed', true, 'play'): (['open 60000'], true, 60),
+        ('failed', true, 'pause'): ([], false, 60),
+        ('failed', true, 'seek'): ([], false, 90),
+        ('failed', true, 'a pick'): (['open 60000 AV1'], true, 60),
         ('ended', false, 'play'): (['seek 0', 'play'], true, 600),
         ('ended', false, 'pause'): (['pause'], false, 600),
         ('ended', false, 'seek'): (['seek 90000'], false, 600),
+        ('ended', false, 'a pick'): (['open 600000 AV1'], true, 600),
       };
 
       for (final MapEntry(key: (state, paused, command), :value)
@@ -2287,6 +2311,7 @@ void main() {
             for (final c in bridge.calls)
               if (c.method == 'open')
                 'open ${(c.arguments as Map)['startMs']}'
+                    '${'${(c.arguments as Map)['video']}'.contains('AV1') ? ' AV1' : ''}'
               else if (c.method == 'seek')
                 'seek ${(c.arguments as Map)['ms']}'
               // Around a reopen, the app's own: what counts is where it ends.
@@ -2852,19 +2877,21 @@ void main() {
       );
     });
 
-    test('the 截图 button\'s tap says ExoPlayer can\'t take one, at once',
-        () async {
-      final toasts = <String>[];
-      TvExoPlayer.screenshotToast = toasts.add;
-      addTearDown(() => TvExoPlayer.screenshotToast = (_) {});
-      _Bridge();
-      final player = await TvExoPlayer.create(isLive: () => false);
-      addTearDown(player.dispose);
-      expect(TvExoPlayer.refuseScreenshot(player), isTrue);
-      expect(toasts, ['ExoPlayer 的画面无法截图，长按截图按钮可动态截图']);
-      expect(TvExoPlayer.refuseScreenshot(null), isFalse);
-      expect(toasts, hasLength(1));
-    });
+    test(
+      'the 截图 button\'s tap says ExoPlayer can\'t take one, at once',
+      () async {
+        final toasts = <String>[];
+        TvExoPlayer.screenshotToast = toasts.add;
+        addTearDown(() => TvExoPlayer.screenshotToast = (_) {});
+        _Bridge();
+        final player = await TvExoPlayer.create(isLive: () => false);
+        addTearDown(player.dispose);
+        expect(TvExoPlayer.refuseScreenshot(player), isTrue);
+        expect(toasts, ['ExoPlayer 的画面无法截图，长按截图按钮可动态截图']);
+        expect(TvExoPlayer.refuseScreenshot(null), isFalse);
+        expect(toasts, hasLength(1));
+      },
+    );
 
     test('the hooks in upstream\'s files', () {
       String read(String path) => File(path).readAsStringSync();
@@ -2910,7 +2937,9 @@ void main() {
       ]) {
         expect(layer, contains(line));
       }
-      final place = kotlin.substring(kotlin.indexOf('object TvExoLayerPlace {'));
+      final place = kotlin.substring(
+        kotlin.indexOf('object TvExoLayerPlace {'),
+      );
       expect(
         place,
         contains('val layoutWidth = (rect["lw"] as? Number)?.toInt() ?: width'),
@@ -2929,7 +2958,10 @@ void main() {
         kotlin.indexOf('private fun findFlutterSurface('),
       );
       expect(apply, contains('behindHole(content, on)'));
-      expect(apply, contains('content.background = ColorDrawable(Color.BLACK)'));
+      expect(
+        apply,
+        contains('content.background = ColorDrawable(Color.BLACK)'),
+      );
       expect(apply, contains('content.background = contentBackground'));
       final attach = kotlin.substring(
         kotlin.indexOf('fun attach(newActivity: Activity) {'),
@@ -3133,8 +3165,9 @@ void main() {
       await close(tester);
     });
 
-    testWidgets('entering fullscreen keeps a zoom made on the small player',
-        (tester) async {
+    testWidgets('entering fullscreen keeps a zoom made on the small player', (
+      tester,
+    ) async {
       final pl = await pumpView(tester, fullScreen: false);
       await lift(tester, await pinch(tester));
       final zoom = zoomOf(tester);
@@ -3147,8 +3180,9 @@ void main() {
       await close(tester);
     });
 
-    testWidgets('还原屏幕\'s animation doesn\'t write over the reset',
-        (tester) async {
+    testWidgets('还原屏幕\'s animation doesn\'t write over the reset', (
+      tester,
+    ) async {
       final pl = await pumpView(tester);
       await lift(tester, await pinch(tester));
       await tester.tap(find.text('还原屏幕'));
@@ -3164,8 +3198,9 @@ void main() {
       await close(tester);
     });
 
-    testWidgets('nor does a pinch\'s fling, or a pinch that is still going',
-        (tester) async {
+    testWidgets('nor does a pinch\'s fling, or a pinch that is still going', (
+      tester,
+    ) async {
       final pl = await pumpView(tester);
       // Let go while the fingers move: the zoom flings on.
       final fingers = await pinch(tester);
@@ -3306,8 +3341,9 @@ void main() {
       }
     });
 
-    testWidgets('on a TV it is a plain TransformationController',
-        (tester) async {
+    testWidgets('on a TV it is a plain TransformationController', (
+      tester,
+    ) async {
       final zoomed = Matrix4.diagonal3Values(2, 2, 1);
       for (final tv in [true, false]) {
         TvPlatform.setTvModeForTesting(tv);
@@ -5910,7 +5946,13 @@ class _VideoPage extends Fake implements VideoDetailController {
   final Rxn<VideoQuality> currentVideoQa = Rxn(VideoQuality.high1080);
 
   @override
-  late VideoItem firstVideo;
+  late PlayUrlModel data;
+
+  @override
+  VideoItem firstVideo = VideoItem(
+    id: VideoQuality.high1080.code,
+    quality: VideoQuality.high1080,
+  );
 
   @override
   late VideoDecodeFormatType currentDecodeFormats;
@@ -5936,10 +5978,10 @@ class _VideoPage extends Fake implements VideoDetailController {
   /// The request fails.
   bool refused = false;
 
-  /// The codec order each query picked by.
+  /// The codec order each answer was picked by.
   final asked = <List<VideoDecodeFormatType>>[];
 
-  /// The 画质 each query picked by.
+  /// The 画质 each answer was picked by.
   final askedQa = <int?>[];
 
   /// The links handed out.
@@ -5959,6 +6001,7 @@ class _VideoPage extends Fake implements VideoDetailController {
   @override
   void updatePlayer() {
     playedTime = plPlayerController.videoPlayerController?.state.position;
+    plPlayerController.isBuffering.value = false;
     playerInit();
   }
 
@@ -5977,19 +6020,20 @@ class _VideoPage extends Fake implements VideoDetailController {
   }
 
   Future<void> _query(bool fromReset) async {
-    preferCodecs = TvExoPlayer.refetchCodecs(this, order);
-    asked.add(preferCodecs);
-    askedQa.add(plPlayerController.cacheVideoQa);
+    preferCodecs = order;
     final queriedCid = cid.value;
     await answer?.future;
-    final player = plPlayerController.videoPlayerController;
     if (refused) {
+      final player = plPlayerController.videoPlayerController;
       expect(TvExoPlayer.isRefetching(player), isTrue);
       return;
     }
-    if (TvExoPlayer.isStaleQuery(player, queriedCid, cid.value)) {
+    data = PlayUrlModel.fromJson({'quality': 80});
+    if (await TvExoRecovery.isStaleAnswer(this, queriedCid)) {
       return _query(false);
     }
+    asked.add(preferCodecs);
+    askedQa.add(plPlayerController.cacheVideoQa);
     if (!fromReset) defaultST = progress;
     currentDecodeFormats = preferCodecs.first;
     links++;
@@ -6001,6 +6045,7 @@ class _VideoPage extends Fake implements VideoDetailController {
     bool? autoplay,
     bool autoFullScreenFlag = false,
   }) async {
+    if (TvExoRecovery.holdsOpen(this)) return;
     Duration? seek = defaultST ?? playedTime;
     if (seek == Duration.zero) seek = null;
     await plPlayerController.setDataSource(

@@ -201,20 +201,15 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   static bool? refetchAutoplay(Player? player) =>
       player is TvExoPlayer ? player._refetchPlay : null;
 
-  /// The hook in upstream's `_queryVideoUrl` (`F8`, M19.9): whether a
-  /// play-link query for [queriedCid] came back after the page moved on to
-  /// [cid] (下集 while a fresh link was fetched holds the page's query, so
-  /// the next episode's own query never ran). The page then queries [cid]'s
-  /// link instead, which plays as upstream's episode change does, so a
-  /// refetch under way gives up its play intent and its spent fetch. One that
-  /// isn't stale takes the 解码格式 the page has by now (`M27.9`). Always
-  /// false off this player.
+  /// Whether a play-link query for [queriedCid] came back after the page
+  /// moved on to [cid] (`F8`, M19.9): 下集 while a fresh link was fetched
+  /// holds the page's query, so the next episode's own query never ran. The
+  /// page then queries [cid]'s link instead, which plays as upstream's
+  /// episode change does, so a refetch under way gives up its play intent
+  /// and its spent fetch. Always false off this player.
+  /// [TvExoRecovery.isStaleAnswer] asks it for upstream's page.
   static bool isStaleQuery(Player? player, int queriedCid, int cid) {
-    if (player is! TvExoPlayer) return false;
-    if (queriedCid == cid) {
-      if (player._refetchPlay != null) TvExoRecovery.answered();
-      return false;
-    }
+    if (player is! TvExoPlayer || queriedCid == cid) return false;
     _log('query for cid $queriedCid is stale: query cid $cid');
     if (player._refetching) {
       player
@@ -231,9 +226,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   static bool isRefetching(Player? player) =>
       player is TvExoPlayer && player._refetching;
 
-  /// The hook in upstream's `_queryVideoUrl`, which reads 首选解码格式 for each
-  /// link (`M27.9`): [TvExoRecovery.codecs].
-  static const refetchCodecs = TvExoRecovery.codecs;
+  /// Whether [player] waits for a fresh link with nothing open (`M27.9`): an
+  /// open now would be of the dead one. Always false off this player.
+  static bool isFetching(Player? player) =>
+      player is TvExoPlayer && player._fetching;
 
   static String _short(String? url) {
     if (url == null) return 'null';
@@ -561,6 +557,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       ],
     );
     tracksController.add(state.tracks);
+    // The sound alone has no picture to wait for ([_soundOnly]).
+    _updateRecovering();
   }
 
   void _onState(Map args) {
@@ -924,6 +922,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       Playlist() => playable.medias[playable.index],
     };
     final same = current.isNotEmpty && current.last.uri == media.uri;
+    // Upstream's own retry, or a tap on its loading sign, while a fresh link
+    // is on its way: the dead link again. The fresh one opens instead, playing
+    // or paused as the user left the video (`M27.9`).
+    if (_fetching && same && play) return;
     // Upstream's retry (refreshPlayer) opens the same media during a retry:
     // the budget holds, so retries stay bounded. A new media, or the same one
     // reopened from the failure screen (重载视频; upstream's own retry never
