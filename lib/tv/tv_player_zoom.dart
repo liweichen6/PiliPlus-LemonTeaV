@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 
@@ -32,13 +33,26 @@ class TvPlayerZoom extends TransformationController
 
   StreamSubscription<bool>? _fullScreen;
 
-  /// The zoom ended and nothing has touched the screen since. What still runs
-  /// from before writes nothing: 还原屏幕's animation, a pinch's fling, or a
-  /// pinch the phone was turned under.
+  /// The zoom ended, and no gesture has zoomed since. What still runs from
+  /// before writes nothing: 还原屏幕's animation, a pinch's fling, or a pinch
+  /// the phone was turned under.
   bool _held = false;
+
+  /// Something has touched the screen since the zoom ended.
+  bool _touched = false;
+
+  /// Whether a new gesture is writing. A touch alone isn't one: a tap, on the
+  /// player or beside it, stops neither the animation nor the fling, which
+  /// write as a frame begins (`M27.22`, `F11`). Fingers, a wheel and a trackpad
+  /// write between frames, and a new pinch stops the old fling first.
+  bool get _zoomsAgain =>
+      _touched &&
+      SchedulerBinding.instance.schedulerPhase !=
+          SchedulerPhase.transientCallbacks;
 
   @override
   set value(Matrix4 newValue) {
+    if (_held && _zoomsAgain) _release();
     if (_held) {
       // Upstream's viewer shows the button just before it writes a scale.
       _restoreButton.value = false;
@@ -56,6 +70,7 @@ class TvPlayerZoom extends TransformationController
   }
 
   void _end() {
+    _touched = false;
     if (_held) return;
     value = Matrix4.identity();
     _restoreButton.value = false;
@@ -63,12 +78,12 @@ class TvPlayerZoom extends TransformationController
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
   }
 
-  /// A new touch, wheel or trackpad gesture zooms again.
+  /// A new touch, wheel or trackpad gesture may zoom again.
   void _onPointer(PointerEvent event) {
     if (event is PointerDownEvent ||
         event is PointerSignalEvent ||
         event is PointerPanZoomStartEvent) {
-      _release();
+      _touched = true;
     }
   }
 

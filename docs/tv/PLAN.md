@@ -1162,21 +1162,24 @@ Ideas weighed and left out of the milestones, each with what would bring it back
       * **`F1`'s and `F3`'s** show only in the tests.
     * **Done when**: the device check has passed.
     * **Size**: small. **Depends on**: PR #196, whose branch is merged into this one, so it lands on `main` first.
-  * **Task M27.22 (`⏳ Planned`) — The Review of 2026-12-24, `F5` to `F13`**: the review's words in short; none is checked yet. Each starts with a test that fails, or is dropped with the reason.
+  * **Task M27.22 (`🔄 In progress`: `F11` and `F13` in code and `F12` dropped, 2026-12-25; `F5` to `F10` open) — The Review of 2026-12-24, `F5` to `F13`**: `F5` to `F10` are the review's words in short, and not checked yet. Each starts with a test that fails, or is dropped with the reason.
     * `F5` (`M20.12`): a video whose own frame rate is above 60 can have its decoder held at 60 when the file names the rate.
     * `F6` (`M20.10`): whether the decoder outlived its surface, and whether it has drawn since the pause, carry over from one video to the next.
     * `F7` (`M20.10`): the seek on a return goes past Dart's guard for the last 3 s of a Hi-Res FLAC video. Since `F2`'s fix it runs on a playing return too. Check first that such a seek still fails.
     * `F8` (`M20.17`): one failed decoder refuses 倍速 with that kind of sound until the player goes, also when Android had only taken the decoder back.
     * `F9` (`M20.19`): an error from Android's start-threshold call isn't caught, and Media3's sink no longer names the output's capabilities.
     * `F10` (`M20.18`): how near the large heap brings the 32-bit TV to its 4 GB of addresses; 缓冲大小 still names 512 MB as the limit; two small faults in the heap log.
-    * `F11` (`M20.13`): a tap while 还原屏幕 still moves can put the zoom back on the small player.
-    * `F12` (`M20.11`): 播放信息 names a gain for 24-bit and 32-bit sound, which isn't adjusted.
-    * `F13` (`M20.14`): a title with no name or no part number shows a stray `·` or `P`.
-    * **Files**: `exo/TvExoEngine.kt`, `TvExoSurfaceState.kt`, `TvExoAudio.kt`, `TvExoOutputs.kt`, `TvExoHeapLog.kt`, `lib/tv/tv_exo_settings.dart`, `tv_player_zoom.dart`, `tv_exo_hud_text.dart`, `tv_touch_player.dart`. **Size**: medium, best as two pull requests, Kotlin and Dart. **Depends on**: `M27.21`.
+    * **`F11`, a tap that brings the zoom back** (`M20.13`): right.
+      * **The cause**: the zoom stayed off only until the next touch, wherever it was, and a tap stops neither 还原屏幕's animation nor a pinch's fling. After a tap the small player showed zoomed for the rest of the animation, which takes 0.26 s in all. The fling left it zoomed, with 还原屏幕 back. Both are short, so it takes quick hands.
+      * **What changed**: the zoom stays off until a new gesture zooms. An animation writes as a frame begins and a gesture between frames, so `TvPlayerZoom` tells them apart. A pinch on the small player works as before, also one that starts while the old fling runs.
+      * **Not covered**, as before: with the phone turned under a pinch that goes on, a third finger elsewhere on the screen lets that pinch zoom the small player.
+    * **`F12`, a gain named for 24-bit and 32-bit sound** (`M20.11`): not real, so nothing changed. Media3's sink turns all PCM into 16-bit before 音量均衡, since the app leaves float output off (the correction in `M20.11`). A throwaway test gave Media3's own sink 16-bit, 24-bit, 32-bit and float sound: 音量均衡 got 16-bit each time, and 标准's +5.4 dB came out as +5.4 dB. So 播放信息 is right for Hi-Res too. No device has shown it: no log has a Hi-Res video's `configured` line. If float output is ever turned on, 24-bit and 32-bit sound goes past 音量均衡 by its own rule, and this comes back.
+    * **`F13`, a title with a stray `·` or `P`** (`M20.14`): right in the code, on phones and the TV, but no known video with parts lacks its name or a part's number. Each is now left out: `P2 分P名`, or `视频名 · 分P名`.
+    * **Files**: `exo/TvExoEngine.kt`, `TvExoSurfaceState.kt`, `TvExoAudio.kt`, `TvExoOutputs.kt`, `TvExoHeapLog.kt`, `lib/tv/tv_exo_settings.dart`, `tv_player_zoom.dart`, `tv_touch_player.dart`. **Device check** for `F11` and `F13`: `<phone-2>`, for nothing worse, and the pinches need a hand. **Size**: medium, as two pull requests: Dart (`F11` to `F13`), then Kotlin. **Depends on**: `M27.21`.
   * **From the same review, not scheduled**: its small points, for when that code is next touched. Its `F14` is the row on held media keys in Not Scheduled. Read in the code, but for those marked "claim":
     * **Player**: a paused return within the last 1 ms of a video isn't redrawn. A seek 1 to 5 s back on a phone can cut a load that Media3 keeps (claim). 播放信息 can say 此设备无法播放 for 杜比全景声 that an E-AC-3 decoder plays. The `m2019` log can time a move wrongly after a seek (claim).
     * **Focus**: the scan for a new sheet can count one frame twice. 点赞 and the medal in a live room's 发送弹幕 bar don't count as part of it (claim).
-    * **Tests**: `TvExoDecoderRateTest`'s formats name no frame rate (goes with `F5`). `TvExoHeapLog`'s start and stop have none. No test has the live room's medal, or a tap during 还原屏幕 (goes with `F11`).
+    * **Tests**: `TvExoDecoderRateTest`'s formats name no frame rate (goes with `F5`). `TvExoHeapLog`'s start and stop have none. No test has the live room's medal.
     * **Tools**: `privacy_check.sh --range` with a commit that isn't there exits 0. `tv-release.yml` has no time limit, and most `actions/*` go by version, not by commit.
     * **Docs**: `ARCHITECTURE.md` §1.2's table leaves out `page_utils.dart`, and §2.1 has an old constructor. `REVIEW.md` names 531 Dart and 167 Kotlin tests and 25 upstream files, and its `R6` says `tv_navigation.dart` leaves out Space. `README.en.md` and `README.md` name 5 of the files in `tv/exo/`. `AGENTS.md` has old sizes for this file and `PROGRESS.md`, and 25 upstream files for 29.
 * **Done when** (the milestone): `M27.1`–`M27.15` and `M27.18`–`M27.22` are done, or dropped with the reason written down, and both parts of `M27.16` are in. `M27.17` never keeps it open.

@@ -151,7 +151,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.19` | 相关视频 Can Turn Into a Grey Box After Back | ⏳ Planned (added 2026-12-24 from `M20.17`'s TV check, the user: "Plan these"; the cause isn't known; at the end of group 3, a proposal) | `lib/pages/video/related/controller.dart` (upstream's), `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.20` | A 番剧 Has 超分辨率 Again Under mpv | ✅ Done 2026-12-24 (added the same day from `M20.14`'s phone check, ahead of `M27.9` with the user's yes; checked on `<phone-2>`) | `lib/utils/page_utils.dart` (upstream's), `test/tv_exo_hooks_test.dart`, `<phone-2>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.21` | The Review of 2026-12-24 in Merged Code, First `F1` to `F4` | 🔄 In progress: `F1` to `F4` in code 2026-12-25 (added 2026-12-24, ahead of `M20.15`, the user's order); the device check still to come, and PR #196 lands first | `TvExoRules.kt`, `TvExoAudio.kt`, `TvExoLoadControl.kt`, `TvExoEngine.kt`, `tv_exo_player.dart` and their tests, `<physical-tv>`, `<phone-2>`, `<phone>` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.22` | The Review of 2026-12-24, `F5` to `F13` | ⏳ Planned (added 2026-12-24, ahead of `M20.15`, the user's order; none checked yet) | `tv/exo/`, `lib/tv/` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.22` | The Review of 2026-12-24, `F5` to `F13` | 🔄 In progress: `F11` and `F13` in code and `F12` not real, 2026-12-25 (added 2026-12-24, ahead of `M20.15`, the user's order); their check on `<phone-2>`, and `F5` to `F10`, still to come | `tv/exo/`, `lib/tv/tv_player_zoom.dart`, `tv_touch_player.dart` and their tests, `<phone-2>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.1` | What the HUD Does, Apart From How It Looks | ⏳ Planned (added 2026-12-25; with an item each from `M27.4` and `M27.15`) | `tv_player_hud.dart`, `tv_hud_*.dart`, `test/tv_player_hud_test.dart` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.2` | A 影院 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_cinema.dart`, `tv_navigation.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.3` | `界面样式` and `HUD 颜色` | ⏳ Planned (added 2026-12-25; then a stop for the user's look) | `tv_hud_style_picker.dart`, `tv_hud_color_tile.dart`, `color_select.dart` (a hook) |
@@ -3141,6 +3141,25 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Failed before the fix**: `told, audio/mp4a-latm expected:<1.5> but was:<1.0>` (`F4`); `false, 4, 5 expected:<[3.0 to 1.0 in open 1]> but was:<[]>` (`F3`); and 10 of the 12 new Dart tests, the other two being guards. Each part of the fix was then taken out by itself, 7 in all, and a test failed each time.
 * **Verification**: 776 of 776 Dart tests, 12 of them new; 257 of 257 Kotlin tests, 4 of them new. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **Next**: `M27.9`'s merge, then this one's device check and merge, then `M27.22`.
+
+### [2026-12-25] Milestone M27 (Task `M27.22`): The Review of 2026-12-24, `F11` to `F13` — in Code
+
+* **Status**: 🔄 In progress (`claude/tv-m27-22-review-touch`, on top of PR #197, which lands first). No device was used. `F5` to `F10` come later.
+* **Files Changed**: `lib/tv/tv_player_zoom.dart`, `lib/tv/tv_touch_player.dart`; the new `test/tv_player_zoom_test.dart`, `test/tv_touch_player_test.dart`; `docs/tv/PLAN.md` (`M27.22`) and this file.
+* **My verdicts**:
+
+  | Finding | Verdict | Why |
+  | :--- | :--- | :--- |
+  | `F11`, a tap that brings the zoom back | Real | On upstream's own player view, a tap on the page or the player, or a finger that stays, let 还原屏幕's animation and a pinch's fling write again. The fling left the zoom and 还原屏幕 there |
+  | `F12`, a gain named for 24-bit and 32-bit sound | Not real | `DefaultAudioSink.configure` (Media3 1.11.1's class files) puts `ToInt16PcmAudioProcessor` before the app's processors unless float output is on, and the app leaves it off. The branch the review read is never reached |
+  | `F13`, a title with a stray `·` or `P` | Partly | The fault is there, but the parts come in the same reply as the video's name, and no known part lacks its number |
+
+* **What changes for the user**: a tap right after leaving fullscreen can't zoom the small player again. The rest looks as before.
+* **Design notes**: the review's reading of `F11` is right, and it names no fix. A count of two fingers wouldn't do: they can be on the page, and the fling still writes. So `TvPlayerZoom` goes by the scheduler's phase: tickers run in `transientCallbacks`, gestures don't. A new pinch stops the old fling as the second finger lands. 还原屏幕's animation isn't stopped by one, as before, and is over within 255 ms.
+* **`F12`'s proof**: a throwaway Kotlin test gave Media3's sink, with the app's processors, 1 s of each PCM. Each was `pcm=16bit/48000Hz/2ch active=true`. Under 标准 at +5.4 dB a sample of 8192 came out as 15253, and under 动态压缩 as 13958. 24-bit and 32-bit gave the same 96,000 samples as 16-bit, and float ended within 2 of them. The test isn't kept, since no Kotlin changes here.
+* **Failed before the fix**: the small player at 1.19x in the first frame after the tap (还原屏幕's animation) and at 1.43x (the fling), where 1x was expected; `Expected: 'P2 下'`, `Actual: ' · P2 下'`. A pinch that starts with the animation still going failed too, since the first finger let the animation write.
+* **Verification**: all 668 Dart tests, 8 of them new; `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. No Kotlin changed. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Next**: PR #197's merge, this one's check on `<phone-2>`, then `F5` to `F10`.
 
 ### [2026-12-25] Milestone M27 (Task `M27.5`): 线程撕裂者 Passes On What It Already Has — In Code
 
