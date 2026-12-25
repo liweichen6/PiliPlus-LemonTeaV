@@ -948,8 +948,13 @@ class TvRipperProxy(
                             // two rescues sent nothing until their 5.5 s
                             // timeouts, and 4K stalled 4.7 s (M18.3's fifth
                             // check).
-                            if (pace.holds(GATHER_AHEAD)) break
-                            if (allSilent(receiving, launched, max(SILENT_MS, headMs * 3).toInt())) {
+                            // Not while the player holds enough, but the
+                            // loop goes on: it ended here, and a piece whose
+                            // copies were silent when the buffer then fell
+                            // waited out their limits (M27.5).
+                            if (!pace.holds(GATHER_AHEAD) &&
+                                allSilent(receiving, launched, max(SILENT_MS, headMs * 3).toInt())
+                            ) {
                                 result.completeExceptionally(Silent())
                                 break
                             }
@@ -1393,7 +1398,9 @@ class TvRipperProxy(
                 // segments: a bounded 2 MiB video window is split over the
                 // piece budget instead of upstream's 64 KiB minimum.
                 val from = cursor
-                val last = min(end, cursor + size - 1)
+                // A paced piece of a very low bitrate is smaller, so the next
+                // one's turn comes before the player gives up (M27.5).
+                val last = min(end, cursor + (if (track.isAudio) size else min(size, pace.most())) - 1)
                 val primary = primaries[batchIndex++]
                 if (!track.isAudio) pace.take(last - from + 1)
                 val feed = Feed(from, last)
@@ -1475,7 +1482,8 @@ class TvRipperProxy(
             // Once the player holds [GATHER_AHEAD] seconds, a video's bytes
             // go out [GATHER] at a time: the piece at the head arrives in
             // reads of 8-16 KiB, and one write a read doubled the CPU of the
-            // writes, then the loop's (M18.5's third device check).
+            // writes, then the loop's (M18.5's third device check). What came
+            // by [GATHER_MS] after the last write goes out as it is.
             val gathering = { !track.isAudio && pace.holds(GATHER_AHEAD) }
             val passed: (Int) -> Unit = { if (!track.isAudio) pace.delivered(it.toLong()) }
             // Each piece passed on makes room in the window for another.
@@ -1862,7 +1870,8 @@ class TvRipperProxy(
          * bytes arrive, from [written] up to [until], after [head] if given.
          * Returns there, or at a piece that ended without all its bytes in a
          * copy, whose result the loop then reads. [gathering] says when to
-         * wait for [GATHER] bytes, or a piece's end, before a write.
+         * wait for [GATHER] bytes, or a piece's end, before a write, for
+         * [GATHER_MS] after the last one at most.
          *
          * Off the loop thread: on `<physical-tv>` a start keeps all four
          * cores busy, and with each write a hop from the loop, a 4K start's
@@ -1898,6 +1907,7 @@ class TvRipperProxy(
                         out.flush()
                     }
                     var position = written.get()
+                    var wroteAt = pace.now()
                     while (position < until) {
                         if (stopped.get()) throw IOException("Cancelled")
                         // The reader is set before the bytes are read, so a
@@ -1919,13 +1929,22 @@ class TvRipperProxy(
                         val view = feed.from(position)
                         val count = if (view == null) 0 else min(view.count.toLong(), target - position).toInt()
                         val flush = line.flush
-                        val gather = if (!flush && gathering()) min(GATHER.toLong(), target - position).toInt() else 1
+                        // A piece that comes slowly held its bytes back until
+                        // the player's 8 s read timeout, and all that was
+                        // fetched ahead was fetched again (M27.5). One write
+                        // each [GATHER_MS] keeps the player reading.
+                        val gather = if (!flush && gathering() && pace.now() - wroteAt < GATHER_MS) {
+                            min(GATHER.toLong(), target - position).toInt()
+                        } else {
+                            1
+                        }
                         if (view != null && count > 0 && (count >= gather || ended)) {
                             if (flush) line.flush = false
                             feed.wake = 0
                             writes.incrementAndGet()
                             out.write(view.bytes, view.offset, count)
                             out.flush()
+                            wroteAt = pace.now()
                             position += count
                             written.set(position)
                             passed(count)
@@ -2045,6 +2064,10 @@ class TvRipperProxy(
         // a minute of audio.
         private const val AHEAD = 12L * 1024 * 1024
         private const val GATHER = 256 * 1024
+
+        // How long gathered bytes wait after the last write. The writer looks
+        // every [WAIT_NANOS], so they go out within 3 s.
+        private const val GATHER_MS = 2_500L
 
         // A writer's wait between checks when no bytes wake it.
         private const val WAIT_NANOS = 250_000_000L
