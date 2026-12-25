@@ -69,7 +69,7 @@
 
 ---
 
-### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality, Docs & Hygiene (Milestones M20–M27)
+### Phase 6: Phones and Tablets, Player Rules, mpv Picture Quality, Docs & Hygiene (Milestones M20–M28)
 
 | Milestone | Focus Area | Scope | Dependencies | Status |
 | :--- | :--- | :--- | :--- | :--- |
@@ -81,6 +81,7 @@
 | **M25: Upstream's New `main` and Flutter 3.50** | Upstream's `main` moved after 2026-12-10 without a release: 34 commits to `72422c23d`, with Flutter 3.50.3, Dart 3.14, Java 21 for Android, upgraded dependencies and a UI refactor of 385 files. Merged with Flutter bump gate (`S17`), remade patches, TV/phone passes, and manual workflows (`M25.5`) | Archived in [`archive/PLAN_M25.md`](./archive/PLAN_M25.md) (`M25.1`–`M25.5`) | M18 | ✅ Done 2026-12-21 (`M25.1`–`M25.5` complete; upstream `72422c23d` + Flutter `3.50.3` merged and verified on `<physical-tv>` and `<phone>`, including `关于` `SliverList` fix `2ae35939a`; `tv-sync-build.yml` and `tv-variant-build.yml` deleted and `tv-release.yml` tags after checks pass) |
 | **M26: Post-Detachment Repo & License Hygiene** | Clean up `lemonteaau` leftovers, drop `.lemontea` `versionName` suffix, bundle Apache-2.0 licenses for Media3 & OkHttp in `LicenseRegistry`, move fork Kotlin files/tests into `.tv`/`.tv.exo`/`.tv.ripper`, and extract `TvApkInstaller.kt` | `.github/workflows/build.yml`, `ios/Runner.xcodeproj/project.pbxproj`, `android/app/build.gradle.kts`, `lib/scripts/build.ps1`, `docs/licenses/apache-2.0.txt`, `lib/main.dart`, `android/app/src/{main,test}/kotlin/com/example/piliplus/tv/` (`M26.1`–`M26.2`) | M24 | ✅ Done 2026-12-22 (scheduled after `M24` and before `M22`; `M26.1` smoke check passed on `<physical-tv>`, `M26.2` done in code 2026-12-22) |
 | **M27: Fixes From the 2026-12-22 Review** | Everything that held up in a review of the whole repository: 检查更新 offers each release at startup, held keys act once, the HUD hides when it should, held seeks and 线程撕裂者 cost less, a paused live room stops downloading, the player comes back as it was after a fresh link, CI checks `main` after a merge, and upkeep of the code, the tools and the docs | `lib/utils/update.dart`, `lib/tv/`, `android/app/src/main/kotlin/com/example/piliplus/tv/`, `.github/workflows/tv-*.yml`, `tool/tv_*`, `docs/tv/` (`M27.1`–`M27.20`) | None to start; between tasks, each one's "Depends on". `M27.13` waits for `M20.10` and `M20.12`, and `M27.15` for `M20.10`–`M20.13`. `M27.16` has the user's yes (2026-12-24) and runs with group 4 | 🔄 In progress: `M27.1`, `M27.2` and `M27.3` done 2026-12-23, and group 1 ended with `v2.2.1-fork.6533` the same day; `M27.7` merged right after it, and done with the next release; `M27.18` and `M27.12` done the same day, both checked on the TV, and released in `v2.2.1-fork.6586` on 2026-12-24; `M27.20` done 2026-12-24, checked on `<phone-2>`; `M27.9` done 2026-12-25, checked on `<phone-2>` and `<physical-tv>` (PR #196); nothing of the rest merged yet (added 2026-12-22 at the user's request; 17 tasks since the user's "All" the same day, 18 since `M27.18` on 2026-12-23, and 19 since `M27.19` and 20 since `M27.20`, both on 2026-12-24; the order of all the open work, M27's included, is the user's, last changed on 2026-12-24: "Order of the open work" in its section) |
+| **M28: New Looks for the TV Player's HUD** | Five styles the user picked from ten drawings (影院, 时间轴, 小岛, 底座, 贴纸), switched in the HUD by `界面样式`, with `HUD 颜色` in 应用主题; what the HUD does stays the same, and each style must be no slower on the TV than today's look | `lib/tv/tv_player_hud.dart`, `lib/tv/tv_hud_*.dart`, `lib/tv/tv_navigation.dart` (one highlight), one hook in `color_select.dart`, `docs/tv/HUD_STYLES.md` (`M28.1`–`M28.9`) | None of `M27.4`, `M27.10`, `M27.15` open beside it | ⏳ Planned (added 2026-12-25 at the user's request; when building starts is theirs to say) |
 
 ### Not Scheduled: Ideas and When to Revisit Them
 
@@ -105,7 +106,6 @@ Ideas weighed and left out of the milestones, each with what would bring it back
 | **The control bar covers 重试 and 降低画质 on the phone's small upright player** | `M27.9`'s check on `<phone-2>` (2026-12-24) | With the bar up, a tap on 重试 does nothing; with it hidden, 8 of 8 taps worked. Older than `M27.9`. The bar would hide on the failure screen, or the buttons lie over it | The next change to the failure screen on a phone, or the user runs into it |
 | **The loading sign and its time draw over 正在刷新链接…** | `M27.9`'s checks on `<phone-2>` and `<physical-tv>` (2026-12-24) | Upstream's sign ("04:17" under it) sits on the text on the phone, and behind a seek's own time on the TV. Looks only. One of the two would hide while the other shows | The next change to either |
 | **The media controls can say paused while the video plays** | `M27.9`'s second check on `<phone-2>` (2026-12-25) | After Back from another video, 2 of 2 times, the video plays and Android's media session says paused. By the code the lock screen then shows Play, and Play there or on a headset changes nothing until a seek, a stall, or a pause in the app. It matters mostly with 后台播放 on. **The cause** (read in the code, the same on `main`, where no build was run): as the closing page goes, upstream's `onVideoDetailDispose` (`lib/services/audio_handler.dart`) writes "paused" over the state of the video below, which already plays. **The fix** is one line there: leave the state alone while the player plays | The next change to the media controls or 后台播放, or the user runs into it |
-| **A new look for the TV player's HUD** | The user (2026-12-24) | The user: "The TV HUD works but it looks too basic. Add a task to not scheduled to revamp it." It works, so this is about looks only. Styles come first, as concept images the user picks from; no app code before that. **What a style has to respect**: Flutter can't blur the video, which is on its own layer (`C28`); motion stays short and simple on `<physical-tv>`; focus is plain to see on dark and bright pictures; and everything the HUD does today stays, the user's own button groups (`编辑按钮`) included. **Seen on today's HUD**: 弹幕 run through the title, a focused item has two highlights at once, and the second line of a focused row is hard to read | The user has picked a style and gives it a place in the order |
 
 ---
 
@@ -830,7 +830,8 @@ Ideas weighed and left out of the milestones, each with what would bring it back
   4. **Upkeep**: `M27.10`, `M27.13`, `M27.8`, `M27.15`, then `M27.14`, last and with no other branch open. `M27.16` runs with this group, not before (the user's yes, 2026-12-24).
   5. **Bigger features**: M22, then M21, as before. `M22.1` doesn't need the user's research; `M22.2` does.
   * **Outside the groups**: `M27.17` runs only with other work. The rest of Not Scheduled stays there.
-* **Side by side**: tasks from different groups touch different files, but for the overlaps their "Depends on" lines name: focus (`M27.2`, `M27.12`), the HUD (`M27.3`, `M27.4`, `M27.10`, `M27.15`), the ripper (`M27.5`, `M27.6`, `M27.11`), the player (`M27.18`, `M27.9`, `M27.13`), the repository (`M27.7`, `M27.8`, `M27.16`), and `M27.1` on its own. `M27.14` runs with no other task's branch open.
+  * **M28, the TV HUD's new looks**: when building starts is still the user's to say (asked 2026-12-25). `M28.1` to `M28.3` come first, then the work stops for the user's look at A. None of `M27.4`, `M27.10` and `M27.15` may be open beside an `M28` task.
+* **Side by side**: tasks from different groups touch different files, but for the overlaps their "Depends on" lines name: focus (`M27.2`, `M27.12`), the HUD (`M27.3`, `M27.4`, `M27.10`, `M27.15`, all of `M28`), the ripper (`M27.5`, `M27.6`, `M27.11`), the player (`M27.18`, `M27.9`, `M27.13`), the repository (`M27.7`, `M27.8`, `M27.16`), and `M27.1` on its own. `M27.14` runs with no other task's branch open.
 * **Tasks**:
   * **Task M27.1 (`✅ Done`, 2026-12-23) — 检查更新 Offers Each Fork Release at Startup**: the user, 2026-12-22: 检查更新 is on, but no prompt ever comes when the app starts. Tapping 当前版本 in 关于 does find the new release.
     * **Cause** (from the code at `42e9adec5` and the release list; nothing measured or run):
@@ -878,11 +879,11 @@ Ideas weighed and left out of the milestones, each with what would bring it back
     * **Size**: medium, six small items and `R38`. **Depends on**: none; `M27.4`, `M27.10` and `M27.15` change the same file after it.
   * **Task M27.4 (`⏳ Planned`) — A Held Seek Costs Less**
     * **Every key repeat is a full seek and a play** (`tv_player_hud.dart:646`). Each clears the danmaku and goes to the player, and one outside the buffer cancels the ripper's requests, though only the last target matters. Fix: the first seek at once, then at most one every 250–300 ms, and always the last one: on the release, on play or pause, and when the HUD hides. A waiting seek is dropped when the episode changes. One sent because of a pause only seeks: today's seek plays when it completes, which would undo the pause. There's still no play after a seek that ended a Hi-Res FLAC video (`M19.16`). The preview text still follows every key. A lost last seek is the main risk.
-    * **Every step rebuilds the whole open HUD** to change one line of text (`:652`, `:656`): all buttons, the episode count, the danmaku chart. Fix: only the preview listens to its value. With the HUD hidden there's little to save.
+    * Its second item, the rebuild of the whole open HUD on every step, is in `M28.1` since 2026-12-25.
     * **Files**: `tv_player_hud.dart`, `test/tv_player_hud_test.dart` (the tests that count one seek per key change).
     * **Device check**: the TV, needed for the numbers: a held seek at 1080p, then at 4K through the guard.
     * **Done when**: tests show the last target is always reached from each of those exits, and that a held seek followed by a pause stays paused; the CPU, the dropped frames and the time from the release to the picture are measured before and after on `<physical-tv>`; what gains nothing is dropped.
-    * **Size**: medium. **Depends on**: `M27.3` (same file).
+    * **Size**: medium. **Depends on**: `M27.3` (same file), and no `M28` task open.
   * **Task M27.5 (`🔄 In code 2026-12-25`, the device check still to come) — 线程撕裂者 Passes On What It Already Has**
     * **Result** (2026-12-25): all three parts are real, each fixed and with a test that fails without its fix.
       * **Bytes held back**: what came goes out 2.5 s after the last write, so within 3 s, one write each time. The two traces of 2026-12-18 are this part, not the third: in each a node trickled, and the player gave up while the ripper held 147,456 bytes of the piece it waited for, and asked for them again.
@@ -1033,10 +1034,10 @@ Ideas weighed and left out of the milestones, each with what would bring it back
     * **Size**: medium. **Depends on**: no other task's branch open, code or docs, since each one adds to `PROGRESS.md`.
   * **Task M27.15 (`⏳ Planned`) — The Longest Files Split**
     * **Tests**: `test/tv_exo_player_test.dart` (4,329 lines) first, then `test/tv_player_hud_test.dart` (6,828), by topic, each with its fakes in a file of their own. It doesn't make CI faster. `test/tv_navigation_test.dart` stays whole: it rarely changes.
-    * **The HUD's own widgets** (`tv_player_hud.dart` from line 1512) move to `tv_hud_widgets.dart` as another part. The helper classes at the end of `tv_exo_player.dart` (from `:1596`) move with the first commit of `M21.3`'s swap, not here.
-    * **Files**: those named. Code moves and nothing else changes. No second reader. **Device check**: a short look at the HUD on the TV, for the second item only.
+    * Its second item, the HUD's own widgets in a file of their own, is in `M28.1` since 2026-12-25. The helper classes at the end of `tv_exo_player.dart` (from `:1596`) move with the first commit of `M21.3`'s swap, not here.
+    * **Files**: those named. Code moves and nothing else changes. No second reader. **Device check**: none.
     * **Done when**: the number of tests is the same before and after, and the checks pass.
-    * **Size**: large, mostly the tests. **Depends on**: `M27.7` (tests by pattern), and none of `M20.10`–`M20.13`, `M27.3`, `M27.4`, `M27.9` and `M27.10` open on these files.
+    * **Size**: large. **Depends on**: `M27.7` (tests by pattern), and none of `M20.10`–`M20.13`, `M27.3`, `M27.4`, `M27.9`, `M27.10` and `M28` open on these files.
   * **Task M27.16 (`⏳ Planned`; the user said yes to both parts, 2026-12-24) — The Privacy Hook and `AGENTS.md`**
     * **The user said yes to both parts** (2026-12-24). It needed their own yes because it changes the repository's oversight rules. It runs with the upkeep group (group 4 of the order), not before.
     * **The privacy hook stops reads too** (`.claude/hooks/privacy_check.sh:38`): it takes every `gh api` for a post, and it leaves the folder out of the text it scans only for `cd … &&` (`:46`), so `cd <folder>; gh api …` is refused for the folder's path. Proposed: a post is a `gh api` with a method other than GET or with a field or input option, and `cd …;` counts like `cd … &&`. This narrows a safety check.
@@ -1125,3 +1126,42 @@ Ideas weighed and left out of the milestones, each with what would bring it back
     * **Checked**: a test opens a 番剧 through `viewPgc` and reads what the video page is given; it fails without the line. On `<phone-2>` the button is there under mpv, also after 下一集, and 效率 changes the picture. Under ExoPlayer, and on an ordinary video under mpv, there is none. The figures are in `PROGRESS.md`.
     * **Not covered**: a 番剧 opened with 效率 or 画质 already stored; the heartbeat's `sub_type` on a device, since 无痕模式 stops the heartbeat; and a 番剧 opened from inside an ordinary video's page. By the code that one can still lack the button: the player works out `isAnim` once and keeps it as long as it lives, which is upstream's design.
 * **Done when** (the milestone): `M27.1`–`M27.15` and `M27.18`–`M27.20` are done, or dropped with the reason written down, and both parts of `M27.16` are in. `M27.17` never keeps it open.
+
+### Milestone M28: New Looks for the TV Player's HUD
+* **Goal**: a HUD that looks as good as it works (the user, 2026-12-24: "The TV HUD works but it looks too basic"). Five styles, a switch, and a colour setting. The design, the numbers and the gate are in [`HUD_STYLES.md`](./HUD_STYLES.md); this section has only the tasks.
+* **Status** (2026-12-25): ⏳ Planned, nothing built. The user picked five of ten drawn styles and the order ("Plan all five, put into a new milestone. As you suggested, start with A and the switching first"), and asked for the colour setting. When building starts is still theirs to say (asked 2026-12-25).
+* **Rules**: one task at a time, since all touch the same files, and none of `M27.4`, `M27.10` and `M27.15` open beside one. Looks only: a change in what the HUD does goes in a task of its own. Each style's task ends with its gate on `<physical-tv>` (`HUD_STYLES.md` §7) and the user's look at it. The drawings stay outside the repository; the coordinator gives each worker their place.
+* **Tasks**:
+  * **Task M28.1 (`⏳ Planned`) — What the HUD Does, Apart From How It Looks**
+    * **The split**: in `tv_player_hud.dart` the state keeps focus, keys, holds, timers and actions, and a style object draws. Today's look becomes the first style, `经典`. `TvHudAction` gets a name and a value beside its label.
+    * **From `M27.4`**: every seek step rebuilds the whole open HUD to change one line of text (the two `setState` calls at the end of `_seekRelative`): all buttons, the episode count, the danmaku chart. The seek target gets its own listener. With the HUD hidden there's little to save.
+    * **From `M27.15`**: the HUD's own widgets (those after `_TvPlayerHudState`) move to `tv_hud_widgets.dart`, another part of the same library.
+    * **Files**: `tv_player_hud.dart`, `tv_hud_menu.dart`, `tv_hud_actions.dart`, `tv_hud_exo.dart`, new `tv_hud_style.dart`, `tv_hud_widgets.dart` and `tv_hud_style_classic.dart`, `test/tv_player_hud_test.dart`.
+    * **Device check**: `M18.1`'s `F4` before and after on `<physical-tv>`; a look at every panel.
+    * **Done when**: nothing looks or acts differently, today's HUD tests pass unchanged, and a test shows that a seek step rebuilds only the bar and the seek display.
+    * **Size**: large. **Depends on**: none of `M27.4`, `M27.10`, `M27.15` open.
+  * **Task M28.2 (`⏳ Planned`) — A 影院**
+    * The whole style: HUD, bar, seeking, `⋮` in five columns, choice lists, 播放信息, 编辑按钮, live rooms. One highlight instead of two, with the focus engine's short way for each frame kept (`HUD_STYLES.md` §3.2). Two pull requests if it gets long: the HUD first, the panels second; not released between them.
+    * **To settle here**: what the five columns do when 播放 has more entries than fit (`HUD_STYLES.md` §3.1), and how a dev build changes the style for the gate before `M28.3` (§7).
+    * **Files**: `tv_hud_style_cinema.dart`, `tv_hud_style.dart`, `tv_hud_widgets.dart`, `tv_navigation.dart` (the marker), tests.
+    * **Device check**: the gate, and the user's eye on bright, dark, HDR and 杜比视界 pictures.
+    * **Done when**: the tests of `HUD_STYLES.md` §8 pass for it, and its gate.
+    * **Size**: large, two player tasks. **Depends on**: `M28.1`.
+  * **Task M28.3 (`⏳ Planned`) — `界面样式` and `HUD 颜色`**
+    * `界面样式` in `⋮` under 其他, with the live preview: `影院` and `经典` until more styles come. `HUD 颜色` in 应用主题: `样式默认`, `跟随应用主题`, `从列表选择`. 影院 is the default style.
+    * **Files**: `tv_hud_actions.dart`, `tv_hud_menu.dart`, new `tv_hud_style_picker.dart` and `tv_hud_color_tile.dart`, `lib/pages/setting/pages/color_select.dart` (one hook, with its row in `ARCHITECTURE.md` §1.2), tests.
+    * **Device check**: switch during a 1080p and a 4K video: no dropped frame, no pause. Each colour choice with each style.
+    * **Done when**: a choice holds after a restart, Back in the preview restores, 浅色 leaves the HUD dark, and the contrast test passes for all 19 colours in all palette styles.
+    * **Size**: medium to large. **Depends on**: `M28.2`. **Then stop**: the user tries it on the TV, and says when the next style starts and whether to release.
+  * **Task M28.4 (`⏳ Planned`) — C 时间轴**: without its preview picture. **Size**: large. **Depends on**: `M28.3`.
+  * **Task M28.5 (`⏳ Planned`) — D 小岛**. **Size**: large, two player tasks: its menu and its rows are its own. **Depends on**: `M28.3`.
+  * **Task M28.6 (`⏳ Planned`) — B 底座**. **Size**: medium to large. **Depends on**: `M28.3`.
+  * **Task M28.7 (`⏳ Planned`) — J 贴纸**. **Size**: medium to large. **Depends on**: `M28.3`.
+    * **For `M28.4` to `M28.7`**: the files are the style's own, `tv_hud_style.dart` and tests. Before building, the state "bar focused, not seeking" is drawn for the user. Done when the tests of `HUD_STYLES.md` §8 and the gate of §7 pass and the user has seen it. A style that can't pass is simplified once, then put to the user.
+    * **For `M28.5` to `M28.7`**: these three leave the screen's bottom edge free, where upstream's thin bar would show under the open HUD (`HUD_STYLES.md` §2). The first of them hides it.
+  * **Task M28.8 (`⏳ Planned`, needs the user's yes after its measurement) — A Preview Picture While Seeking**
+    * Bilibili's own preview pictures, which the app already loads for touch on phones (`滑动跳转预览视频缩略图`) and the TV never shows. First a measurement on `<physical-tv>`: memory, loading time, and a held seek at 4K, through the guard. Then the numbers to the user. For C as drawn; any style could use it.
+    * **Size**: medium. **Depends on**: `M28.4`.
+  * **Task M28.9 (`⏳ Planned`) — The End**: `经典` goes (ask the user first: they may want to keep it), one pass over all styles on `<physical-tv>` in videos, 番剧 and live rooms, `ARCHITECTURE.md`, the READMEs' pictures and words, `INDEX.md`. **Size**: medium. **Depends on**: the styles the user still wants.
+* **Not in this milestone**: lifting the subtitles while the HUD is open (it covers them today, too), upstream's own panels, and the five styles not picked. Each needs the user's word.
+* **Done when** (the milestone): the styles the user still wants are in, each past its gate; switching and the colours work; `经典` is gone or kept by their word.
