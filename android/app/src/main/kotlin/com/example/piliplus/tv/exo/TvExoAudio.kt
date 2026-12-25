@@ -326,8 +326,16 @@ class TvExoSpeedSink(
     private val refused: (open: Int, speed: Float) -> Unit,
     private val decodes: (Format) -> Boolean,
 ) : ForwardingAudioSink(sink) {
-    /** The open whose sound this is, for [refused]: [TvExoSpeedPick] sets it. */
+    /**
+     * The open whose sound this is, for [refused]: [TvExoSpeedPick] sets it,
+     * before that sound. Its decoder is tried again if it [failed] in the last
+     * one: Android may only have taken it back (`M27.22`).
+     */
     var open = 0
+        set(value) {
+            field = value
+            failed.clear()
+        }
 
     /** The speed picked last, or 1x once refused. */
     private var asked = PlaybackParameters.DEFAULT
@@ -341,7 +349,7 @@ class TvExoSpeedSink(
     /** The sound that went out last did so undecoded, and nothing has cut it off since. */
     private var lastUndecoded = false
 
-    /** The kinds of sound whose decoder failed here, for the player's life. */
+    /** The kinds of sound whose decoder failed in this [open]. */
     private val failed = HashSet<String?>()
 
     private fun path(format: Format): TvExoRules.SpeedPath =
