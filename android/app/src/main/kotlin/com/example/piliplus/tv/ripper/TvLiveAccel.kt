@@ -462,10 +462,11 @@ class TvLiveOkHttp(
  */
 class TvLiveAccel(
     private val fetcher: TvLiveFetcher,
-    /** The user's 自定义节点, or BTR's known fMP4 nodes when there are none. */
+    /** The user's 自定义节点, or BTR's known fMP4 nodes when none of them serves live. */
     extraHosts: List<String>,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val log: (String) -> Unit = {},
+    private val threads: ThreadFactory = THREADS,
 ) {
     companion object {
         const val HEDGE_MS = 400L
@@ -484,9 +485,27 @@ class TvLiveAccel(
         /** Segments fetched from the first playlist of a stream: those near its end. */
         const val FIRST_PLAYLIST_SEGMENTS = 4
 
+        /**
+         * A paused player that neither asked for a segment nor waited for one
+         * this long has its buffer full (`M27.6`), and nothing more is fetched
+         * ahead. While it still fills, it asks for each segment as it's
+         * announced, every second or so; the longest gap is the 5 s Media3
+         * waits before a retry.
+         */
+        const val QUIET_MS = 10_000L
+
+        /** 自定义节点's mirrors of videos, no live nodes by their name. */
+        private const val VIDEO_MIRROR = "upos-"
+
         private val threadCount = AtomicInteger()
-        private val threads = ThreadFactory { r ->
-            Thread(r, "TvLiveAccel-${threadCount.incrementAndGet()}").apply { isDaemon = true }
+
+        // The ripper's handler: a failure that gets past a task's own is
+        // logged and costs its segment, never the app.
+        private val THREADS = ThreadFactory { r ->
+            Thread(r, "TvLiveAccel-${threadCount.incrementAndGet()}").apply {
+                isDaemon = true
+                uncaughtExceptionHandler = TvRipperThreads.survive
+            }
         }
     }
 
@@ -503,7 +522,7 @@ class TvLiveAccel(
         var bytes: ByteArray? = null
 
         @Volatile
-        var error: Exception? = null
+        var error: Throwable? = null
         val finished: Boolean get() = done.count == 0L
 
         fun succeed(b: ByteArray) {
@@ -511,7 +530,7 @@ class TvLiveAccel(
             done.countDown()
         }
 
-        fun fail(e: Exception) {
+        fun fail(e: Throwable) {
             error = e
             done.countDown()
         }
@@ -537,14 +556,23 @@ class TvLiveAccel(
         var urgentInflight = 0
         var speculativeMisses = 0
         var probed = false
-        var playlists = 0
+
+        /** The next playlist fetches only its last few segments: the first one, or the first after [rest]. */
+        var fromEdge = true
+        var resting = false
     }
 
-    private val extra = extraHosts.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+    private val extra = extraHosts.map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() && !it.startsWith(VIDEO_MIRROR) }
         .ifEmpty { TvLiveRules.KNOWN_FMP4_HOSTS }
     private val executor: ExecutorService = Executors.newCachedThreadPool(threads)
     private val lock = Any()
     private var ctx: Context? = null
+
+    // Whether the player is paused ([playing]), and when it last asked for a
+    // segment or stopped waiting for one. Both under [lock].
+    private var paused = false
+    private var askedAt = 0L
 
     @Volatile
     private var closed = false
@@ -556,6 +584,18 @@ class TvLiveAccel(
 
     /** The current stream's nodes, for the tests. */
     internal fun pool(): TvLiveHostPool? = synchronized(lock) { ctx?.pool }
+
+    /** The segments held for the player, for the tests. */
+    internal fun held(): Set<String> =
+        synchronized(lock) { ctx?.cache?.values.orEmpty().filter { it.bytes != null }.map { it.url }.toSet() }
+
+    /**
+     * The player plays, or is paused. ExoPlayer refreshes the playlist all
+     * through a pause, so its engine says so. mpv reads neither the playlist
+     * nor the segments once its cache is full; it never says, and counts as
+     * playing.
+     */
+    fun playing(on: Boolean) = synchronized(lock) { paused = !on }
 
     /** The nodes of the current stream, best first. */
     fun hosts(): List<String> = synchronized(lock) { ctx?.pool?.pick(Int.MAX_VALUE) ?: emptyList() }
@@ -585,29 +625,16 @@ class TvLiveAccel(
                 extra.forEach { pool.add(it, false) }
                 c = Context(key, pool)
                 ctx = c
+                askedAt = now()
                 log("stream ${pool.names().size} nodes, origin ${if (TvLiveRules.isP2p(playlistUrl)) "P2P (left out)" else origin}")
             }
-            c.playlists++
             parsed.mapUrl?.let { map ->
                 if (TvLiveRules.isSegment(map) && c.mapUrl != map) {
                     c.mapUrl = map
                     if (c.cache[map] == null) start(c, map, Mode.URGENT, counted = false)
                 }
             }
-            val fresh = parsed.segments.filter { c.known[it.url] == null }
-            // The first playlist reaches back the whole window; Media3 starts
-            // near its end, so only the last few are worth fetching.
-            val wanted = if (c.playlists == 1) fresh.takeLast(FIRST_PLAYLIST_SEGMENTS) else fresh
-            for (segment in fresh) c.known[segment.url] = true
-            for (segment in wanted) enqueue(c, segment.url, Mode.PREFETCH)
-            if (fresh.isEmpty() && parsed.lastNum > 0 && c.speculativeMisses < SPECULATIVE_MISSES) {
-                TvLiveRules.nextSegment(parsed.segments.last())?.let { next ->
-                    if (c.known[next] == null) {
-                        c.known[next] = true
-                        enqueue(c, next, Mode.SPECULATIVE)
-                    }
-                }
-            }
+            if (paused && now() - askedAt >= QUIET_MS) rest(c) else fetchAhead(c, parsed)
             if (!c.probed) {
                 c.probed = true
                 probe = c to parsed.segments.last().url
@@ -650,6 +677,7 @@ class TvLiveAccel(
         val key = TvLiveRules.directoryOf(u) ?: return null
         val entry = synchronized(lock) {
             val c = ctx?.takeIf { it.key == key } ?: return null
+            askedAt = now()
             c.known[u] = true
             c.queue.removeAll { it.first == u }
             c.cache[u]?.also { count(if (it.finished) "hit" else "joined") }
@@ -658,7 +686,11 @@ class TvLiveAccel(
                     start(c, u, Mode.URGENT, counted = false)
                 }
         }
-        val bytes = entry.await(SEGMENT_TIMEOUT_MS + 1000)
+        val bytes = try {
+            entry.await(SEGMENT_TIMEOUT_MS + 1000)
+        } finally {
+            synchronized(lock) { askedAt = now() }
+        }
         synchronized(lock) {
             val c = ctx
             // Served: the player doesn't ask again for a full GET; the init segment stays.
@@ -684,6 +716,53 @@ class TvLiveAccel(
     }
 
     // ---- Inside the lock ----
+
+    /** Fetches what [parsed] announces and the player hasn't asked for. */
+    private fun fetchAhead(c: Context, parsed: TvLiveRules.Playlist) {
+        if (c.resting) {
+            c.resting = false
+            log("fetching ahead again")
+        }
+        val fresh = parsed.segments.filter { c.known[it.url] == null }
+        // The first playlist reaches back the whole window; Media3 starts
+        // near its end, so only the last few are worth fetching. After a
+        // rest too: a player out of its window starts there again.
+        val wanted = if (c.fromEdge) fresh.takeLast(FIRST_PLAYLIST_SEGMENTS) else fresh
+        c.fromEdge = false
+        for (segment in fresh) c.known[segment.url] = true
+        for (segment in wanted) enqueue(c, segment.url, Mode.PREFETCH)
+        if (fresh.isEmpty() && parsed.lastNum > 0 && c.speculativeMisses < SPECULATIVE_MISSES) {
+            TvLiveRules.nextSegment(parsed.segments.last())?.let { next ->
+                if (c.known[next] == null) {
+                    c.known[next] = true
+                    enqueue(c, next, Mode.SPECULATIVE)
+                }
+            }
+        }
+    }
+
+    /**
+     * A paused player with a full buffer: nothing is fetched, and what waits
+     * here for it goes. None of it counts as known, so it's fetched again if
+     * it's still in the playlist when the player goes on. A fetch still
+     * running ends by itself and goes with the next playlist.
+     */
+    private fun rest(c: Context) {
+        val unclaimed = c.cache.values.filter { it.finished && it.url != c.mapUrl }
+        if (!c.resting) {
+            c.resting = true
+            log("paused: fetching nothing ahead, ${bytesOf(unclaimed) shr 10} KB let go")
+        }
+        c.fromEdge = true
+        for (entry in unclaimed) {
+            c.cache.remove(entry.url)
+            c.known.remove(entry.url)
+        }
+        for ((url, _) in c.queue) c.known.remove(url)
+        c.queue.clear()
+    }
+
+    private fun bytesOf(entries: Collection<Entry>): Long = entries.sumOf { (it.bytes?.size ?: 0).toLong() }
 
     private fun enqueue(c: Context, url: String, mode: Mode) {
         if (c.cache[url] != null || c.queue.any { it.first == url }) return
@@ -715,6 +794,8 @@ class TvLiveAccel(
                     if (counted) c.inflightPrefetch--
                     if (entry.bytes == null) c.cache.remove(url)
                 }
+                // However it ended, the player waiting for it hears so now.
+                if (!entry.finished) entry.fail(IOException("failed"))
                 pump()
             }
         }
@@ -722,14 +803,16 @@ class TvLiveAccel(
             if (mode == Mode.URGENT) c.urgentInflight--
             if (counted) c.inflightPrefetch--
             c.cache.remove(url)
-            entry.fail(IOException("closed"))
+            entry.fail(IOException("not started"))
         }
         return entry
     }
 
     /**
-     * Runs [task] on the pool; false once closed. A task's failure is logged,
-     * never thrown on its thread, where it would end the app.
+     * Runs [task] on the pool; false once closed, or with no memory for a
+     * thread. A task's failure is logged, never thrown on its thread, where
+     * it would end the app. That goes for running out of memory too: a
+     * segment is several MB of heap (`M27.6`).
      */
     private fun spawn(task: () -> Unit): Boolean {
         if (closed) return false
@@ -737,12 +820,15 @@ class TvLiveAccel(
             executor.execute {
                 try {
                     task()
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     if (!closed) log("task failed: $e")
                 }
             }
             true
         } catch (_: RejectedExecutionException) {
+            false
+        } catch (e: Throwable) {
+            log("no thread: $e")
             false
         }
     }
@@ -754,8 +840,7 @@ class TvLiveAccel(
             val e = it.next().value
             if (e.url != c.mapUrl && e.finished && t - e.createdAt > CACHE_TTL_MS) it.remove()
         }
-        fun bytes() = c.cache.values.sumOf { (it.bytes?.size ?: 0).toLong() }
-        while (c.cache.size > CACHE_LIMIT || bytes() > CACHE_BYTES) {
+        while (c.cache.size > CACHE_LIMIT || bytesOf(c.cache.values) > CACHE_BYTES) {
             val oldest = c.cache.values.firstOrNull { it.url != c.mapUrl && it.finished } ?: break
             c.cache.remove(oldest.url)
         }
@@ -780,7 +865,7 @@ class TvLiveAccel(
 
     private sealed class Outcome(val host: String) {
         class Won(host: String, val bytes: ByteArray) : Outcome(host)
-        class Lost(host: String, val error: Exception) : Outcome(host)
+        class Lost(host: String, val error: Throwable) : Outcome(host)
     }
 
     /** One segment, raced over two nodes (BTR's hedge). */
@@ -804,14 +889,15 @@ class TvLiveAccel(
                     val fb = (if (call.firstByteAt > 0) call.firstByteAt else end) - begun
                     c.pool.success(host, fb.toDouble().coerceAtLeast(1.0), bytes.size * 1000.0 / (end - begun).coerceAtLeast(1))
                     outcomes.offer(Outcome.Won(host, bytes))
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     val status = (e as? TvLiveFetchException)?.status ?: 0
                     // A cancelled loser isn't the node's fault, nor is a segment
-                    // that doesn't exist yet.
-                    if (!call.cancelled && status != 404) {
+                    // that doesn't exist yet, nor this app out of memory.
+                    if (!call.cancelled && status != 404 && e !is Error) {
                         c.pool.failure(host, (e as? TvLiveFetchException)?.bytes ?: 0)
                     }
                     outcomes.offer(Outcome.Lost(host, e))
+                    if (e is Error) log("fetch failed: $e")
                 } finally {
                     synchronized(lock) { c.calls -= call }
                 }
@@ -823,7 +909,7 @@ class TvLiveAccel(
         var hedged = hosts.size < 2
         val hedgeAt = now() + mode.hedgeMs
         var pending = 1
-        var lastError: Exception? = null
+        var lastError: Throwable? = null
         try {
             attempt(hosts[0])
             while (true) {
@@ -861,7 +947,7 @@ class TvLiveAccel(
                     }
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             if (mode == Mode.SPECULATIVE) synchronized(lock) { c.speculativeMisses++ }
             entry.fail(if (e is InterruptedException) IOException("interrupted") else lastError ?: e)
         } finally {
@@ -874,16 +960,13 @@ class TvLiveAccel(
         for (host in c.pool.unproven()) {
             spawn {
                 val call = TvLiveCall()
-                val timer = Thread {
+                val timer = threads.newThread {
                     try {
                         Thread.sleep(PROBE_TIMEOUT_MS)
                         call.cancel()
                     } catch (_: InterruptedException) {
                     }
-                }.apply {
-                    isDaemon = true
-                    start()
-                }
+                }.apply { start() }
                 val begun = now()
                 try {
                     fetcher.fetch(TvLiveRules.swapHost(sample, host), "bytes=0-2047", call)

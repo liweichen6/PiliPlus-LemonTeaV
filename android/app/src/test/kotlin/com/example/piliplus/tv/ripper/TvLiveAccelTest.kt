@@ -16,8 +16,11 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -177,13 +180,17 @@ class TvLiveAccelTest {
         val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val delays = ConcurrentHashMap<String, Long>()
         val status = ConcurrentHashMap<String, Int>()
+
+        /** The app has no memory left for a segment. */
+        @Volatile
+        var noMemory = false
         val inFlight = AtomicInteger()
         val maxInFlight = AtomicInteger()
 
         override fun fetch(url: String, range: String?, call: TvLiveCall): ByteArray {
             val host = TvLiveRules.hostOf(url)!!
-            if (range == null) requests += url
             val now = inFlight.incrementAndGet()
+            if (range == null) requests += url
             maxInFlight.accumulateAndGet(now) { a, b -> maxOf(a, b) }
             try {
                 val end = System.currentTimeMillis() + (delays[host] ?: 20L)
@@ -192,6 +199,7 @@ class TvLiveAccelTest {
                     Thread.sleep(5)
                 }
                 status[host]?.let { throw TvLiveFetchException("HTTP $it", it) }
+                if (noMemory && range == null) throw OutOfMemoryError("test")
                 call.firstByteAt = System.nanoTime() / 1_000_000
                 if (range != null) return ByteArray(2048)
                 return "$host ${url.substringAfterLast('/')}".toByteArray()
@@ -205,11 +213,21 @@ class TvLiveAccelTest {
 
     private val accels = mutableListOf<TvLiveAccel>()
 
+    /** The accelerator's clock, in ms, for the tests of a pause. */
+    private val clock = AtomicLong(1_000_000)
+    private val logs: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
     private fun accel(nodes: FakeNodes, extra: List<String> = listOf("d1--cn-gotcha208.bilivideo.com")) =
-        TvLiveAccel(nodes, extra).also { accels += it }
+        TvLiveAccel(nodes, extra, log = { logs += it }).also { accels += it }
+
+    private fun accelOnClock(nodes: FakeNodes) =
+        TvLiveAccel(nodes, listOf("d1--cn-gotcha208.bilivideo.com"), clock::get, { logs += it }).also { accels += it }
 
     @After
-    fun closeAll() = accels.forEach { it.close() }
+    fun closeAll() {
+        accels.forEach { it.close() }
+        assertEquals(0, TvRipperThreads.uncaught.getAndSet(0))
+    }
 
     private fun waitFor(ms: Long = 3000, check: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
@@ -377,6 +395,286 @@ class TvLiveAccelTest {
         val accel = accel(FakeNodes(), extra = emptyList())
         accel.onPlaylist(playlistUrl, playlist(1000, 1001))
         assertEquals(1 + TvLiveRules.KNOWN_FMP4_HOSTS.size, accel.hosts().size)
+    }
+
+    @Test
+    fun aVideoMirrorIsNoLiveNode() {
+        // Only 自定义节点's live nodes serve a room, when it names any.
+        val mixed = accel(FakeNodes(), extra = listOf(" UPOS-sz-mirrorcos.bilivideo.com", "cn-gdfs-ct-01-01.bilivideo.com"))
+        mixed.onPlaylist(playlistUrl, playlist(1000, 1001))
+        assertEquals(setOf("cn-hk-eq-01-01.bilivideo.com", "cn-gdfs-ct-01-01.bilivideo.com"), mixed.hosts().toSet())
+        // With none, the known ones, as for an empty list.
+        val mirrors = accel(FakeNodes(), extra = listOf("upos-sz-mirrorcos.bilivideo.com", "upos-hz-mirrorakam.akamaized.net"))
+        mirrors.onPlaylist(playlistUrl, playlist(1000, 1001))
+        assertEquals((TvLiveRules.KNOWN_FMP4_HOSTS + "cn-hk-eq-01-01.bilivideo.com").toSet(), mirrors.hosts().toSet())
+    }
+
+    // ---- A paused player (M27.6) ----
+
+    /** The media segments asked of the nodes so far, once those on their way are in. */
+    private fun fetched(nodes: FakeNodes): Set<Long> {
+        Thread.sleep(80)
+        waitFor { nodes.inFlight.get() == 0 }
+        return synchronized(nodes.requests) {
+            nodes.requests.mapNotNull { it.substringAfterLast('/').removeSuffix(".m4s").toLongOrNull() }.toSet()
+        }
+    }
+
+    /**
+     * One second of the stream: the 7 s window's next playlist, up to [last],
+     * and unless the room [rests], that segment fetched ahead.
+     */
+    private fun second(accel: TvLiveAccel, nodes: FakeNodes, last: Long, rests: Boolean = false) {
+        clock.addAndGet(1000)
+        accel.onPlaylist(playlistUrl, playlist(last - 6, last))
+        if (!rests) waitFor { nodes.requestsFor("$last").isNotEmpty() && nodes.inFlight.get() == 0 }
+    }
+
+    /** A room open at [last], whose player asked for the last three segments. */
+    private fun openRoom(nodes: FakeNodes, last: Long): TvLiveAccel {
+        val accel = accelOnClock(nodes)
+        accel.onPlaylist(playlistUrl, playlist(last - 6, last))
+        fetched(nodes)
+        for (n in last - 2..last) assertNotNull(accel.fetch("$dir/$n.m4s"))
+        return accel
+    }
+
+    /** The same, paused then with its buffer full, up to [at]: 10 s after the last request it rests. */
+    private fun restingRoom(nodes: FakeNodes, at: Long): TvLiveAccel {
+        val accel = openRoom(nodes, 1006)
+        accel.playing(false)
+        for (n in 1007L..1015L) second(accel, nodes, n)
+        waitFor { "$dir/1015.m4s" in accel.held() }
+        for (n in 1016L..at) second(accel, nodes, n, rests = true)
+        return accel
+    }
+
+    @Test
+    fun aPausedRoomIsFetchedAheadUntilItsPlayerAsksForNothing() {
+        val nodes = FakeNodes()
+        val accel = openRoom(nodes, 1006)
+        accel.playing(false)
+        // The buffer still fills: each segment is there when the player asks.
+        for (n in 1007L..1020L) {
+            second(accel, nodes, n)
+            assertNotNull(accel.fetch("$dir/$n.m4s"))
+        }
+        assertNull(accel.stats()["urgent"])
+        // It's full: fetched ahead for 10 s more, then nothing for 3 min.
+        for (n in 1021L..1200L) second(accel, nodes, n, rests = n >= 1030)
+        assertEquals((1003L..1029L).toSet(), fetched(nodes))
+        // What was fetched for it is gone, but for the init segment.
+        assertEquals(setOf("$dir/h100.m4s"), accel.held())
+        assertEquals(1, logs.count { it.startsWith("paused: ") })
+    }
+
+    @Test
+    fun aResumeFetchesTheLastSegmentsNotTheWindow() {
+        val nodes = FakeNodes()
+        val accel = restingRoom(nodes, at = 1040)
+        val before = fetched(nodes)
+        accel.playing(true)
+        second(accel, nodes, 1041)
+        assertEquals((1038L..1041L).toSet(), fetched(nodes) - before)
+        // The rest of the window stays out later too.
+        second(accel, nodes, 1042)
+        assertEquals((1038L..1042L).toSet(), fetched(nodes) - before)
+        // The player starts again near the end, and finds them there.
+        for (n in 1038L..1042L) assertNotNull(accel.fetch("$dir/$n.m4s"))
+        assertNull(accel.stats()["urgent"])
+    }
+
+    @Test
+    fun aResumeRightAfterTheRestFetchesWhatWasLetGoAgain() {
+        val nodes = FakeNodes()
+        // 1007 to 1015 were fetched, and went at 1016, 10 s after the last request.
+        val accel = restingRoom(nodes, at = 1016)
+        assertEquals((1003L..1015L).toSet(), fetched(nodes))
+        val before = nodes.requests.size
+        accel.playing(true)
+        second(accel, nodes, 1017)
+        fetched(nodes)
+        val again = synchronized(nodes.requests) { nodes.requests.drop(before).map { it.substringAfterLast('/') } }
+        assertEquals(setOf("1014.m4s", "1015.m4s", "1016.m4s", "1017.m4s"), again.toSet())
+    }
+
+    @Test
+    fun aPausedPlayerThatAsksAgainIsFetchedAheadForAgain() {
+        val nodes = FakeNodes()
+        val accel = restingRoom(nodes, at = 1040)
+        val before = fetched(nodes)
+        assertNotNull(accel.fetch("$dir/1035.m4s"))
+        assertEquals(1, accel.stats()["urgent"])
+        second(accel, nodes, 1041)
+        assertEquals(setOf(1035L, 1038L, 1039L, 1040L, 1041L), fetched(nodes) - before)
+    }
+
+    @Test
+    fun aRequestCountsFromItsStartToItsEnd() {
+        val nodes = FakeNodes()
+        val accel = restingRoom(nodes, at = 1040)
+        // A slow line: the player waits, and the time goes on.
+        for (host in accel.hosts()) nodes.delays[host] = 600
+        val asked = Thread { accel.fetch("$dir/1035.m4s") }.apply { isDaemon = true; start() }
+        waitFor { nodes.requestsFor("1035").isNotEmpty() }
+        second(accel, nodes, 1041, rests = true)
+        waitFor { nodes.requestsFor("1038").isNotEmpty() }
+        assertTrue(asked.isAlive)
+        clock.addAndGet(6000)
+        asked.join(4000)
+        nodes.delays.clear()
+        fetched(nodes)
+        // 12 s after it was asked for, 5 s after it came.
+        clock.addAndGet(4000)
+        second(accel, nodes, 1052)
+    }
+
+    @Test
+    fun aRestDropsWhatStillWaitsForASlowLine() {
+        val nodes = FakeNodes()
+        val accel = openRoom(nodes, 1006)
+        for (host in accel.hosts()) nodes.delays[host] = 1200
+        accel.playing(false)
+        fun playlistAfter(ms: Long, last: Long) {
+            clock.addAndGet(ms)
+            accel.onPlaylist(playlistUrl, playlist(last - 6, last))
+        }
+        // Seven at once: three on their way, four behind them as the rest starts.
+        playlistAfter(5000, 1013)
+        playlistAfter(5000, 1014)
+        waitFor { accel.held().size == 4 }
+        assertEquals((1003L..1009L).toSet(), fetched(nodes))
+        // The three go with the next playlist.
+        nodes.delays.clear()
+        playlistAfter(1000, 1015)
+        assertEquals(setOf("$dir/h100.m4s"), accel.held())
+        accel.playing(true)
+        second(accel, nodes, 1016)
+        assertEquals((1003L..1009L).toSet() + (1013L..1016L), fetched(nodes))
+    }
+
+    @Test
+    fun aPlayingRoomIsFetchedAheadHoweverLongItsPlayerAsksForNothing() {
+        // A full buffer, mpv's cache with its low mark, 画中画, the sound alone.
+        val nodes = FakeNodes()
+        val accel = openRoom(nodes, 1006)
+        for (n in 1007L..1060L) second(accel, nodes, n)
+        assertEquals((1003L..1060L).toSet(), fetched(nodes))
+        // Nor does a pause that's over change anything.
+        accel.playing(false)
+        accel.playing(true)
+        for (n in 1061L..1080L) second(accel, nodes, n)
+        assertEquals((1003L..1080L).toSet(), fetched(nodes))
+        assertEquals(0, logs.count { it.startsWith("paused: ") })
+    }
+
+    // ---- Out of memory (M27.6) ----
+
+    @Test
+    fun aSegmentTheresNoMemoryForFailsAtOnceAndTheRoomGoesOn() {
+        val nodes = FakeNodes()
+        val accel = accel(nodes)
+        accel.onPlaylist(playlistUrl, playlist(1000, 1000))
+        assertNotNull(accel.fetch("$dir/1000.m4s"))
+        nodes.noMemory = true
+        val begun = System.currentTimeMillis()
+        assertNull(accel.fetch("$dir/1001.m4s"))
+        val took = System.currentTimeMillis() - begun
+        assertTrue("took $took ms", took < 2000)
+        assertTrue(logs.any { "OutOfMemoryError" in it })
+        // No node's fault, and none is left out of the next segment.
+        val pool = accel.pool()!!
+        for (host in pool.names()) assertEquals(host, 0, pool.host(host)!!.failures)
+        nodes.noMemory = false
+        assertNotNull(accel.fetch("$dir/1002.m4s"))
+    }
+
+    @Test
+    fun aDownloadThatNeverGotToItsNodesFailsAtOnceToo() {
+        val broken = AtomicBoolean()
+        val accel = TvLiveAccel(
+            FakeNodes(),
+            listOf("d1--cn-gotcha208.bilivideo.com"),
+            now = {
+                if (broken.get() && Thread.currentThread().name.startsWith("TvLiveAccel-")) throw OutOfMemoryError("test")
+                System.nanoTime() / 1_000_000
+            },
+            log = { logs += it },
+        ).also { accels += it }
+        accel.onPlaylist(playlistUrl, playlist(1000, 1000))
+        assertNotNull(accel.fetch("$dir/1000.m4s"))
+        broken.set(true)
+        val begun = System.currentTimeMillis()
+        assertNull(accel.fetch("$dir/1001.m4s"))
+        val took = System.currentTimeMillis() - begun
+        assertTrue("took $took ms", took < 2000)
+        assertTrue(logs.any { "OutOfMemoryError" in it })
+    }
+
+    @Test
+    fun noMemoryForAThreadFailsTheSegmentAtOnceAndTheRoomGoesOn() {
+        val noThread = AtomicBoolean()
+        val accel = TvLiveAccel(
+            FakeNodes(),
+            listOf("d1--cn-gotcha208.bilivideo.com"),
+            log = { logs += it },
+            threads = ThreadFactory { task ->
+                if (noThread.get()) throw OutOfMemoryError("unable to create new native thread")
+                Thread(task).apply { isDaemon = true }
+            },
+        ).also { accels += it }
+        accel.onPlaylist(playlistUrl, playlist(1000, 1000))
+        assertNotNull(accel.fetch("$dir/1000.m4s"))
+        noThread.set(true)
+        // Its idle threads take some tasks; at the latest these need new ones.
+        val begun = System.currentTimeMillis()
+        val waiting = (1001L..1012L).map { n ->
+            Thread { accel.fetch("$dir/$n.m4s") }.apply { isDaemon = true; start() }
+        }
+        waiting.forEach { it.join(4000) }
+        val took = System.currentTimeMillis() - begun
+        assertTrue("took $took ms", took < 3000)
+        assertTrue(logs.any { it.startsWith("no thread: ") })
+        noThread.set(false)
+        assertNotNull(accel.fetch("$dir/1020.m4s"))
+    }
+
+    @Test
+    fun aFailurePastATaskEndsWithTheRippersHandlerNotTheApp() {
+        // Even the line that would say so fails, on the pool's own thread.
+        val nodes = FakeNodes()
+        val accel = TvLiveAccel(
+            nodes,
+            listOf("d1--cn-gotcha208.bilivideo.com"),
+            log = { if (it.contains("OutOfMemoryError")) throw OutOfMemoryError("test") },
+        ).also { accels += it }
+        accel.onPlaylist(playlistUrl, playlist(1000, 1000))
+        assertNotNull(accel.fetch("$dir/1000.m4s"))
+        fetched(nodes)
+        nodes.noMemory = true
+        assertNull(accel.fetch("$dir/1001.m4s"))
+        // Both copies'.
+        waitFor { TvRipperThreads.uncaught.get() == 2 }
+        nodes.noMemory = false
+        assertNotNull(accel.fetch("$dir/1002.m4s"))
+        TvRipperThreads.uncaught.set(0)
+    }
+
+    @Test
+    fun aProbesTimerEndsWithTheRippersHandlerToo() {
+        val accel = TvLiveAccel(
+            { _, range, call ->
+                if (range != null) {
+                    call.onCancel { throw OutOfMemoryError("test") }
+                    Thread.sleep(TvLiveAccel.PROBE_TIMEOUT_MS + 1000)
+                }
+                ByteArray(16)
+            },
+            listOf("d1--cn-gotcha208.bilivideo.com"),
+        ).also { accels += it }
+        accel.onPlaylist(playlistUrl, playlist(1000, 1000))
+        waitFor(TvLiveAccel.PROBE_TIMEOUT_MS + 2000) { TvRipperThreads.uncaught.get() == 1 }
+        TvRipperThreads.uncaught.set(0)
     }
 
     @Test

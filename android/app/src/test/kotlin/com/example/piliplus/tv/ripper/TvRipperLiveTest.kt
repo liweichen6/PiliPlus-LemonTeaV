@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -15,8 +16,11 @@ import java.net.Socket
 import java.net.URI
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Loopback HTTP tests for [TvRipperLive] (docs/tv/PLAN.md, M18.6).
@@ -434,5 +438,127 @@ class TvRipperLiveTest {
         Thread.sleep(150)
         val postReply = http(loopback)
         assertEquals(200, postReply.status)
+    }
+
+    @Test
+    fun aPausedPlayersPlaylistGoesOnWithoutItsSegments() {
+        val clock = AtomicLong(1_000_000)
+        val last = AtomicLong(1006)
+        val fetches = Collections.synchronizedList(mutableListOf<String>())
+        val session = track(
+            TvRipperLive(
+                playlistUrl = rootUrl,
+                customHosts = listOf("d1--cn-gotcha208.bilivideo.com"),
+                now = clock::get,
+                playlistFetcher = { url, _ -> TvLivePlaylistResponse(200, url, fmp4Playlist(last.get() - 6, last.get())) },
+                segmentFetcher = { url, range, _ ->
+                    if (range == null) fetches += url.substringAfterLast('/')
+                    ByteArray(64)
+                },
+            ),
+        )
+        val loopback = session.start()
+        fun second(): List<String> {
+            clock.addAndGet(1000)
+            last.incrementAndGet()
+            val segments = String(http(loopback).body, Charsets.UTF_8).lineSequence().filter { it.startsWith("http") }
+            return segments.toList()
+        }
+        assertArrayEquals(ByteArray(64), http(second().last()).body)
+        session.playing(false)
+        repeat(20) { second() }
+        Thread.sleep(80)
+        val paused = fetches.size
+        repeat(20) { assertEquals(7, second().size) }
+        Thread.sleep(80)
+        assertEquals(paused, fetches.size)
+        // Playing again: the next playlist brings the last four.
+        session.playing(true)
+        second()
+        waitFor { fetches.size == paused + 4 }
+        assertEquals((last.get() - 3..last.get()).map { "$it.m4s" }.toSet(), fetches.drop(paused).toSet())
+    }
+
+    @Test
+    fun aRoomReopenedInAPauseIsFetchedAheadAgain() {
+        // As by mpv, which never says that it plays.
+        val clock = AtomicLong(1_000_000)
+        val fetches = Collections.synchronizedList(mutableListOf<String>())
+        fun session(last: Long, existing: TvLiveAccel? = null) = track(
+            TvRipperLive(
+                playlistUrl = rootUrl,
+                customHosts = listOf("d1--cn-gotcha208.bilivideo.com"),
+                now = clock::get,
+                playlistFetcher = { url, _ -> TvLivePlaylistResponse(200, url, fmp4Playlist(last - 6, last)) },
+                segmentFetcher = { url, range, _ ->
+                    if (range == null) fetches += url.substringAfterLast('/')
+                    ByteArray(64)
+                },
+                existingAccel = existing,
+            ),
+        )
+        val old = session(1006)
+        http(old.start())
+        old.playing(false)
+        clock.addAndGet(60_000)
+        val accel = old.detachAccel(rootUrl, listOf("d1--cn-gotcha208.bilivideo.com"))
+        http(session(1066, accel).start())
+        waitFor { "1066.m4s" in fetches }
+    }
+
+    @Test
+    fun noMemoryForAThreadCostsARequestNotTheServer() {
+        val noThread = AtomicBoolean()
+        val failed = AtomicInteger()
+        val logs = Collections.synchronizedList(mutableListOf<String>())
+        val session = track(
+            TvRipperLive(
+                playlistUrl = rootUrl,
+                playlistFetcher = { url, _ -> TvLivePlaylistResponse(200, url, fmp4Playlist(1, 1)) },
+                segmentFetcher = { _, _, _ -> ByteArray(4) },
+                log = { logs += it },
+                io = Executor { task ->
+                    if (noThread.get()) {
+                        failed.incrementAndGet()
+                        throw OutOfMemoryError("unable to create new native thread")
+                    }
+                    TvRipperThreads.io.execute(task)
+                },
+            ),
+        )
+        val loopback = session.start()
+        assertEquals(200, http(loopback).status)
+        noThread.set(true)
+        val begun = System.currentTimeMillis()
+        try {
+            http(loopback)
+            fail("expected a closed connection")
+        } catch (_: IOException) {
+        }
+        val took = System.currentTimeMillis() - begun
+        assertTrue("took $took ms", took < 2000)
+        assertEquals(1, failed.get())
+        assertTrue(logs.any { it.startsWith("no thread: ") })
+        noThread.set(false)
+        assertEquals(200, http(loopback).status)
+    }
+
+    @Test
+    fun aRequestWithNoThreadToWatchItIsServedAllTheSame() {
+        val tasks = AtomicInteger()
+        val session = track(
+            TvRipperLive(
+                playlistUrl = rootUrl,
+                playlistFetcher = { url, _ -> TvLivePlaylistResponse(200, url, fmp4Playlist(1, 1)) },
+                segmentFetcher = { _, _, _ -> ByteArray(4) },
+                io = Executor { task ->
+                    // Each request's second task watches for the player to go.
+                    if (tasks.incrementAndGet() % 2 == 0) throw OutOfMemoryError("test")
+                    TvRipperThreads.io.execute(task)
+                },
+            ),
+        )
+        val loopback = session.start()
+        assertEquals(200, http(loopback).status)
     }
 }

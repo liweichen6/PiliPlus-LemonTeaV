@@ -177,6 +177,9 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
 
     fun liveHosts(): List<String>? = latestLive?.hosts()
 
+    /** ExoPlayer's live room plays, or is paused ([TvLiveAccel.playing]). */
+    fun livePlaying(on: Boolean) = TvRipperThreads.post { latestLive?.playing(on) }
+
     fun nudgeForSeek() = TvRipperThreads.post {
         for (player in players.values) player.vodProxy?.nudgeForSeek()
     }
