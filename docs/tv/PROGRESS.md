@@ -150,7 +150,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ✅ Done 2026-12-23 (added the same day from `M27.3`'s TV check; the cause proven on the JVM and seen on the TV; the fix in before M18 closes, as the user chose, its TV check passed; the phones not checked) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetry.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.19` | 相关视频 Can Turn Into a Grey Box After Back | ⏳ Planned (added 2026-12-24 from `M20.17`'s TV check, the user: "Plan these"; the cause isn't known; at the end of group 3, a proposal) | `lib/pages/video/related/controller.dart` (upstream's), `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.20` | A 番剧 Has 超分辨率 Again Under mpv | ✅ Done 2026-12-24 (added the same day from `M20.14`'s phone check, ahead of `M27.9` with the user's yes; checked on `<phone-2>`) | `lib/utils/page_utils.dart` (upstream's), `test/tv_exo_hooks_test.dart`, `<phone-2>` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.21` | The Review of 2026-12-24 in Merged Code, First `F1` to `F4` | 🔄 In progress: `F1` to `F3` in code 2026-12-24 (added the same day, ahead of `M20.15`, the user's order); the device check, and after PR #196 `F4` and `F3`'s dry sink, still to come | `TvExoRules.kt`, `TvExoAudio.kt`, `TvExoLoadControl.kt` and their tests, `<physical-tv>`, `<phone-2>`, `<phone>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.21` | The Review of 2026-12-24 in Merged Code, First `F1` to `F4` | 🔄 In progress: `F1` to `F4` in code 2026-12-25 (added 2026-12-24, ahead of `M20.15`, the user's order); the device check still to come, and PR #196 lands first | `TvExoRules.kt`, `TvExoAudio.kt`, `TvExoLoadControl.kt`, `TvExoEngine.kt`, `tv_exo_player.dart` and their tests, `<physical-tv>`, `<phone-2>`, `<phone>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.22` | The Review of 2026-12-24, `F5` to `F13` | ⏳ Planned (added 2026-12-24, ahead of `M20.15`, the user's order; none checked yet) | `tv/exo/`, `lib/tv/` |
 
 ---
@@ -3068,3 +3068,31 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Failed before the fix**: `4K30, 921600 expected:<120.0> but was:<270.0>` (`F1`; at 4K60 the earlier test held 480p at 60, now 240); `1 ms on expected:<[]> but was:<[0, 100, 200, 300]>` (the buffer).
 * **Verification**: 253 of 253 Kotlin tests, 1 of them new. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. No Dart changed, so the Dart tests are CI's to run. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **Next**: `M27.9`'s merge, then `F4` and `F3`'s dry sink here and the device check, then `M27.22`.
+
+### [2026-12-25] Milestone M27 (Task `M27.21`): `F4`, and a Refusal That Is Always Told — in Code
+
+* **Status**: 🔄 In progress (`claude/tv-m27-21-review-high`, PR #197). No device has run it yet. PR #196's branch is merged in, and lands on `main` first.
+* **Files Changed**: `exo/TvExoAudio.kt` (`TvExoSpeedSink`, the new `TvExoSpeedPick`), `exo/TvExoEngine.kt`, `exo/TvExoPlayer.kt`, `exo/TvExoRules.kt`; `lib/tv/tv_exo_player.dart` (one argument of the open); `TvExoSpeedSinkTest.kt`, `TvExoPausedPictureTest.kt`, `test/tv_exo_player_test.dart`; `docs/tv/PLAN.md`, `ARCHITECTURE.md`, `PLAYBACK_PARAMETERS.md` and this file.
+* **What changes**: after 下集, 画质, 音质, a retry or a fresh link, the video plays at the 倍速 shown. If its sound can't be sped up, the toast says so and 倍速 goes to 1.0x, once for each open. Before, a refusal that came as the next video opened was lost: 1x played, 1.5x was shown, the danmaku ran at 1.5x, and picking 1.5x again did nothing.
+* **My verdicts**:
+
+  | Finding | Verdict | Why |
+  | :--- | :--- | :--- |
+  | `F4`, a refused speed that Dart misses | Real | Dart drops a word about an open that is over, and a refusal was said once. The review's fix alone isn't enough: Media3's player drops a speed it takes for its own |
+  | `F3`'s second half, a sink that has run dry | Real | Media3's clock doesn't read such a sink. The entry above has the figures |
+
+* **Tried on Media3's own player** in a throwaway test, with its two threads run by hand and stalled at random:
+
+  | What | Before | After |
+  | :--- | :--- | :--- |
+  | The next open 0 to 6 ms after a pick that's refused, 112 cases: the two sides disagree | 52 | 0 |
+  | 4,500 random runs of picks, 长按倍速, opens and seeks, with a decoder, without one, and with one that fails: the two sides disagree, or a refusal is told twice | 126 | 0 |
+  | The decoder fails in the last 1.4 s, 1,092 refusals: Dart isn't told | 250 | 0 |
+
+* **Design notes**:
+  * The speed goes with the open, not after it: Dart's `setRate` would come one round trip later, and drops a speed it has already.
+  * The sink learns the open's number on the playback thread, in order with the media, so a refusal says whose it is.
+  * `rate` may be missing: the dev build's test page opens without one, at 1x.
+* **Failed before the fix**: `told, audio/mp4a-latm expected:<1.5> but was:<1.0>` (`F4`); `false, 4, 5 expected:<[3.0 to 1.0 in open 1]> but was:<[]>` (`F3`); and 10 of the 12 new Dart tests, the other two being guards. Each part of the fix was then taken out by itself, 7 in all, and a test failed each time.
+* **Verification**: 776 of 776 Dart tests, 12 of them new; 257 of 257 Kotlin tests, 4 of them new. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Next**: `M27.9`'s merge, then this one's device check and merge, then `M27.22`.

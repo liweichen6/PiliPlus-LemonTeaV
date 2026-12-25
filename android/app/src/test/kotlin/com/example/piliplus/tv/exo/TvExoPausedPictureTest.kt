@@ -184,7 +184,7 @@ class TvExoPausedPictureTest {
         // Played up to there, on a phone.
         queue.seekTo(atUs + onUs, false)
         queue.discardTo(atUs + onUs - keptUs, /* toKeyframe= */ true, /* stopAtReadPosition= */ true)
-        return TvExoRules.rebindSeeks(atUs / 1000, moving = false).all { ms ->
+        return TvExoRules.rebindSeeks(atUs / 1000).all { ms ->
             val found = queue.seekTo(ms * 1000, false)
             queue.discardTo(ms * 1000 - keptUs, true, true)
             found

@@ -177,15 +177,14 @@ object TvExoRules {
      * steps [STEP_MS] on and back: one of the two always runs, and it ends at
      * [positionMs], however often it's done.
      *
-     * Also for a video that's [moving] (`M27.21`): the app reads the player's
+     * Also for a video that plays on (`M27.21`): the app reads the player's
      * own position, which only moves on every 10 ms, and the seek mostly
-     * arrives before that. So [moving] makes no difference any more, and goes
-     * when [TvExoEngine], which hands it in, is next changed.
+     * arrives before that.
      *
      * On and not back: a video paused on its keyframe, as after a seek to
      * 1:00, would have nothing before it in the buffer.
      */
-    fun rebindSeeks(positionMs: Long, moving: Boolean): List<Long> =
+    fun rebindSeeks(positionMs: Long): List<Long> =
         listOf(positionMs + STEP_MS, positionMs)
 
     /** See [rebindSeeks]; [TvExoLoadControl] keeps the sound for it. */
