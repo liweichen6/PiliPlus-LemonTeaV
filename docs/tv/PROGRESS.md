@@ -138,7 +138,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ⏳ Planned (added 2026-12-22; measured before and after) | `TvLiveAccel.kt`, `TvRipperProxy.kt` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | ✅ Done 2026-12-24 (merged 2026-12-23 in PR #179, after `v2.2.1-fork.6533`; its run on `main` was green, and `v2.2.1-fork.6586` was released with the narrower permissions) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22; since 2026-12-24 also `health.sh`, which can't see a media service hang coming) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | 🔄 In progress: all six bugs fixed in code 2026-12-24, each with a test that failed before; the check on a phone and `<physical-tv>` is still to come | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `TvExoEngine.kt` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | 🔄 In progress (PR #196): all six bugs fixed in code 2026-12-24, each with a test that failed before; the check on a phone and `<physical-tv>` is still to come | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `TvExoEngine.kt` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.10` | A Vertical 1080P Video Isn't Called 1920P, and a Closing Live Room Leaves the Video Under It Alone | ⏳ Planned (added 2026-12-22) | `tv_exo_hud_text.dart`, `live_room/view.dart` (a hook), `tv_exo_recovery.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.11` | 线程撕裂者's Smaller Faults | ⏳ Planned (added 2026-12-22; measured before and after) | `TvRipperProxy.kt`, `TvRipperHosts.kt`, `TvRipperBridge.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.12` | The Focus Engine Does Less per Frame and Says Each Rule Once | ✅ Done 2026-12-23 (added 2026-12-22; with 发评论's button, the 发送弹幕 bar, `R2` part 1 and `R5` items 1–3; ahead of its group at the user's word; measured on the TV before and after, both bars met, and its check passed; AI总结's sheet not checked) | `tv_navigation.dart`, `tv_focus_layers.dart`, `tv_focus_scorer.dart`, `adapters/`, `tv_platform.dart`, `tool/tv_m13/`, `<physical-tv>` |
@@ -2934,7 +2934,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 ### [2026-12-24] Milestone M27 (Task `M27.9`): The Player Comes Back as You Left It After a Fresh Link or a Retry — In Code
 
-* **Status**: 🔄 In progress, on `claude/tv-m27-9-comes-back`. The device check is still to come.
+* **Status**: 🔄 In progress, PR #196 (`claude/tv-m27-9-comes-back`). The device check is still to come.
 * **Files Changed**: `tv_exo_player.dart`, `tv_exo_recovery.dart`; `exo/TvExoPlayer.kt`, `exo/TvExoEngine.kt`; one line in `lib/pages/video/controller.dart` (upstream's); `test/tv_exo_player_test.dart`, `test/tv_exo_hooks_test.dart`; `docs/tv/PLAN.md`, `ARCHITECTURE.md`, `PLAYBACK_PARAMETERS.md` and this file.
 * **Each bug was still there**, and each has a test that failed before its fix:
   1. **A seek while 正在刷新链接… shows** was lost. The fresh link now opens where the seek went, also when the page had read the old position already, and also in the few milliseconds of the open's own round trips, a retry's included. It never follows the page to another episode.
@@ -2950,7 +2950,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * No rewrite of the player's states was needed (Not Scheduled's "one state").
 * **Left as they are**, both rare and older than this task: another video's page opened over one that is fetching a link starts as that one was, playing or paused; and a pause in the last moment of a fetch, while the page hands its new link to the player, can be missed.
 * **For the check**: neither device's network is cut. The run applies a patch to its own build that sends the player a network error, a 403 or a decoder error over adb, and holds, answers or refuses the page's next play link. It's in no commit. What to look for:
-  * `retry 1/3`, or `refetch the play link after http`, then `open gen=… play=… start=…`: the position and the play state.
+  * `retry 1/3`, or `refetch the play link after http`, then `open gen=… start=…`: the position. The play state is the `playing=…` line after it: the page's own open always says `play=false`, and plays right after.
   * `buffer=…B/180000ms` at 2x, as at 1x.
   * No `videoDecoder start` and no `video enabled` after a retry in 听视频.
   * `videoFormat …`: the picked codec after a fresh link, the setting's after 下集.
