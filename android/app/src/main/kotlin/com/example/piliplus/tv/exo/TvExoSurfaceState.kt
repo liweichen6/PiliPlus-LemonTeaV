@@ -35,10 +35,10 @@ class TvExoSurfaceState<S : Any> {
     var detached = false
 
     /**
-     * Whether the decoder has drawn a frame since the video last played. Then
-     * its next one is past the picture that belongs there, and each new
-     * surface shows the next one at once (`M20.10`). Written on the playback
-     * thread.
+     * Whether the decoder has drawn a frame since the video last played,
+     * opened or was sought. Then its next one is past the picture that belongs
+     * there, and each new surface shows the next one at once (`M20.10`).
+     * Written on the playback thread.
      */
     @Volatile
     var drawnStill = false

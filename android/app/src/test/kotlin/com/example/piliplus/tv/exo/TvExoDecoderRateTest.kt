@@ -51,6 +51,7 @@ class TvExoDecoderRateTest {
     /** The dev build's log. */
     private val lines = ArrayList<String>()
 
+    private lateinit var engine: TvExoEngine
     private val renderer = renderer()
     private var atUs = 0L
 
@@ -216,6 +217,33 @@ class TvExoDecoderRateTest {
         assertEquals(listOf<Any>("new", 60f), told())
     }
 
+    /**
+     * `M27.22`: a frame drawn while paused, of the video before or from before
+     * a seek, says nothing of the next one. Taken for it, a surface that came
+     * before the next one was drawn asked for a seek the decoder didn't need.
+     */
+    @Test
+    fun aFrameDrawnWhilePausedCountsUntilTheNextOpenOrSeek() {
+        val state = TvExoEngine::class.java.getDeclaredField("surfaceState").apply { isAccessible = true }
+            .get(engine) as TvExoSurfaceState<*>
+        for (open in listOf(true, false)) {
+            open(hd)
+            renderer.stop()
+            renderer.resetPosition(atUs, true)
+            play(2)
+            assertEquals(true, state.drawnStill)
+            if (open) {
+                renderer.disable()
+                enable(hd)
+            } else {
+                renderer.resetPosition(atUs, true)
+            }
+            assertEquals("open $open", false, state.drawnStill)
+            play(2)
+            assertEquals("open $open", true, state.drawnStill)
+        }
+    }
+
     /** What a device check greps for. */
     @Test
     fun theLogTellsTheRateWantedItsCapAndTheRateSent() {
@@ -245,13 +273,15 @@ class TvExoDecoderRateTest {
     private fun open(format: Format) {
         if (renderer.state == Renderer.STATE_STARTED) renderer.stop()
         if (renderer.state == Renderer.STATE_ENABLED) renderer.disable()
-        renderer.enable(
-            RendererConfiguration.DEFAULT, arrayOf(format), Stream(format), atUs,
-            false, true, atUs, 0, MediaSource.MediaPeriodId(Any()),
-        )
+        enable(format)
         renderer.start()
         render()
     }
+
+    private fun enable(format: Format) = renderer.enable(
+        RendererConfiguration.DEFAULT, arrayOf(format), Stream(format), atUs,
+        false, true, atUs, 0, MediaSource.MediaPeriodId(Any()),
+    )
 
     /** Half a second or less. */
     private fun play(frames: Int = 30) = repeat(frames) {
@@ -392,7 +422,7 @@ class TvExoDecoderRateTest {
             .setCodecAdapterFactory { decoder() }
             // Its forecaster needs a `Range`, which does nothing here.
             .experimentalSetLateThresholdToDropDecoderInputUs(C.TIME_UNSET)
-        val engine = TvExoEngine(context, main, probe) { _, _ -> }
+        engine = TvExoEngine(context, main, probe) { _, _ -> }
         TvExoEngine::class.java.getDeclaredField("notes").apply { isAccessible = true }
             .set(engine, TvExoNotes(on = true) { lines += it })
         val made = Class.forName(TvExoEngine::class.java.name + "\$PlaneVideoRenderer").declaredConstructors.single()

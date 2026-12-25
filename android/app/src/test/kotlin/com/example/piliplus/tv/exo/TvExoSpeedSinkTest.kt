@@ -56,9 +56,23 @@ class TvExoSpeedSinkTest {
     private val atmos = format(MimeTypes.AUDIO_E_AC3_JOC)
     private val aac = format(MimeTypes.AUDIO_AAC)
 
+    /** As Bilibili's Hi-Res: 8192 frames a block, stereo at 24 bits, and no largest frame named. */
+    private val flac = format(MimeTypes.AUDIO_FLAC).buildUpon().setInitializationData(
+        listOf(
+            "fLaC".toByteArray() + byteArrayOf(0x80.toByte(), 0, 0, 34, 0x20, 0, 0x20) +
+                ByteArray(7) + byteArrayOf(0x0B, 0xB8.toByte(), 0x03, 0x70) + ByteArray(20),
+        ),
+    ).build()
+
+    /** What the packet at a time holds. */
+    private var packet: (Long) -> ByteArray = { PACKET }
+
     /** Whether something here decodes 杜比全景声, and whether that fails. */
     private var decodable = true
     private var failing = false
+
+    /** How many decoders were made, failing ones too. */
+    private var decoders = 0
 
     /** How many packets a decoder holds before it takes no more. */
     private var held = 4
@@ -381,6 +395,63 @@ class TvExoSpeedSinkTest {
         assertTrue("$refused", refused > 0)
     }
 
+    /**
+     * `M27.22`: a decoder that fails once, as when Android takes it back,
+     * costs the 倍速 for that open only: a pick in the next one is heard, and
+     * holds from there on.
+     */
+    @Test
+    fun aDecoderThatFailedInOneOpenIsTriedAgainInTheNext() {
+        make()
+        val app = App()
+        app.open(atmos, 1, 1f)
+        app.play(1_000)
+        failing = true
+        app.pick(1.5f)
+        app.play(1_000)
+        assertEquals(listOf("1.5 to 1.0 in open 1"), app.told)
+        failing = false
+        app.told.clear()
+        app.open(atmos, 2, 1f)
+        app.play(1_000)
+        app.pick(1.5f)
+        app.play(1_000)
+        assertPlaysAt(1.5f)
+        // The next ones are asked for the speed Dart kept.
+        for (open in 3..5) {
+            app.open(atmos, open, 1.5f)
+            app.play(1_000)
+            assertPlaysAt(1.5f)
+        }
+        assertEquals(emptyList<String>(), app.told)
+    }
+
+    /**
+     * One that never works is tried once in an open, and only for a speed:
+     * the refusal puts Dart's back to 1x, so the next open asks for none.
+     */
+    @Test
+    fun aDecoderThatAlwaysFailsIsTriedOnceInAnOpen() {
+        make()
+        failing = true
+        val app = App()
+        for (open in 1..3) {
+            app.open(atmos, open, 1f)
+            app.play(1_000)
+            assertEquals(open - 1, decoders)
+            for (picked in listOf(1.5f, 2f, 3f)) {
+                app.pick(picked)
+                app.play(1_000)
+                assertEquals("open $open, $picked", open, decoders)
+                assertEquals("$picked to 1.0 in open $open", app.told.last())
+                assertEquals(1f, app.speed)
+                assertPlaysAt(1f)
+            }
+            assertEquals("joc", outputs.last())
+        }
+        assertEquals(9, app.told.size)
+    }
+
     // ---- What Dart hears of it (`M27.21`) ----
 
     /**
@@ -659,6 +730,46 @@ class TvExoSpeedSinkTest {
         assertEquals(emptyList<String>(), lines)
     }
 
+    /**
+     * `M27.22`: the picture's seek after Home, and any other, takes a Hi-Res
+     * sound anywhere in its last 3 s, where a frame can be larger than the
+     * decoder's own 32 KB. Media3 lost its place at the first of them, and
+     * failed as in `M17.5`: the size `M19.16` gives the decoder is what lets
+     * the seek there.
+     */
+    @Test
+    fun aSeekIntoAHiResSoundsLastSecondsPlaysToTheEnd() {
+        val length = 20_000_000L
+        packet = { ByteArray(if (it >= length - 2_000_000 && it / PACKET_US % 9 == 0L) 34_000 else 30_000) }
+        for (alone in listOf(true, false)) {
+            var failed = 0
+            for (left in 0L..3_000 step 20) {
+                make(alone)
+                endUs = length
+                positionUs = length - 6_000_000
+                open(flac)
+                play(700)
+                renderer.stop()
+                val to = length - left * 1_000
+                for (seek in listOf(to + 1_000, to)) {
+                    positionUs = seek
+                    stream.nextUs = seek / PACKET_US * PACKET_US
+                    renderer.resetPosition(seek, true)
+                    renderer.setCurrentStreamFinal()
+                }
+                try {
+                    play(200)
+                    renderer.start()
+                    play(3_500)
+                    assertTrue("$left ms left", renderer.isEnded)
+                } catch (_: IllegalArgumentException) {
+                    failed++
+                }
+            }
+            if (alone) assertTrue("$failed", failed > 0) else assertEquals(0, failed)
+        }
+    }
+
     /** What a device check greps for. */
     @Test
     fun theLogSaysWhenTheSoundMovesAndWhy() {
@@ -897,15 +1008,21 @@ class TvExoSpeedSinkTest {
                 holder.format = format
                 return C.RESULT_FORMAT_READ
             }
-            if (readFlags and SampleStream.FLAG_OMIT_SAMPLE_DATA != 0) return C.RESULT_NOTHING_READ
+            if (readFlags and SampleStream.FLAG_OMIT_SAMPLE_DATA != 0) {
+                // Media3 skips a packet the decoder has no room for.
+                if (readFlags and SampleStream.FLAG_PEEK != 0 || nextUs >= endUs) return C.RESULT_NOTHING_READ
+                nextUs += PACKET_US
+                return C.RESULT_BUFFER_READ
+            }
             if (nextUs >= endUs) {
                 buffer.setFlags(C.BUFFER_FLAG_END_OF_STREAM)
                 return C.RESULT_BUFFER_READ
             }
             buffer.setFlags(C.BUFFER_FLAG_KEY_FRAME)
             buffer.timeUs = nextUs
-            buffer.ensureSpaceForWrite(PACKET.size)
-            buffer.data!!.put(PACKET)
+            val bytes = packet(nextUs)
+            buffer.ensureSpaceForWrite(bytes.size)
+            buffer.data!!.put(bytes)
             nextUs += PACKET_US
             return C.RESULT_BUFFER_READ
         }
@@ -1013,6 +1130,7 @@ class TvExoSpeedSinkTest {
 
     /** A decoder that gives a packet of PCM for each it's fed. */
     private fun decoder(mime: String): MediaCodecAdapter {
+        decoders++
         val fed = ArrayDeque<Pair<Long, Int>>()
         var formatDue = true
         var ended = false
@@ -1026,7 +1144,7 @@ class TvExoSpeedSinkTest {
             when (method) {
                 "useBuffer" -> (args[0] as ThrowingRunnable<*>).run()
                 "dequeueInputBufferIndex" -> if (fed.size < held) 0 else -1
-                "getInputBuffer" -> ByteBuffer.allocate(64)
+                "getInputBuffer" -> ByteBuffer.allocate((inputSize.get(renderer) as Int).takeIf { it > 0 } ?: 32_768)
                 "getOutputBuffer" -> ByteBuffer.allocate(PCM_BYTES).order(ByteOrder.LITTLE_ENDIAN)
                 "queueInputBuffer" -> {
                     check(!ended) { "fed past its end" }
@@ -1117,6 +1235,9 @@ class TvExoSpeedSinkTest {
         const val PACKET_US = 32_000L
         const val FRAME = 4
         const val PCM_BYTES = 1536 * FRAME
+
+        /** The size the decoder is asked for, or none: then it has Android's own. */
+        val inputSize = MediaCodecAudioRenderer::class.java.getDeclaredField("codecMaxInputSize").apply { isAccessible = true }
 
         /** As much of an E-AC-3 packet as Media3 reads: its kind and length. */
         val PACKET = ByteArray(64).also {

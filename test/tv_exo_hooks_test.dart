@@ -1497,13 +1497,19 @@ void main() {
         TvExoSettings.liveBufferSize,
         TvExoSettings.liveBufferSec,
       ]) {
-        expect(text, contains('Java 堆，本机上限 512 MB'));
+        // The heap isn't all the buffer's (`M27.22`): over 3/4 of it in use,
+        // Android closes a page that was left, and the rest of the app has
+        // taken up to 81 MB of that beside a 100 MB buffer (`M20.18`).
+        expect(text, contains('Java 堆，本机共 512 MB。缓冲超过约 300 MB 时，离开应用后'));
+        expect(text, isNot(contains('上限 512')));
         expect(text, isNot(contains('mpv')));
       }
       expect(TvExoSettings.liveBufferSize, startsWith('当前：64MB。'));
       expect(TvExoSettings.liveBufferSec, startsWith('当前：不限制。'));
       TvExoSettings.normalHeap = TvExoSettings.heapLimit = null;
       expect(TvExoSettings.heapNote(null), isNot(contains('MB')));
+      expect(TvExoSettings.heapNote(256 << 20), contains('超过约 110 MB'));
+      expect(TvExoSettings.heapNote(96 << 20), contains('超过约 16 MB'));
     });
 
     group('音量均衡', () {

@@ -1024,6 +1024,15 @@ class TvExoEngine(
             notes.note(TvExoNotes.SEEKS) { "picture=${presentationTimeUs / 1000} after=$after" }
         }
 
+        // An open or a seek Media3 runs moves the renderers; a seek it drops
+        // doesn't. The decoder has drawn nothing since, of what plays from here.
+        override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
+            super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
+            surfaceState.drawnStill = false
+            pictureAfter = "reset"
+            notes.note(TvExoNotes.SEEKS) { "decoder reset to=${(positionUs - streamOffsetUs) / 1000}" }
+        }
+
         // The rest only log, in a dev build.
 
         /**
@@ -1038,13 +1047,6 @@ class TvExoEngine(
         override fun handleMessage(messageType: Int, message: Any?) {
             super.handleMessage(messageType, message)
             if (messageType == Renderer.MSG_SET_VIDEO_OUTPUT && message != null) pictureAfter = "surface"
-        }
-
-        // A seek Media3 runs moves the renderers; one it drops doesn't.
-        override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
-            super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
-            pictureAfter = "reset"
-            notes.note(TvExoNotes.SEEKS) { "decoder reset to=${(positionUs - streamOffsetUs) / 1000}" }
         }
 
         // [fps] is none only for a player's first decoder and after a

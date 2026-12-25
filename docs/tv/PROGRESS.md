@@ -151,7 +151,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.19` | 相关视频 Can Turn Into a Grey Box After Back | ⏳ Planned (added 2026-12-24 from `M20.17`'s TV check, the user: "Plan these"; the cause isn't known; at the end of group 3, a proposal) | `lib/pages/video/related/controller.dart` (upstream's), `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.20` | A 番剧 Has 超分辨率 Again Under mpv | ✅ Done 2026-12-24 (added the same day from `M20.14`'s phone check, ahead of `M27.9` with the user's yes; checked on `<phone-2>`) | `lib/utils/page_utils.dart` (upstream's), `test/tv_exo_hooks_test.dart`, `<phone-2>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.21` | The Review of 2026-12-24 in Merged Code, First `F1` to `F4` | 🔄 In progress: `F1` to `F4` in code 2026-12-25 (added 2026-12-24, ahead of `M20.15`, the user's order); the device check still to come, and PR #196 lands first | `TvExoRules.kt`, `TvExoAudio.kt`, `TvExoLoadControl.kt`, `TvExoEngine.kt`, `tv_exo_player.dart` and their tests, `<physical-tv>`, `<phone-2>`, `<phone>` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.22` | The Review of 2026-12-24, `F5` to `F13` | 🔄 In progress: `F11` and `F13` in code and `F12` not real, 2026-12-25 (added 2026-12-24, ahead of `M20.15`, the user's order); their check on `<phone-2>`, and `F5` to `F10`, still to come | `tv/exo/`, `lib/tv/tv_player_zoom.dart`, `tv_touch_player.dart` and their tests, `<phone-2>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.22` | The Review of 2026-12-24, `F5` to `F13` | 🔄 In progress: in code 2026-12-25, with `F5`, `F7`, `F9` and `F12` not real (added 2026-12-24, ahead of `M20.15`, the user's order); the device check still to come | `tv/exo/`, `lib/tv/tv_exo_settings.dart`, `tv_player_zoom.dart`, `tv_touch_player.dart` and their tests, `<physical-tv>`, `<phone-2>` |
 
 ---
 
@@ -3115,3 +3115,31 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Failed before the fix**: the small player at 1.19x in the first frame after the tap (还原屏幕's animation) and at 1.43x (the fling), where 1x was expected; `Expected: 'P2 下'`, `Actual: ' · P2 下'`. A pinch that starts with the animation still going failed too, since the first finger let the animation write.
 * **Verification**: all 668 Dart tests, 8 of them new; `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. No Kotlin changed. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **Next**: PR #197's merge, this one's check on `<phone-2>`, then `F5` to `F10`.
+
+### [2026-12-25] Milestone M27 (Task `M27.22`): The Review of 2026-12-24, `F5` to `F10` — in Code
+
+* **Status**: 🔄 In progress (`claude/tv-m27-22-review-player`, on top of PRs #196, #197 and #198, which land first). No device was used.
+* **Files Changed**: `exo/TvExoAudio.kt`, `exo/TvExoEngine.kt`, `exo/TvExoSurfaceState.kt`, `lib/tv/tv_exo_settings.dart`; `TvExoSpeedSinkTest.kt`, `TvExoDecoderRateTest.kt`, `test/tv_exo_hooks_test.dart`; `docs/tv/PLAN.md` (`M27.21`, `M27.22`, group 3), `ARCHITECTURE.md`, `PLAYBACK_PARAMETERS.md` and this file.
+* **My verdicts**:
+
+  | Finding | Verdict | Why |
+  | :--- | :--- | :--- |
+  | `F5`, a decoder held at 60 when the file names the rate | Not real | No DASH or live stream names one, the review's own example included. Only old single files do, at 1080p60 at most, under every cap |
+  | `F6`, what the last decoder left behind | Partly | `drawnStill` could be stale, only on `<phone-2>`, and cost a needless seek. `detached` never is when it counts |
+  | `F7`, a return's seek in a Hi-Res video's last 2 s | Not real any more | `M19.16` gave the decoder room for the frames that very likely failed in `M17.5` |
+  | `F8`, one failed decoder ends 倍速 for that sound | Real | It lasted as long as the player, through every 下集 |
+  | `F9`, the start threshold and the sink's capabilities | Not real | The call can't fail there, and nothing the app plays reads the capabilities |
+  | `F10`, the large heap | Partly | The text misled. The two small faults can't happen, and the addresses are group 3's to measure |
+
+* **What changes for the user**:
+  * After 杜比全景声's decoder failed once, 倍速 can be picked again in the next video or after 下集 or 画质. Before, it was refused until the player went.
+  * 缓冲大小, 缓冲时长, 直播缓冲大小 and 直播缓冲时长 say what a large buffer does: above about 300 MB here, the video's page may be closed after a leave.
+  * On `<phone-2>`, a return to a paused video before its picture was there no longer loads it again.
+* **Design notes**:
+  * **`F8`'s scope is one open**, not a time or a count. A broken decoder is tried once for each open, and only when a speed is picked. The open's number reaches the sink on the playback thread before the open's sound (`M27.21`), so that's where the list is cleared.
+  * **`F6`**: `onPositionReset` runs at each open and at each seek that Media3 doesn't drop, in order with the frames drawn. Clearing the flag at the open on the main thread could come too early: the old video may still draw.
+  * **`F10`**: the room is 3/4 of the limit less 80 MB, rounded down to tens.
+* **Tried in throwaway tests** on Media3 1.11.1's own renderers: `F5`'s formats with and without a rate; `F6`'s 6,000 random runs, 3,000 with a decoder that can outlive its surface. `F7`'s is kept.
+* **Failed before the fix**: `open 2, 1.5 expected:<2> but was:<1>` and `expected:<1.5> but was:<1.0>` (`F8`); `open true expected:<false> but was:<true>` (`F6`); the settings' text said 本机上限 512 MB (`F10`). `F7`'s test fails on Media3's own renderer and passes on the app's.
+* **Verification**: 784 of 784 Dart tests; 261 of 261 Kotlin tests, 4 of them new. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
+* **Next**: the merges of PRs #196 to #198, and one device check of this build for all of them.

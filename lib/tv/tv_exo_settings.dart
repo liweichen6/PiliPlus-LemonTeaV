@@ -3,6 +3,8 @@
 // on an Android phone or tablet while 播放器内核 says ExoPlayer (M20.4).
 // Upstream's describe mpv's options, which don't apply there. Each getter is
 // `null` (or empty) under mpv, so upstream's text stands.
+import 'dart:math' as math;
+
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
@@ -53,13 +55,24 @@ abstract final class TvExoSettings {
     }
   }
 
+  /// What a large buffer costs, under each of its settings. The heap isn't
+  /// all the buffer's: over 3/4 of it in use, Android closes a page that was
+  /// left (`M20.18`), and [heapUsedMb] of that is the app's own. Only words:
+  /// the user sets what they like.
   @visibleForTesting
   static String heapNote(int? heapLimit) {
-    final mb = heapLimit == null ? null : heapLimit ~/ 0x100000;
-    return mb == null
-        ? 'ExoPlayer 的缓冲占用 Java 堆，设得过大会内存不足'
-        : 'ExoPlayer 的缓冲占用 Java 堆，本机上限 $mb MB，设得过大会内存不足';
+    if (heapLimit == null) return 'ExoPlayer 的缓冲占用 Java 堆，设得过大会内存不足';
+    final mb = heapLimit ~/ 0x100000;
+    final room = math.max(16, (mb * 3 ~/ 4 - heapUsedMb) ~/ 10 * 10);
+    return 'ExoPlayer 的缓冲占用 Java 堆，本机共 $mb MB。缓冲超过约 $room MB 时，'
+        '离开应用后系统可能关闭视频页，再大会内存不足';
   }
+
+  /// What the app had in use at 4K beside a full buffer of 100 MB, garbage
+  /// included: up to 57 MB on `<physical-tv>` and 81 on `<phone-2>`
+  /// (`M20.18`'s logs).
+  @visibleForTesting
+  static const int heapUsedMb = 80;
 
   static String _mb(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
