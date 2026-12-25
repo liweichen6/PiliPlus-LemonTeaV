@@ -2276,8 +2276,9 @@ void main() {
             'Boolean = keepKeyframe',
           ),
           contains(
+            // The sound for the step, with a playing video's own way (`M27.21`).
             'override fun getBackBufferDurationUs(playerId: PlayerId): Long = '
-            'TvExoRules.STEP_MS * 1000',
+            '40_000',
           ),
         ),
       );
