@@ -3090,32 +3090,8 @@ void main() {
       );
     });
 
-    test(
-      'the 截图 button\'s tap says ExoPlayer can\'t take one, at once',
-      () async {
-        final toasts = <String>[];
-        TvExoPlayer.screenshotToast = toasts.add;
-        addTearDown(() => TvExoPlayer.screenshotToast = (_) {});
-        _Bridge();
-        final player = await TvExoPlayer.create(isLive: () => false);
-        addTearDown(player.dispose);
-        expect(TvExoPlayer.refuseScreenshot(player), isTrue);
-        expect(toasts, ['ExoPlayer 的画面无法截图，长按截图按钮可动态截图']);
-        expect(TvExoPlayer.refuseScreenshot(null), isFalse);
-        expect(toasts, hasLength(1));
-      },
-    );
-
     test('the hooks in upstream\'s files', () {
       String read(String path) => File(path).readAsStringSync();
-      expect(
-        read('lib/plugin/pl_player/controller.dart'),
-        contains(
-          '  Future<void> takeScreenshot() async {\n'
-          '    // TV: no screenshot of ExoPlayer\'s video layer (M20.7).\n'
-          '    if (TvExoPlayer.refuseScreenshot(videoPlayerController)) return;',
-        ),
-      );
       expect(
         read('lib/plugin/pl_player/view/view.dart'),
         contains(

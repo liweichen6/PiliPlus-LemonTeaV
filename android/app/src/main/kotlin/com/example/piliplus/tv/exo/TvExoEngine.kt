@@ -163,6 +163,13 @@ class TvExoEngine(
     private val bound: Surface?
         get() = surfaceState.bound
 
+    /**
+     * The kind of HDR in the last frame drawn ([TvExoShot.hdrOf]). Written on
+     * the playback thread.
+     */
+    @Volatile
+    private var drawnHdr: String? = null
+
     private val ticker = object : Runnable {
         override fun run() {
             sendPosition()
@@ -963,6 +970,21 @@ class TvExoEngine(
     /** What the player's buffer holds of the Java heap. */
     val bufferBytes: Int get() = loadControl?.totalBytesAllocated ?: 0
 
+    /**
+     * What 截图 copies ([TvExoShot]). A change of 画质 has two streams under
+     * way, the one read and the one still on screen: HDR in either counts.
+     */
+    fun shown(): TvExoShot.Shown<Surface> {
+        val size = player?.videoSize ?: VideoSize.UNKNOWN
+        return TvExoShot.Shown(
+            bound?.takeIf { player != null && !videoOff && it.isValid },
+            size.width,
+            size.height,
+            size.pixelWidthHeightRatio,
+            player?.videoFormat?.let { hdrOf(it, null) } ?: drawnHdr,
+        )
+    }
+
     /** For 播放信息 and the device runs. */
     fun stats(): Map<String, Any?> {
         val p = player ?: return mapOf("player" to false)
@@ -988,6 +1010,13 @@ class TvExoEngine(
     }
 
     // ---- Renderers ----
+
+    /** The kind of HDR in [format]'s stream, or in what the decoder says of its frames. */
+    private fun hdrOf(format: Format, output: MediaFormat?): String? = TvExoShot.hdrOf(
+        format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION,
+        format.colorInfo?.colorTransfer,
+        output?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_TRANSFER) }?.getInteger(MediaFormat.KEY_COLOR_TRANSFER),
+    )
 
     private fun fits(format: Format): Boolean {
         val limit = maxPixels
@@ -1019,10 +1048,14 @@ class TvExoEngine(
         ) {
             super.renderOutputBufferV21(codec, index, presentationTimeUs, releaseTimeNs)
             if (state != Renderer.STATE_STARTED) surfaceState.drawnStill = true
+            drawnHdr = hdr
             val after = pictureAfter ?: return
             pictureAfter = null
             notes.note(TvExoNotes.SEEKS) { "picture=${presentationTimeUs / 1000} after=$after" }
         }
+
+        /** The kind of HDR in the frames the decoder gives out now. */
+        private var hdr: String? = null
 
         // An open or a seek Media3 runs moves the renderers; a seek it drops
         // doesn't. The decoder has drawn nothing since, of what plays from here.
@@ -1142,6 +1175,7 @@ class TvExoEngine(
         override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
             val resized = decoding?.let { it.width != format.width || it.height != format.height } == true
             decoding = format
+            hdr = hdrOf(format, mediaFormat)
             measured = false
             // The new size's cap holds from here on. Asked first, since
             // Media3 drops its measured frame rate below.
