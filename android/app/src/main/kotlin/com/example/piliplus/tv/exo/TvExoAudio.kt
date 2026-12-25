@@ -14,6 +14,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
@@ -322,8 +323,12 @@ class TvExoSpeedSink(
     private val chain: TvExoSpeedChain,
     private val outputs: TvExoOutputs,
     private val notes: TvExoNotes,
+    private val refused: (open: Int, speed: Float) -> Unit,
     private val decodes: (Format) -> Boolean,
 ) : ForwardingAudioSink(sink) {
+    /** The open whose sound this is, for [refused]: [TvExoSpeedPick] sets it. */
+    var open = 0
+
     /** The speed picked last, or 1x once refused. */
     private var asked = PlaybackParameters.DEFAULT
 
@@ -424,7 +429,63 @@ class TvExoSpeedSink(
 
     private fun refuse(format: Format, why: String) {
         notes.note(TvExoNotes.SOUND) { "speed ${asked.speed} refused: $why, ${format.sampleMimeType}" }
-        asked = PlaybackParameters.DEFAULT
+        // Media3's clock tells the player too, but it doesn't read a sink with
+        // nothing left to play (`M27.21`).
+        refused(open, asked.speed)
+        // For PCM still in the sink too: after a video's last sound, no
+        // [configure] comes to bring the undecoded one's 1x (`M27.21`).
+        setPlaybackParameters(PlaybackParameters.DEFAULT)
+    }
+}
+
+/**
+ * The speed Dart asks for, and what it's told of a refusal (`M27.21`). On the
+ * main thread.
+ *
+ * A refusal comes from [TvExoSpeedSink] itself, before Media3 reports the same
+ * change, which is then no news. It counts only for the open and the speed it
+ * was about: another one asked for since gets its own answer.
+ */
+@OptIn(UnstableApi::class)
+class TvExoSpeedPick(private val tell: (asked: Float, speed: Float) -> Unit) {
+    /** The speed asked for last, or the one that plays since. */
+    private var asked = 1f
+
+    /** The open that plays, as Dart numbered it. */
+    private var open = 0
+
+    fun ask(player: ExoPlayer?, speed: Float) {
+        asked = speed
+        player?.setPlaybackSpeed(speed)
+    }
+
+    /**
+     * Asks for [speed] again, for the sound of [open], whose media [player]
+     * was just given: Dart may have missed what became of it before. 1x goes
+     * first: where the last sound's refusal is still on its way here, [player]
+     * takes [speed] for the one it has, and drops it.
+     */
+    fun onOpen(player: ExoPlayer, sink: TvExoSpeedSink?, open: Int, speed: Float) {
+        this.open = open
+        // On the playback thread, once the last sound is off.
+        player.createMessage { _, _ -> sink?.open = open }.send()
+        ask(player, 1f)
+        ask(player, speed)
+    }
+
+    /** The player's speed is [speed] now: the one asked for, or Media3's own choice. */
+    fun onChanged(speed: Float) {
+        if (speed == asked) return
+        val was = asked
+        asked = speed
+        tell(was, speed)
+    }
+
+    /** The sink refused [speed] for the sound of [open], which plays at 1x. */
+    fun onRefused(player: ExoPlayer?, open: Int, speed: Float) {
+        if (open != this.open || speed != asked) return
+        ask(player, 1f)
+        tell(speed, 1f)
     }
 }
 

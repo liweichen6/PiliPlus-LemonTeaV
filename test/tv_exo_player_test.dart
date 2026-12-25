@@ -2338,6 +2338,219 @@ void main() {
         });
       }
     });
+
+    // The bridge has one player for every open, and its events go by the
+    // open Dart is at: a refused speed isn't heard once the next has begun.
+    group('倍速 after a refusal that the next open covered (M27.21)', () {
+      late double plays;
+      late List<String> toasts;
+      Completer<void>? trip;
+
+      /// [open], with 1.5x picked. [plays] is what the bridge plays at: what
+      /// it was told last, or 1x where it refused.
+      Future<void> pick(WidgetTester tester) async {
+        toasts = [];
+        TvExoPlayer.rateToast = toasts.add;
+        TvExoPlayer.ratePage = () => pl;
+        addTearDown(() {
+          TvExoPlayer.rateToast = (_) {};
+          TvExoPlayer.ratePage = () => null;
+        });
+        await open(tester);
+        plays = 1;
+        bridge.hold = (call) async {
+          final args = call.arguments;
+          if (call.method == 'setRate') plays = args['rate'];
+          if (call.method == 'open') plays = args['rate'] ?? plays;
+          if (call.method == 'setNormalization') await trip?.future;
+        };
+        await pl.setPlaybackSpeed(1.5);
+      }
+
+      /// The sound of the open [gen], or of the last one, takes no speed.
+      Future<void> refuseSpeed(WidgetTester tester, {int? gen}) async {
+        final asked = plays;
+        plays = 1;
+        await bridge.send('rateRefused', {
+          'asked': asked,
+          'rate': 1.0,
+        }, gen: gen);
+        await tester.pump();
+      }
+
+      void both(double speed) {
+        expect(plays, speed);
+        expect(exo().state.rate, speed);
+        expect(pl.playbackSpeed, speed);
+      }
+
+      /// [next] begins, and only then comes the refusal of the last sound.
+      Future<void> cover(
+        WidgetTester tester,
+        Future<void> Function(WidgetTester) next,
+      ) async {
+        final last = bridge._gen! as int;
+        trip = Completer();
+        await next(tester);
+        await refuseSpeed(tester, gen: last);
+        expect(toasts, isEmpty);
+        trip!.complete();
+        trip = null;
+        await tester.pump();
+      }
+
+      final opens = <String, Future<void> Function(WidgetTester)>{
+        '下集': (tester) async {
+          page.changeEpisode(2);
+          await tester.pump();
+        },
+        '画质 or 音质': (tester) async {
+          page.updatePlayer();
+          await tester.pump();
+        },
+        'a retry': (tester) async {
+          await cut(tester);
+          await tester.pump(const Duration(seconds: 4));
+        },
+        'a fresh link': refuse,
+        'a pick that waits for the fresh link': (tester) async {
+          page.answer = Completer();
+          await refuse(tester);
+          page.updatePlayer();
+          await answer(tester);
+        },
+        '重试': (tester) async {
+          await bridge.error('decoder', code: 'DECODING_FAILED');
+          await tester.pump();
+          unawaited(pl.play());
+          await tester.pump();
+        },
+        'a tap on 加载中': (tester) async {
+          unawaited(pl.refreshPlayer());
+          await tester.pump();
+        },
+      };
+      for (final MapEntry(key: way, value: next) in opens.entries) {
+        testWidgets('$way: the new sound takes it, or says why not', (
+          tester,
+        ) async {
+          await pick(tester);
+          await cover(tester, next);
+          both(1.5);
+          expect(toasts, isEmpty);
+
+          await refuseSpeed(tester);
+          both(1);
+          expect(toasts, hasLength(1));
+          // The same speed again is a pick again.
+          await pl.setPlaybackSpeed(1.5);
+          both(1.5);
+          await close(tester);
+        });
+      }
+
+      testWidgets('a live room plays at 1x, and the video after it at the '
+          '倍速 again', (tester) async {
+        await pick(tester);
+        await cover(tester, (tester) async {
+          PlPlayerController.getInstance(isLive: true);
+          unawaited(
+            pl.setDataSource(
+              NetworkSource(
+                videoSource: 'https://cdn/live.flv',
+                audioSource: null,
+              ),
+              isLive: true,
+            ),
+          );
+          await tester.pump();
+        });
+        expect(plays, 1);
+        expect(exo().state.rate, 1);
+        await cut(tester);
+        await tester.pump(const Duration(seconds: 4));
+        expect(plays, 1);
+
+        pl.isLive = false;
+        page.changeEpisode(2);
+        await tester.pump();
+        both(1.5);
+        await refuseSpeed(tester);
+        both(1);
+        expect(toasts, hasLength(1));
+        await close(tester);
+      });
+
+      testWidgets('长按倍速 goes on over the next open until it is let go, or '
+          'refused', (tester) async {
+        for (final refused in [false, true]) {
+          await pick(tester);
+          await pl.setLongPressStatus(true);
+          both(3);
+          await cover(tester, opens['下集']!);
+          both(3);
+          expect(pl.longPressStatus.value, isTrue);
+          if (refused) {
+            await refuseSpeed(tester);
+            both(1);
+            expect(pl.longPressStatus.value, isFalse);
+          }
+          await pl.setLongPressStatus(false);
+          both(refused ? 1 : 1.5);
+          expect(toasts, hasLength(refused ? 1 : 0));
+          await close(tester);
+        }
+      });
+
+      testWidgets('a pick during the open\'s round trips counts', (
+        tester,
+      ) async {
+        await pick(tester);
+        await cover(tester, (tester) async {
+          await opens['下集']!(tester);
+          await pl.setPlaybackSpeed(2);
+        });
+        expect(bridge.lastOpen['rate'], 2);
+        both(2);
+        await close(tester);
+      });
+
+      test(
+        'a player that the bridge could only make for this open has it',
+        () async {
+          final bridge = _Bridge();
+          var works = false;
+          bridge.hold = (call) async {
+            if (call.method == 'create' && !works) {
+              throw PlatformException(code: 'exo');
+            }
+          };
+          final player = await TvExoPlayer.create(isLive: () => false);
+          await player.setRate(1.5);
+          works = true;
+          await player.open(const Media(_videoUrl));
+          expect(bridge.lastOpen['rate'], 1.5);
+          await player.dispose();
+        },
+      );
+
+      // `TvExoSpeedSinkTest` has what follows from it.
+      test('Kotlin asks for it once it has the new media', () {
+        final engine = File(
+          'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
+        ).readAsStringSync();
+        expect(
+          engine,
+          matches(
+            RegExp(
+              r'p\.setMediaSource\(source, o\.startMs\)\s*\}\s*'
+              r'speedPick\.onOpen\(p, speedSink, o\.gen, o\.rate\)',
+            ),
+          ),
+        );
+        expect(engine, contains('speedPick.onRefused(player, open, speed)'));
+      });
+    });
   });
 
   group('the video layer (M17.11 review)', () {
@@ -3050,8 +3263,9 @@ void main() {
             'Boolean = keepKeyframe',
           ),
           contains(
+            // The sound for the step, with a playing video's own way (`M27.21`).
             'override fun getBackBufferDurationUs(playerId: PlayerId): Long = '
-            'TvExoRules.STEP_MS * 1000',
+            '40_000',
           ),
         ),
       );

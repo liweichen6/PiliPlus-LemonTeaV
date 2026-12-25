@@ -6,16 +6,21 @@ import android.media.AudioDeviceInfo
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaLibraryInfo
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.ThrowingRunnable
 import androidx.media3.decoder.DecoderInputBuffer
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.FormatHolder
+import androidx.media3.exoplayer.MediaClock
+import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RendererConfiguration
 import androidx.media3.exoplayer.analytics.PlayerId
@@ -84,6 +89,11 @@ class TvExoSpeedSinkTest {
     private val lines = ArrayList<String>()
 
     private lateinit var renderer: MediaCodecAudioRenderer
+    private var speedSink: TvExoSpeedSink? = null
+    private var onRefused: (Int, Float) -> Unit = { _, _ -> }
+
+    /** Media3's own clock around [renderer], for [App]. */
+    private var clock: PlayerClock? = null
     private lateinit var stream: Stream
     private var endUs = Long.MAX_VALUE
     private var positionUs = 0L
@@ -346,9 +356,12 @@ class TvExoSpeedSinkTest {
     /** The same in a video's last moments, with some or all of it read. */
     @Test
     fun aDecoderThatFailsJustBeforeTheEndStillLetsTheVideoEnd() {
-        for (left in 0..140) for (then in listOf(1f, 1.5f)) {
+        var refused = 0
+        for (packets in listOf(4, 16)) for (left in 0..140) for (then in listOf(1f, 1.5f)) {
             make()
+            held = packets
             failing = false
+            lines.clear()
             endUs = 4_000_000
             open(atmos)
             speed(1.5f)
@@ -356,7 +369,128 @@ class TvExoSpeedSinkTest {
             failing = true
             speed(then)
             play(1_500)
-            assertTrue("$left, $then", renderer.isEnded)
+            val case = "$packets, $left, $then"
+            assertTrue(case, renderer.isEnded)
+            // What Media3's clock reads of the sink: with all of the sound
+            // read, no undecoded one comes to bring 1x.
+            if ("m2017 speed 1.5 refused: the decoder failed, audio/eac3-joc" in lines) {
+                refused++
+                assertEquals(case, 1f, speed())
+            }
+        }
+        assertTrue("$refused", refused > 0)
+    }
+
+    // ---- What Dart hears of it (`M27.21`) ----
+
+    /**
+     * The same with nothing left to play when the decoder fails: at 3x it is
+     * too slow, as `<physical-tv>`'s, or it gave nothing for 0.6 s. Media3's
+     * clock doesn't read the sink then. With sound left it does, and the sink
+     * has already said it: one refusal, one toast.
+     */
+    @Test
+    fun aRefusalIsToldOnceHoweverLittleSoundIsLeft() {
+        for (stalls in listOf(false, true)) for (packets in listOf(4, 16)) {
+            var refused = 0
+            for (left in 0..140) {
+                make()
+                held = packets
+                pace = 2.9
+                failing = false
+                lines.clear()
+                endUs = 4_000_000
+                val app = App()
+                app.open(atmos, 1, 1f)
+                app.pick(if (stalls) 1.5f else 3f)
+                while (positionUs < 4_000_000 - left * STEP_US) app.play(10)
+                if (stalls) {
+                    pace = 0.0
+                    app.play(600)
+                }
+                failing = true
+                app.play(1_500)
+                val case = "$stalls, $packets, $left"
+                assertTrue(case, renderer.isEnded)
+                if (lines.none { "refused: the decoder failed" in it }) continue
+                refused++
+                assertEquals(case, listOf("${if (stalls) 1.5f else 3f} to 1.0 in open 1"), app.told)
+                assertEquals(case, 1f, app.speed)
+                assertEquals(case, 1f, speed())
+            }
+            assertTrue("$refused", refused > 0)
+        }
+    }
+
+    /**
+     * 倍速 picked just before the next open, for a sound that can't take it.
+     * Dart is at the next open by then and hears nothing of the last one, so
+     * each open asks for its speed again: the new sound takes it, or refuses
+     * it for itself. Wherever the refusal was by then: with Dart, on its way
+     * to the main thread, or still to come.
+     */
+    @Test
+    fun theNextOpenTakesTheSpeedOrRefusesItForItself() {
+        for (was in listOf("told", "on its way", "to come")) for (next in listOf(aac, atmos)) {
+            make()
+            decodable = false
+            val app = App()
+            app.open(atmos, 1, 1f)
+            app.play(1_000)
+            app.pick(1.5f)
+            if (was != "to come") app.playbackThread()
+            if (was == "told") app.mainThread()
+            app.told.clear()
+            app.open(next, 2, 1.5f)
+            app.play(1_000)
+            val case = "$was, ${next.sampleMimeType}"
+            val plays = if (next == aac) 1.5f else 1f
+            assertEquals(case, if (next == aac) emptyList() else listOf("1.5 to 1.0 in open 2"), app.told)
+            assertEquals(case, plays, app.speed)
+            assertEquals(case, plays, speed())
+            val from = positionUs
+            app.play(1_000)
+            assertEquals(case, plays.toDouble(), (positionUs - from) / 1e6, 0.05)
+        }
+    }
+
+    /** The same speed again is no pick: no move of the sound, and no early start (`M20.19`). */
+    @Test
+    fun theNextOpenAtTheSameSpeedIsDecodedFromTheStart() {
+        make()
+        fills = true
+        val app = App()
+        app.open(atmos, 1, 1f)
+        app.play(1_000)
+        app.pick(1.5f)
+        app.play(1_000)
+        assertEquals(listOf(4_800), early)
+        lines.clear()
+        app.open(atmos, 2, 1.5f)
+        app.play(1_000)
+        assertEquals(listOf("joc", "pcm", "pcm"), outputs)
+        assertEquals(listOf(4_800), early)
+        assertEquals(listOf("m2017 sound is pcm at speed 1.5, audio/eac3-joc"), lines.filter { "m2017" in it })
+        assertEquals(emptyList<String>(), app.told)
+        assertPlaysAt(1.5f)
+    }
+
+    /** Select held for 3x and let go: only the speed asked for last is answered. */
+    @Test
+    fun aRefusalOfAnEarlierPickIsNotTold() {
+        for (then in listOf(1f, 1.5f)) {
+            make()
+            decodable = false
+            val app = App()
+            app.open(atmos, 1, 1f)
+            app.play(1_000)
+            app.pick(3f)
+            app.playbackThread()
+            app.pick(then)
+            app.play(1_000)
+            assertEquals(if (then == 1f) emptyList() else listOf("1.5 to 1.0 in open 1"), app.told)
+            assertEquals(1f, app.speed)
+            assertEquals(1f, speed())
         }
     }
 
@@ -572,17 +706,24 @@ class TvExoSpeedSinkTest {
     /** Opens [format] over what plays, as Media3 does: the clock hands the speed over. */
     private fun open(format: Format) {
         val left = renderer.playbackParameters
-        if (renderer.state == Renderer.STATE_STARTED) renderer.stop()
-        if (renderer.state == Renderer.STATE_ENABLED) renderer.disable()
+        close()
         stream = Stream(format)
         renderer.enable(
             RendererConfiguration.DEFAULT, arrayOf(format), stream, positionUs,
             false, true, positionUs, 0, MediaSource.MediaPeriodId(Any()),
         )
         renderer.setCurrentStreamFinal()
-        renderer.setPlaybackParameters(left)
+        clock?.enabled() ?: renderer.setPlaybackParameters(left)
         renderer.start()
         step()
+    }
+
+    private fun close() {
+        if (renderer.state == Renderer.STATE_STARTED) renderer.stop()
+        if (renderer.state == Renderer.STATE_ENABLED) {
+            clock?.disabled()
+            renderer.disable()
+        }
     }
 
     private fun step() {
@@ -590,7 +731,7 @@ class TvExoSpeedSinkTest {
         renderer.render(positionUs, 0)
         nowMs += STEP_US / 1_000
         silentMs = if (output?.pass(STEP_US) == true) 0 else silentMs + 10
-        positionUs = renderer.positionUs
+        positionUs = clock?.positionUs() ?: renderer.positionUs
     }
 
     /** Plays for [ms], and returns the longest time the position stood still. */
@@ -620,6 +761,120 @@ class TvExoSpeedSinkTest {
         val from = positionUs
         play(1_000)
         assertEquals(speed.toDouble(), (positionUs - from) / 1e6, 0.05)
+    }
+
+    /** `DefaultMediaClock`, which only Media3's player can make. */
+    private inner class PlayerClock(changed: (Float) -> Unit) {
+        private val type = Class.forName("androidx.media3.exoplayer.DefaultMediaClock")
+        private val listener = Class.forName("${type.name}\$PlaybackParametersListener")
+        private val time: Clock = proxy { _, _ -> nowMs }
+        private val clock = type.getDeclaredConstructor(listener, Clock::class.java).apply { isAccessible = true }
+            .newInstance(
+                Proxy.newProxyInstance(javaClass.classLoader, arrayOf(listener)) { _, _, args ->
+                    changed((args[0] as PlaybackParameters).speed)
+                },
+                time,
+            ) as MediaClock
+
+        private fun call(name: String, parameter: Class<*>, value: Any?): Any? =
+            type.getDeclaredMethod(name, parameter).apply { isAccessible = true }.invoke(clock, value)
+
+        fun enabled() {
+            call("resetPosition", Long::class.java, this@TvExoSpeedSinkTest.positionUs)
+            call("onRendererEnabled", Renderer::class.java, renderer)
+            type.getDeclaredMethod("start").apply { isAccessible = true }.invoke(clock)
+        }
+
+        fun disabled() {
+            call("onRendererDisabled", Renderer::class.java, renderer)
+        }
+
+        fun positionUs() = call("syncAndGetPositionUs", Boolean::class.java, false) as Long
+
+        /** Asks for [speed], and says which one plays. */
+        fun ask(speed: Float): Float {
+            clock.playbackParameters = PlaybackParameters(speed)
+            return clock.playbackParameters.speed
+        }
+    }
+
+    /**
+     * [TvExoSpeedPick] over Media3's player, as far as the speed goes. The
+     * main thread has the speed asked for last, and drops the same one asked
+     * for again. The playback thread says which one plays, which counts on the
+     * main thread once no other is on its way. Each thread runs when told to.
+     */
+    private inner class App {
+        private val toPlayback = ArrayDeque<() -> Unit>()
+        private val toMain = ArrayDeque<() -> Unit>()
+        private var asks = 0
+        private var open = 0
+
+        /** The player's speed, as the main thread has it. */
+        var speed = 1f
+            private set
+
+        /** What Dart was told. */
+        val told = ArrayList<String>()
+        private val pick = TvExoSpeedPick { asked, speed -> told += "$asked to $speed in open $open" }
+
+        private val player: ExoPlayer = proxy { method, args ->
+            when (method) {
+                "setPlaybackSpeed" -> ask(args[0] as Float)
+                "createMessage" -> PlayerMessage(
+                    { message -> toPlayback += { message.target.handleMessage(message.type, message.payload) } },
+                    args[0] as PlayerMessage.Target, Timeline.EMPTY, 0, Clock.DEFAULT, Looper.getMainLooper(),
+                )
+                else -> error(method)
+            }
+        }
+
+        init {
+            clock = PlayerClock { plays(it) }
+            onRefused = { open, speed -> toMain += { pick.onRefused(player, open, speed) } }
+        }
+
+        private fun ask(speed: Float) {
+            if (speed == this.speed) return
+            this.speed = speed
+            asks++
+            toPlayback += { plays(clock!!.ask(speed), asked = true) }
+            pick.onChanged(speed)
+        }
+
+        private fun plays(speed: Float, asked: Boolean = false) {
+            toMain += {
+                if (asked) asks--
+                if (asks == 0 && speed != this.speed) {
+                    this.speed = speed
+                    pick.onChanged(speed)
+                }
+            }
+        }
+
+        fun pick(speed: Float) = pick.ask(player, speed)
+
+        /** As [TvExoEngine.open]: the media, which ends the last sound, 倍速, then the new sound. */
+        fun open(format: Format, open: Int, speed: Float) {
+            this.open = open
+            toPlayback += { close() }
+            pick.onOpen(player, speedSink, open, speed)
+            toPlayback += { open(format) }
+        }
+
+        fun playbackThread() {
+            while (toPlayback.isNotEmpty()) toPlayback.removeFirst()()
+        }
+
+        fun mainThread() {
+            while (toMain.isNotEmpty()) toMain.removeFirst()()
+        }
+
+        fun play(ms: Int) = repeat(ms / 10) {
+            playbackThread()
+            step()
+            mainThread()
+        }
     }
 
     /** How far the sound is behind the clock, in seconds. */
@@ -666,7 +921,9 @@ class TvExoSpeedSinkTest {
         var startUs = if (fills) HELD_US else 0L
         private var started = false
         private var stopped = false
-        private var listener: AudioOutput.Listener? = null
+
+        /** The app's log and Media3's own sink, which both hear of it. */
+        private val listeners = ArrayList<AudioOutput.Listener>()
 
         /** Where in this output each packet begins, and where in the video. */
         private val packets = ArrayList<Pair<Long, Long>>()
@@ -677,7 +934,7 @@ class TvExoSpeedSinkTest {
             if (!started && writtenUs > 0) {
                 started = true
                 // By the real clock, which isn't this test's: now, at the latest.
-                listener?.onPositionAdvancing(Long.MAX_VALUE)
+                listeners.forEach { it.onPositionAdvancing(Long.MAX_VALUE) }
             }
             if (started && !stopped && playedUs + us > writtenUs) dry++
             val before = playedUs
@@ -710,8 +967,8 @@ class TvExoSpeedSinkTest {
         override fun getPositionUs() = playedUs
         override fun getPlaybackParameters(): PlaybackParameters = PlaybackParameters.DEFAULT
         override fun isStalled() = false
-        override fun addListener(listener: AudioOutput.Listener) { this.listener = this.listener ?: listener }
-        override fun removeListener(listener: AudioOutput.Listener) {}
+        override fun addListener(listener: AudioOutput.Listener) { listeners += listener }
+        override fun removeListener(listener: AudioOutput.Listener) { listeners -= listener }
         override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {}
         override fun setOffloadDelayPadding(delayInFrames: Int, paddingInFrames: Int) {}
         override fun setOffloadEndOfStream() {}
@@ -804,6 +1061,7 @@ class TvExoSpeedSinkTest {
 
     private fun make(alone: Boolean = false) {
         positionUs = 0
+        clock = null
         val context = object : ContextWrapper(null) {
             override fun getPackageName() = "test"
             override fun getApplicationContext(): Context = this
@@ -842,7 +1100,9 @@ class TvExoSpeedSinkTest {
         renderer = if (alone) {
             MediaCodecAudioRenderer(context, adapters, selector, false, Handler(), listener, media3)
         } else {
-            val sink = TvExoSpeedSink(media3, chain as TvExoSpeedChain, outputs, notes) { decodable }
+            val refused = { open: Int, speed: Float -> onRefused(open, speed) }
+            val sink = TvExoSpeedSink(media3, chain as TvExoSpeedChain, outputs, notes, refused) { decodable }
+            speedSink = sink
             TvExoAudioRenderer(context, adapters, selector, false, Handler(), listener, sink, notes)
         }
         renderer.init(0, PlayerId.UNSET, Clock.DEFAULT)
