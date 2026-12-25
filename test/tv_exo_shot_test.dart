@@ -32,6 +32,15 @@ const _hdr = 'HDR 画面的颜色会截不准，暂不支持截图；换成 1080
 const _dolbyVision = '杜比视界画面的颜色会截不准，暂不支持截图；换成 1080P 等 SDR 画质后可以截图';
 const _noPicture = '画面还没出来，请稍后再截图';
 
+/// The app doesn't wait for a file to be deleted, and a slow disk takes longer
+/// than the event queue does.
+Future<void> expectGone(File file) async {
+  for (var i = 0; i < 500 && file.existsSync(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(file.existsSync(), isFalse);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
@@ -123,8 +132,7 @@ void main() {
       final pixels = await image!.toByteData();
       expect(pixels!.buffer.asUint8List(), [255, 0, 0, 255, 0, 0, 255, 255]);
       image.dispose();
-      await pumpEventQueue();
-      expect(png.existsSync(), isFalse);
+      await expectGone(png);
       expect(shots, 1);
       expect(toasts, isEmpty);
       await player.dispose();
@@ -270,8 +278,7 @@ void main() {
       expect(await asked, isNull);
       // After a page nothing of its own is said.
       expect(toasts, gone ? isEmpty : ['视频已切换，请重新截图']);
-      await pumpEventQueue();
-      expect(png.existsSync(), isFalse);
+      await expectGone(png);
       if (!gone) await player.dispose();
     }
   });
