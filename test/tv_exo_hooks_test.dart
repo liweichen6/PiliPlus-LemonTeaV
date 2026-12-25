@@ -641,6 +641,17 @@ void main() {
         '        return _queryVideoUrl(false, autoFullScreenFlag);\n'
         '      }\n',
       );
+      // The 解码格式 a fresh link keeps (M27.9): right after the setting's
+      // order is read, before anything uses it.
+      final codecs = query.indexOf(
+        '      preferCodecs = isWiFi ? Pref.preferCodecs : Pref.preferCodecsCellular;\n'
+        '      // TV: a fresh play link keeps this video\'s 解码格式 (docs/tv/PLAN.md,\n'
+        '      // M27.9). Nothing off TV.\n'
+        '      preferCodecs = TvExoPlayer.refetchCodecs(this, preferCodecs);\n'
+        '    }\n',
+      );
+      expect(codecs, greaterThan(0));
+      expect(codecs, lessThan(asked));
       // After every await of the answer, before anything from it is used.
       expect(asked, greaterThan(0));
       expect(stale, greaterThan(query.indexOf('await TvExoQualities.onTv(')));

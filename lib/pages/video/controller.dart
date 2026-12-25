@@ -903,6 +903,9 @@ class VideoDetailController extends GetxController
               : Pref.defaultAudioQaCellular;
       }
       preferCodecs = isWiFi ? Pref.preferCodecs : Pref.preferCodecsCellular;
+      // TV: a fresh play link keeps this video's 解码格式 (docs/tv/PLAN.md,
+      // M27.9). Nothing off TV.
+      preferCodecs = TvExoPlayer.refetchCodecs(this, preferCodecs);
     }
 
     final queriedCid = cid.value;

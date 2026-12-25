@@ -138,7 +138,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ⏳ Planned (added 2026-12-22; measured before and after) | `TvLiveAccel.kt`, `TvRipperProxy.kt` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | ✅ Done 2026-12-24 (merged 2026-12-23 in PR #179, after `v2.2.1-fork.6533`; its run on `main` was green, and `v2.2.1-fork.6586` was released with the narrower permissions) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22; since 2026-12-24 also `health.sh`, which can't see a media service hang coming) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | ⏳ Planned (added 2026-12-22; with the danmaku frozen over the failure screen) | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `TvExoEngine.kt` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | 🔄 In progress: all six bugs fixed in code 2026-12-24, each with a test that failed before; the check on a phone and `<physical-tv>` is still to come | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `TvExoEngine.kt` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.10` | A Vertical 1080P Video Isn't Called 1920P, and a Closing Live Room Leaves the Video Under It Alone | ⏳ Planned (added 2026-12-22) | `tv_exo_hud_text.dart`, `live_room/view.dart` (a hook), `tv_exo_recovery.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.11` | 线程撕裂者's Smaller Faults | ⏳ Planned (added 2026-12-22; measured before and after) | `TvRipperProxy.kt`, `TvRipperHosts.kt`, `TvRipperBridge.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.12` | The Focus Engine Does Less per Frame and Says Each Rule Once | ✅ Done 2026-12-23 (added 2026-12-22; with 发评论's button, the 发送弹幕 bar, `R2` part 1 and `R5` items 1–3; ahead of its group at the user's word; measured on the TV before and after, both bars met, and its check passed; AI总结's sheet not checked) | `tv_navigation.dart`, `tv_focus_layers.dart`, `tv_focus_scorer.dart`, `adapters/`, `tv_platform.dart`, `tool/tv_m13/`, `<physical-tv>` |
@@ -2931,3 +2931,29 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **What changes**: past 90% of the 5-hour limit the coordinator, in every harness, may start a task when it and the running work, with the check, docs and merge, fit in what's left before the reset. Otherwise, or when it can't tell, it waits. Both limits, and the full handoff at them, stay. At 95% of the weekly limit it still starts nothing new: the words were about the 5-hour limit.
 * **Files Changed**: `AGENTS.md` ("Checkpoint / Switch Provider"), which Antigravity and Codex read too; `.agents/agents/coordinator/agent.md` and its copy in `.claude/agents/`; this file.
 * **Verification**: `agents_sync.sh --check` and `privacy_check.sh` exit 0. Docs only, no device.
+
+### [2026-12-24] Milestone M27 (Task `M27.9`): The Player Comes Back as You Left It After a Fresh Link or a Retry — In Code
+
+* **Status**: 🔄 In progress, on `claude/tv-m27-9-comes-back`. The device check is still to come.
+* **Files Changed**: `tv_exo_player.dart`, `tv_exo_recovery.dart`; `exo/TvExoPlayer.kt`, `exo/TvExoEngine.kt`; one line in `lib/pages/video/controller.dart` (upstream's); `test/tv_exo_player_test.dart`, `test/tv_exo_hooks_test.dart`; `docs/tv/PLAN.md`, `ARCHITECTURE.md`, `PLAYBACK_PARAMETERS.md` and this file.
+* **Each bug was still there**, and each has a test that failed before its fix:
+  1. **A seek while 正在刷新链接… shows** was lost. The fresh link now opens where the seek went, also when the page had read the old position already, and also in the few milliseconds of the open's own round trips, a retry's included. It never follows the page to another episode.
+  2. **听视频** came back as a picture after a network retry. A retry, 重试 and upstream's own retry now keep it off; the page's own open turns it on, as before. Paused, 正在恢复画面… goes once what opened has no picture to wait for.
+  3. **A video paused during a fresh link** counted as playing once the link was there or had failed, and took the sound from other apps. `play()` no longer waits for the fetch, so a later pause is the last word: after 重试, and after Play on a link that expired during a long pause.
+  4. **The 解码格式 picked for this video** goes first in the fresh link's query, with the setting's order behind it. That one query only: another episode, a later 重载视频 and the lists that show the order have the setting's.
+  5. **缓冲时长** isn't scaled by the speed in Dart any more. The bridge counts it in playing time, and follows a new speed at once. `M19.16`'s test of the scaling is gone, and a new one opens at 2x, 0.5x and 1x.
+  6. **The danmaku** are taken off as the failure screen comes, by the code in a live room too, and run again once the video plays.
+* **The table**: play, pause and seek in each state (open, retrying, fetching a link, failed, ended), 24 cases with the video playing or paused before. Two failed before, both a seek during the fetch. It also checks that the app counts the video as playing, and holds the sound, only when it plays.
+* **Design notes**:
+  * The tests run the app's own `PlPlayerController` over a page that asks for its links as upstream's does. The bugs were between the two, where a test of the player alone can't see them.
+  * The danmaku are paused first and then cleared. The other way round, the canvas keeps its last picture: it draws the clearing with its next frame, and the pause takes that frame away.
+  * No rewrite of the player's states was needed (Not Scheduled's "one state").
+* **Left as they are**, both rare and older than this task: another video's page opened over one that is fetching a link starts as that one was, playing or paused; and a pause in the last moment of a fetch, while the page hands its new link to the player, can be missed.
+* **For the check**: neither device's network is cut. The run applies a patch to its own build that sends the player a network error, a 403 or a decoder error over adb, and holds, answers or refuses the page's next play link. It's in no commit. What to look for:
+  * `retry 1/3`, or `refetch the play link after http`, then `open gen=… play=… start=…`: the position and the play state.
+  * `buffer=…B/180000ms` at 2x, as at 1x.
+  * No `videoDecoder start` and no `video enabled` after a retry in 听视频.
+  * `videoFormat …`: the picked codec after a fresh link, the setting's after 下集.
+  * The audio focus in `dumpsys audio`, after a pause during the fetch.
+* **Verification**: `flutter analyze` on `lib` and `test`, 0 errors, 0 warnings, 66 infos; 701 of 701 Dart tests, CI's own list; 250 of 250 Kotlin tests on the second whole run. The first had one failure, `TvRipperProxyTest`'s `aVideoIsFilledAtThePlayersPaceOnceItHoldsEnough`, which goes by the real clock and failed on the Mac before (`M20.19`); alone it passed 3 of 3. A dev build with the check's patch compiles. Each fix was also taken out or turned round in turn, and a test failed for each. `tv_patch.sh status` 39 of 39.
+* **Next**: the device check, then `M20.15`.

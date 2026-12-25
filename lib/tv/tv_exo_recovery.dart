@@ -5,6 +5,7 @@
 // falls back to [TvExoRecovery.page], which finds the page's controllers as
 // the HUD does (docs/tv/PLAN.md, M20.4; `S21` in TV_PHONE_REVIEW.md).
 import 'package:PiliPlus/models/common/video/base_quality.dart';
+import 'package:PiliPlus/models/common/video/video_decode_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
@@ -49,6 +50,7 @@ class TvExoRecovery {
     lowerQuality: lowerQuality,
     refetch: refetch,
     linkDeadline: linkDeadline,
+    clearDanmaku: clearDanmaku,
   );
 
   static PlPlayerController? _pagePlayer() => PlPlayerController.instance;
@@ -92,14 +94,53 @@ class TvExoRecovery {
       final int? saved = pl.cacheVideoQa;
       final int? playing = ctr.currentVideoQa.value?.code;
       if (playing != null) pl.cacheVideoQa = playing;
+      // And its 解码格式, set just before the quality (`M27.9`).
+      final fresh = playing == null
+          ? null
+          : _FreshLink(ctr, ctr.currentDecodeFormats);
+      _fresh = fresh;
       try {
         await ctr.queryVideoUrl(fromReset: true);
       } finally {
         // Unless a 画质 pick saved another meanwhile.
         if (pl.cacheVideoQa == playing) pl.cacheVideoQa = saved;
+        // The setting's order again, for the page's other uses of it.
+        if (fresh?.order case final order?) ctr.preferCodecs = order;
+        if (identical(_fresh, fresh)) _fresh = null;
       }
     };
   }
+
+  /// The fresh link being fetched, for [codecs].
+  static _FreshLink? _fresh;
+
+  /// The hook in upstream's `_queryVideoUrl`, which reads 首选解码格式 for each
+  /// link (`M27.9`): a fresh link asks for the 解码格式 that was playing, such
+  /// as one picked for this video, then for the rest of [order], the
+  /// setting's. Just [order] for any other query: another page's, one that
+  /// follows a move to another episode ([TvExoPlayer.isStaleQuery]), and
+  /// every one off ExoPlayer.
+  static List<VideoDecodeFormatType> codecs(
+    VideoDetailController page,
+    List<VideoDecodeFormatType> order,
+  ) {
+    final fresh = _fresh;
+    if (fresh == null || !identical(fresh.page, page)) return order;
+    fresh.order = order;
+    final player = page.plPlayerController.videoPlayerController;
+    if (TvExoPlayer.refetchAutoplay(player) == null) return order;
+    return [fresh.codec, ...order.where((c) => c != fresh.codec)];
+  }
+
+  // ---- The failure screen's own look (M27.9) ----
+
+  /// Upstream draws the danmaku over the video and only pauses them when it
+  /// stops, so they stood still over the failure screen. Paused first here:
+  /// a canvas cleared as it runs draws that with its next frame, which a
+  /// pause then keeps from coming. They run again once the video plays.
+  void clearDanmaku() => player()?.danmakuController
+    ?..pause()
+    ..clear();
 
   /// When the video's play link stops working: the `deadline` of the
   /// stream the page picked, as the play-URL API gave it (M19.4). `null` in
@@ -188,4 +229,14 @@ class TvExoRecovery {
       },
     );
   }
+}
+
+/// A fresh link on its way: its page, the 解码格式 it plays, and the setting's
+/// order, once the query has read it.
+class _FreshLink {
+  _FreshLink(this.page, this.codec);
+
+  final VideoDetailController page;
+  final VideoDecodeFormatType codec;
+  List<VideoDecodeFormatType>? order;
 }
