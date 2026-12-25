@@ -13,7 +13,7 @@ import kotlin.random.Random
  * worked out here by the standards' own figures, in doubles and with no table.
  */
 class TvExoShotHdrTest {
-    private class Made(val width: Int, val sdr: IntArray, val gain: IntArray, val peak: Double) {
+    private class Made(val width: Int, val sdr: IntArray, val gain: IntArray, val peak: Double, val full: Double) {
         /** The SDR picture's light at [i], 1 being its white. */
         fun light(i: Int) = List(3) { linear(sdr[i] shr (16 - 8 * it) and 255) }
 
@@ -49,7 +49,7 @@ class TvExoShotHdrTest {
                 gain2.copyInto(gain, y / part * wide, 0, hdr.parts(rows) * wide)
             }
         }, strip)
-        return Made(width, sdr, gain, hdr.peak.toDouble())
+        return Made(width, sdr, gain, hdr.peak.toDouble(), hdr.full.toDouble())
     }
 
     private fun pixel(red: Int, green: Int, blue: Int) = 3 shl 30 or (blue shl 20) or (green shl 10) or red
@@ -205,6 +205,70 @@ class TvExoShotHdrTest {
         near(maxOf(pale, light(frame.last()).max()), make(frame, 64).peak, 0.0005)
     }
 
+    /** In a gallery, by [Made.full]: a few points at PQ's end don't make the rest dim. */
+    @Test
+    fun aFewVeryBrightPointsChangeLittleOfTheRest() {
+        // Up to 1000 nits, a third of it over 700.
+        val frame = IntArray(100 * 100) { grey(code(if (it % 3 == 0) 700 + it * 0.03 else 5 + it * 0.05)) }
+        val without = make(frame, 100)
+        for (i in 0 until 50) frame[i * 173] = grey(1023)
+        val with = make(frame, 100)
+        near(1000 / 203.0, without.peak, 0.01)
+        near(10000 / 203.0, with.peak, 0.001)
+        near(without.full, with.full, 0.01)
+        assertTrue("${with.full}", with.full in 4.5..without.peak)
+    }
+
+    /** Three in a hundred pixels may be brighter than [Made.full], wherever they are, the dark ones counted too. */
+    @Test
+    fun theWholeGainGoesByTheLightThatThreeInAHundredAreOver() {
+        for (dark in listOf(0, 500)) for ((over, nits) in listOf(29 to 800.0, 30 to 800.0, 31 to 4000.0, 1000 to 4000.0)) {
+            // As many of 800 nits as makes 500 bright ones, or none.
+            val frame = IntArray(1000) {
+                val i = it * 7 % 1000
+                grey(code(if (i < over) 4000.0 else if (i >= 1000 - dark) 1.0 else 800.0))
+            }
+            near(nits / 203, make(frame, 40).full, 0.01, "$over over, $dark dark")
+        }
+        // Colors, by the strongest of the three in P3.
+        val random = Random(3)
+        for (hlg in listOf(false, true)) {
+            val frame = IntArray(20_000) {
+                val base = random.nextInt(500, 1024)
+                pixel(base - random.nextInt(60), base - random.nextInt(60), base)
+            }
+            val lights = frame.map { light(it, hlg) }
+            assertTrue(lights.all { it.min() >= 0 })
+            near(lights.map { it.max() }.sorted()[20_000 * 97 / 100 - 1], make(frame, 200, hlg).full, 0.004)
+        }
+    }
+
+    /** `Gainmap` takes nothing under 1, and over the peak there's no light to wait for. */
+    @Test
+    fun theWholeGainStaysWithinItsBounds() {
+        // Flat ones, dark to PQ's and HLG's end, one for each color and grey.
+        for (hlg in listOf(false, true)) for (code in 0..1023) {
+            for (flat in listOf(grey(code), pixel(code, 0, 0), pixel(0, code, 0), pixel(0, 0, code), pixel(code, code / 2, code / 2))) {
+                val made = make(IntArray(4) { flat }, 2, hlg)
+                assertTrue("$hlg $code ${made.full}", made.full >= 1 && made.full <= made.peak)
+                assertEquals("$hlg $code", made.peak > 1, made.full > 1)
+                // All of it is the brightest.
+                if (made.peak > 1) near(made.peak, made.full, 0.003)
+            }
+        }
+        // Dark all over, and dark with a few lights: the least that isn't a jump.
+        val frame = IntArray(1000) { grey(code(0.05 * it)) }
+        assertEquals(1.0, make(frame, 40).full, 0.0)
+        for (i in 0 until 20) frame[i * 50] = grey(code(3000.0))
+        assertEquals(2.0, make(frame, 40).full, 0.0)
+        // One a little over SDR's white has no more to give than that.
+        frame.fill(0)
+        frame[7] = grey(code(250.0))
+        val dim = make(frame, 40)
+        assertEquals(dim.peak, dim.full, 0.0)
+        near(250 / 203.0, dim.full, 0.01)
+    }
+
     @Test
     fun theStripsLeaveNoSeam() {
         val random = Random(7)
@@ -216,6 +280,7 @@ class TvExoShotHdrTest {
                     val made = make(frame, width, part = part, strip = strip)
                     assertArrayEquals("$width x $height by $strip", whole.sdr, made.sdr)
                     assertArrayEquals("$width x $height by $strip, $part", whole.gain, made.gain)
+                    assertEquals("$width x $height by $strip", whole.full, made.full, 0.0)
                 }
             }
         }

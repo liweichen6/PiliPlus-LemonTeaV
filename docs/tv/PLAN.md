@@ -721,6 +721,15 @@ Ideas weighed and left out of the milestones, each with what would bring it back
         * **The curve** is Reinhard's with a white point, `x (1 + x / peak²) / (1 + x)`, on the strongest of a pixel's three colors, with 203 nits as 1. `<phone-2>`'s own screen does the same: on the three frames the median luma is within 2% of the screen's. BT.2390's curve was up to 8% off.
         * **The hue stays**: all three colors get one factor. The file is in Display P3, and a color outside it goes paler, not to another hue.
         * **The gain** is that one factor, a grey picture with a point for each pixel. One point for four lost up to half the light of small highlights. Over 4K it is one for four, for the memory.
+        * **How much of the gain a screen shows** goes by the file's `displayRatioForFullHdr`. A gallery whose screen gives H times SDR's white takes the gain to the power log H / log of it. With the frame's peak there, a few points at PQ's end halved the light of the rest. Now it's the 97th percentile of the frame's light, at least 2 and never over the peak; `ratioMax` stays the peak, so the file keeps all the light.
+        * **Why the 97th**: the mean of the three frames, against the same frame in the video by Android's own curve (AOSP's libtonemap for PQ, with the display's most at 203 nits times H). ΔE ITP counts light and color together, and 1 is just visible. The phone's own curve holds 1.7 to 2.0% of the picture within 5% of its most, so the 97th cuts off about as much. The 96th was 0.4 nearer and cut off 2.3 to 2.7%.
+
+          | By the | Ratio at 41, 67, 169 s | ΔE ITP at H = 2, 3, 5, 8 | 203 to 1,000 nits, of the video's light | Cut off, % of the picture |
+          | :--- | :--- | :--- | :--- | :--- |
+          | 97th percentile | 2.0, 7.6, 13.5 | 12.5, 11.8, 9.5, 6.6 | 0.82, 0.76, 0.83, 0.94 | 1.9, 2.0, 2.0, 2.0 |
+          | 99th | 2.0, 19.9, 36.5 | 14.2, 14.5, 13.4, 11.3 | 0.78, 0.70, 0.73, 0.79 | 0.7 |
+          | 99.9th | 11.4, 60.4, 54.2 | 18.3, 19.4, 18.8, 16.9 | 0.57, 0.55, 0.59, 0.69 | 0.1 |
+          | Peak (before) | 65.2, 65.3, 65.3 | 19.4, 21.2, 21.6, 20.5 | 0.55, 0.50, 0.53, 0.59 | 0 |
         * **Saving** is ours for this file: upstream would make an SDR PNG of the preview. Five lines in `pl_player/controller.dart` hand it over, and the JPEG goes to the album byte for byte.
       * **Why not another format**: JXR has no writer on Android. AVIF and HEIC can hold PQ, but Android's `Bitmap` writes neither, and apps that don't know HDR show them wrong. A PQ PNG is large, and looks grey where its color space isn't read.
       * **Before Android 14 the message stays**, and there's no SDR picture instead: Android has no PQ or HLG bitmap before 14, so the frame's light can't be had in known units. Both phones are newer.
