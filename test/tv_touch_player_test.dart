@@ -638,6 +638,32 @@ void main() {
       expect(scene.title, '单个视频');
     });
 
+    // No known video has either; the page would read ` · P2 下` and `P 下`.
+    testWidgets('a part without the video\'s name, or without its number', (
+      tester,
+    ) async {
+      final _Ugc intro = _Ugc();
+      final _Scene scene = _Scene(tester, intro: intro);
+      await scene.pump();
+      for (final (String? title, int? page, String full) in const [
+        (null, 2, 'P2 下'),
+        ('', 2, 'P2 下'),
+        ('视频名', null, '视频名 · 下'),
+        (null, null, '下'),
+        // Said once, as a 番剧's is.
+        ('下', null, '下'),
+      ]) {
+        intro.videoDetail
+          ..value.title = title
+          ..value.pages!.last.page = page
+          ..refresh();
+        await tester.pump();
+        expect(scene.title, full);
+        // The TV's HUD says the same.
+        expect(TvTouchPlayer.fullTitle(intro, 1002), full);
+      }
+    });
+
     testWidgets('the TV\'s header keeps upstream\'s, and its HUD its own', (
       tester,
     ) async {
