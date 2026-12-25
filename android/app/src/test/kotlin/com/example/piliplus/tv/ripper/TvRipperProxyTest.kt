@@ -28,6 +28,8 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 
 /**
@@ -1561,6 +1563,261 @@ class TvRipperProxyTest {
                 val next = input.read(buf)
                 assertTrue("expected uninterrupted subsequent delivery, got $next", next > 0)
                 assertArrayEquals(bytes.copyOfRange(totalRead, totalRead + next), buf.copyOfRange(0, next))
+            }
+        }
+    }
+
+    /** A player's open request, whose bytes are checked against [source] as they are read. */
+    private inner class Reading(url: String, private val source: ByteArray) : AutoCloseable {
+        private val uri = URI(url)
+        private val socket = Socket(uri.host, uri.port)
+        private val input = BufferedInputStream(socket.getInputStream())
+        private val buffer = ByteArray(65536)
+        @Volatile var total = 0
+
+        init {
+            socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nRange: bytes=0-\r\n\r\n".toByteArray())
+            socket.soTimeout = 10_000
+            readHead(input)
+        }
+
+        /** The bytes of one read, or 0 when none came for [ms]. */
+        fun read(ms: Int): Int {
+            socket.soTimeout = ms
+            val n = try {
+                input.read(buffer)
+            } catch (_: SocketTimeoutException) {
+                return 0
+            }
+            check(n > 0) { "the response ended at $total" }
+            assertArrayEquals(source.copyOfRange(total, total + n), buffer.copyOf(n))
+            total += n
+            return n
+        }
+
+        /** Every byte that comes until none did for [ms]. */
+        fun drain(ms: Int): Int {
+            val from = total
+            while (read(ms) > 0) Unit
+            return total - from
+        }
+
+        override fun close() = socket.close()
+    }
+
+    @Test
+    fun aSlowPiecesBytesGoOutOnceThePlayerWaitedLongEnough() {
+        // From 512 KiB on the only node sends 32 KiB a second, so 256 KiB
+        // take the 8 s after which the player gives up. The clock is the
+        // test's own: it stands still but where it is moved.
+        warmTheJvm()
+        val bytes = source(4 shl 20)
+        val clock = AtomicLong()
+        KeepAliveCdn(bytes, connectionBps = 2 shl 20, trickleFrom = 512 * 1024L, trickleBps = 32 * 1024).use { cdn ->
+            replace(
+                TvRipperProxy(4, userAgent = "test", pace = TvRipperPace(now = clock::get), warmUp = false)
+                    .also { runBlocking { it.start() } },
+            )
+            val url = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v"))) }
+            Reading(url, bytes).use { player ->
+                while (player.total < 512 * 1024) player.read(5_000)
+                clock.addAndGet(TvRipperPace.SETTLE_MS)
+                proxy.buffer(30.0, true)
+                // The rest of the piece before, 256 KiB each 0.13 s.
+                player.drain(400)
+                repeat(3) { turn ->
+                    // Held, as they aren't 256 KiB yet, however many reads
+                    // they came in.
+                    clock.addAndGet(2_400)
+                    assertEquals("turn $turn, 2.4 s after the last write", 0, player.read(700))
+                    val writes = proxy.writes.get()
+                    clock.addAndGet(100)
+                    val sent = player.drain(500)
+                    assertTrue("turn $turn: $sent bytes 2.5 s after the last write", sent in 16 * 1024 until 256 * 1024)
+                    // All of them in one write, and the next are held again.
+                    assertEquals("turn $turn: writes", 1, proxy.writes.get() - writes)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun bytesSentEarlyStayRightWhenAnotherCopyEndsThePiece() {
+        // From 512 KiB on one node trickles, and the other ends its pieces
+        // from the bytes it left off at. On a clock 25 times as fast, what
+        // came goes out every 0.1 s, so pieces are passed on from both.
+        warmTheJvm()
+        val bytes = source(8 shl 20)
+        val began = System.nanoTime()
+        val fast = { (System.nanoTime() - began) / 40_000 }
+        KeepAliveCdn(bytes, connectionBps = 2 shl 20, trickleFrom = 512 * 1024L, trickleBps = 64 * 1024).use { a ->
+            KeepAliveCdn(bytes, connectionBps = 1 shl 20).use { b ->
+                replace(
+                    TvRipperProxy(8, userAgent = "test", pace = TvRipperPace(now = fast), warmUp = false)
+                        .also { runBlocking { it.start() } },
+                )
+                val url = runBlocking { proxy.registerCandidates(listOf(a.endpoint("/v"), b.endpoint("/v"))) }
+                val stop = AtomicBoolean()
+                val signals = pool.submit {
+                    while (!stop.get()) {
+                        proxy.buffer(30.0, false)
+                        Thread.sleep(20)
+                    }
+                }
+                Reading(url, bytes).use { player ->
+                    while (player.total < 6 shl 20) check(player.read(8_000) > 0) { "stopped at ${player.total}" }
+                }
+                stop.set(true)
+                signals.get(5, TimeUnit.SECONDS)
+                val shared = a.requests.count { (start, end, _) ->
+                    start >= 512 * 1024 && b.requests.any { it.second == end && it.first > start }
+                }
+                assertTrue("no piece came from both nodes", shared > 0)
+            }
+        }
+    }
+
+    @Test
+    fun aVeryLowBitratesNextPieceComesWithinFourSeconds() {
+        // 0.4 Mbit/s, with 30 s held: 1 MiB took 16.8 s to be made up for at
+        // 1.25 times that, and the player gave up after 8 s. The clock is the
+        // test's own.
+        warmTheJvm()
+        val bytes = source(24 shl 20)
+        val clock = AtomicLong()
+        val pace = TvRipperPace(now = clock::get)
+        repeat(60) {
+            clock.addAndGet(100)
+            pace.delivered(5_000)
+            pace.buffer(25.0, playing = true)
+        }
+        assertEquals(50_000.0, pace.rate, 1_000.0)
+        KeepAliveCdn(bytes, connectionBps = 1 shl 20).use { cdn ->
+            replace(TvRipperProxy(8, userAgent = "test", pace = pace, warmUp = false).also { runBlocking { it.start() } })
+            val url = runBlocking { proxy.registerCandidates(listOf(cdn.endpoint("/v"))) }
+            Reading(url, bytes).use { player ->
+                while (player.total < 512 * 1024) player.read(5_000)
+                clock.addAndGet(TvRipperPace.SETTLE_MS)
+                proxy.buffer(30.0, false)
+                // What was asked for at full speed, and the first paced piece.
+                player.drain(1_500)
+                repeat(4) { turn ->
+                    val asked = cdn.requests.size
+                    clock.addAndGet(3_900)
+                    assertEquals("turn $turn, 3.9 s after the last piece", 0, player.drain(700))
+                    assertEquals(asked, cdn.requests.size)
+                    clock.addAndGet(100)
+                    val came = player.drain(1_000)
+                    assertEquals("turn $turn: pieces", 1, cdn.requests.size - asked)
+                    // Four seconds' worth, so the pace is still 1.25 times.
+                    assertEquals("turn $turn: bytes", 250_000.0, came.toDouble(), 5_000.0)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aPieceSilentAsTheBufferFallsGoesToTheNextNodes() {
+        // Two fast nodes answer every request from 8 MiB on and then send
+        // nothing; two slower ones work. The player holds 30 s while both
+        // copies of a piece go to the silent two, and then under 10 s: the
+        // piece moves on 2 s after its latest copy, not at that one's 4 s
+        // limit.
+        val bytes = source(40 shl 20)
+        val stallAt = 8L shl 20
+        fun silent() = KeepAliveCdn(bytes, connectionBps = 1 shl 20, stallAt = stallAt, stallMs = 20_000, stallEvery = true)
+        fun works() = KeepAliveCdn(bytes, connectionBps = 512 * 1024)
+        silent().use { a ->
+            silent().use { b ->
+                works().use { c ->
+                    works().use { d ->
+                        val nodes = listOf(a, b, c, d)
+                        val peak = AtomicInteger()
+                        replace(newProxy(8, onActive = { now -> peak.updateAndGet { max(it, now) } }, warmUp = false))
+                        val url = runBlocking { proxy.registerCandidates(nodes.map { it.endpoint("/v") }) }
+                        val held = AtomicReference(30.0)
+                        val stop = AtomicBoolean()
+                        val signals = pool.submit {
+                            while (!stop.get()) {
+                                proxy.buffer(held.get(), false)
+                                Thread.sleep(50)
+                            }
+                        }
+                        fun asked(node: KeepAliveCdn, end: Long) =
+                            node.requests.filter { it.first >= stallAt && it.second == end }.map { it.third }
+                        Reading(url, bytes).use { player ->
+                            val reader = pool.submit {
+                                while (!stop.get()) check(player.read(12_000) > 0) { "stopped at ${player.total}" }
+                            }
+                            // The pieces whose two copies are both silent.
+                            fun silentPieces() = a.requests.filter { it.first >= stallAt }.map { it.second }.distinct()
+                                .filter { asked(b, it).isNotEmpty() }
+                            val limit = System.nanoTime() + 10_000_000_000L
+                            while (silentPieces().isEmpty() && System.nanoTime() < limit) Thread.sleep(20)
+                            Thread.sleep(500)
+                            val stuck = silentPieces()
+                            assertTrue("no piece had both its copies silent", stuck.isNotEmpty())
+                            for (end in stuck) assertTrue(asked(c, end).isEmpty() && asked(d, end).isEmpty())
+                            held.set(5.0)
+                            Thread.sleep(6_000)
+                            stop.set(true)
+                            reader.get(15, TimeUnit.SECONDS)
+                            for (end in stuck) {
+                                val latest = (asked(a, end) + asked(b, end)).max()
+                                val moved = (asked(c, end) + asked(d, end)).minOrNull()
+                                assertNotNull("the piece to $end never moved on", moved)
+                                val after = (moved!! - latest) / 1_000_000
+                                assertTrue("the piece to $end moved on after $after ms", after in 1_500..3_200)
+                            }
+                            assertTrue("read ${player.total}", player.total > stuck.min())
+                        }
+                        signals.get(5, TimeUnit.SECONDS)
+                        // No storm: a node is asked once for a piece, and the
+                        // connections stay within their number.
+                        val copies = nodes.flatMap { node -> node.requests.filter { it.first >= stallAt } }
+                            .groupingBy { it.second }.eachCount()
+                        assertTrue("$copies", copies.values.all { it <= 4 })
+                        assertTrue("${peak.get()} at once", peak.get() <= 8)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aNodeThatIsOnlySlowGetsNoMoreCopiesAsTheBufferFalls() {
+        // Every node sends 128 KiB a second. The player holds 30 s for the
+        // first pieces and then under 10 s, with pieces of 2 s on their way:
+        // none is silent, so none moves on.
+        val bytes = source(16 shl 20)
+        fun slow() = KeepAliveCdn(bytes, connectionBps = 128 * 1024)
+        slow().use { a ->
+            slow().use { b ->
+                slow().use { c ->
+                    replace(newProxy(8, warmUp = false))
+                    val url = runBlocking { proxy.registerCandidates(listOf(a, b, c).map { it.endpoint("/v") }) }
+                    val held = AtomicReference(30.0)
+                    val stop = AtomicBoolean()
+                    val signals = pool.submit {
+                        while (!stop.get()) {
+                            proxy.buffer(held.get(), false)
+                            Thread.sleep(50)
+                        }
+                    }
+                    Reading(url, bytes).use { player ->
+                        while (player.total < 2 shl 20) check(player.read(8_000) > 0)
+                        held.set(5.0)
+                        val from = System.nanoTime()
+                        while (player.total < 5 shl 20) check(player.read(8_000) > 0)
+                        val pieces = (a.requests + b.requests + c.requests).filter { it.third >= from - 2_000_000_000L }
+                            .groupBy { it.second }
+                        val copied = pieces.values.count { it.size > 1 }
+                        assertTrue("${pieces.size} pieces, $copied copied", copied * 4 <= pieces.size)
+                        assertTrue("a piece had ${pieces.values.maxOf { it.size }} copies", pieces.values.all { it.size <= 2 })
+                    }
+                    stop.set(true)
+                    signals.get(5, TimeUnit.SECONDS)
+                }
             }
         }
     }
