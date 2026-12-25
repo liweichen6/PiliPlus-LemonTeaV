@@ -138,7 +138,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ⏳ Planned (added 2026-12-22; measured before and after) | `TvLiveAccel.kt`, `TvRipperProxy.kt` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | ✅ Done 2026-12-24 (merged 2026-12-23 in PR #179, after `v2.2.1-fork.6533`; its run on `main` was green, and `v2.2.1-fork.6586` was released with the narrower permissions) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22; since 2026-12-24 also `health.sh`, which can't see a media service hang coming) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | 🔄 In progress (PR #196): all six bugs fixed in code 2026-12-24, each with a test that failed before; the check on `<phone-2>` and `<physical-tv>` passed the same day on `0cadacfb9`; then the fixes of a review (`P0-1` to `P0-4`) and of a second reader (2026-12-25), whose cases are to run again | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `tv_exo_qualities.dart`, `TvExoEngine.kt`, `lib/pages/video/controller.dart`, `lib/pages/live_room/controller.dart` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | ✅ Done 2026-12-25 (PR #196): all six bugs, the four real findings of a review (`P0-1` to `P0-4`) and a second reader's five, each with a test; checked twice on `<phone-2>` and `<physical-tv>`. One mark not met: coming back to the page during the fetch shows the loading sign on black, not on the last picture | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `tv_exo_qualities.dart`, `TvExoEngine.kt`, `lib/pages/video/controller.dart`, `lib/pages/live_room/controller.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.10` | A Vertical 1080P Video Isn't Called 1920P, and a Closing Live Room Leaves the Video Under It Alone | ⏳ Planned (added 2026-12-22) | `tv_exo_hud_text.dart`, `live_room/view.dart` (a hook), `tv_exo_recovery.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.11` | 线程撕裂者's Smaller Faults | ⏳ Planned (added 2026-12-22; measured before and after) | `TvRipperProxy.kt`, `TvRipperHosts.kt`, `TvRipperBridge.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.12` | The Focus Engine Does Less per Frame and Says Each Rule Once | ✅ Done 2026-12-23 (added 2026-12-22; with 发评论's button, the 发送弹幕 bar, `R2` part 1 and `R5` items 1–3; ahead of its group at the user's word; measured on the TV before and after, both bars met, and its check passed; AI总结's sheet not checked) | `tv_navigation.dart`, `tv_focus_layers.dart`, `tv_focus_scorer.dart`, `adapters/`, `tv_platform.dart`, `tool/tv_m13/`, `<physical-tv>` |
@@ -3003,7 +3003,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 
 ### [2026-12-25] Milestone M27 (Task `M27.9`): What a Second Reader Found in the Review's Fixes
 
-* **Status**: 🔄 In progress, PR #196, still a draft. No device was used. The cases these fixes and the last entry's touch are to run on a phone and `<physical-tv>` before it merges.
+* **Status**: in code, PR #196. No device was used here. The cases these fixes and the last entry's touch ran later the same day: the next entry.
 * **What was found**: five points, each traced in the code first and then shown by a test on the code as it was. All five were real; the first was new with the last entry's fix, the others are as old as `M19.9` or older.
   1. **Coming back to the page during the fetch**: upstream takes the player away as another page opens, and shows it again only once the page's own open is done. That open waits for the fresh link now, so the area stayed black, and a fetch that then failed left it so: no failure screen and no 重试.
   2. **The same return came up paused**: leaving the page pauses the video, and the wish to play on came with the open that waits.
@@ -3025,3 +3025,39 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * A video opened over the page during the fetch opens in the 画质 the page below plays in, not the saved one, if they differ. Found by reading; the fetch keeps its 画质 where upstream keeps the saved one.
 * **Verification**: of the 15 new tests 13 fail on the code before; the other two hold what already worked. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. 764 of 764 Dart tests, CI's own list; the new file also with the branch that only phones and CI's Linux take. Each part of the fix was taken out in turn, and a test failed for each but one: the check that keeps point 4's hold to the failure screen. `tv_patch.sh status` 39 of 39.
 * **Next**: the touched cases on a phone and `<physical-tv>`, the merge, then the review's findings on merged code.
+
+### [2026-12-25] Milestone M27 (Task `M27.9`): Its Second Device Check — Done
+
+* **Status**: ✅ Done, PR #196 (`claude/tv-m27-9-comes-back`). `<phone-2>`'s cases 1 to 15 and `<physical-tv>`'s 1 to 4 ran, and one mark of the phone's case 11 was **not met** (below).
+* **Files Changed**: `docs/tv/PLAN.md`, `ARCHITECTURE.md` (the count of Dart tests) and this file. The code is as it was at `d64df0d57`.
+* **How**: a dev build of `d64df0d57` with the patch that forces a player's error and holds, answers or refuses the page's next play links. It's in no commit. 23 forced 403s and 3 dead live links on the phone, 7 forced 403s on the TV: no page opened while its link was held, and none opened twice after the answer or 重试. A second reading of both logs, by itself, came to the same verdict on every case.
+* **`<phone-2>`** (02:14 to 03:12 EST, 720p and 1080p in the small upright player, and a few seconds of 4K for case 10's toast):
+  * **Picks during the fetch** (cases 1 to 5 and 8): a seek, playing and paused; 解码格式 AVC to HEVC; 720P picked while paused and 132K while playing, each with a seek after it; HEVC picked and the fetch refused, where nothing opened for over 30 s and 重试 opened in HEVC; HEVC picked, then 下集, which came in the setting's AVC; a tap on the loading sign, which opens nothing.
+  * **下集 into a refused fetch** (6 and 15): the failure screen has 重试 and no 降低画质. 重试, a pick of 解码格式 and one of 画质 each opened the new part at its start. The UP主's page and back left the screen as it was.
+  * **Paused in 听视频** (7): it stays paused, and Play works. Neither 正在刷新链接… nor 正在恢复画面… was on the screen about 4 s after the open. The text was never seen up, so the run can't show it going.
+  * **A live room** (9, room 5050, since 7734200 wasn't live): 画质 and 切换路线 each opened once, with sound, and so did 重试 after a refused fetch.
+  * **Nothing forced** (10): one open for each pick, 下一集 and a live room's 画质. The toast on a 画质 that can't play here came once.
+  * **Another page during the fetch** (11 to 14): the UP主's page opened and closed, with the link answered (11, below) and refused (12: the failure screen, and 重试 at its place). Another video opened over the page (13): only that one opened, and Back opened the first at its place, playing. Back out of a video during its fetch (14): the one below played on from its place, and the late answer opened nothing.
+* **Case 11's mark was not met.** It was "the last picture, never black" after coming back during the fetch. In 4 of 4 runs, 2 playing and 2 paused, the sign (正在刷新链接… when paused) stood on plain black until the fresh link's first picture. The rest of the case passed: nothing opened before the answer, then one open at its place, playing or paused as before.
+  * **How long**: as long as the fetch and the first picture take. 7 fetches of a video's link in this run weren't held and ended in a picture, all of them 重试's: the link came after 0.6 to 0.8 s, and the picture 0.9 to 1.5 s after the fetch began.
+  * **Why**: the video's surface goes as the other page covers it, and coming back makes a new one. The player is stopped during the fetch, so it has nothing to draw there. Without leaving the page the last picture stays, and with nothing forced the same page and Back show the picture at once.
+  * **The coordinator judged it no reason to hold the merge**: a stopped player has nothing to draw on a new surface on `main` either. That was read in the code, not compared on a device. By the code `main` opens the old link again at that moment, so its black may last a different time.
+* **`<physical-tv>`** (03:13 to 03:41 EST, from the HUD with the remote):
+  1. A pick, then Right three times, the link answered: HEVC, and 720P, each opened once at the place sought and played.
+  2. The same with the link refused: the failure screen, no open for 14 s, and 重试 opened with the pick (1080P 60, and AV1) at the place sought.
+  3. 4K60 through the guard, AV1 to AVC and back: `hwRender:1, gdec:0`, no stop by the guard, `health.sh quick` ok after each.
+  4. 下集 into a refused fetch: no 降低画质, Down opened the controls and nothing played, and 重试 opened the new part at its start.
+* **Not tried, or not shown**:
+  * An episode whose own place isn't 0. Every new part started at 0, so the runs show that it doesn't take the old part's place, not that a part left halfway comes back there. A test covers that (`P0-2`).
+  * On the phone, 画质 picked while playing (the TV's case 1 has it). After the refused fetch in the live room, whether 重试 asked for the picked 原画: the server gives 超清 for it either way.
+  * On the TV, a paused video, a live room, and Select while the controls are open over case 4's failure screen.
+  * 下集 within about 100 ms of the fresh link's open, which can't be timed by hand. The tests have it.
+* **Seen on the way**:
+  * **The media controls can say paused while the video plays**, after Back from another video (13 and 14). The cause is upstream's and older than this task: a row in Not Scheduled.
+  * On the TV the sign stands on black during any held fetch. The first check's build did the same with nothing picked, so the later fixes didn't bring it.
+  * On the TV, case 4's failure screen has the new part's title with the old one's time on the bar until 重试.
+  * With 杜比视界 and 杜比全景声 both refused on the phone, only the toast on 音质 shows. That order in the code is older than this task.
+  * One load on the TV failed unforced, a timeout from `127.0.0.1` 150 ms before a forced 403, and was opened again 4 ms later. The first check on the phone had two. The cause wasn't traced.
+* **At the end**: the plain build of `d64df0d57` is on both devices, 无痕模式 was read on, and the settings changed for the runs were put back and read back. The TV was put to sleep.
+* **Verification**: CI passed on `d64df0d57`, the code both devices ran: 764 Dart tests and the 250 Kotlin ones, analyze with 0 errors, 0 warnings and 66 infos. Only docs changed since; `privacy_check.sh` exits 0.
+* **Next**: the merge, then `M27.21` and `M27.22` with their device check, then `M20.15`.
