@@ -146,6 +146,7 @@ class TvExoPlayer private constructor(
             headers = call.argument<Map<String, String>>("headers") ?: emptyMap(),
             startMs = call.argument<Number>("startMs")?.toLong() ?: 0L,
             play = call.argument<Boolean>("play") ?: true,
+            videoOff = call.argument<Boolean>("videoOff") ?: false,
             gen = call.argument<Int>("gen")!!,
         )
         engine.open(open) { gen = open.gen }

@@ -27,6 +27,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
+/// What a page prefers of a play link's streams; without a quality or a
+/// sound, no toast says what was picked instead.
+typedef TvExoPrefer =
+    ({int? quality, List<VideoDecodeFormatType> codecs, int? audio}) Function();
+
 abstract final class TvExoQualities {
   // Bilibili's quality codes.
   static const int hdr = 125;
@@ -81,17 +86,14 @@ abstract final class TvExoQualities {
 
   /// The hook in the video page's `_queryVideoUrl`, after the response and
   /// its supplement are in: [apply] with the bridge's answers where the
-  /// player is ExoPlayer (`TvExoChoice.active`); nothing elsewhere. With [preferQuality] and
-  /// [preferCodecs] (the saved quality and codec order), a toast says so
-  /// when what they'd pick can't play here and the app picks another.
-  static Future<void> onTv(
-    PlayUrlModel data, {
-    int? preferQuality,
-    List<VideoDecodeFormatType> preferCodecs = const [],
-    int? preferAudio,
-  }) async {
+  /// player is ExoPlayer (`TvExoChoice.active`); nothing elsewhere. With
+  /// [prefer] (the page's quality, codec order and sound), a toast says so
+  /// when what they'd pick can't play here and the app picks another. Asked
+  /// once the bridge has answered, since the user can pick meanwhile
+  /// (`M27.9`).
+  static Future<void> onTv(PlayUrlModel data, {TvExoPrefer? prefer}) async {
     if (!TvExoChoice.active) return;
-    await _onTvAudio(data, preferAudio);
+    await _onTvAudio(data, prefer);
     final videos = data.dash?.video;
     if (videos == null || videos.isEmpty) return;
     try {
@@ -111,6 +113,8 @@ abstract final class TvExoQualities {
           'displayHdr',
         ))?.whereType<int>(),
       };
+      final (quality: preferQuality, codecs: preferCodecs, audio: _) =
+          prefer?.call() ?? _noPreference;
       final served = preferQuality == null
           ? null
           : _pick(data, preferQuality, preferCodecs);
@@ -140,15 +144,25 @@ abstract final class TvExoQualities {
     }
   }
 
+  static const _noPreference = (
+    quality: null,
+    codecs: <VideoDecodeFormatType>[],
+    audio: null,
+  );
+
   /// The audio half of [onTv]: the streams the TV can neither decode nor
   /// pass through go before upstream picks one, with a toast when the saved
   /// 音质 was one of them (`V10`, M19.14).
-  static Future<void> _onTvAudio(PlayUrlModel data, int? preferAudio) async {
+  static Future<void> _onTvAudio(
+    PlayUrlModel data,
+    TvExoPrefer? prefer,
+  ) async {
     final audio = data.dash?.audio;
     if (audio == null || audio.isEmpty) return;
     final support = await TvExoPlayer.audioSupport([
       for (final a in audio) a.codecs,
     ], fresh: true);
+    final preferAudio = prefer?.call().audio;
     final served = preferAudio == null
         ? null
         : VideoUtils.findTargetAudio(audio, preferAudio);
@@ -355,8 +369,21 @@ abstract final class TvExoQualities {
   /// open is still one try, with no automatic retry. Nothing on mpv.
   static void beforeOpen(PlayUrlModel data, VideoItem video) {
     if (!TvExoChoice.active) return;
-    if (_tried[data]?.contains(_streamKey(video)) ?? false) {
-      TvExoPlayer.tryAnywayNext = true;
+    if (isTry(data, video)) TvExoPlayer.tryAnywayNext = true;
+  }
+
+  /// Whether 仍要尝试 put [video] back into [data].
+  static bool isTry(PlayUrlModel data, VideoItem video) =>
+      _tried[data]?.contains(_streamKey(video)) ?? false;
+
+  /// Puts [video], a try of an earlier link, back into [data], a fresh link
+  /// of the same video, where it's refused too (`M27.9`).
+  static void tryAgain(PlayUrlModel data, VideoItem video) {
+    for (final s in reportOf(data)?.streams ?? const <TvExoStreamReport>[]) {
+      if (!s.playable && _streamKey(s.video) == _streamKey(video)) {
+        restore(data, s.video);
+        return;
+      }
     }
   }
 

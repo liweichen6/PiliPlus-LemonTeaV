@@ -152,6 +152,10 @@ String _desc(PlayUrlModel m, int q) =>
 
 const _channel = TvExoPlayer.channel;
 
+/// A page whose 音质 is [quality].
+TvExoPrefer _prefersAudio(int quality) =>
+    () => (quality: null, codecs: const [], audio: quality);
+
 void _mockBridge(Future<Object?> Function(MethodCall call) handler) {
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(_channel, handler);
@@ -282,7 +286,7 @@ void main() {
           return null;
         });
         final model = _model()..dash!.audio = _audio();
-        await TvExoQualities.onTv(model, preferAudio: 30250);
+        await TvExoQualities.onTv(model, prefer: _prefersAudio(30250));
         expect(calls, isEmpty);
         expect(model.dash!.video, hasLength(7));
         expect(model.dash!.audio, hasLength(4));
@@ -499,7 +503,9 @@ void main() {
           '      if (plPlayerController.isAnim) .superResolution,\n',
         ),
       );
-      final liveHeader = read('lib/pages/live_room/widgets/header_control.dart');
+      final liveHeader = read(
+        'lib/pages/live_room/widgets/header_control.dart',
+      );
       final volume = liveHeader.indexOf(
         '          if (!TvExoChoice.active)\n'
         '          if (PlatformUtils.isMobile)\n'
@@ -510,19 +516,36 @@ void main() {
         liveHeader.indexOf("'播放器音量: "),
         inInclusiveRange(volume, volume + 500),
       );
+      final room = read('lib/pages/live_room/controller.dart');
       expect(
-        read('lib/pages/live_room/controller.dart'),
+        room,
         allOf(
           contains('TvExoLiveSource.onTv(stream'),
           contains('preferLiveAccel: true,'),
         ),
       );
+      // A pick while 重试 fetches a fresh link (M27.9): its open and its query
+      // wait, and the answer for another 画质 is asked again.
       expect(
-        read('lib/pages/video/controller.dart'),
+        room,
         allOf(
-          contains('await TvExoQualities.onTv(\n        data,'),
-          // The saved 音质, for the AAC fallback's toast (V10, M19.14).
-          contains('preferAudio: plPlayerController.cacheAudioQa,'),
+          contains(
+            '    if (TvExoRecovery.holdsOpen(this)) return null;\n'
+            '    return plPlayerController.setDataSource(\n',
+          ),
+          contains(
+            '    if (res case Success(:final response)) {\n'
+            '      // TV: 画质 picked while a fresh link was fetched asks again\n'
+            '      // (docs/tv/PLAN.md, M27.9). Nothing under mpv.\n'
+            '      if (TvExoRecovery.isStaleRoom(this, qn)) {\n'
+            '        return queryLiveUrl(autoFullScreenFlag: autoFullScreenFlag);\n'
+            '      }\n'
+            '      if (response.liveStatus != 1) {\n',
+          ),
+          contains(
+            '    if (TvExoRecovery.holdsQuery(this)) return null;\n'
+            '    return queryLiveUrl();\n',
+          ),
         ),
       );
       // 解码能力 (M17.10): one inserted spread at the top of 音视频设置.
@@ -597,13 +620,23 @@ void main() {
         ),
       );
 
-      // The fresh-link path (M19.9): the play intent ahead of upstream's
-      // autoplay, a stale query asked again, and a failed fetch kept on the
-      // player, each an inserted guard in upstream's code.
+      // The fresh-link path (M19.9, M27.9): an open that waits for the link,
+      // the play intent ahead of upstream's "has played", a stale query asked
+      // again, and a failed fetch kept on the player, each an inserted guard
+      // in upstream's code.
       final page = read('lib/pages/video/controller.dart');
       final playerInit = page.substring(
         page.indexOf('Future<void> playerInit({'),
         page.indexOf('bool isQuerying = false;'),
+      );
+      // Before anything of the open, so one that waits leaves nothing half
+      // set (M27.9).
+      expect(
+        playerInit,
+        contains(
+          '    if (TvExoRecovery.holdsOpen(this, autoplay: autoplay)) return;\n'
+          '    Duration? seek = defaultST ?? playedTime;\n',
+        ),
       );
       // 仍要尝试 (M19.14, V16): checked before each open of the page.
       expect(
@@ -617,11 +650,7 @@ void main() {
         playerInit,
         contains(
           '      autoplay:\n'
-          '          TvExoPlayer.refetchAutoplay(\n'
-          '            plPlayerController.videoPlayerController,\n'
-          '          ) ??\n'
-          '          autoplay ??\n'
-          '          _autoPlay.value,\n',
+          '          autoplay ?? TvExoRecovery.refetchAutoplay(this) ?? _autoPlay.value,\n',
         ),
       );
       final query = page.substring(
@@ -633,18 +662,19 @@ void main() {
         '    final result = await _getVideoUrl(VideoQuality.hdrVivid.code);\n',
       );
       final stale = query.indexOf(
-        '      if (TvExoPlayer.isStaleQuery(\n'
-        '        plPlayerController.videoPlayerController,\n'
-        '        queriedCid,\n'
-        '        cid.value,\n'
-        '      )) {\n'
+        '      if (await TvExoRecovery.isStaleAnswer(this, queriedCid)) {\n'
         '        return _queryVideoUrl(false, autoFullScreenFlag);\n'
-        '      }\n',
+        '      }\n'
+        '\n'
+        '      languages.value = data.language?.items;\n',
       );
-      // After every await of the answer, before anything from it is used.
+      // The last await of the answer, before anything from it is used: what
+      // the page picks from it is what the user left (M27.9).
       expect(asked, greaterThan(0));
-      expect(stale, greaterThan(query.indexOf('await TvExoQualities.onTv(')));
-      expect(stale, lessThan(query.indexOf('languages.value =')));
+      expect(
+        stale,
+        greaterThan(query.indexOf('await _supplementVideoQualities()')),
+      );
       final failedQuery = query.indexOf(
         '      if (TvExoPlayer.isRefetching(plPlayerController.videoPlayerController)) {\n'
         '        result.toast();\n'
@@ -1914,13 +1944,13 @@ void main() {
             return [for (final c in codecs) c == 'ec-3' ? eac3 : 'decode'];
           });
           final model = _model()..dash!.audio = _audio();
-          await TvExoQualities.onTv(model, preferAudio: 30251);
+          await TvExoQualities.onTv(model, prefer: _prefersAudio(30251));
           expect(asked.single, ['fLaC', 'ec-3', 'mp4a.40.2']);
           expect(model.dash!.audio!.map((a) => a.id), [30251, 30280, 30216]);
           // A soundbar plugged in since: 杜比全景声 passes through now.
           eac3 = 'passthrough';
           final next = _model()..dash!.audio = _audio();
-          await TvExoQualities.onTv(next, preferAudio: 30251);
+          await TvExoQualities.onTv(next, prefer: _prefersAudio(30251));
           expect(asked, hasLength(2));
           expect(next.dash!.audio, hasLength(4));
           expect(
@@ -2676,18 +2706,23 @@ void main() {
   });
 
   group('关于 重启应用 tile (M25.3)', () {
-    test('lib/pages/about/view.dart places restartTile inside SliverList.list', () {
-      final source = File('lib/pages/about/view.dart').readAsStringSync();
-      final sliverListStart = source.indexOf('SliverList.list(');
-      final sliverListClose = source.indexOf('              ],\n            ),\n          ),\n        ],');
-      final restartTile = source.indexOf(
-        'if (TvPlatform.isTv) TvAppExit.restartTile(context),',
-      );
-      expect(sliverListStart, greaterThan(-1));
-      expect(sliverListClose, greaterThan(sliverListStart));
-      expect(restartTile, greaterThan(sliverListStart));
-      expect(restartTile, lessThan(sliverListClose));
-    });
+    test(
+      'lib/pages/about/view.dart places restartTile inside SliverList.list',
+      () {
+        final source = File('lib/pages/about/view.dart').readAsStringSync();
+        final sliverListStart = source.indexOf('SliverList.list(');
+        final sliverListClose = source.indexOf(
+          '              ],\n            ),\n          ),\n        ],',
+        );
+        final restartTile = source.indexOf(
+          'if (TvPlatform.isTv) TvAppExit.restartTile(context),',
+        );
+        expect(sliverListStart, greaterThan(-1));
+        expect(sliverListClose, greaterThan(sliverListStart));
+        expect(restartTile, greaterThan(sliverListStart));
+        expect(restartTile, lessThan(sliverListClose));
+      },
+    );
 
     testWidgets(
       'CustomScrollView with SliverList.list renders TvAppExit.restartTile',
