@@ -89,21 +89,22 @@ class TvExoRecovery {
     return () async {
       // The fresh link keeps the quality that was playing, such as
       // 降低画质's, which upstream's pick by the saved one would undo
-      // (`M19.16`, lead 4).
+      // (`M19.16`, lead 4), and its 解码格式, set just before the quality
+      // (`M27.9`). Not once the page is at another episode, as on 重试 after
+      // a fetch that 下集 came into: the page's are still the last one's.
       final PlPlayerController pl = ctr.plPlayerController;
-      final int? saved = pl.cacheVideoQa;
-      final int? playing = ctr.currentVideoQa.value?.code;
-      if (playing != null) pl.cacheVideoQa = playing;
-      // And its 解码格式, set just before the quality (`M27.9`).
+      final int? playing = pl.cid == ctr.cid.value
+          ? ctr.currentVideoQa.value?.code
+          : null;
       final fresh = playing == null
           ? null
-          : _FreshLink(ctr, ctr.currentDecodeFormats);
+          : _FreshLink(ctr, playing, pl.cacheVideoQa);
+      if (playing != null) pl.cacheVideoQa = playing;
       _fresh = fresh;
       try {
         await ctr.queryVideoUrl(fromReset: true);
       } finally {
-        // Unless a 画质 pick saved another meanwhile.
-        if (pl.cacheVideoQa == playing) pl.cacheVideoQa = saved;
+        fresh?.restoreQuality();
         // The setting's order again, for the page's other uses of it.
         if (fresh?.order case final order?) ctr.preferCodecs = order;
         if (identical(_fresh, fresh)) _fresh = null;
@@ -118,8 +119,8 @@ class TvExoRecovery {
   /// link (`M27.9`): a fresh link asks for the 解码格式 that was playing, such
   /// as one picked for this video, then for the rest of [order], the
   /// setting's. Just [order] for any other query: another page's, one that
-  /// follows a move to another episode ([TvExoPlayer.isStaleQuery]), and
-  /// every one off ExoPlayer.
+  /// follows a move to another episode ([TvExoPlayer.isStaleQuery]), which
+  /// has the saved 画质 again too, and every one off ExoPlayer.
   static List<VideoDecodeFormatType> codecs(
     VideoDetailController page,
     List<VideoDecodeFormatType> order,
@@ -128,8 +129,20 @@ class TvExoRecovery {
     if (fresh == null || !identical(fresh.page, page)) return order;
     fresh.order = order;
     final player = page.plPlayerController.videoPlayerController;
-    if (TvExoPlayer.refetchAutoplay(player) == null) return order;
-    return [fresh.codec, ...order.where((c) => c != fresh.codec)];
+    if (TvExoPlayer.refetchAutoplay(player) == null) {
+      fresh.restoreQuality();
+      return order;
+    }
+    return fresh.codecs(order);
+  }
+
+  /// The fresh link is there, and the page picks its stream next: by the
+  /// 解码格式 it has now, which a pick during the request changed.
+  static void answered() {
+    final fresh = _fresh;
+    final order = fresh?.order;
+    if (fresh == null || order == null) return;
+    fresh.page.preferCodecs = fresh.codecs(order);
   }
 
   // ---- The failure screen's own look (M27.9) ----
@@ -231,12 +244,25 @@ class TvExoRecovery {
   }
 }
 
-/// A fresh link on its way: its page, the 解码格式 it plays, and the setting's
-/// order, once the query has read it.
+/// A fresh link on its way: its page, the 画质 it plays and the saved one, and
+/// the setting's 解码格式 order, once the query has read it.
 class _FreshLink {
-  _FreshLink(this.page, this.codec);
+  _FreshLink(this.page, this.playing, this.saved);
 
   final VideoDetailController page;
-  final VideoDecodeFormatType codec;
+  final int playing;
+  final int? saved;
   List<VideoDecodeFormatType>? order;
+
+  /// The page's 解码格式, then the rest of [order].
+  List<VideoDecodeFormatType> codecs(List<VideoDecodeFormatType> order) {
+    final codec = page.currentDecodeFormats;
+    return [codec, ...order.where((c) => c != codec)];
+  }
+
+  /// The saved 画质 again, unless a pick saved another meanwhile.
+  void restoreQuality() {
+    final pl = page.plPlayerController;
+    if (pl.cacheVideoQa == playing) pl.cacheVideoQa = saved;
+  }
 }

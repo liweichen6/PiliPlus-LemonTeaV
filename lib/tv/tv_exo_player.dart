@@ -206,10 +206,15 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// [cid] (下集 while a fresh link was fetched holds the page's query, so
   /// the next episode's own query never ran). The page then queries [cid]'s
   /// link instead, which plays as upstream's episode change does, so a
-  /// refetch under way gives up its play intent and its spent fetch. Always
+  /// refetch under way gives up its play intent and its spent fetch. One that
+  /// isn't stale takes the 解码格式 the page has by now (`M27.9`). Always
   /// false off this player.
   static bool isStaleQuery(Player? player, int queriedCid, int cid) {
-    if (player is! TvExoPlayer || queriedCid == cid) return false;
+    if (player is! TvExoPlayer) return false;
+    if (queriedCid == cid) {
+      if (player._refetchPlay != null) TvExoRecovery.answered();
+      return false;
+    }
     _log('query for cid $queriedCid is stale: query cid $cid');
     if (player._refetching) {
       player

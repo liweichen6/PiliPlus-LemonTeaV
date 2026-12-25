@@ -2053,6 +2053,70 @@ void main() {
         expect(page.asked.last, _VideoPage.order);
         await close(tester);
       });
+
+      testWidgets('nor the next episode\'s after a fetch that failed under it, '
+          'as 降低画质\'s quality isn\'t', (tester) async {
+        await open(tester);
+        pl.cacheVideoQa = VideoQuality.high1080.code;
+        page
+          ..currentDecodeFormats = VideoDecodeFormatType.AV1
+          ..currentVideoQa.value = VideoQuality.clear480
+          ..answer = Completer()
+          ..refused = true;
+        await refuse(tester);
+        expect(page.askedQa.last, VideoQuality.clear480.code);
+        page.changeEpisode(2);
+        await tester.pump();
+        await answer(tester);
+        // Its own query never ran: 重试 on the failure screen asks for it.
+        expect(exo().failed.value, isNotNull);
+        page.refused = false;
+        await pl.play();
+        await tester.pump();
+        expect(page.asked, hasLength(3));
+        expect(page.asked.last, _VideoPage.order);
+        expect(page.askedQa.last, VideoQuality.high1080.code);
+        expect(bridge.lastOpen['video'], contains('/2-AVC.'));
+        expect(exo().state.playing, isTrue);
+        await close(tester);
+      });
+
+      testWidgets('counts too when it\'s picked while 正在刷新链接… shows', (
+        tester,
+      ) async {
+        await open(tester);
+        page.answer = Completer();
+        await refuse(tester);
+        expect(page.asked.last.first, VideoDecodeFormatType.AVC);
+        page
+          ..currentDecodeFormats = VideoDecodeFormatType.AV1
+          ..updatePlayer();
+        await tester.pump();
+        expect(bridge.lastOpen['video'], contains('/1-AV1.m4s?link=1'));
+        await answer(tester);
+        expect(bridge.lastOpen['video'], contains('/1-AV1.m4s?link=2'));
+        expect(exo().state.playing, isTrue);
+        expect(page.preferCodecs, _VideoPage.order);
+        await close(tester);
+      });
+    });
+
+    testWidgets('下集 while 降低画质\'s video fetches a link opens in the saved '
+        '画质', (tester) async {
+      await open(tester);
+      pl.cacheVideoQa = VideoQuality.high1080.code;
+      page
+        ..currentVideoQa.value = VideoQuality.clear480
+        ..answer = Completer();
+      await refuse(tester);
+      expect(page.askedQa.last, VideoQuality.clear480.code);
+      page.changeEpisode(2);
+      await tester.pump();
+      await answer(tester);
+      expect(bridge.lastOpen['video'], contains('/2-'));
+      expect(page.askedQa.last, VideoQuality.high1080.code);
+      expect(pl.cacheVideoQa, VideoQuality.high1080.code);
+      await close(tester);
     });
 
     testWidgets('缓冲时长 is the same at every speed: the bridge counts it in '
@@ -5875,6 +5939,9 @@ class _VideoPage extends Fake implements VideoDetailController {
   /// The codec order each query picked by.
   final asked = <List<VideoDecodeFormatType>>[];
 
+  /// The 画质 each query picked by.
+  final askedQa = <int?>[];
+
   /// The links handed out.
   int links = 0;
 
@@ -5886,6 +5953,13 @@ class _VideoPage extends Fake implements VideoDetailController {
     defaultST = null;
     cid.value = next;
     queryVideoUrl();
+  }
+
+  /// Opens what was picked from the link the page has.
+  @override
+  void updatePlayer() {
+    playedTime = plPlayerController.videoPlayerController?.state.position;
+    playerInit();
   }
 
   @override
@@ -5905,6 +5979,7 @@ class _VideoPage extends Fake implements VideoDetailController {
   Future<void> _query(bool fromReset) async {
     preferCodecs = TvExoPlayer.refetchCodecs(this, order);
     asked.add(preferCodecs);
+    askedQa.add(plPlayerController.cacheVideoQa);
     final queriedCid = cid.value;
     await answer?.future;
     final player = plPlayerController.videoPlayerController;
