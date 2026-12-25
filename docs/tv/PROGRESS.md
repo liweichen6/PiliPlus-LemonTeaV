@@ -134,7 +134,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.2` | Holding Select Presses Once, and Not Through 资源获取中 | ✅ Done 2026-12-23 (TV check passed the same day; with the held Select on a 搜索历史 chip; group 1 of the order in `PLAN.md`'s M27 section) | `tv_navigation.dart`, `adapters/tv_popup_adapter.dart`, `adapters/tv_chip_adapter.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.3` | The HUD Hides When It Should, and Held Keys Act Once | ✅ Done 2026-12-23 (TV check passed the same day; `R38` closed as no longer reproducible; group 1 of the order in `PLAN.md`'s M27 section) | `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ⏳ Planned (added 2026-12-22; measured before and after) | `tv_player_hud.dart`, `<physical-tv>` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.5` | 线程撕裂者 Passes On What It Already Has | ⏳ Planned (added 2026-12-22; measured before and after; since 2026-12-23 also the ripper's own wait between two pieces, which can outlast the player's 8 s read timeout, with a lead that a still picture after a return from Home may go with it, no link shown) | `TvRipperProxy.kt`, `TvRipperPace.kt`, `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.5` | 线程撕裂者 Passes On What It Already Has | 🔄 In code 2026-12-25: all three parts real and fixed; the device check still to come (added 2026-12-22; measured before and after; since 2026-12-23 also the ripper's own wait between two pieces, with a lead that a still picture after a return from Home may go with it, no link shown) | `TvRipperProxy.kt`, `TvRipperPace.kt` and their tests, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ⏳ Planned (added 2026-12-22; measured before and after) | `TvLiveAccel.kt`, `TvRipperProxy.kt` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | ✅ Done 2026-12-24 (merged 2026-12-23 in PR #179, after `v2.2.1-fork.6533`; its run on `main` was green, and `v2.2.1-fork.6586` was released with the narrower permissions) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22; since 2026-12-24 also `health.sh`, which can't see a media service hang coming) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
@@ -3141,6 +3141,45 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Failed before the fix**: `told, audio/mp4a-latm expected:<1.5> but was:<1.0>` (`F4`); `false, 4, 5 expected:<[3.0 to 1.0 in open 1]> but was:<[]>` (`F3`); and 10 of the 12 new Dart tests, the other two being guards. Each part of the fix was then taken out by itself, 7 in all, and a test failed each time.
 * **Verification**: 776 of 776 Dart tests, 12 of them new; 257 of 257 Kotlin tests, 4 of them new. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **Next**: `M27.9`'s merge, then this one's device check and merge, then `M27.22`.
+
+### [2026-12-25] Milestone M27 (Task `M27.5`): 线程撕裂者 Passes On What It Already Has — In Code
+
+* **Status**: 🔄 In code, on `claude/tv-m27-5-ripper-passes-on`. No device was used: the check on `<physical-tv>` is still to come.
+* **Files Changed**: `TvRipperProxy.kt`, `TvRipperPace.kt`, `TvRipperProxyTest.kt`, `TvRipperPaceTest.kt`; `docs/tv/PLAN.md`, `PLAYBACK_PARAMETERS.md`, `ARCHITECTURE.md`, `docs/thread-ripper.md` and this file.
+* **The timeout, traced**: `TvExoEngine` sets none, and Media3 1.11.1's `DefaultHttpDataSource.Factory` then takes 8,000 ms, which `setReadTimeout` puts on each read of the loopback. Any byte starts it again. A player whose buffer is full reads nothing, so it can't run out then.
+* **Bytes held back**: real.
+  * **The cause**: with 10 s held, the writer waited for 256 KiB or the piece's end, with no limit. That rule is `M18.5`'s: a piece arrives in reads of 8 to 16 KiB, and a write for each doubled the writes' CPU.
+  * **In the saved logs**: both traces of 2026-12-18 are this. One piece brought 147,456 bytes in 9 s and none was sent. The other brought 409,600 in 11 s, and 262,144 were. The player then asked for the byte after the last one sent.
+  * **The fix**: 2.5 s after the last write, what is there goes out. The writer looks every 250 ms, so that is within 3 s. The time starts again with each write, so a slow piece costs one write each 2.5 s. In the pace's own test (2 Mbit/s) the writes are as they were: 10 for 2.5 MiB.
+  * **No byte is sent that wasn't before**: only the bytes of a copy whose 206, range and length were checked, as every write does while the player holds under 10 s. A later copy is read from where the player is. One exception is as old as those writes: a node that sends more than it said is found out at the piece's end, after its bytes went out.
+* **The rescue that stopped**: real, by reading, and now in a test.
+  * **The cause**: with a copy on both nodes and 10 s held, the loop that moves a silent piece on ended for good.
+  * **The fix**: it goes on every 250 ms, and moves nothing while the player holds 10 s.
+  * **No storm**: a move takes the place of the copies before it, 2 s after the latest at the soonest. In the test no piece had more than 3 copies and no more than 8 connections were open, of 8. Where every node is only slow (128 KiB/s), none of the 16 to 18 pieces was copied. The 12 MiB ahead of the player is counted as before.
+* **The ripper's own wait**: real.
+  * **The cause**: as the plan says. It is worse where a still picture begins: the last piece's bytes are owed at the new, lower rate. With 2 Mbit/s and two minutes at 0.1, the test had 60 s without a byte.
+  * **The fix**: no piece waits longer than 4 s after the last was asked for, and a paced piece holds at most 4 s' worth, 64 KiB at least.
+  * **Why both**: with the cap alone, 1 MiB every 4 s, a video of 0.12 Mbit/s would be filled at 17 times its rate. With the size alone, the wait after a fall of the rate was still 24 s.
+
+| Video | Between two pieces before | Now | Pace now |
+| :--- | :--- | :--- | :--- |
+| 0.12 Mbit/s | 55.9 s | 4.0 s | 1.25 times |
+| 0.4 Mbit/s | 16.8 s | 4.0 s | 1.25 times |
+| 0.8 Mbit/s | 8.4 s | 4.0 s | 1.25 times |
+| 1.6 Mbit/s | 4.2 s | 4.0 s | 1.25 times |
+| 1.7, 2, 3, 6, 12, 25 and 40 Mbit/s | 3.9 s and less | The same, piece for piece, over five minutes | 1.25 times |
+
+* **Design notes**:
+  * The line is 1.68 Mbit/s with pieces of 1 MiB, the most from 8 connections on. With 并发数 4 a piece is up to 2 MiB and the line 3.36: there the old wait passed 8 s under about 1.7 Mbit/s.
+  * Under about 0.1 Mbit/s the 64 KiB are more than the pace, 16 KB a second at most.
+  * **Not shared**: a live room's segments are sent whole, with no pace. A segment may take 9 s there, longer than the player waits (`M27.6` has that file). A start, a seek and the pieces after them hold under 10 s, and the warm-ups are one byte each: none of this acts on them.
+  * What is left of the 8 s: 4 s for the wait, then the next piece's first bytes. If its first nodes are all silent, the player can still give up.
+* **Verification**:
+  * 9 new tests, 7 of them on a clock of their own or the test's; the rescue's two run in real time, since the race's timers do. Each fix was taken out by itself, and its test failed: `aSlowPiecesBytesGoOutOnceThePlayerWaitedLongEnough`, `aPieceSilentAsTheBufferFallsGoesToTheNextNodes`, `aRateThatFallsDoesNotStretchTheLastPiecesTurn` for the cap, `aVeryLowBitrateWaitsFourSecondsAtMostAndKeepsItsPace` for the size.
+  * The new proxy tests passed 6 of 6 times with the Mac's cores kept busy.
+  * 259 of 259 Kotlin tests and 764 of 764 Dart tests, CI's own list. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` pass.
+  * **Seen once**: `aVideoIsFilledAtThePlayersPaceOnceItHoldsEnough` failed in one run with the rescue's fix taken out, which its single node never reaches. Its 8 s hold 4 or 5 pieces, by where the first falls. It passed in 16 other runs.
+* **Next**: the check on `<physical-tv>`, before and after: the player's read timeouts, the bytes fetched twice, `BV1fiHN6zEfx` from 1:00, starts and seeks, and 4K through the guard. Then `M27.6`.
 
 ### [2026-12-25] Milestone M28 Added: Five New Looks for the TV Player's HUD
 
