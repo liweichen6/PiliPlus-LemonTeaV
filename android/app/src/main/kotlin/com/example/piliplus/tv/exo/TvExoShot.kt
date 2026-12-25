@@ -2,6 +2,8 @@ package com.example.piliplus.tv.exo
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.os.Build
 import android.os.Handler
 import android.util.Log
 import android.view.PixelCopy
@@ -170,9 +172,8 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
         /**
          * The kind of HDR in a stream, by its type or by any of its
          * [transfers] (the stream's own and its decoder's word), or null for
-         * SDR. Its picture isn't copied: Android's documentation says nothing
-         * of the colors, and as 8-bit SDR they come out flat where nothing
-         * converts them.
+         * SDR. Its picture isn't copied: as SDR it came out 45 to 68% too
+         * dark on an Android 16 phone (measured 2026-12-25).
          */
         fun hdrOf(dolbyVision: Boolean, vararg transfers: Int?): String? = when {
             dolbyVision -> DOLBY_VISION
@@ -198,8 +199,21 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
     class Phone(context: Context, private val main: Handler) : Device<Surface, Bitmap> {
         private val folder = File(context.cacheDir, "exo_shot")
 
+        /**
+         * `PixelCopy` converts the video's BT.709 colors into the bitmap's
+         * color space. Into sRGB that lightens the dark tones, while the
+         * screen and mpv show the video's numbers as they are: a BT.709
+         * bitmap keeps them, and [write] marks it sRGB for an ordinary PNG.
+         */
         override fun picture(width: Int, height: Int): Bitmap =
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            if (KEEPS_NUMBERS) {
+                Bitmap.createBitmap(
+                    width, height, Bitmap.Config.ARGB_8888, true,
+                    ColorSpace.get(ColorSpace.Named.BT709),
+                )
+            } else {
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            }
 
         // On the main thread, where the surface can't go meanwhile. Android
         // copies on its render thread, but on this one before 14.
@@ -223,6 +237,8 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
             folder.listFiles()?.forEach { if (it.lastModified() < old) it.delete() }
             // A video has no see-through pixels: a smaller PNG, sooner.
             picture.setHasAlpha(false)
+            // The label only; the numbers stay ([picture]).
+            if (KEEPS_NUMBERS) picture.setColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             val file = File.createTempFile("shot", ".png", folder)
             try {
                 val written = file.outputStream().buffered().use {
@@ -255,6 +271,9 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
 
         private companion object {
             const val KEEP_MS = 60_000L
+
+            /** `setColorSpace` came with Android 10; before it, sRGB as it was. */
+            val KEEPS_NUMBERS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         }
     }
 }
