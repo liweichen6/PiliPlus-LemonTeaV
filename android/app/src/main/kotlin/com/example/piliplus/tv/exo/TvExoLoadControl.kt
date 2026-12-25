@@ -80,10 +80,12 @@ class TvExoLoadControl : LoadControl {
 
     override fun onReleased(playerId: PlayerId) = allocator.reset()
 
-    // Only the step a paused video takes on a new surface: with nothing kept,
-    // about one step in 20 found its way back dropped, and the sound was
-    // downloaded again ([TvExoRules.rebindSeeks], `M20.10`).
-    override fun getBackBufferDurationUs(playerId: PlayerId): Long = TvExoRules.STEP_MS * 1000
+    // Only for the step a video takes on a new surface: with nothing kept,
+    // about one step in 20 of a paused one found its way back dropped, and the
+    // sound was downloaded again ([TvExoRules.rebindSeeks], `M20.10`). One that
+    // plays has gone on by 10 ms, 30 at 3x, if Media3 moves its position
+    // between the app's reading and the seek (`M27.21`).
+    override fun getBackBufferDurationUs(playerId: PlayerId): Long = 40_000
 
     override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean = keepKeyframe
 

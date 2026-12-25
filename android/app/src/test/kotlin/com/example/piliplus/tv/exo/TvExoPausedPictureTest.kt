@@ -150,26 +150,40 @@ class TvExoPausedPictureTest {
         assertTrue(missedAt(keptUs = 0).isNotEmpty())
     }
 
+    /**
+     * A video that plays goes on by a step of 10 ms, 30 at 3x, if one falls
+     * between the app's reading and the seek.
+     */
+    @Test
+    fun theStepOfAVideoThatPlaysFindsItsSoundToo() {
+        val kept = TvExoLoadControl().getBackBufferDurationUs(PlayerId.UNSET)
+        for (ms in 0L..30L) assertEquals("$ms ms on", emptyList<Long>(), missedAt(kept, ms * 1000))
+    }
+
     @Test
     fun theStepFindsAVideoPausedOnItsKeyframe() {
         // After a seek to 1:00, where the video's index has a keyframe.
         val video = queue(MimeTypes.VIDEO_H264, List(200) { 60_000_000L + it * 40_000 }) { it % 125 == 0 }
-        assertTrue(steps(video, atUs = 60_000_000, keptUs = 1000))
+        val kept = TvExoLoadControl().getBackBufferDurationUs(PlayerId.UNSET)
+        assertTrue(steps(video, atUs = 60_000_000, keptUs = kept))
         // A step back would have downloaded all of it again.
         assertFalse(video.seekTo(59_999_000, false))
     }
 
-    /** How far into one of the sound's frames, in µs, a paused video's step misses the buffer. */
-    private fun missedAt(keptUs: Long): List<Long> = (0L until AAC_FRAME_US step 100).filter { into ->
+    /**
+     * How far into one of the sound's frames, in µs, a video's step misses the
+     * buffer. It has played [onUs] further since the app read where it was.
+     */
+    private fun missedAt(keptUs: Long, onUs: Long = 0): List<Long> = (0L until AAC_FRAME_US step 100).filter { into ->
         val sound = queue(MimeTypes.AUDIO_AAC, List(100) { it * AAC_FRAME_US }) { true }
-        !steps(sound, 50 * AAC_FRAME_US + into, keptUs)
+        !steps(sound, 50 * AAC_FRAME_US + into, keptUs, onUs)
     }
 
     /** Whether [atUs]'s way back to its picture stays in [queue], as Media3 goes about it. */
-    private fun steps(queue: SampleQueue, atUs: Long, keptUs: Long): Boolean {
+    private fun steps(queue: SampleQueue, atUs: Long, keptUs: Long, onUs: Long = 0): Boolean {
         // Played up to there, on a phone.
-        queue.seekTo(atUs, false)
-        queue.discardTo(atUs - keptUs, /* toKeyframe= */ true, /* stopAtReadPosition= */ true)
+        queue.seekTo(atUs + onUs, false)
+        queue.discardTo(atUs + onUs - keptUs, /* toKeyframe= */ true, /* stopAtReadPosition= */ true)
         return TvExoRules.rebindSeeks(atUs / 1000, moving = false).all { ms ->
             val found = queue.seekTo(ms * 1000, false)
             queue.discardTo(ms * 1000 - keptUs, true, true)

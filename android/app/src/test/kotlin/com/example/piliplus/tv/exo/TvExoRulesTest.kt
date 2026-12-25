@@ -288,17 +288,18 @@ class TvExoRulesTest {
 
     /**
      * A decoder that names no frame-rate range has Android's, up to 960. What
-     * it does name, its performance point at 4K, holds for a smaller picture.
+     * it does name, its performance point at 4K, holds for a smaller picture,
+     * and none gets less than 1080p does.
      */
     @Test
     fun aDecoderWithOnlyAPerformancePointIsAskedForThat() {
-        for (pixels in listOf(3840L * 2160, 1920L * 1080, 1280L * 720, 852L * 480, 640L * 360)) {
-            assertEquals("$pixels", 240f, TvExoRules.rateCap(960.0, 240, pixels))
+        val hd = 1920L * 1080
+        for ((uhdFps, atHd) in listOf(30 to 120f, 60 to 240f, 120 to 480f, 240 to 240f)) {
+            for (pixels in listOf(hd, 1280L * 720, 852L * 480, 640L * 360)) {
+                assertEquals("4K$uhdFps, $pixels", atHd, TvExoRules.rateCap(960.0, uhdFps, pixels))
+            }
         }
-        // No more than that: 4K at 60 isn't 960 at 480p.
-        assertEquals(60f, TvExoRules.rateCap(960.0, 60, 852L * 480))
-        // And no less than a decoder that names nothing gets.
-        assertEquals(60f, TvExoRules.rateCap(960.0, 30, 640L * 360))
+        assertEquals(240f, TvExoRules.rateCap(960.0, 240, 3840L * 2160))
     }
 
     @Test

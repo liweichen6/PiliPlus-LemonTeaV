@@ -361,8 +361,10 @@ class TvExoSpeedSinkTest {
             play(1_500)
             val case = "$packets, $left, $then"
             assertTrue(case, renderer.isEnded)
-            // The clock's own speed, by which Dart hears of the refusal. With
-            // all of the sound read, no undecoded one comes to bring 1x.
+            // What Media3's clock reads of the sink, to tell Dart: with all of
+            // the sound read, no undecoded one comes to bring 1x. The clock
+            // isn't in this test. It doesn't read a sink that has run dry, and
+            // Dart hears nothing then (`M27.21`, with `F4`).
             if ("m2017 speed 1.5 refused: the decoder failed, audio/eac3-joc" in lines) {
                 refused++
                 assertEquals(case, 1f, speed())

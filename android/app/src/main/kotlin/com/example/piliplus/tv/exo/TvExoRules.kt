@@ -188,8 +188,8 @@ object TvExoRules {
     fun rebindSeeks(positionMs: Long, moving: Boolean): List<Long> =
         listOf(positionMs + STEP_MS, positionMs)
 
-    /** See [rebindSeeks]; [TvExoLoadControl] keeps this much behind the position. */
-    const val STEP_MS = 1L
+    /** See [rebindSeeks]; [TvExoLoadControl] keeps the sound for it. */
+    private const val STEP_MS = 1L
 
     /**
      * Whether a seek discontinuity left Media3's buffer empty and cancelled its
@@ -278,25 +278,24 @@ object TvExoRules {
      * and no more than [uhdFps], the decoder's performance point at
      * 3840 × 2160, where it lists one. The range alone can say too much:
      * Android narrows it by the decoder's levels, and has none for Dolby
-     * Vision. Up to 1080p the point stands for its pixels a second, or it
-     * would cut 1080p down to its own 60. Above, it stays as it is: by its
-     * pixels, 3840 × 1600 would get 81, more than that TV was ever seen to
-     * take above 1080p.
+     * Vision. At 1080p the point stands for its pixels a second, or it would
+     * cut 1080p down to its own 60, and for a smaller size it's 1080p's
+     * (`M27.21`). Above, it stays as it is: by its pixels, 3840 × 1600 would
+     * get 81, more than that TV was ever seen to take above 1080p.
      *
      * With no range (a size past the decoder's own), or only Android's
      * default, it's [UNDECLARED_FPS]: what a 60 fps video asks for at 1x,
-     * which that TV took every time at 4K. Beside Android's default, a point
-     * of more than that holds as it is, by its frame rate: it covers every
-     * smaller size (`M27.21`).
+     * which that TV took every time at 4K. A point of 4K at 240 comes to as
+     * much as that default at 1080p, and holds as it is: 240 (`M27.21`).
      */
     fun rateCap(range: Double?, uhdFps: Int?, pixels: Long): Float {
         val point = when {
             uhdFps == null -> ANDROID_MAX_FPS
             pixels > HD_PIXELS -> uhdFps.toDouble()
-            else -> uhdFps * UHD_PIXELS / pixels
+            else -> uhdFps * UHD_PIXELS / maxOf(pixels, 1920L * 1080)
         }
         val declared = minOf(range ?: 0.0, point)
-        if (declared >= ANDROID_MAX_FPS) return maxOf(uhdFps?.toFloat() ?: 0f, UNDECLARED_FPS)
+        if (declared >= ANDROID_MAX_FPS) return uhdFps?.toFloat() ?: UNDECLARED_FPS
         return if (declared >= 1) declared.toFloat() else UNDECLARED_FPS
     }
 
