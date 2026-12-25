@@ -2924,3 +2924,10 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **At the end**: the settings were read back as they were found, 播放器内核 on ExoPlayer and 超分辨率 on 禁用. The TV wasn't used.
 * **Verification**: the new test opens a 番剧 of type 4 (国创) through `viewPgc` with a faked answer and reads what the video page is given. Without the line it fails (`Expected: <4>`, `Actual: <null>`). `test/tv_exo_hooks_test.dart`, 77 of 77; `flutter analyze` on `lib` and `test`, 0 errors, 0 warnings, 66 infos. The whole list of Dart tests, 660 with this one, and the Kotlin tests ran in CI only: **TV analyze and tests** passed on `3f246b2f6`, the code the phone ran. No Kotlin changed.
 * **Next**: `M27.9`.
+
+### [2026-12-24] The Last 10% of the 5-Hour Limit
+
+* **Asked** (the user, 2026-12-24, 20:09 EST): "the 90% limit is meant for you to have enough usage to wrap up existing tasks, hence the "start nothing new". You can estimate if 10% is enough and start tasks." Then: "Also leave a note for other agents like Antigravity for follow this usage rule".
+* **What changes**: past 90% of the 5-hour limit the coordinator, in every harness, may start a task when it and the running work, with the check, docs and merge, fit in what's left before the reset. Otherwise, or when it can't tell, it waits. Both limits, and the full handoff at them, stay. At 95% of the weekly limit it still starts nothing new: the words were about the 5-hour limit.
+* **Files Changed**: `AGENTS.md` ("Checkpoint / Switch Provider"), which Antigravity and Codex read too; `.agents/agents/coordinator/agent.md` and its copy in `.claude/agents/`; this file.
+* **Verification**: `agents_sync.sh --check` and `privacy_check.sh` exit 0. Docs only, no device.
