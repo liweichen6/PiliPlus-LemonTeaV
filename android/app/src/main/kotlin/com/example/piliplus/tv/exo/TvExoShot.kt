@@ -363,10 +363,14 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
                 if (peak > 1) {
                     sdr.gainmap = Gainmap(map).apply {
                         setRatioMax(peak, peak, peak)
-                        displayRatioForFullHdr = peak
+                        displayRatioForFullHdr = hdr.full
                     }
                 }
-                Log.i(TAG, "shot $light peak=${(peak * 203).toInt()}nits mapped in ${ms(since)}ms")
+                Log.i(
+                    TAG,
+                    "shot $light peak=${(peak * 203).toInt()}nits full=${(hdr.full * 203).toInt()}nits " +
+                        "mapped in ${ms(since)}ms",
+                )
                 return sdr.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, to)
             } finally {
                 bitmaps.forEach(Bitmap::recycle)

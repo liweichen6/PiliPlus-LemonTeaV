@@ -43,6 +43,26 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
     var peak = 1f
         private set
 
+    /** The first look's pixels over SDR's white, by [steps] of their light. */
+    private val counts = IntArray(DOUBLINGS * 256)
+    private var cut = 0
+
+    /**
+     * How many times SDR's white a screen has to give to show the whole gain
+     * (`Gainmap.displayRatioForFullHdr`). One that gives less leaves out a part
+     * of it all over the picture, so by the [peak] a few points at PQ's end
+     * halved the light of the rest. It's the light that only [CUT] in a hundred
+     * pixels are over: those a weaker screen cuts off. It's no less than
+     * [LEAST], as Android raises a screen's light from 1 up and the picture's
+     * should come with it, and never over the [peak].
+     */
+    val full by lazy(LazyThreadSafetyMode.NONE) {
+        var step = counts.size
+        var over = 0
+        while (step > 0 && over <= cut) over += counts[--step]
+        min(peak, max(LEAST, value(step).toFloat()))
+    }
+
     private val linear = if (hlg) HLG else PQ
     private val gains by lazy(LazyThreadSafetyMode.NONE) { gainCodes(peak) }
 
@@ -56,6 +76,7 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
     fun draw(width: Int, height: Int, strips: Strips, strip: Int = STRIP) {
         val pixels = IntArray(width * strip)
         val gain = IntArray(parts(width) * parts(strip))
+        cut = width * height * CUT / 100
         for (y in 0 until height step strip) {
             val rows = min(strip, height - y)
             strips.read(y, rows, pixels)
@@ -74,9 +95,13 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
         for (i in 0 until count) {
             val pixel = pixels[i]
             val code = max(pixel and 1023, max(pixel ushr 10 and 1023, pixel ushr 20 and 1023))
-            // Few pixels can be brighter than the brightest so far.
-            if (most[code] > peak) {
-                light(pixel) { red, green, blue -> peak = max(peak, max(red, max(green, blue))) }
+            // Most pixels can't be over SDR's white.
+            if (most[code] > 1) {
+                light(pixel) { red, green, blue ->
+                    val strongest = max(red, max(green, blue))
+                    if (strongest > 1) counts[steps(strongest)]++
+                    peak = max(peak, strongest)
+                }
             }
         }
     }
@@ -151,6 +176,13 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
         private const val WHITE_NITS = 203.0
         private const val HLG_NITS = 1000.0
         private const val OPAQUE = 0xFF shl 24
+
+        // For [full], picked by figures from three frames (`PLAN.md`, `M20.20`).
+        private const val CUT = 3
+        private const val LEAST = 2f
+
+        /** PQ's end is 66 times SDR's white in P3's red: under 7 doublings. */
+        private const val DOUBLINGS = 7
 
         /** PQ's (ST 2084) light for a signal from 0 to 1. */
         fun pq(signal: Double): Double {
