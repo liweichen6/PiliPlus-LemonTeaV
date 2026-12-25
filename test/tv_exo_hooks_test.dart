@@ -5,6 +5,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:PiliPlus/http/api.dart';
+import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/video_decode_type.dart';
@@ -33,12 +35,15 @@ import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
+import 'package:dio/dio.dart' show InterceptorsWrapper, Response;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
@@ -838,6 +843,65 @@ void main() {
       expect(all, contains('线程撕裂者：自定义节点'));
       expect(all, contains(RipperSettings.liveAccelTitle));
     });
+  });
+
+  // Upstream's 628290b5c dropped `pgcType` from viewPgc. Without it isAnim is
+  // false for every 番剧: no 超分辨率 under mpv, and no sub_type in the
+  // heartbeat.
+  testWidgets('a 番剧 hands its type on to the video page (M27.20)', (
+    tester,
+  ) async {
+    final List<String> asked = [];
+    final answer = InterceptorsWrapper(
+      onRequest: (options, handler) {
+        asked.add(options.path);
+        handler.resolve(
+          Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: {
+              'code': 0,
+              'result': {
+                'season_id': 1,
+                'type': 4, // 国创
+                'episodes': [
+                  {'ep_id': 2, 'cid': 3, 'bvid': 'BV17x411w7KC'},
+                ],
+              },
+            },
+          ),
+        );
+      },
+    );
+    Request();
+    Request.dio.interceptors.insert(0, answer);
+    addTearDown(() => Request.dio.interceptors.remove(answer));
+    addTearDown(Get.reset);
+
+    Object? opened;
+    await tester.pumpWidget(
+      GetMaterialApp(
+        navigatorObservers: [FlutterSmartDialog.observer],
+        builder: FlutterSmartDialog.init(),
+        home: const Scaffold(),
+        getPages: [
+          GetPage(
+            name: '/videoV',
+            page: () {
+              opened = Get.arguments;
+              return const Scaffold();
+            },
+          ),
+        ],
+      ),
+    );
+    PageUtils.viewPgc(epId: 2);
+    await tester.pumpAndSettle();
+
+    expect(asked, [Api.pgcInfo]);
+    expect(opened, isA<Map>());
+    expect((opened! as Map)['epId'], 2);
+    expect((opened! as Map)['pgcType'], 4);
   });
 
   group('ExoPlayer by choice on a phone (M20.4)', () {
