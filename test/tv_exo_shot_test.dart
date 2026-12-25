@@ -1,7 +1,8 @@
 // 截图 under ExoPlayer on a phone (docs/tv/PLAN.md, M20.15): what the user
 // reads when there's no picture, what's asked of the bridge and when, and
-// upstream's own 截图 around it, over a fake bridge. `TvExoShotTest.kt` has
-// the Kotlin side.
+// upstream's own 截图 around it, over a fake bridge; and an HDR picture's own
+// JPEG on its way to the album (M20.20). `TvExoShotTest.kt` has the Kotlin
+// side.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -12,6 +13,7 @@ import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_shot.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -26,6 +28,14 @@ import 'package:media_kit/media_kit.dart';
 final Uint8List _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4zwAE/wEHAAH/'
   '4iOeWQAAAABJRU5ErkJggg==',
+);
+
+/// Two red pixels, as the bridge's JPEG of an HDR frame.
+final Uint8List _jpeg = base64Decode(
+  '/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcI'
+  'CAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABMAAEBAAAAAAAAAAAAAAAA'
+  'AAAABgEBAQAAAAAAAAAAAAAAAAAABgcQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAA'
+  'AAAAAAD/wAARCAABAAIDASIAAhEAAxEA/9oADAMBAAIRAxEAPwCLAE1/f//Z',
 );
 
 const _hdr = 'HDR 画面的颜色会截不准，暂不支持截图；换成 1080P 等 SDR 画质后可以截图';
@@ -96,9 +106,9 @@ void main() {
 
   Future<void> firstFrame() => send('firstFrame', {'ms': 300});
 
-  /// The bridge's PNG, as it writes one for each shot.
-  File file([List<int>? bytes]) =>
-      File('${dir.path}/shot${DateTime.now().microsecondsSinceEpoch}.png')
+  /// The bridge's PNG, or another file as it writes one for each shot.
+  File file([List<int>? bytes, String kind = 'png']) =>
+      File('${dir.path}/shot${DateTime.now().microsecondsSinceEpoch}.$kind')
         ..writeAsBytesSync(bytes ?? _png);
 
   Future<TvExoPlayer> playing({Object? Function()? content}) async {
@@ -159,13 +169,12 @@ void main() {
     await refused(_noPicture);
     await firstFrame();
     await taken();
-    for (final (hdr, text) in [
-      ('hdr10', _hdr),
-      ('hlg', _hdr),
-      ('dolbyVision', _dolbyVision),
-    ]) {
+    await format('dolbyVision');
+    await refused(_dolbyVision);
+    // The bridge knows whether its Android can take one of HDR.
+    for (final hdr in ['hdr10', 'hlg']) {
       await format(hdr);
-      await refused(text);
+      await taken();
     }
     await format('sdr');
     await taken();
@@ -231,6 +240,53 @@ void main() {
     // No bridge at all.
     messenger.setMockMethodCallHandler(channel, null);
     expect((await TvExoShot.take()).why, 'failed');
+  });
+
+  test('an HDR picture is saved as the bridge\'s own JPEG, byte for byte, and '
+      'a normal one is left to upstream', () async {
+    final player = await playing();
+    final saved = <(String, List<int>)>[];
+    late String path;
+    final done = Completer<void>();
+    TvExoShot.saveFile =
+        ({
+          required String filePath,
+          required String fileName,
+          bool needToast = false,
+        }) async {
+          expect(needToast, isTrue);
+          saved.add((fileName, File(path = filePath).readAsBytesSync()));
+          done.complete();
+        };
+    addTearDown(() => TvExoShot.saveFile = ImageUtils.saveFileImg);
+
+    // What a gain map adds comes after the picture: it has to be kept.
+    final bytes = [..._jpeg, 1, 2, 3];
+    await format('hdr10');
+    final jpg = file(bytes, 'jpg');
+    shot = () => {'file': jpg.path};
+    final image = (await player.screenshot())!;
+    expect((image.width, image.height), (2, 1));
+    await pumpEventQueue();
+    // Gone at once, saved or not.
+    expect(jpg.existsSync(), isFalse);
+    expect(TvExoShot.save(image, 7, 61000), isTrue);
+    await done.future;
+    expect(saved.single.$1, 'screenshot_7_01-01.000.jpg');
+    expect(saved.single.$2, bytes);
+    // The gallery plugin tells the kind by this name.
+    expect(path, endsWith('.jpg'));
+    await pumpEventQueue();
+    expect(File(path).existsSync(), isFalse);
+    image.dispose();
+
+    await format('sdr');
+    shot = () => {'file': file().path};
+    final normal = (await player.screenshot())!;
+    expect(TvExoShot.save(normal, 7, 61000), isFalse);
+    expect(saved, hasLength(1));
+    normal.dispose();
+    await player.dispose();
   });
 
   test('every reason in the Kotlin side has words here', () {
@@ -397,13 +453,61 @@ void main() {
       }
       expect(find.byType(RawImage), findsNothing);
 
-      // HDR: without the bridge.
+      // 杜比视界: without the bridge.
       await tester.pump(const Duration(seconds: 5));
-      await format('hdr10');
-      await tap(tester, () => shown(_hdr));
+      await format('dolbyVision');
+      await tap(tester, () => shown(_dolbyVision));
       expect(shots, 2);
-      expect(find.text(_hdr), findsOneWidget);
+      expect(find.text(_dolbyVision), findsOneWidget);
       expect(find.text('截图失败'), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('a tap on an HDR picture saves its JPEG and closes it, and '
+        'says so when it can\'t', (tester) async {
+      await open(tester);
+      await format('hdr10');
+      final saved = <String>[];
+      var full = false;
+      TvExoShot.saveFile =
+          ({
+            required String filePath,
+            required String fileName,
+            bool needToast = false,
+          }) async {
+            if (full) throw const FileSystemException('full');
+            expect(File(filePath).readAsBytesSync(), _jpeg);
+            saved.add(fileName);
+          };
+      addTearDown(() => TvExoShot.saveFile = ImageUtils.saveFileImg);
+      // Upstream's way: a PNG's bytes.
+      final gallery = <MethodCall>[];
+      const plugin = MethodChannel('com.fluttercandies/saver_gallery');
+      messenger.setMockMethodCallHandler(plugin, (call) async {
+        gallery.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(plugin, null));
+
+      for (full in [false, true]) {
+        shot = () => {'file': file(_jpeg, 'jpg').path};
+        await tap(tester, () => find.byType(RawImage).evaluate().isNotEmpty);
+        await tester.tap(find.byType(RawImage));
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+        }
+        expect(find.byType(RawImage), findsNothing);
+        expect(saved, ['screenshot_7_01-01.000.jpg']);
+        expect(shown('保存失败'), full);
+        expect(
+          dir.listSync().where((e) => e.path.endsWith('.jpg')),
+          isEmpty,
+        );
+      }
+      expect(gallery, isEmpty);
       await close(tester);
     });
   });

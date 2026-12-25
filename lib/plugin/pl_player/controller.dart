@@ -34,6 +34,7 @@ import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
+import 'package:PiliPlus/tv/tv_exo_shot.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
@@ -1849,6 +1850,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           Future<void> save() async {
             if (_screenshotState > 1) return;
             _screenshotState = 2;
+            // TV: an HDR picture is saved as its own file (M20.20).
+            if (TvExoShot.save(image, cid, positionInMilliseconds)) {
+              return Get.back();
+            }
             final bytes = await image.toByteData(format: .png);
             if (bytes != null) {
               final time = DurationUtils.formatDuration(

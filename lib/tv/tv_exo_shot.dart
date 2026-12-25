@@ -1,12 +1,16 @@
 // 截图 under ExoPlayer on a phone or tablet (docs/tv/PLAN.md, M20.15): asks
 // the bridge for the video's picture, and has the words for when there is
 // none. `TvExoShot.kt` is the Kotlin side; `TvExoPlayer.screenshot` calls
-// this, and upstream's own 截图 does the rest: the preview and the save.
+// this, and upstream's own 截图 does the rest: the preview and the save. An
+// HDR picture (M20.20) is saved here instead, as the bridge's own JPEG.
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:PiliPlus/tv/tv_exo_player.dart';
+import 'package:PiliPlus/utils/duration_utils.dart';
+import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
@@ -25,13 +29,19 @@ abstract final class TvExoShot {
     }
   }
 
-  /// The PNG the bridge wrote, which goes once it's read.
+  /// The picture the bridge wrote, which goes once it's read. Flutter shows
+  /// the SDR picture of an HDR one's JPEG, whose bytes stay for [save].
   static Future<ui.Image> _read(File file) async {
     try {
-      final buffer = await ui.ImmutableBuffer.fromFilePath(file.path);
+      final jpeg = file.path.endsWith('.jpg') ? await file.readAsBytes() : null;
+      final buffer = jpeg == null
+          ? await ui.ImmutableBuffer.fromFilePath(file.path)
+          : await ui.ImmutableBuffer.fromUint8List(jpeg);
       final codec = await ui.instantiateImageCodecFromBuffer(buffer);
       try {
-        return (await codec.getNextFrame()).image;
+        final image = (await codec.getNextFrame()).image;
+        if (jpeg != null) _jpegs[image] = (file, jpeg);
+        return image;
       } finally {
         codec.dispose();
       }
@@ -39,6 +49,42 @@ abstract final class TvExoShot {
       file.delete().ignore();
     }
   }
+
+  /// The JPEG of each HDR picture, as long as the picture is held.
+  static final _jpegs = Expando<(File, Uint8List)>();
+
+  /// The hook in upstream's save (`M20.20`): whether [image] is an HDR
+  /// picture, which this saves under upstream's name for it. The JPEG goes
+  /// to the album byte for byte: upstream makes a PNG of what's shown, and
+  /// its gallery plugin makes a JPEG anew when it's handed bytes, not a file.
+  static bool save(ui.Image image, int? cid, int positionMs) {
+    final jpeg = _jpegs[image];
+    if (jpeg == null) return false;
+    final time = DurationUtils.formatDuration(
+      positionMs / 1000,
+    ).replaceAll(':', '-');
+    unawaited(_save(jpeg.$1, jpeg.$2, 'screenshot_${cid}_$time.jpg'));
+    return true;
+  }
+
+  static Future<void> _save(File file, Uint8List jpeg, String name) async {
+    try {
+      await file.writeAsBytes(jpeg);
+      await saveFile(filePath: file.path, fileName: name, needToast: true);
+    } catch (_) {
+      SmartDialog.showToast('保存失败');
+    } finally {
+      file.delete().ignore();
+    }
+  }
+
+  @visibleForTesting
+  static Future<void> Function({
+    required String filePath,
+    required String fileName,
+    bool needToast,
+  })
+  saveFile = ImageUtils.saveFileImg;
 
   /// A frame later, so that it's the last word. Upstream's 截图中 must be on
   /// screen first: a toast that takes the place of one not drawn yet is lost,

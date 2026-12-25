@@ -254,13 +254,13 @@ class TvExoDecoderRateTest {
         val pq = hd.buildUpon()
             .setColorInfo(ColorInfo.Builder().setColorTransfer(C.COLOR_TRANSFER_ST2084).build()).build()
         open(pq)
-        assertEquals(null, engine.shown().hdr)
+        assertEquals(null, engine.shown().light)
         play()
-        assertEquals("hdr", engine.shown().hdr)
+        assertEquals(TvExoShot.Light.PQ, engine.shown().light)
         open(hd)
-        assertEquals("hdr", engine.shown().hdr)
+        assertEquals(TvExoShot.Light.PQ, engine.shown().light)
         play()
-        assertEquals(null, engine.shown().hdr)
+        assertEquals(TvExoShot.Light.SDR, engine.shown().light)
     }
 
     /** What a device check greps for. */

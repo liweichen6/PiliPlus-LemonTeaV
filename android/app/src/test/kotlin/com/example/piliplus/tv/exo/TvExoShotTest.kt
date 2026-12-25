@@ -13,6 +13,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import com.example.piliplus.tv.exo.TvExoShot.Light
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -26,7 +27,7 @@ import java.lang.reflect.Proxy
  */
 class TvExoShotTest : TvExoShot.Device<String, String> {
     private val shot = TvExoShot(this)
-    private val sdr = TvExoShot.Shown("layer", 1920, 1080, 1f, hdr = null)
+    private val sdr = TvExoShot.Shown("layer", 1920, 1080, 1f, Light.SDR)
     private val saved = mapOf("file" to "shot.png")
 
     /** What was asked of Android, and what the user got. */
@@ -42,9 +43,14 @@ class TvExoShotTest : TvExoShot.Device<String, String> {
     private var threads = true
     private var writeFails: Throwable? = null
 
-    override fun picture(width: Int, height: Int): String {
+    override var sdk = 36
+
+    /** HDR's is named by its light. */
+    private fun name(light: Light) = if (light == Light.SDR) "" else " $light"
+
+    override fun picture(width: Int, height: Int, light: Light): String {
         if (!memory) throw OutOfMemoryError()
-        return "${width}x$height".also { asked.add("picture $it") }
+        return "${width}x$height".also { asked.add("picture $it${name(light)}") }
     }
 
     override fun copy(from: String, into: String, done: (Int) -> Unit) {
@@ -53,9 +59,9 @@ class TvExoShotTest : TvExoShot.Device<String, String> {
         copied = done
     }
 
-    override fun write(picture: String): String {
+    override fun write(picture: String, light: Light): String {
         writeFails?.let { throw it }
-        asked.add("write")
+        asked.add("write${name(light)}")
         return "shot.png"
     }
 
@@ -123,11 +129,38 @@ class TvExoShotTest : TvExoShot.Device<String, String> {
     fun withNoPictureNothingIsAsked() {
         take(sdr.copy(surface = null))
         take(sdr.copy(width = 0, height = 0))
-        take(sdr.copy(hdr = TvExoShot.HDR))
-        take(sdr.copy(hdr = TvExoShot.DOLBY_VISION))
-        assertEquals(listOf("noPicture", "noPicture", "hdr", "dolbyVision"), why())
+        take(sdr.copy(light = null))
+        take(sdr.copy(light = Light.DOLBY_VISION))
+        assertEquals(listOf("noPicture", "noPicture", "noPicture", "dolbyVision"), why())
         assertEquals(emptyList<String>(), asked)
         thenOneWorks()
+    }
+
+    /** Android 14 is the first with a bitmap that keeps HDR's numbers. */
+    @Test
+    fun hdrIsCopiedAndWrittenByItsOwnLightFromAndroid14() {
+        for (light in listOf(Light.PQ, Light.HLG)) {
+            for (version in listOf(29, 33)) {
+                sdk = version
+                take(sdr.copy(light = light))
+            }
+            assertEquals(listOf("hdr", "hdr"), why())
+            assertEquals(emptyList<String>(), asked)
+            answers.clear()
+            sdk = 34
+            take(sdr.copy(light = light))
+            copied!!(PixelCopy.SUCCESS)
+            work()
+            assertEquals(listOf(saved), answers)
+            assertEquals(listOf("picture 1920x1080 $light", "copy layer", "write $light", "free"), asked)
+            thenOneWorks()
+            answers.clear()
+            asked.clear()
+        }
+        for (version in listOf(29, 33, 34, 37)) {
+            assertNull(TvExoShot.refusal(Light.SDR, version))
+            assertEquals("dolbyVision", TvExoShot.refusal(Light.DOLBY_VISION, version))
+        }
     }
 
     @Test
@@ -226,14 +259,32 @@ class TvExoShotTest : TvExoShot.Device<String, String> {
     }
 
     @Test
-    fun hdrIsToldByTheStreamAndByItsDecoder() {
+    fun lightIsToldByTheDecoderThenByTheStream() {
         assertEquals(C.COLOR_TRANSFER_ST2084, TvExoShot.TRANSFER_PQ)
         assertEquals(C.COLOR_TRANSFER_HLG, TvExoShot.TRANSFER_HLG)
-        assertNull(TvExoShot.hdrOf(false, C.COLOR_TRANSFER_SDR, null))
-        assertNull(TvExoShot.hdrOf(false, Format.NO_VALUE, null))
-        assertEquals("hdr", TvExoShot.hdrOf(false, C.COLOR_TRANSFER_ST2084, null))
-        assertEquals("hdr", TvExoShot.hdrOf(false, null, C.COLOR_TRANSFER_HLG))
-        assertEquals("dolbyVision", TvExoShot.hdrOf(true, null, C.COLOR_TRANSFER_HLG))
+        assertEquals(Light.SDR, TvExoShot.lightOf(false, null, C.COLOR_TRANSFER_SDR))
+        assertEquals(Light.SDR, TvExoShot.lightOf(false, null, Format.NO_VALUE))
+        assertEquals(Light.PQ, TvExoShot.lightOf(false, null, C.COLOR_TRANSFER_ST2084))
+        assertEquals(Light.HLG, TvExoShot.lightOf(false, C.COLOR_TRANSFER_HLG, null))
+        assertEquals(Light.HLG, TvExoShot.lightOf(false, C.COLOR_TRANSFER_HLG, C.COLOR_TRANSFER_ST2084))
+        assertEquals(Light.DOLBY_VISION, TvExoShot.lightOf(true, C.COLOR_TRANSFER_HLG, null))
+    }
+
+    /** By the stream read now, down, and the frame drawn last, across. */
+    @Test
+    fun betweenTwoStreamsTheFrameOnTheLayerCounts() {
+        val none = null
+        val all = listOf(null, Light.SDR, Light.PQ, Light.HLG, Light.DOLBY_VISION)
+        val dv = Light.DOLBY_VISION
+        val told = mapOf(
+            null to listOf(none, Light.SDR, Light.PQ, Light.HLG, dv),
+            Light.SDR to listOf(Light.SDR, Light.SDR, Light.PQ, Light.HLG, dv),
+            // Due, and not on the layer yet.
+            Light.PQ to listOf(none, none, Light.PQ, Light.HLG, dv),
+            Light.HLG to listOf(none, none, Light.PQ, Light.HLG, dv),
+            dv to listOf(dv, dv, dv, dv, dv),
+        )
+        for ((read, lights) in told) assertEquals("$read", lights, all.map { TvExoShot.shownLight(read, it) })
     }
 
     // ---- What the engine hands it ----
@@ -249,11 +300,14 @@ class TvExoShotTest : TvExoShot.Device<String, String> {
     @Test
     fun theEngineHandsOverTheLayerAndTheVideosSize() {
         val engine = engine()
-        assertEquals(TvExoShot.Shown(surface, 1440, 1080, 4f / 3, null), engine.shown())
+        assertEquals(TvExoShot.Shown(surface, 1440, 1080, 4f / 3, Light.SDR), engine.shown())
+        // Not drawn yet, then drawn.
         format = format(MimeTypes.VIDEO_H265, C.COLOR_TRANSFER_ST2084)
-        assertEquals("hdr", engine.shown().hdr)
+        assertNull(engine.shown().light)
+        TvExoEngine::class.java.getDeclaredField("drawnLight").apply { isAccessible = true }.set(engine, Light.PQ)
+        assertEquals(Light.PQ, engine.shown().light)
         format = format(MimeTypes.VIDEO_DOLBY_VISION, C.COLOR_TRANSFER_HLG)
-        assertEquals("dolbyVision", engine.shown().hdr)
+        assertEquals(Light.DOLBY_VISION, engine.shown().light)
     }
 
     @Test
