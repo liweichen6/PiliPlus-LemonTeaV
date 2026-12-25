@@ -1064,6 +1064,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         'startMs': from.inMilliseconds,
         'play': _playWhenReady,
         'videoOff': _videoOff,
+        // Asked for with each open: a refusal of the last one's isn't heard
+        // here any more, and this sound may take what that one didn't
+        // (`M27.21`).
+        'rate': state.rate,
         'gen': gen,
         'headers': _headers,
         'bufferBytes': buffer.bytes,
