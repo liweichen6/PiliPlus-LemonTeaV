@@ -472,24 +472,26 @@ class TvRipperLiveTest {
         repeat(20) { assertEquals(7, second().size) }
         Thread.sleep(80)
         assertEquals(paused, fetches.size)
-        // Playing again: the next playlist brings the last four.
+        // Playing again brings the last four at once, the next playlist one more.
         session.playing(true)
-        second()
         waitFor { fetches.size == paused + 4 }
-        assertEquals((last.get() - 3..last.get()).map { "$it.m4s" }.toSet(), fetches.drop(paused).toSet())
+        second()
+        waitFor { fetches.size == paused + 5 }
+        assertEquals((last.get() - 4..last.get()).map { "$it.m4s" }.toSet(), fetches.drop(paused).toSet())
     }
 
     @Test
     fun aRoomReopenedInAPauseIsFetchedAheadAgain() {
-        // As by mpv, which never says that it plays.
         val clock = AtomicLong(1_000_000)
+        val last = AtomicLong(1006)
         val fetches = Collections.synchronizedList(mutableListOf<String>())
-        fun session(last: Long, existing: TvLiveAccel? = null) = track(
+        val hosts = listOf("d1--cn-gotcha208.bilivideo.com")
+        fun session(existing: TvLiveAccel? = null) = track(
             TvRipperLive(
                 playlistUrl = rootUrl,
-                customHosts = listOf("d1--cn-gotcha208.bilivideo.com"),
+                customHosts = hosts,
                 now = clock::get,
-                playlistFetcher = { url, _ -> TvLivePlaylistResponse(200, url, fmp4Playlist(last - 6, last)) },
+                playlistFetcher = { url, _ -> TvLivePlaylistResponse(200, url, fmp4Playlist(last.get() - 6, last.get())) },
                 segmentFetcher = { url, range, _ ->
                     if (range == null) fetches += url.substringAfterLast('/')
                     ByteArray(64)
@@ -497,13 +499,28 @@ class TvRipperLiveTest {
                 existingAccel = existing,
             ),
         )
-        val old = session(1006)
+        fun aMinuteLater() {
+            clock.addAndGet(60_000)
+            last.addAndGet(60)
+        }
+        val old = session()
         http(old.start())
         old.playing(false)
-        clock.addAndGet(60_000)
-        val accel = old.detachAccel(rootUrl, listOf("d1--cn-gotcha208.bilivideo.com"))
-        http(session(1066, accel).start())
-        waitFor { "1066.m4s" in fetches }
+        aMinuteLater()
+        // By mpv, which never says that it plays.
+        val mpv = session(old.detachAccel(rootUrl, hosts))
+        val loopback = mpv.start()
+        repeat(2) {
+            http(loopback)
+            waitFor { "${last.get()}.m4s" in fetches }
+            aMinuteLater()
+        }
+        // By ExoPlayer, paused still: its new buffer has yet to fill.
+        mpv.playing(false)
+        val exo = session(mpv.detachAccel(rootUrl, hosts))
+        exo.playing(false)
+        http(exo.start())
+        waitFor { "${last.get()}.m4s" in fetches }
     }
 
     @Test

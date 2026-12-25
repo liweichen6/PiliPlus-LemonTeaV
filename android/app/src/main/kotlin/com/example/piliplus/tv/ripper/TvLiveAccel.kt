@@ -488,11 +488,18 @@ class TvLiveAccel(
         /**
          * A paused player that neither asked for a segment nor waited for one
          * this long has its buffer full (`M27.6`), and nothing more is fetched
-         * ahead. While it still fills, it asks for each segment as it's
-         * announced, every second or so; the longest gap is the 5 s Media3
-         * waits before a retry.
+         * ahead, once its next segment has left the playlist too. While it
+         * still fills, it asks for each segment as it's announced, every
+         * second or so; the longest gap is the 5 s Media3 waits before a retry.
          */
         const val QUIET_MS = 10_000L
+
+        /**
+         * A resume fetches ahead at once from a playlist no older than this.
+         * A room starts about three segments before the end, a second each:
+         * of an older playlist it would ask for nothing.
+         */
+        const val FRESH_MS = 3_000L
 
         /** 自定义节点's mirrors of videos, no live nodes by their name. */
         private const val VIDEO_MIRROR = "upos-"
@@ -560,6 +567,13 @@ class TvLiveAccel(
         /** The next playlist fetches only its last few segments: the first one, or the first after [rest]. */
         var fromEdge = true
         var resting = false
+
+        /** The last playlist, and when it came. */
+        var latest: TvLiveRules.Playlist? = null
+        var latestAt = 0L
+
+        /** The number of the last segment the player asked for. */
+        var asked = -1L
     }
 
     private val extra = extraHosts.map { it.trim().lowercase() }
@@ -569,10 +583,13 @@ class TvLiveAccel(
     private val lock = Any()
     private var ctx: Context? = null
 
-    // Whether the player is paused ([playing]), and when it last asked for a
-    // segment or stopped waiting for one. Both under [lock].
+    // Whether the player is paused ([playing]), when it last asked for a
+    // segment or got one, and the last one it didn't get: asking for that
+    // again doesn't count, or a paused player stuck on a segment that's gone
+    // would never be quiet. All under [lock].
     private var paused = false
     private var askedAt = 0L
+    private var failed: String? = null
 
     @Volatile
     private var closed = false
@@ -593,9 +610,28 @@ class TvLiveAccel(
      * The player plays, or is paused. ExoPlayer refreshes the playlist all
      * through a pause, so its engine says so. mpv reads neither the playlist
      * nor the segments once its cache is full; it never says, and counts as
-     * playing.
+     * playing. After a rest, the last segments are fetched at once: a player
+     * with little left in its buffer is out of its window before the next
+     * playlist comes.
      */
-    fun playing(on: Boolean) = synchronized(lock) { paused = !on }
+    fun playing(on: Boolean) {
+        synchronized(lock) {
+            paused = !on
+            if (!on) return
+            val c = ctx?.takeIf { it.resting && now() - it.latestAt <= FRESH_MS } ?: return
+            c.latest?.let { fetchAhead(c, it) }
+        }
+        pump()
+    }
+
+    /**
+     * Another player takes the room over. It counts as playing until it says
+     * otherwise, and as having asked: opened paused, it has yet to fill.
+     */
+    fun handOver() {
+        synchronized(lock) { askedAt = now() }
+        playing(true)
+    }
 
     /** The nodes of the current stream, best first. */
     fun hosts(): List<String> = synchronized(lock) { ctx?.pool?.pick(Int.MAX_VALUE) ?: emptyList() }
@@ -634,7 +670,11 @@ class TvLiveAccel(
                     if (c.cache[map] == null) start(c, map, Mode.URGENT, counted = false)
                 }
             }
-            if (paused && now() - askedAt >= QUIET_MS) rest(c) else fetchAhead(c, parsed)
+            c.latest = parsed
+            c.latestAt = now()
+            // Whether the player could still go on from where it is.
+            val inWindow = c.asked + 1 in parsed.segments.first().num..parsed.lastNum
+            if (paused && !inWindow && now() - askedAt >= QUIET_MS) rest(c) else fetchAhead(c, parsed)
             if (!c.probed) {
                 c.probed = true
                 probe = c to parsed.segments.last().url
@@ -677,7 +717,8 @@ class TvLiveAccel(
         val key = TvLiveRules.directoryOf(u) ?: return null
         val entry = synchronized(lock) {
             val c = ctx?.takeIf { it.key == key } ?: return null
-            askedAt = now()
+            if (u != failed) askedAt = now()
+            c.latest?.segments?.find { it.url == u }?.let { c.asked = it.num }
             c.known[u] = true
             c.queue.removeAll { it.first == u }
             c.cache[u]?.also { count(if (it.finished) "hit" else "joined") }
@@ -686,10 +727,11 @@ class TvLiveAccel(
                     start(c, u, Mode.URGENT, counted = false)
                 }
         }
-        val bytes = try {
-            entry.await(SEGMENT_TIMEOUT_MS + 1000)
+        var bytes: ByteArray? = null
+        try {
+            bytes = entry.await(SEGMENT_TIMEOUT_MS + 1000)
         } finally {
-            synchronized(lock) { askedAt = now() }
+            synchronized(lock) { if (bytes != null) askedAt = now() else failed = u }
         }
         synchronized(lock) {
             val c = ctx

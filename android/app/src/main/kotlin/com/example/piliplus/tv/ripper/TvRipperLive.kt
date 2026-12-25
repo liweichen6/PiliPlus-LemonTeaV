@@ -148,7 +148,7 @@ class TvRipperLive(
         if (!current.serves(url)) return null
         accel = null
         // The next player may be mpv, which never says that it plays.
-        current.playing(true)
+        current.handOver()
         current
     }
 

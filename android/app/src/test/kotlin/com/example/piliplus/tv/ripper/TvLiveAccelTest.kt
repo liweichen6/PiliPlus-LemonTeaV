@@ -181,6 +181,9 @@ class TvLiveAccelTest {
         val delays = ConcurrentHashMap<String, Long>()
         val status = ConcurrentHashMap<String, Int>()
 
+        /** The names of segments no node has any more. */
+        val gone: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
         /** The app has no memory left for a segment. */
         @Volatile
         var noMemory = false
@@ -199,6 +202,7 @@ class TvLiveAccelTest {
                     Thread.sleep(5)
                 }
                 status[host]?.let { throw TvLiveFetchException("HTTP $it", it) }
+                if (url.substringAfterLast('/') in gone) throw TvLiveFetchException("HTTP 404", 404)
                 if (noMemory && range == null) throw OutOfMemoryError("test")
                 call.firstByteAt = System.nanoTime() / 1_000_000
                 if (range != null) return ByteArray(2048)
@@ -421,23 +425,26 @@ class TvLiveAccelTest {
     }
 
     /**
-     * One second of the stream: the 7 s window's next playlist, up to [last],
-     * and unless the room [rests], that segment fetched ahead.
+     * One second of the stream: the next playlist of its [window], up to
+     * [last], and unless the room [rests], that segment fetched ahead.
      */
-    private fun second(accel: TvLiveAccel, nodes: FakeNodes, last: Long, rests: Boolean = false) {
+    private fun second(accel: TvLiveAccel, nodes: FakeNodes, last: Long, rests: Boolean = false, window: Int = 7) {
         clock.addAndGet(1000)
-        accel.onPlaylist(playlistUrl, playlist(last - 6, last))
+        accel.onPlaylist(playlistUrl, playlist(last - window + 1, last))
         if (!rests) waitFor { nodes.requestsFor("$last").isNotEmpty() && nodes.inFlight.get() == 0 }
     }
 
     /** A room open at [last], whose player asked for the last three segments. */
-    private fun openRoom(nodes: FakeNodes, last: Long): TvLiveAccel {
+    private fun openRoom(nodes: FakeNodes, last: Long, window: Int = 7): TvLiveAccel {
         val accel = accelOnClock(nodes)
-        accel.onPlaylist(playlistUrl, playlist(last - 6, last))
+        accel.onPlaylist(playlistUrl, playlist(last - window + 1, last))
         fetched(nodes)
         for (n in last - 2..last) assertNotNull(accel.fetch("$dir/$n.m4s"))
         return accel
     }
+
+    /** How often a room came to rest. */
+    private fun rests() = synchronized(logs) { logs.count { it.startsWith("paused: ") } }
 
     /** The same, paused then with its buffer full, up to [at]: 10 s after the last request it rests. */
     private fun restingRoom(nodes: FakeNodes, at: Long): TvLiveAccel {
@@ -465,23 +472,65 @@ class TvLiveAccelTest {
         assertEquals((1003L..1029L).toSet(), fetched(nodes))
         // What was fetched for it is gone, but for the init segment.
         assertEquals(setOf("$dir/h100.m4s"), accel.held())
-        assertEquals(1, logs.count { it.startsWith("paused: ") })
+        assertEquals(1, rests())
     }
 
     @Test
-    fun aResumeFetchesTheLastSegmentsNotTheWindow() {
+    fun aRoomWithALongWindowRestsOnceThePlayersNextSegmentHasLeftIt() {
+        val nodes = FakeNodes()
+        val accel = openRoom(nodes, 1006, window = 15)
+        // The init segment's number is no segment's of the stream.
+        assertNotNull(accel.fetch("$dir/h100.m4s"))
+        accel.playing(false)
+        for (n in 1007L..1021L) second(accel, nodes, n, window = 15)
+        // Quiet for 15 s, and 1007 is still there: a resume plays on from it.
+        waitFor { accel.held().containsAll((1007L..1021L).map { "$dir/$it.m4s" }) }
+        accel.playing(true)
+        for (n in 1007L..1021L) assertNotNull(accel.fetch("$dir/$n.m4s"))
+        assertNull(accel.stats()["urgent"])
+        accel.playing(false)
+        for (n in 1022L..1036L) second(accel, nodes, n, window = 15)
+        assertEquals(0, rests())
+        second(accel, nodes, 1037, rests = true, window = 15)
+        assertEquals(1, rests())
+        assertEquals(setOf("$dir/h100.m4s"), accel.held())
+        // A stream that counts anew has nothing for this player either.
+        accel.playing(true)
+        fetched(nodes)
+        assertNotNull(accel.fetch("$dir/1037.m4s"))
+        accel.playing(false)
+        for (n in 7L..16L) second(accel, nodes, n, rests = true)
+        assertEquals(2, rests())
+    }
+
+    @Test
+    fun aResumeFetchesTheLastSegmentsAtOnceNotTheWindow() {
         val nodes = FakeNodes()
         val accel = restingRoom(nodes, at = 1040)
         val before = fetched(nodes)
         accel.playing(true)
-        second(accel, nodes, 1041)
-        assertEquals((1038L..1041L).toSet(), fetched(nodes) - before)
+        // With the key press, from the playlist it has.
+        assertEquals((1037L..1040L).toSet(), fetched(nodes) - before)
         // The rest of the window stays out later too.
+        second(accel, nodes, 1041)
         second(accel, nodes, 1042)
-        assertEquals((1038L..1042L).toSet(), fetched(nodes) - before)
+        assertEquals((1037L..1042L).toSet(), fetched(nodes) - before)
         // The player starts again near the end, and finds them there.
         for (n in 1038L..1042L) assertNotNull(accel.fetch("$dir/$n.m4s"))
         assertNull(accel.stats()["urgent"])
+    }
+
+    @Test
+    fun aResumeWithAnOldPlaylistWaitsForTheNextOne() {
+        val nodes = FakeNodes()
+        val accel = restingRoom(nodes, at = 1040)
+        val before = fetched(nodes)
+        // No playlist came for a while: a player starts after all it names.
+        clock.addAndGet(TvLiveAccel.FRESH_MS + 1)
+        accel.playing(true)
+        assertEquals(before, fetched(nodes))
+        second(accel, nodes, 1044)
+        assertEquals((1041L..1044L).toSet(), fetched(nodes) - before)
     }
 
     @Test
@@ -495,7 +544,35 @@ class TvLiveAccelTest {
         second(accel, nodes, 1017)
         fetched(nodes)
         val again = synchronized(nodes.requests) { nodes.requests.drop(before).map { it.substringAfterLast('/') } }
-        assertEquals(setOf("1014.m4s", "1015.m4s", "1016.m4s", "1017.m4s"), again.toSet())
+        assertEquals((1013..1017).map { "$it.m4s" }.toSet(), again.toSet())
+    }
+
+    @Test
+    fun aRoomClosedRightAfterAResumeLeavesNothing() {
+        val nodes = FakeNodes()
+        val accel = restingRoom(nodes, at = 1040)
+        for (host in accel.hosts()) nodes.delays[host] = 60_000
+        accel.playing(true)
+        waitFor { nodes.requestsFor("1037").isNotEmpty() }
+        accel.close()
+        val before = fetched(nodes)
+        accel.playing(true)
+        assertEquals(before, fetched(nodes))
+        assertEquals(emptySet<String>(), accel.held())
+    }
+
+    @Test
+    fun aStreamOpenedWhilePausedIsFetchedAheadForItsStart() {
+        val nodes = FakeNodes()
+        val accel = accelOnClock(nodes)
+        accel.playing(false)
+        accel.onPlaylist(playlistUrl, playlist(1000, 1006))
+        assertEquals((1003L..1006L).toSet(), fetched(nodes))
+        // Another one after a long pause.
+        clock.addAndGet(60_000)
+        accel.onPlaylist(playlistUrl.replace("bluray", "1500"), playlist(2000, 2006))
+        assertEquals((1003L..1006L).toSet() + (2003L..2006L), fetched(nodes))
+        assertEquals(0, rests())
     }
 
     @Test
@@ -507,6 +584,64 @@ class TvLiveAccelTest {
         assertEquals(1, accel.stats()["urgent"])
         second(accel, nodes, 1041)
         assertEquals(setOf(1035L, 1038L, 1039L, 1040L, 1041L), fetched(nodes) - before)
+    }
+
+    @Test
+    fun aPausedPlayerStuckOnASegmentThatsGoneRestsToo() {
+        val nodes = FakeNodes()
+        val accel = openRoom(nodes, 1006)
+        accel.playing(false)
+        nodes.gone += "1007.m4s"
+        // Media3 asks for it again every 5 s, as long as the pause lasts.
+        for (n in 1007L..1060L) {
+            second(accel, nodes, n, rests = n >= 1017)
+            if (n % 5 == 2L) assertNull(accel.fetch("$dir/1007.m4s"))
+        }
+        assertEquals((1003L..1016L).toSet(), fetched(nodes))
+        assertEquals(1, rests())
+        // Served, it counts: the player goes on.
+        nodes.gone.clear()
+        assertNotNull(accel.fetch("$dir/1007.m4s"))
+        second(accel, nodes, 1061)
+        assertEquals((1003L..1016L).toSet() + (1058L..1061L), fetched(nodes))
+    }
+
+    @Test
+    fun aPausedPlayerThatGivesASegmentUpAgainAndAgainRestsToo() {
+        val nodes = FakeNodes()
+        val accel = openRoom(nodes, 1006)
+        accel.playing(false)
+        for (host in accel.hosts()) nodes.delays[host] = 60_000
+        var last = 1006L
+        // Media3 leaves after 8 s with no answer, and asks again at once.
+        repeat(3) { round ->
+            val asked = Thread {
+                try {
+                    accel.fetch("$dir/1007.m4s")
+                } catch (_: InterruptedException) {
+                }
+            }.apply { isDaemon = true; start() }
+            waitFor { accel.stats().let { (it["urgent"] ?: 0) + (it["joined"] ?: 0) } > round }
+            repeat(8) { second(accel, nodes, ++last, rests = true) }
+            asked.interrupt()
+            asked.join(4000)
+        }
+        assertEquals(1, rests())
+    }
+
+    @Test
+    fun aPausedPlayerWhoseSegmentsComeAtTheSecondTryIsFetchedAheadFor() {
+        val nodes = FakeNodes()
+        val accel = openRoom(nodes, 1006)
+        accel.playing(false)
+        for (n in 1007L..1030L) {
+            nodes.gone += "$n.m4s"
+            second(accel, nodes, n)
+            assertNull(accel.fetch("$dir/$n.m4s"))
+            nodes.gone.clear()
+            assertNotNull(accel.fetch("$dir/$n.m4s"))
+        }
+        assertEquals(0, rests())
     }
 
     @Test
@@ -550,7 +685,7 @@ class TvLiveAccelTest {
         assertEquals(setOf("$dir/h100.m4s"), accel.held())
         accel.playing(true)
         second(accel, nodes, 1016)
-        assertEquals((1003L..1009L).toSet() + (1013L..1016L), fetched(nodes))
+        assertEquals((1003L..1009L).toSet() + (1012L..1016L), fetched(nodes))
     }
 
     @Test
@@ -565,7 +700,7 @@ class TvLiveAccelTest {
         accel.playing(true)
         for (n in 1061L..1080L) second(accel, nodes, n)
         assertEquals((1003L..1080L).toSet(), fetched(nodes))
-        assertEquals(0, logs.count { it.startsWith("paused: ") })
+        assertEquals(0, rests())
     }
 
     // ---- Out of memory (M27.6) ----
