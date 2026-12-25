@@ -194,10 +194,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   static void removeHooks(TvExoHudHooks h) => _hooks.remove(h);
 
-  /// The hook in upstream's `playerInit` (`F4`, M19.9): while [player]
-  /// fetches a fresh link, whether the reopen plays, which upstream's
-  /// `autoplay` would decide as "it has played". `null` otherwise, and off
-  /// this player, so upstream's choice stands.
+  /// While [player] fetches a fresh link, whether the reopen plays, which
+  /// upstream's `playerInit` would decide as "it has played" (`F4`, M19.9).
+  /// `null` otherwise, and off this player, so upstream's choice stands.
+  /// [TvExoRecovery.refetchAutoplay] asks it for upstream's page.
   static bool? refetchAutoplay(Player? player) =>
       player is TvExoPlayer ? player._refetchPlay : null;
 

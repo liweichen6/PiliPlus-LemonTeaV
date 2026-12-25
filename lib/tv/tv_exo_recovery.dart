@@ -4,6 +4,8 @@
 // its own lookups. A phone or tablet has no HUD, so `TvExoPlayer.hooks`
 // falls back to [TvExoRecovery.page], which finds the page's controllers as
 // the HUD does (docs/tv/PLAN.md, M20.4; `S21` in TV_PHONE_REVIEW.md).
+import 'dart:async' show unawaited;
+
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/video_decode_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
@@ -98,13 +100,15 @@ class TvExoRecovery {
       // On 重试 after a fetch that 下集 came into and that failed, the page is
       // at another episode, and this is that one's first query: it brings
       // where it was left, its SponsorBlock and a 番剧's skips.
-      final before = ctr.plPlayerController.cid == ctr.cid.value
-          ? _playUrlOf(ctr)
-          : null;
+      final before = _playUrlOf(ctr);
       return _fetch(
         _FreshVideo(ctr, before),
         () => ctr.queryVideoUrl(fromReset: before != null),
-        ctr.playerInit,
+        () => ctr.playerInit(
+          autoplay: TvExoPlayer.refetchAutoplay(
+            ctr.plPlayerController.videoPlayerController,
+          ),
+        ),
       );
     };
   }
@@ -127,8 +131,18 @@ class TvExoRecovery {
       fresh.restore();
       if (identical(_fresh, fresh)) _fresh = null;
     }
-    // Picked while the fresh link opened, which upstream does once at a time.
-    if (fresh.again && !fresh.moved) await reopen();
+    if (!fresh.answered || fresh.gone) return;
+    final page = fresh.page;
+    if (page is VideoDetailController && _playUrlOf(page) == null) {
+      // 下集 while the fresh link opened: the page's query was still out, so
+      // upstream asked for nothing.
+      unawaited(fresh.pl.pause());
+      unawaited(page.queryVideoUrl());
+    } else if (fresh.again) {
+      // Picked while the fresh link opened, which upstream does once at a
+      // time.
+      await reopen();
+    }
   }
 
   /// The hook at the top of upstream's `playerInit`, a video page's and a
@@ -137,10 +151,15 @@ class TvExoRecovery {
   /// pick in 画质, 解码格式, 音质 or 切换路线, or by 听视频: the fresh link
   /// opens with it, where and as the user left the video, and a query that
   /// fails ends on the failure screen. False for the fresh link's own open,
-  /// once another page has the player, and always under mpv.
-  static bool holdsOpen(GetxController page) {
+  /// unless [page] is gone or under another that has the player by then, and
+  /// always under mpv. A page the user comes back to says in [autoplay]
+  /// whether it played.
+  static bool holdsOpen(GetxController page, {bool? autoplay}) {
     final fresh = _freshOf(page);
-    if (fresh == null) return false;
+    if (fresh == null) {
+      return page is VideoDetailController && _asksAnew(page, autoplay);
+    }
+    if (fresh.gone) return true;
     final player = fresh.pl.videoPlayerController;
     if (!fresh.answered) {
       if (!TvExoPlayer.isFetching(player)) return false;
@@ -154,8 +173,36 @@ class TvExoRecovery {
     // `updatePlayer` cleared the spinner's flag for the open it expects.
     fresh.pl.isBuffering.value = player?.state.buffering ?? false;
     fresh.held();
+    // Leaving the page paused it.
+    if (autoplay ?? false) unawaited(fresh.pl.play());
     return true;
   }
+
+  /// Whether [page] is on the failure screen with no play link but the last
+  /// episode's, as when 下集 came into a fetch that failed. Then a pick from
+  /// that one's list is a 重试, or waits for the query under way, and coming
+  /// back to the page changes nothing.
+  static bool _asksAnew(VideoDetailController page, bool? autoplay) {
+    final pl = page.plPlayerController;
+    final player = pl.videoPlayerController;
+    if (player is! TvExoPlayer || player.failed.value == null) return false;
+    if (_playUrlOf(page) != null) return false;
+    TvExoPlayer.tryAnywayNext = false;
+    page.videoState.value = true;
+    if (!page.isQuerying && (autoplay ?? true)) unawaited(pl.play());
+    return true;
+  }
+
+  /// The hook in upstream's `playerInit` (`F4`, M19.9): whether [page]'s
+  /// fresh link opens playing ([TvExoPlayer.refetchAutoplay]). `null` for a
+  /// page that opens its own meanwhile, over it or under it (`M27.9`), and
+  /// under mpv.
+  static bool? refetchAutoplay(VideoDetailController page) =>
+      _freshOf(page) == null
+      ? null
+      : TvExoPlayer.refetchAutoplay(
+          page.plPlayerController.videoPlayerController,
+        );
 
   /// The hook in upstream's `_queryVideoUrl`, once [page] has its play link
   /// for [queriedCid]: takes out what can't play here ([TvExoQualities.onTv];
@@ -169,6 +216,7 @@ class TvExoRecovery {
   ) async {
     final fresh = _freshOf(page) as _FreshVideo?;
     final pl = page.plPlayerController;
+    _cids[page.data] = queriedCid;
     fresh?.order = page.preferCodecs;
     await TvExoQualities.onTv(
       page.data,
@@ -263,11 +311,16 @@ class TvExoRecovery {
 
   // ---- 降低画质 on the failure screen (M17.10, item 6) ----
 
+  /// The episode each play URL was asked for ([isStaleAnswer]).
+  static final Expando<int> _cids = Expando();
+
   /// The page's play URL, or `null` until the first one arrives: its
-  /// `late data` throws before that (`F13`, `V32`).
+  /// `late data` throws before that (`F13`, `V32`). `null` too after 下集
+  /// while the page still has the last episode's (`M27.9`).
   static PlayUrlModel? _playUrlOf(VideoDetailController ctr) {
     try {
-      return ctr.data;
+      final int cid = ctr.cid.value;
+      return (_cids[ctr.data] ?? cid) == cid ? ctr.data : null;
     } catch (_) {
       return null;
     }
@@ -326,6 +379,7 @@ class TvExoRecovery {
 /// A fresh link on its way for [page], on its player [pl].
 abstract class _FreshLink {
   GetxController get page;
+  String get tag;
   PlPlayerController get pl;
 
   /// The query has its link, and what comes next is the page's open of it.
@@ -337,8 +391,13 @@ abstract class _FreshLink {
   /// Something was picked since, so the page opens once more.
   bool again = false;
 
-  /// Whether the page is gone, or at another episode than it plays.
-  bool get moved => page.isClosed;
+  /// Whether the page is closed, or another one has the player: over it, or
+  /// under it once the user has left. With none named, a live room that was
+  /// over it closed late.
+  bool get gone {
+    final owner = PlPlayerController.playOwner;
+    return page.isClosed || owner != null && owner.tag != tag;
+  }
 
   /// An open waited ([TvExoRecovery.holdsOpen]).
   void held() {}
@@ -358,6 +417,8 @@ class _FreshVideo extends _FreshLink {
   @override
   final VideoDetailController page;
   @override
+  String get tag => page.heroTag;
+  @override
   PlPlayerController get pl => page.plPlayerController;
 
   PlayUrlModel? before;
@@ -368,9 +429,6 @@ class _FreshVideo extends _FreshLink {
 
   /// The setting's 解码格式 order, once the query has read it.
   List<VideoDecodeFormatType>? order;
-
-  @override
-  bool get moved => super.moved || pl.cid != page.cid.value;
 
   /// Whether what the page plays now is a 仍要尝试.
   bool get tries => switch (before) {
@@ -394,6 +452,10 @@ class _FreshVideo extends _FreshLink {
     }
   }
 
+  /// The user may have come back to the page, which had put its player away.
+  @override
+  void held() => page.videoState.value = true;
+
   /// The page is at another episode, which plays by the settings.
   void moveOn() {
     restore();
@@ -414,6 +476,8 @@ class _FreshRoom extends _FreshLink {
 
   @override
   final LiveRoomController page;
+  @override
+  String get tag => page.heroTag;
   @override
   PlPlayerController get pl => page.plPlayerController;
 

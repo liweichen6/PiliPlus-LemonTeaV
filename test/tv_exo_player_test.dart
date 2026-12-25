@@ -5940,6 +5940,12 @@ class _VideoPage extends Fake implements VideoDetailController {
   final RxInt cid = 1.obs;
 
   @override
+  bool get isClosed => false;
+
+  @override
+  final RxBool videoState = true.obs;
+
+  @override
   bool isFileSource = false;
 
   @override
@@ -6045,7 +6051,7 @@ class _VideoPage extends Fake implements VideoDetailController {
     bool? autoplay,
     bool autoFullScreenFlag = false,
   }) async {
-    if (TvExoRecovery.holdsOpen(this)) return;
+    if (TvExoRecovery.holdsOpen(this, autoplay: autoplay)) return;
     Duration? seek = defaultST ?? playedTime;
     if (seek == Duration.zero) seek = null;
     await plPlayerController.setDataSource(
@@ -6057,12 +6063,7 @@ class _VideoPage extends Fake implements VideoDetailController {
       ),
       seekTo: seek,
       cid: cid.value,
-      autoplay:
-          TvExoPlayer.refetchAutoplay(
-            plPlayerController.videoPlayerController,
-          ) ??
-          autoplay ??
-          true,
+      autoplay: autoplay ?? TvExoRecovery.refetchAutoplay(this) ?? true,
     );
     defaultST = null;
   }

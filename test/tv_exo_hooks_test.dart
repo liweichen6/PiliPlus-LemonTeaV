@@ -621,7 +621,7 @@ void main() {
       );
 
       // The fresh-link path (M19.9, M27.9): an open that waits for the link,
-      // the play intent ahead of upstream's autoplay, a stale query asked
+      // the play intent ahead of upstream's "has played", a stale query asked
       // again, and a failed fetch kept on the player, each an inserted guard
       // in upstream's code.
       final page = read('lib/pages/video/controller.dart');
@@ -634,7 +634,7 @@ void main() {
       expect(
         playerInit,
         contains(
-          '    if (TvExoRecovery.holdsOpen(this)) return;\n'
+          '    if (TvExoRecovery.holdsOpen(this, autoplay: autoplay)) return;\n'
           '    Duration? seek = defaultST ?? playedTime;\n',
         ),
       );
@@ -650,11 +650,7 @@ void main() {
         playerInit,
         contains(
           '      autoplay:\n'
-          '          TvExoPlayer.refetchAutoplay(\n'
-          '            plPlayerController.videoPlayerController,\n'
-          '          ) ??\n'
-          '          autoplay ??\n'
-          '          _autoPlay.value,\n',
+          '          autoplay ?? TvExoRecovery.refetchAutoplay(this) ?? _autoPlay.value,\n',
         ),
       );
       final query = page.substring(

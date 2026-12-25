@@ -746,7 +746,7 @@ class VideoDetailController extends GetxController
   }) async {
     // TV: a pick while a fresh play link is fetched opens with it
     // (docs/tv/PLAN.md, M27.9). Nothing under mpv.
-    if (TvExoRecovery.holdsOpen(this)) return;
+    if (TvExoRecovery.holdsOpen(this, autoplay: autoplay)) return;
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
@@ -792,11 +792,7 @@ class VideoDetailController extends GetxController
       // TV: a fresh play link keeps a paused video paused (docs/tv/PLAN.md,
       // M19.9). Nothing under mpv.
       autoplay:
-          TvExoPlayer.refetchAutoplay(
-            plPlayerController.videoPlayerController,
-          ) ??
-          autoplay ??
-          _autoPlay.value,
+          autoplay ?? TvExoRecovery.refetchAutoplay(this) ?? _autoPlay.value,
       epid: isUgc ? null : epId,
       seasonId: isUgc ? null : seasonId,
       pgcType: isUgc ? null : pgcType,

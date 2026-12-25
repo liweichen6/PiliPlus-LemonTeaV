@@ -401,9 +401,15 @@ void main() {
   }
 
   /// The player's own page, with `view.dart`'s part in it.
-  void owner() => PlPlayerController.setPlayCallBack(
+  void owner([String tag = _tag]) => PlPlayerController.setPlayCallBack(
     pl.play,
-    playOwner: (tag: _tag, type: null),
+    playOwner: (tag: tag, type: null),
+  );
+
+  /// `positionListener` in `view.dart`, while [page] is on top.
+  final listeners = <VideoDetailController, ValueChanged<Duration>>{};
+  void listen(VideoDetailController page) => pl.addPositionListener(
+    listeners[page] = (position) => page.playedTime = position,
   );
 
   /// Upstream's video page with its first episode open at 1:00, [paused] or
@@ -427,8 +433,7 @@ void main() {
     owner();
     unawaited(page.queryVideoUrl());
     await settle(tester);
-    // As `positionListener` in `view.dart`.
-    pl.addPositionListener((position) => page.playedTime = position);
+    listen(page);
     await bridge.state(_ready);
     await bridge.tracks();
     await bridge.position(60);
@@ -622,8 +627,13 @@ void main() {
 
     testWidgets('with the link there and not open yet: it opens next, as the '
         'user left the video', (tester) async {
-      for (final call in ['pause', 'setNormalization', 'open']) {
-        final page = await video(tester);
+      for (final (call, paused) in [
+        ('pause', false),
+        ('setNormalization', false),
+        ('open', false),
+        ('open', true),
+      ]) {
+        final page = await video(tester, paused: paused);
         hold();
         await refuse(tester);
         final gate = Completer<void>();
@@ -637,8 +647,8 @@ void main() {
         gate.complete();
         await settle(tester);
         expect(opens().last, '/1-80-AV1 link 2 at 60', reason: call);
-        expect(exo().state.playing, isTrue, reason: call);
-        expect(pl.playerStatus.isPlaying, isTrue, reason: call);
+        expect(exo().state.playing, !paused, reason: call);
+        expect(pl.playerStatus.isPlaying, !paused, reason: call);
         await close(tester);
       }
     });
@@ -668,6 +678,274 @@ void main() {
       expect(page.cid.value, 1);
       await close(tester);
     });
+  });
+
+  /// Another page opens over [page], as `didPushNext` in `view.dart` has it.
+  void cover(VideoDetailController page) {
+    page
+      ..videoState.value = false
+      ..cancelBlockListener()
+      ..playerStatus = pl.playerStatus
+      ..makeHeartBeat();
+    pl
+      ..removePositionListener(listeners.remove(page)!)
+      ..pause();
+  }
+
+  /// [page] is on top again, as `didPopNext` has it.
+  void uncover(VideoDetailController page) {
+    pl.isLive = false;
+    if (pl.playerStatus.isPlaying && !page.playerStatus!.isPlaying) pl.pause();
+    owner(page.heroTag);
+    listen(page);
+    page.playerInit(autoplay: page.playerStatus!.isPlaying);
+  }
+
+  /// A video page over the first one, playing its own episode.
+  Future<VideoDetailController> over(
+    WidgetTester tester,
+    VideoDetailController page,
+    int cid,
+  ) async {
+    cover(page);
+    Get.routing.args = {
+      'videoType': VideoType.ugc,
+      'bvid': 'BV$cid',
+      'aid': cid,
+      'cid': cid,
+      'heroTag': 'hero$cid',
+    };
+    final top = Get.put(VideoDetailController(), tag: 'hero$cid');
+    owner(top.heroTag);
+    listen(top);
+    unawaited(top.queryVideoUrl());
+    await settle(tester);
+    return top;
+  }
+
+  /// Back from [top]: its route goes, and its player's count with it.
+  void leave(GetxController top, String tag) {
+    pl.onPopInvokedWithResult(true, null);
+    if (top is VideoDetailController) {
+      Get.delete<VideoDetailController>(tag: tag);
+    } else {
+      Get.delete<LiveRoomController>(tag: tag);
+    }
+    pl.dispose();
+  }
+
+  group('another page over it while 正在刷新链接… shows', () {
+    testWidgets('back before the answer: the player shows, and the fresh link '
+        'opens as the user left the video', (tester) async {
+      for (final paused in [false, true]) {
+        final page = await video(tester, paused: paused);
+        hold();
+        await refuse(tester);
+        cover(page);
+        await settle(tester);
+        uncover(page);
+        await settle(tester);
+        expect(opens(), isEmpty);
+        expect(page.videoState.value, isTrue);
+        expect(exo().recovering.value, paused ? '正在刷新链接…' : null);
+        expect(pl.playerStatus.isPlaying, !paused);
+        await answer(tester);
+        expect(opens(), ['/1-80-AVC link 2 at 60']);
+        expect(exo().state.playing, !paused);
+        expect(pl.playerStatus.isPlaying, !paused);
+        await close(tester);
+      }
+    });
+
+    testWidgets('back before a fetch that fails: the failure screen shows', (
+      tester,
+    ) async {
+      final page = await video(tester);
+      hold();
+      server.down = true;
+      await refuse(tester);
+      cover(page);
+      await settle(tester);
+      uncover(page);
+      await answer(tester);
+      expect(exo().failed.value, isNotNull);
+      expect(page.videoState.value, isTrue);
+      expect(opens(), isEmpty);
+      await close(tester);
+    });
+
+    testWidgets('back as the fresh link opens: it plays on', (tester) async {
+      final page = await video(tester);
+      hold();
+      await refuse(tester);
+      cover(page);
+      await settle(tester);
+      final gate = Completer<void>();
+      bridge.hold = (c) async {
+        if (c.method == 'setNormalization') await gate.future;
+      };
+      await answer(tester);
+      uncover(page);
+      gate.complete();
+      await settle(tester);
+      expect(opens().last, '/1-80-AVC link 2 at 60');
+      expect(page.videoState.value, isTrue);
+      expect(exo().state.playing, isTrue);
+      await close(tester);
+    });
+
+    testWidgets('a video over it plays its own, and the answer waits for the '
+        'user to come back', (tester) async {
+      final page = await video(tester);
+      hold();
+      await refuse(tester);
+      final late = server.answer!;
+      server.answer = null;
+      final top = await over(tester, page, 2);
+      expect(opens(), ['/2-80-AVC link 2 at 0']);
+      expect(exo().state.playing, isTrue);
+      late.complete();
+      await settle(tester);
+      expect(opens(), isEmpty);
+      expect(exo().state.playing, isTrue);
+      expect(page.videoState.value, isFalse);
+      leave(top, 'hero2');
+      uncover(page);
+      await settle(tester);
+      expect(opens(), ['/1-80-AVC link 3 at 60']);
+      expect(exo().state.playing, isTrue);
+      await close(tester);
+    });
+
+    testWidgets('back from a video before the answer: it plays on, on either '
+        'link', (tester) async {
+      final page = await video(tester);
+      hold();
+      await refuse(tester);
+      final late = server.answer!;
+      server.answer = null;
+      final top = await over(tester, page, 2);
+      leave(top, 'hero2');
+      opens();
+      uncover(page);
+      await settle(tester);
+      expect(opens(), ['/1-80-AVC link 1 at 60']);
+      expect(exo().state.playing, isTrue);
+      late.complete();
+      await settle(tester);
+      expect(opens(), ['/1-80-AVC link 3 at 60']);
+      expect(exo().state.playing, isTrue);
+      await close(tester);
+    });
+
+    testWidgets('and closed itself: the page under it plays on alone', (
+      tester,
+    ) async {
+      final under = await video(tester);
+      final page = await over(tester, under, 2);
+      expect(opens(), ['/2-80-AVC link 2 at 0']);
+      await bridge.state(_ready);
+      hold();
+      await refuse(tester);
+      leave(page, 'hero2');
+      uncover(under);
+      await settle(tester);
+      expect(opens(), ['/1-80-AVC link 1 at 60']);
+      expect(exo().state.playing, isTrue);
+      await answer(tester);
+      expect(opens(), isEmpty);
+      expect(pl.cid, 1);
+      expect(exo().state.playing, isTrue);
+      await close(tester);
+    });
+
+    testWidgets('and closed itself as a pick waited for the fresh link to '
+        'open: the pick goes too', (tester) async {
+      final under = await video(tester);
+      final page = await over(tester, under, 2);
+      await bridge.state(_ready);
+      hold();
+      await refuse(tester);
+      final gate = Completer<void>();
+      bridge.hold = (c) async {
+        if (c.method == 'setNormalization') await gate.future;
+      };
+      await answer(tester);
+      TvExoPicks.decodeFormat(page, _codecs['AV1']);
+      await settle(tester);
+      opens();
+      leave(page, 'hero2');
+      uncover(under);
+      gate.complete();
+      await settle(tester);
+      expect(opens(), ['/1-80-AVC link 1 at 60']);
+      expect(pl.cid, 1);
+      await close(tester);
+    });
+
+    testWidgets('no page has the player\'s callback (a live room over it '
+        'closed late): the fresh link still opens', (tester) async {
+      await video(tester);
+      hold();
+      await refuse(tester);
+      PlPlayerController.setPlayCallBack(null);
+      await answer(tester);
+      expect(opens(), ['/1-80-AVC link 2 at 60']);
+      await close(tester);
+    });
+  });
+
+  group('下集 as the fresh link opens', () {
+    testWidgets('opens the new episode, where it was left', (tester) async {
+      for (final call in ['pause', 'setNormalization', 'open']) {
+        for (final picked in [false, true]) {
+          server.progress[2] = 7;
+          final page = await video(tester);
+          hold();
+          await refuse(tester);
+          final gate = Completer<void>();
+          bridge.hold = (c) async {
+            if (c.method == call) await gate.future;
+          };
+          await answer(tester);
+          if (picked) TvExoPicks.decodeFormat(page, _codecs['AV1']);
+          next(page, 2);
+          await settle(tester);
+          hold();
+          gate.complete();
+          await settle(tester);
+          final reason = '$call, picked: $picked';
+          expect(opens(), ['/1-80-AVC link 2 at 60'], reason: reason);
+          // Paused meanwhile, as by any 下集.
+          expect(exo().state.playing, isFalse, reason: reason);
+          await answer(tester);
+          expect(opens(), ['/2-80-AVC link 3 at 7'], reason: reason);
+          expect(exo().state.playing, isTrue, reason: reason);
+          await close(tester);
+        }
+      }
+    });
+  });
+
+  testWidgets('下集 as the fresh link opens, and its own link is refused: as '
+      'upstream', (tester) async {
+    final page = await video(tester);
+    hold();
+    await refuse(tester);
+    final gate = Completer<void>();
+    bridge.hold = (c) async {
+      if (c.method == 'open') await gate.future;
+    };
+    await answer(tester);
+    next(page, 2);
+    server.down = true;
+    gate.complete();
+    await settle(tester);
+    expect(opens(), ['/1-80-AVC link 2 at 60']);
+    expect(page.videoState.value, isFalse);
+    expect(exo().state.playing, isFalse);
+    expect(exo().failed.value, isNull);
+    await close(tester);
   });
 
   group('重试 after a fetch that 下集 came into and that failed', () {
@@ -741,6 +1019,85 @@ void main() {
       expect(page.segmentProgressList, hasLength(1));
       expect(opens(), ['/2-80-AVC link 2 at 80']);
       await bridge.position(80);
+      await close(tester);
+    });
+
+    testWidgets('is all there is: no 降低画质 to the old episode\'s', (
+      tester,
+    ) async {
+      await failed(tester);
+      expect(TvExoPlayer.hooks!.lowerQuality(), isNull);
+      server.down = true;
+      await pl.play();
+      await settle(tester);
+      expect(TvExoPlayer.hooks!.lowerQuality(), isNull);
+      server.down = false;
+      await pl.play();
+      await settle(tester);
+      expect(opens(), ['/2-80-AVC link 2 at 0']);
+      await bridge.error('decoder', recoverable: false);
+      expect(TvExoPlayer.hooks!.lowerQuality()!.label, '720P (2)');
+      await close(tester);
+    });
+
+    testWidgets('is what a pick from the old episode\'s list does', (
+      tester,
+    ) async {
+      bridge.refused = 'av01';
+      for (final (pick, file)
+          in <(void Function(VideoDetailController), String)>[
+            (
+              (page) => TvExoPicks.decodeFormat(page, _codecs['HEVC']),
+              '80-AVC',
+            ),
+            // Saved, so the new episode's too.
+            ((page) => TvExoPicks.videoQuality(page, 64), '64-AVC'),
+            (
+              (page) => TvExoPicks.tryAnyway(
+                page,
+                TvExoQualities.reportOf(page.data)!.refusedOf(80).single.video,
+              ),
+              '80-AVC',
+            ),
+          ]) {
+        server.progress[2] = 7;
+        final page = await failed(tester);
+        pick(page);
+        await settle(tester);
+        expect(bridge.opens.single['tryAnyway'], isFalse);
+        expect(opens(), ['/2-$file link 2 at 7']);
+        expect(exo().state.playing, isTrue);
+        await close(tester);
+      }
+    });
+
+    testWidgets('and a pick while the new episode\'s own link is asked for '
+        'waits for it', (tester) async {
+      server.progress[2] = 7;
+      final page = await video(tester);
+      await bridge.error('decoder', recoverable: false);
+      hold();
+      next(page, 2);
+      TvExoPicks.decodeFormat(page, _codecs['AV1']);
+      await settle(tester);
+      expect(opens(), isEmpty);
+      await answer(tester);
+      expect(opens(), ['/2-80-AVC link 2 at 7']);
+      expect(exo().state.playing, isTrue);
+      await close(tester);
+    });
+
+    testWidgets('stays there when the user comes back to the page', (
+      tester,
+    ) async {
+      final page = await failed(tester);
+      cover(page);
+      await settle(tester);
+      uncover(page);
+      await settle(tester);
+      expect(opens(), isEmpty);
+      expect(page.videoState.value, isTrue);
+      expect(exo().failed.value, isNotNull);
       await close(tester);
     });
 
@@ -840,16 +1197,21 @@ void main() {
   });
 
   group('a live room, whose 重试 asks for a fresh link', () {
-    /// Upstream's live room on its failure screen, its link worn out.
-    Future<LiveRoomController> room(WidgetTester tester) async {
-      await app(tester);
+    /// Upstream's live room on its failure screen, its link worn out; [over]
+    /// a video page, or by itself.
+    Future<LiveRoomController> room(
+      WidgetTester tester, {
+      bool over = false,
+    }) async {
+      final tag = over ? 'room' : _tag;
+      if (!over) await app(tester);
       Get.routing.args = 1;
-      final page = LiveRoomController(_tag);
+      final page = LiveRoomController(tag);
       pl = page.plPlayerController;
-      owner();
-      Get.put(page, tag: _tag);
+      owner(tag);
+      Get.put(page, tag: tag);
       await settle(tester);
-      expect(opens(), ['a.test/10000 link 1 at 0']);
+      expect(opens(), ['a.test/10000 link ${over ? 2 : 1} at 0']);
       for (var i = 0; i <= TvExoPlayer.liveAttempts; i++) {
         await bridge.error('http', status: 403);
         await tester.pump(const Duration(seconds: 4));
@@ -933,6 +1295,28 @@ void main() {
       expect(opens(), isEmpty);
       await answer(tester);
       expect(exo().failed.value, isNotNull);
+      await close(tester);
+    });
+
+    testWidgets('closed meanwhile: the video under it plays on alone', (
+      tester,
+    ) async {
+      final under = await video(tester);
+      cover(under);
+      final page = await room(tester, over: true);
+      hold();
+      unawaited(pl.play());
+      await settle(tester);
+      leave(page, 'room');
+      uncover(under);
+      await settle(tester);
+      // The room's `dispose` in `view.dart`, once it has slid away.
+      PlPlayerController.setPlayCallBack(null);
+      expect(opens(), ['/1-80-AVC link 1 at 60']);
+      expect(exo().state.playing, isTrue);
+      await answer(tester);
+      expect(opens(), isEmpty);
+      expect(pl.isLive, isFalse);
       await close(tester);
     });
 
