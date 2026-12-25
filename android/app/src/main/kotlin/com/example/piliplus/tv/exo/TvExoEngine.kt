@@ -78,7 +78,9 @@ class TvExoEngine(
     /**
      * What Dart sends with an open: `video` and an optional `audio` for a
      * video's two tracks, or a live room's single URL; Dart's resolved buffer
-     * caps for this kind of media; and the open's generation.
+     * caps for this kind of media; whether 听视频 has the picture off, for a
+     * retry of the same media (`M27.9`); Dart's 倍速 (`M27.21`); and the open's
+     * generation.
      */
     data class Open(
         val video: String,
@@ -92,6 +94,8 @@ class TvExoEngine(
         val headers: Map<String, String>,
         val startMs: Long,
         val play: Boolean,
+        val videoOff: Boolean,
+        val rate: Float,
         val gen: Int,
     )
 
@@ -125,8 +129,12 @@ class TvExoEngine(
     private var inOne = false
     private var rateSpeed = 1f
 
-    /** The speed Dart asked for last. */
-    private var askedRate = 1f
+    /** 倍速, between Dart and [player], whose sound is [speedSink]'s. */
+    private val speedPick = TvExoSpeedPick { asked, speed ->
+        Log.i(TAG, "speed $asked refused, playing at $speed")
+        send("rateRefused", mapOf("asked" to asked.toDouble(), "rate" to speed.toDouble()))
+    }
+    private var speedSink: TvExoSpeedSink? = null
 
     /** Pixels a video may have; 0 for no limit. Read on the playback thread. */
     @Volatile
@@ -169,7 +177,7 @@ class TvExoEngine(
     fun create(keepDecoder: Boolean) {
         this.keepDecoder = keepDecoder
         release()
-        askedRate = 1f
+        speedPick.ask(null, 1f)
         val l = TvExoLoudnessProcessor().also { it.current = loudness.current }
         val d = TvExoDynamicNormalizer().also { it.current = dynamic.current }
         l.notes = notes
@@ -240,7 +248,11 @@ class TvExoEngine(
                     .setAudioProcessorChain(chain)
                     .setAudioOutputProvider(outputs)
                     .build()
-                return TvExoSpeedSink(sink, chain, outputs, notes, probe::decodes)
+                val refused = { open: Int, speed: Float ->
+                    main.post { speedPick.onRefused(player, open, speed) }
+                    Unit
+                }
+                return TvExoSpeedSink(sink, chain, outputs, notes, refused, probe::decodes).also { speedSink = it }
             }
         }
             .setEnableDecoderFallback(false)
@@ -322,8 +334,9 @@ class TvExoEngine(
         lastPosition = longArrayOf(-1, -1, -1)
         rateFrames = -1
         frameWatch.reset()
-        // 听视频's switch lasts until the next open.
-        setVideoEnabled(true)
+        // 听视频's switch lasts until the page's next open, which Dart tells
+        // from a retry of what was open.
+        setVideoEnabled(!o.videoOff)
         // The first state, from the new media, still carries the last one's
         // playWhenReady, which Dart read as a moment of playing (`M19.16`,
         // lead 10).
@@ -334,6 +347,7 @@ class TvExoEngine(
             } else {
                 p.setMediaSource(source, o.startMs)
             }
+            speedPick.onOpen(p, speedSink, o.gen, o.rate)
             p.repeatMode = Player.REPEAT_MODE_OFF
             p.playWhenReady = o.play
             p.prepare()
@@ -371,8 +385,7 @@ class TvExoEngine(
         player?.let { p ->
             notes.note(TvExoNotes.DECODERS) { "setRate from=${p.playbackParameters.speed} to=$rate ${where(p)}" }
         }
-        askedRate = rate
-        player?.setPlaybackSpeed(rate)
+        speedPick.ask(player, rate)
     }
 
     fun setVolume(volume: Float) {
@@ -531,15 +544,8 @@ class TvExoEngine(
         // Dart's "caught up" signal for the thread ripper reads `loading`.
         override fun onIsLoadingChanged(isLoading: Boolean) = sendState()
 
-        // A speed comes back other than asked for when it's refused
-        // ([TvExoSpeedSink], `M20.17`). Dart takes it over and says why.
-        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-            val speed = playbackParameters.speed
-            if (speed == askedRate) return
-            Log.i(TAG, "speed $askedRate refused, playing at $speed")
-            send("rateRefused", mapOf("asked" to askedRate.toDouble(), "rate" to speed.toDouble()))
-            askedRate = speed
-        }
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) =
+            speedPick.onChanged(playbackParameters.speed)
 
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
@@ -1212,7 +1218,7 @@ class TvExoEngine(
      */
     private inline fun seekToPicture(p: ExoPlayer, setSurface: () -> Unit) {
         val moving = p.isPlaying
-        val seeks = TvExoRules.rebindSeeks(p.currentPosition, moving)
+        val seeks = TvExoRules.rebindSeeks(p.currentPosition)
         notes.note(TvExoNotes.SEEKS) { "seek by=rebind to=${seeks.last()} seeks=${seeks.size} from ${where(p)}" }
         // The TV keeps no keyframe in the buffer, so a paused video's seek
         // loads again, once Media3 has ended the load it has open (`M18.3`).

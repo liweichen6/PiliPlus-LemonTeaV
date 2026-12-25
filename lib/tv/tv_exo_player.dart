@@ -194,20 +194,20 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   static void removeHooks(TvExoHudHooks h) => _hooks.remove(h);
 
-  /// The hook in upstream's `playerInit` (`F4`, M19.9): while [player]
-  /// fetches a fresh link, whether the reopen plays, which upstream's
-  /// `autoplay` would decide as "it has played". `null` otherwise, and off
-  /// this player, so upstream's choice stands.
+  /// While [player] fetches a fresh link, whether the reopen plays, which
+  /// upstream's `playerInit` would decide as "it has played" (`F4`, M19.9).
+  /// `null` otherwise, and off this player, so upstream's choice stands.
+  /// [TvExoRecovery.refetchAutoplay] asks it for upstream's page.
   static bool? refetchAutoplay(Player? player) =>
       player is TvExoPlayer ? player._refetchPlay : null;
 
-  /// The hook in upstream's `_queryVideoUrl` (`F8`, M19.9): whether a
-  /// play-link query for [queriedCid] came back after the page moved on to
-  /// [cid] (下集 while a fresh link was fetched holds the page's query, so
-  /// the next episode's own query never ran). The page then queries [cid]'s
-  /// link instead, which plays as upstream's episode change does, so a
-  /// refetch under way gives up its play intent and its spent fetch. Always
-  /// false off this player.
+  /// Whether a play-link query for [queriedCid] came back after the page
+  /// moved on to [cid] (`F8`, M19.9): 下集 while a fresh link was fetched
+  /// holds the page's query, so the next episode's own query never ran. The
+  /// page then queries [cid]'s link instead, which plays as upstream's
+  /// episode change does, so a refetch under way gives up its play intent
+  /// and its spent fetch. Always false off this player.
+  /// [TvExoRecovery.isStaleAnswer] asks it for upstream's page.
   static bool isStaleQuery(Player? player, int queriedCid, int cid) {
     if (player is! TvExoPlayer || queriedCid == cid) return false;
     _log('query for cid $queriedCid is stale: query cid $cid');
@@ -225,6 +225,11 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// (M17.6, decision 4). Always false off this player.
   static bool isRefetching(Player? player) =>
       player is TvExoPlayer && player._refetching;
+
+  /// Whether [player] waits for a fresh link with nothing open (`M27.9`): an
+  /// open now would be of the dead one. Always false off this player.
+  static bool isFetching(Player? player) =>
+      player is TvExoPlayer && player._fetching;
 
   static String _short(String? url) {
     if (url == null) return 'null';
@@ -337,8 +342,14 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// link or waiting for the first frame after recovery, or `null`.
   final ValueNotifier<String?> recovering = ValueNotifier<String?>(null);
 
-  /// 听视频's switch: the video track is off until the next open.
+  /// 听视频's switch: the video track is off until the page's next open.
   bool _videoOff = false;
+
+  /// Whether what's open has no picture to wait for: 听视频 turned it off, or
+  /// the page opened the sound alone (`M27.9`).
+  bool get _soundOnly =>
+      _videoOff ||
+      state.tracks.audio.length > 2 && state.tracks.video.length <= 2;
 
   /// What the last open played, by [_content]; `_unknown` before one.
   Object? _openedContent = _unknown;
@@ -391,6 +402,21 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// M19.9). `null` once the query is no longer the refetch's
   /// ([isStaleQuery]).
   bool? _refetchPlay;
+
+  /// Where a seek during a refetch's query left the video, for its reopen
+  /// (`M27.9`): the page reads the position before the player's own open,
+  /// so it can miss one. [open] drops it when the page moved to another
+  /// episode.
+  Duration? _refetchSeek;
+
+  /// [_gen] while a refetch has nothing open: from the stop of the failing
+  /// open to the reopen, after which the page's query may still run.
+  int _refetchGen = 0;
+  bool get _fetching => _refetching && _gen == _refetchGen;
+
+  /// Where an open that isn't sent yet starts, which a seek during its round
+  /// trips moves, as a play or pause counts there (`M27.9`).
+  Duration? _startAt;
 
   /// The error that last stopped playback, for Select on the failure screen.
   Map? _lastError;
@@ -531,6 +557,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       ],
     );
     tracksController.add(state.tracks);
+    // The sound alone has no picture to wait for ([_soundOnly]).
+    _updateRecovering();
   }
 
   void _onState(Map args) {
@@ -623,7 +651,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       text = null;
     } else if (_refetching) {
       text = '正在刷新链接…';
-    } else if (_retryTimer != null || _awaitingRecoveryFrame) {
+    } else if (_retryTimer != null || _awaitingRecoveryFrame && !_soundOnly) {
       text = '正在恢复画面…';
     } else {
       text = null;
@@ -733,10 +761,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _refetching = true;
     _awaitingRecoveryFrame = true;
     _refetchPlay = _playWhenReady;
+    _refetchSeek = null;
     failed.value = null;
     // The failing open's events are dropped from here on.
-    _gen = ++_gens;
-    final gen = _gen;
+    _gen = _refetchGen = ++_gens;
     unawaited(_invoke('stop'));
     _log(
       'refetch the play link after ${args['kind']} ${args['code'] ?? ''} '
@@ -748,10 +776,11 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     } catch (e) {
       _log('refetch failed: $e');
     }
+    final opened = !_fetching;
     _refetching = false;
-    _refetchPlay = null;
+    _refetchPlay = _refetchSeek = null;
     if (disposed) return;
-    if (_gen == gen && failed.value == null) {
+    if (!opened && failed.value == null) {
       _fail(failureText(args, live: _live, retried: _attempts));
     } else {
       _emitState();
@@ -796,7 +825,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     if (disposed || current.isEmpty) return;
     if (!_playWhenReady) _awaitingRecoveryFrame = true;
     unawaited(
-      _openMedia(current.last, play: _playWhenReady, at: state.position),
+      _openMedia(
+        current.last,
+        play: _playWhenReady,
+        at: state.position,
+        again: true,
+      ),
     );
   }
 
@@ -814,6 +848,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _awaitingRecoveryFrame = false;
     failed.value = text;
     _emitState();
+    hooks?.clearDanmaku?.call();
     errorController.add(failureErrorText(text));
     // The bridge's player is idle after an error; this also stops one that
     // reported a refusal. Its events are dropped from here on.
@@ -887,6 +922,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       Playlist() => playable.medias[playable.index],
     };
     final same = current.isNotEmpty && current.last.uri == media.uri;
+    // Upstream's own retry, or a tap on its loading sign, while a fresh link
+    // is on its way: the dead link again. The fresh one opens instead, playing
+    // or paused as the user left the video (`M27.9`).
+    if (_fetching && same && play) return;
     // Upstream's retry (refreshPlayer) opens the same media during a retry:
     // the budget holds, so retries stay bounded. A new media, or the same one
     // reopened from the failure screen (重载视频; upstream's own retry never
@@ -920,8 +959,11 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     // global, and a live room over a video page flips it (`V31`, M19.8).
     _live = _isLive();
     final content = _live ? 'live' : _content();
-    if (content != _openedContent) covered.value = true;
+    final other = content != _openedContent;
+    if (other) covered.value = true;
     _openedContent = content;
+    final at = other ? null : _refetchSeek;
+    _refetchSeek = null;
     _tryingAnyway = tryAnywayNext && !_live;
     tryAnywayNext = false;
     // Upstream's setDataSource clears its spinner flag before each open
@@ -934,13 +976,18 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       state.buffering = false;
       bufferingController.add(false);
     }
-    await _openMedia(media, play: play);
+    // Upstream's retry goes on with what was open, 听视频 included. The
+    // page's open is what the page makes of 听视频: the sound alone.
+    await _openMedia(media, play: play, at: at, again: same && play);
   }
 
+  /// Opens [media] at [at], or where it starts. [again] is a reopen of what
+  /// was open, a retry or 重试, which 听视频 outlasts (`M27.9`).
   Future<void> _openMedia(
     Media media, {
     required bool play,
     Duration? at,
+    bool again = false,
   }) async {
     final (video, audio) = splitEdl(media.uri);
     _url = video;
@@ -951,9 +998,11 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _lastError = null;
     // A new media starts where it opens, not ended at an old tail.
     _tailEnded = false;
-    // The bridge turns the video track back on at each open (听视频).
-    if (_videoOff) covered.value = true;
-    _videoOff = false;
+    // Any other open turns the video track back on.
+    if (_videoOff && !again) {
+      covered.value = true;
+      _videoOff = false;
+    }
     // Media3 buffers once prepared. The earlier open's events are dropped
     // from here on, a pause among them, so the state is set here, as mpv's
     // properties change at once: a page that waits for "playing" (the live
@@ -963,6 +1012,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _loading = true;
     failed.value = null;
     final start = _live ? Duration.zero : (at ?? media.start ?? Duration.zero);
+    _startAt = start;
     state
       ..position = start
       ..buffer = start;
@@ -976,7 +1026,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       bufferSec: TvExoSettings.exoBufferSec,
       liveBufferSizeMb: TvExoSettings.exoLiveBufferSize,
       liveBufferSec: TvExoSettings.exoLiveBufferSec,
-      speed: state.rate,
     );
     final normalization = _normalization(media);
     _noteNormalization(normalization, open: _gen);
@@ -1003,14 +1052,22 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
         normalization.toArgs(),
       );
       if (!_opening(gen)) return;
+      final from = _startAt ?? start;
+      _startAt = null;
       await channel.invokeMethod<void>('open', <String, Object?>{
         'video': video,
         'audio': audio,
         'live': _live,
         'hls': _isHls(video),
-        'startMs': start.inMilliseconds,
-        // A play or pause during the round trips counts (`V6`, M19.8).
+        // A seek, a play or pause (`V6`, M19.8) and 听视频 during the round
+        // trips count.
+        'startMs': from.inMilliseconds,
         'play': _playWhenReady,
+        'videoOff': _videoOff,
+        // Asked for with each open: a refusal of the last one's isn't heard
+        // here any more, and this sound may take what that one didn't
+        // (`M27.21`).
+        'rate': state.rate,
         'gen': gen,
         'headers': _headers,
         'bufferBytes': buffer.bytes,
@@ -1165,6 +1222,10 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   /// Plays; after a failure, retries on ExoPlayer (Select on the failure
   /// screen reaches here through upstream's play and pause toggle).
+  ///
+  /// It doesn't wait for a fresh link: upstream takes the sound and counts
+  /// the video as playing once this is done, over a pause made during the
+  /// fetch (`M27.9`).
   @override
   Future<void> play({bool synchronized = true}) async {
     _awaitingRecoveryFrame = false;
@@ -1178,17 +1239,26 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       // A network failure: try a fresh link, which an expired one needs.
       if (error != null && error['recoverable'] == true) {
         _refetches = 0;
-        if (_canRefetch) return _refetch(error);
+        if (_canRefetch) {
+          unawaited(_refetch(error));
+          return;
+        }
         // A live room's link may have expired too, and its reconnects reuse
         // it: Select fetches a fresh one, as upstream's 刷新 does (`M19.2`,
         // lead 14). Its own reconnects still never fetch (`M17.11`).
         if (_live && !_tryingAnyway && hooks?.refetch() != null) {
-          return _refetch(error);
+          unawaited(_refetch(error));
+          return;
         }
       }
       // Select on a failed 仍要尝试 reopens it as an ordinary open.
       _tryingAnyway = false;
-      return _openMedia(current.last, play: true, at: state.position);
+      return _openMedia(
+        current.last,
+        play: true,
+        at: state.position,
+        again: true,
+      );
     }
     // A video paused past its link's deadline (a long pause, the TV asleep)
     // plays on through a fresh link at once, before the buffer runs out.
@@ -1198,7 +1268,8 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       _log('play: the link is past its deadline');
       _playWhenReady = true;
       _lastError = _expired;
-      return _refetch(_expired);
+      unawaited(_refetch(_expired));
+      return;
     }
     // media_kit's play restarts a video that has ended, and Media3 ignores
     // playWhenReady at the end (`F12`, M19.8).
@@ -1235,6 +1306,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   @override
   Future<void> seek(Duration duration, {bool synchronized = true}) async {
     if (_live) return;
+    // Nothing is open to seek in: the reopen starts where the seek goes.
+    final waits =
+        failed.value != null ||
+        _retryTimer != null ||
+        _fetching ||
+        _startAt != null;
     TvExoNotes.note(
       TvExoNotes.seeks,
       () =>
@@ -1242,8 +1319,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
           'by=${TvExoNotes.callers(StackTrace.current, callee: 'TvExoPlayer.seek')}',
     );
     _tailEnded = false;
-    if (failed.value == null &&
-        _retryTimer == null &&
+    if (!waits &&
         endsAtTail(
           duration,
           length: state.duration,
@@ -1265,8 +1341,9 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       state.completed = false;
       completedController.add(false);
     }
-    if (failed.value != null || _retryTimer != null) {
-      // The retry opens here.
+    if (waits) {
+      if (_fetching) _refetchSeek = to;
+      if (_startAt != null) _startAt = to;
       state.position = to;
       positionController.add(to);
       return;
@@ -1446,6 +1523,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       // comes back.
       if (on && _videoOff) covered.value = true;
       _videoOff = !on;
+      _updateRecovering();
       unawaited(_invoke('setVideoEnabled', on));
     }
   }
@@ -1803,22 +1881,19 @@ class TvExoFacts extends ChangeNotifier {
 abstract final class TvExoBuffer {
   /// 缓冲大小 and 缓冲时长 for a video; 直播缓冲大小 (0 means twice 缓冲大小,
   /// as upstream reads it) and 直播缓冲时长 (0 means no limit) for a live room.
-  /// A video's time is in media time, so it's scaled by the [speed] it opens
-  /// at, as upstream scales mpv's `cache-secs`, and lasts as long at 2× as
-  /// at 1× (`M19.16`, lead 15).
+  /// The time is what the user waits through at the speed the video plays:
+  /// `TvExoLoadControl.kt` counts it so, and follows a new speed at once.
   static ({int bytes, int ms}) resolve({
     required bool live,
     required double bufferSizeMb,
     required double bufferSec,
     required double liveBufferSizeMb,
     required double liveBufferSec,
-    double speed = 1,
   }) {
     final mb = live
         ? (liveBufferSizeMb > 0 ? liveBufferSizeMb : bufferSizeMb * 2)
         : bufferSizeMb;
-    final scale = speed > 0 && speed.isFinite ? speed : 1;
-    final sec = live ? liveBufferSec : bufferSec * scale;
+    final sec = live ? liveBufferSec : bufferSec;
     // A value typed as `Infinity` would throw in `round`, and `NaN` isn't
     // above 0: both are no cap (`M19.7`).
     return (
@@ -2124,6 +2199,7 @@ class TvExoHudHooks {
     required this.lowerQuality,
     required this.refetch,
     this.linkDeadline,
+    this.clearDanmaku,
   });
 
   /// 降低画质 on the failure screen: the next quality that can play, or
@@ -2138,4 +2214,7 @@ class TvExoHudHooks {
   /// When the page's play link stops working (its `deadline`, M19.4), or
   /// `null` when it can't tell.
   final DateTime? Function()? linkDeadline;
+
+  /// Takes the danmaku off the failure screen (`M27.9`).
+  final VoidCallback? clearDanmaku;
 }
