@@ -219,6 +219,47 @@ object TvRipperHosts {
     }
 }
 
+/**
+ * Cross-open memory of how long each node (by `authority`) takes to answer,
+ * kept for [TTL_MS] (~10 minutes) or until [clear] on a network change (M27.11).
+ * Not thread-safe: called from the ripper's loop thread.
+ */
+class TvRipperNodeTimings(
+    private val ttlMs: Long = TTL_MS,
+    private val now: () -> Long = TvRipperClock::millis,
+) {
+    private class Entry(val ms: Double, val updatedAt: Long)
+
+    private val entries = HashMap<String, Entry>()
+
+    /** Records an answer (or silent wait) of [ms] for [authority] with the resolver's EMA. */
+    fun record(authority: String, ms: Long): Double {
+        val currentTime = now()
+        val old = entries[authority]?.takeIf { currentTime - it.updatedAt < ttlMs }?.ms
+        val value = if (old == null) ms.toDouble() else old * .6 + ms * .4
+        entries[authority] = Entry(value, currentTime)
+        return value
+    }
+
+    /** The remembered answer time (ms) for [authority], or null if missing or expired. */
+    fun get(authority: String): Double? {
+        val entry = entries[authority] ?: return null
+        if (now() - entry.updatedAt >= ttlMs) {
+            entries.remove(authority)
+            return null
+        }
+        return entry.ms
+    }
+
+    fun clear() {
+        entries.clear()
+    }
+
+    companion object {
+        const val TTL_MS = 10 * 60_000L
+    }
+}
+
 /** One track's candidates: their health, speeds, and the orders to try them in. */
 class TvRipperResolver(
     val urls: List<TvRipperUrl>,
@@ -226,6 +267,7 @@ class TvRipperResolver(
     val overseas: Boolean = true,
     originals: List<TvRipperUrl>? = null,
     private val now: () -> Long = TvRipperClock::millis,
+    private val nodeTimings: TvRipperNodeTimings? = null,
 ) {
     val originals: List<TvRipperUrl> = originals ?: urls
 
@@ -289,6 +331,31 @@ class TvRipperResolver(
             val bySpeed = (bh?.bps ?: 0.0).compareTo(ah?.bps ?: 0.0)
             if (bySpeed != 0) bySpeed else urls.indexOf(a).compareTo(urls.indexOf(b))
         }
+
+    /**
+     * Warm-up order: known-fast nodes first, then unmeasured nodes, then
+     * known-slow ones above [slowMs] (M27.11).
+     */
+    fun warmCandidates(slowMs: Double = 1_500.0): List<TvRipperUrl> {
+        val pool = rescueCandidates()
+        if (pool.size < 2) return pool
+        val positions = HashMap<TvRipperUrl, Int>(pool.size)
+        pool.forEachIndexed { index, url -> positions[url] = index }
+        return pool.sortedWith(
+            compareBy<TvRipperUrl> { url ->
+                val ms = recordedAnswerMs(url)
+                when {
+                    ms == null -> 1
+                    ms <= slowMs -> 0
+                    else -> 2
+                }
+            }.thenBy { url ->
+                recordedAnswerMs(url) ?: 0.0
+            }.thenBy { url ->
+                positions.getValue(url)
+            },
+        )
+    }
 
     fun rangeCandidates(): List<TvRipperUrl> {
         val pool = rescueCandidates()
@@ -397,11 +464,27 @@ class TvRipperResolver(
         avoid(url)
     }
 
+    /**
+     * Rests [url] without banning it or changing its recorded answer time:
+     * a cached DNS failure hits in under a millisecond and must not look fast (M27.11).
+     */
+    fun rest(url: TvRipperUrl) {
+        avoid(url)
+    }
+
     /** A copy on [url] answered after [ms], or stayed silent for [ms]. */
     fun answered(url: TvRipperUrl, ms: Long) {
-        val old = heads[url.authority]
-        heads[url.authority] = if (old == null) ms.toDouble() else old * .6 + ms * .4
+        val shared = nodeTimings
+        if (shared != null) {
+            shared.record(url.authority, ms)
+        } else {
+            val old = heads[url.authority]
+            heads[url.authority] = if (old == null) ms.toDouble() else old * .6 + ms * .4
+        }
     }
+
+    private fun recordedAnswerMs(url: TvRipperUrl): Double? =
+        if (nodeTimings != null) nodeTimings.get(url.authority) else heads[url.authority]
 
     /** [request] went to [url]; [settled] once it answers or ends. */
     fun asked(url: TvRipperUrl, request: Any) {
@@ -429,7 +512,7 @@ class TvRipperResolver(
      * eighth check).
      */
     fun answerMs(url: TvRipperUrl, unknown: Double): Double =
-        max(heads[url.authority] ?: unknown, waitingMs(url).toDouble())
+        max(recordedAnswerMs(url) ?: unknown, waitingMs(url).toDouble())
 
     private fun avoid(url: TvRipperUrl) {
         val old = health.getOrPut(url, ::Health)
@@ -512,6 +595,11 @@ class TvRipperBans {
     fun success(url: TvRipperUrl) {
         goodNodes.add(url.host)
         goodAddresses.add(address(url))
+        // A later success clears non-refusal strikes for this node, while
+        // keeping refusal strikes as before; differs from upstream on purpose (M27.11).
+        if (emptyReplies.isNotEmpty()) {
+            emptyReplies.keys.removeAll { !it.refused && it.node == url.host }
+        }
         judge()
     }
 
@@ -534,10 +622,12 @@ class TvRipperBans {
         banned = strikes.filterValues { it >= 2 }.keys.toSet()
     }
 
-    fun allowsNode(url: TvRipperUrl) = "node:${url.host}" !in banned
+    fun allowsNode(url: TvRipperUrl) = banned.isEmpty() || "node:${url.host}" !in banned
 
-    fun allows(url: TvRipperUrl) =
-        allowsNode(url) &&
-            "address:${address(url)}" !in banned &&
-            "pair:${url.host} ${address(url)}" !in banned
+    fun allows(url: TvRipperUrl): Boolean {
+        if (banned.isEmpty()) return true
+        if ("node:${url.host}" in banned) return false
+        val addr = address(url)
+        return "address:$addr" !in banned && "pair:${url.host} $addr" !in banned
+    }
 }
