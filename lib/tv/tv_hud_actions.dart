@@ -259,6 +259,27 @@ enum TvHudActionId {
       live && this == TvHudActionId.reload ? '刷新' : title;
 }
 
+/// How a [TvHudAction]'s [name] and [value] join into its plain [label].
+enum TvHudLabelFormat {
+  /// Only [name] (e.g. `切换路线`, `分段信息`).
+  nameOnly,
+
+  /// `name: value` (e.g. `画质: 4K · 2160P45`, `画面: 自动`).
+  colon,
+
+  /// `name (value)` (e.g. `选集 (12)`, `醒目留言 (3)`, `点赞 (长按三连)`).
+  parens;
+
+  String join(String name, String? value) {
+    if (value == null || value.isEmpty || this == nameOnly) return name;
+    return switch (this) {
+      TvHudLabelFormat.nameOnly => name,
+      TvHudLabelFormat.colon => '$name: $value',
+      TvHudLabelFormat.parens => '$name ($value)',
+    };
+  }
+}
+
 /// A button that an available entry resolves to.
 @immutable
 class TvHudAction {
@@ -266,7 +287,9 @@ class TvHudAction {
     required this.id,
     required this.buttonId,
     required this.icon,
-    required this.label,
+    required this.name,
+    this.value,
+    this.labelFormat = TvHudLabelFormat.nameOnly,
     required this.onPressed,
     this.active = false,
     this.dimmed = false,
@@ -281,7 +304,18 @@ class TvHudAction {
   /// `episodes.list` and `episodes.nextVideo` for the episode entry.
   final String buttonId;
   final IconData icon;
-  final String label;
+
+  /// The button's short name without its current value (e.g. `画质`, `画面`).
+  final String name;
+
+  /// The button's current value, when it shows one (e.g. `4K · 2160P45`, `开`).
+  final String? value;
+
+  /// How [name] and [value] join into [label].
+  final TvHudLabelFormat labelFormat;
+
+  /// The full label as classic and text-only surfaces show it.
+  String get label => labelFormat.join(name, value);
 
   /// Drawn highlighted: a switch that's on, a liked or favourited video.
   final bool active;
@@ -561,7 +595,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   TvHudAction _single(
     TvHudActionId id, {
     required IconData icon,
-    required String label,
+    required String name,
+    String? value,
+    TvHudLabelFormat labelFormat = TvHudLabelFormat.nameOnly,
     required VoidCallback onPressed,
     bool active = false,
     bool dimmed = false,
@@ -569,7 +605,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     id: id,
     buttonId: id.name,
     icon: icon,
-    label: label,
+    name: name,
+    value: value,
+    labelFormat: labelFormat,
     active: active,
     dimmed: dimmed,
     onPressed: onPressed,
@@ -625,7 +663,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       return _single(
         TvHudActionId.quality,
         icon: Icons.hd_rounded,
-        label: '画质: ${_qualityLabel(liveCtr.currentQn.value?.desc ?? '默认')}',
+        name: '画质',
+        value: _qualityLabel(liveCtr.currentQn.value?.desc ?? '默认'),
+        labelFormat: TvHudLabelFormat.colon,
         onPressed: () => _showLiveQualityDialog(liveCtr),
       );
     }
@@ -642,7 +682,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.quality,
       icon: Icons.hd_rounded,
-      label: '画质: ${_qualityLabel(current.shortDesc)}',
+      name: '画质',
+      value: _qualityLabel(current.shortDesc),
+      labelFormat: TvHudLabelFormat.colon,
       onPressed: _onExo
           ? () => _showExoQualityDialog(ctr)
           : () => _openUpstreamPanel(panels.showSetVideoQa),
@@ -737,7 +779,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.liveRoute,
       icon: Icons.alt_route_rounded,
-      label: '切换路线',
+      name: '切换路线',
       onPressed: () => _showLiveRouteDialog(liveCtr),
     );
   }
@@ -790,7 +832,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.speed,
       icon: Icons.speed_rounded,
-      label: '倍速: ${_pl.playbackSpeed}x',
+      name: '倍速',
+      value: '${_pl.playbackSpeed}x',
+      labelFormat: TvHudLabelFormat.colon,
       onPressed: _showSpeedDialog,
     );
   }
@@ -820,7 +864,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   TvHudAction _videoFitAction() => _single(
     TvHudActionId.videoFit,
     icon: Icons.aspect_ratio_rounded,
-    label: '画面: ${_shownFit.desc}',
+    name: '画面',
+    value: _shownFit.desc,
+    labelFormat: TvHudLabelFormat.colon,
     onPressed: _showVideoFitDialog,
   );
 
@@ -870,7 +916,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       icon: index > 0
           ? Icons.closed_caption_rounded
           : Icons.closed_caption_off_outlined,
-      label: '字幕: $current',
+      name: '字幕',
+      value: current,
+      labelFormat: TvHudLabelFormat.colon,
       active: index > 0,
       onPressed: () => _showSubtitleDialog(ctr),
     );
@@ -933,7 +981,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.aiTranslate,
       icon: Icons.translate_rounded,
-      label: '翻译: ${title ?? '关闭'}',
+      name: '翻译',
+      value: title ?? '关闭',
+      labelFormat: TvHudLabelFormat.colon,
       active: title != null,
       onPressed: () => _showAiTranslateDialog(ctr, languages, current),
     );
@@ -987,7 +1037,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.viewPoints,
       icon: Icons.view_list_rounded,
-      label: '分段信息',
+      name: '分段信息',
       active: ctr.showVP.value,
       onPressed: () =>
           _openUpstreamPanel(() => _upstream.showViewPoints(context, ctr)),
@@ -1009,7 +1059,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.segments,
       icon: Icons.fast_forward_outlined,
-      label: '片段信息',
+      name: '片段信息',
       onPressed: () => _openUpstreamPanel(ctr.showSBDetail),
     );
   }
@@ -1039,7 +1089,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
           id: TvHudActionId.episodes,
           buttonId: 'episodes.prev',
           icon: Icons.skip_previous_rounded,
-          label: list ? '上一个' : '上集',
+          name: list ? '上一个' : '上集',
           onPressed: () {
             if (!intro.prevPlay()) {
               SmartDialog.showToast(list ? '已经是第一个了' : '已经是第一集了');
@@ -1050,7 +1100,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
           id: TvHudActionId.episodes,
           buttonId: 'episodes.next',
           icon: Icons.skip_next_rounded,
-          label: list ? '下一个' : '下集',
+          name: list ? '下一个' : '下集',
           onPressed: () {
             if (!intro.nextPlay()) {
               SmartDialog.showToast(list ? '已经是最后一个了' : '已经是最后一集了');
@@ -1061,7 +1111,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
           id: TvHudActionId.episodes,
           buttonId: 'episodes.list',
           icon: Icons.playlist_play_rounded,
-          label: '${list ? '播放列表' : '选集'} (${episodes.length})',
+          name: list ? '播放列表' : '选集',
+          value: '${episodes.length}',
+          labelFormat: TvHudLabelFormat.parens,
           onPressed: _showEpisodeDialog,
         ),
       ];
@@ -1074,7 +1126,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
           id: TvHudActionId.episodes,
           buttonId: 'episodes.nextVideo',
           icon: Icons.skip_next_rounded,
-          label: '下个视频',
+          name: '下个视频',
           onPressed: ugcCtr.playRelated,
         ),
       ];
@@ -1121,7 +1173,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.playOrder,
       icon: Icons.repeat_rounded,
-      label: '播放顺序: ${_pl.playRepeat.label}',
+      name: '播放顺序',
+      value: _pl.playRepeat.label,
+      labelFormat: TvHudLabelFormat.colon,
       onPressed: _showPlayOrderDialog,
     );
   }
@@ -1155,7 +1209,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.danmakuToggle,
       icon: on ? Icons.subtitles_rounded : Icons.subtitles_off_rounded,
-      label: on ? '弹幕: 开' : '弹幕: 关',
+      name: '弹幕',
+      value: on ? '开' : '关',
+      labelFormat: TvHudLabelFormat.colon,
       active: on,
       onPressed: _toggleDanmaku,
     );
@@ -1182,7 +1238,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.sendDanmaku,
       icon: Icons.comment_outlined,
-      label: '发弹幕',
+      name: '发弹幕',
       onPressed: () => _openUpstreamPanel(widget.onSendDanmaku),
     );
   }
@@ -1196,7 +1252,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.liveDmBlock,
       icon: Icons.block_rounded,
-      label: '屏蔽词',
+      name: '屏蔽词',
       onPressed: () {
         if (!liveCtr.isMainLogin) {
           SmartDialog.showToast('账号未登录');
@@ -1227,7 +1283,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.superChat,
       icon: onList ? Icons.chat_outlined : Icons.paid_outlined,
-      label: onList ? '返回聊天' : (count > 0 ? '醒目留言 ($count)' : '醒目留言'),
+      name: onList ? '返回聊天' : '醒目留言',
+      value: !onList && count > 0 ? '$count' : null,
+      labelFormat: TvHudLabelFormat.parens,
       active: onList,
       onPressed: () {
         final int target = onList ? 0 : 1;
@@ -1248,7 +1306,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.danmakuSettings,
       icon: Icons.tune_rounded,
-      label: '弹幕设置',
+      name: '弹幕设置',
       onPressed: () =>
           _openUpstreamPanel(() => showSetDanmaku(isLive: _pl.isLive)),
     );
@@ -1267,7 +1325,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.dmChart,
       icon: Icons.show_chart_rounded,
-      label: '高能进度条',
+      name: '高能进度条',
       active: show,
       onPressed: () {
         ctr.showDmTrendChart.value = !show;
@@ -1282,7 +1340,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.danmakuPool,
       icon: Icons.format_list_bulleted_rounded,
-      label: '弹幕列表',
+      name: '弹幕列表',
       onPressed: () => _openUpstreamPanel(panels.showDanmakuPool),
     );
   }
@@ -1305,7 +1363,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       icon: hasLike
           ? Icons.thumb_up_alt_rounded
           : Icons.thumb_up_off_alt_rounded,
-      label: hasLike ? '已赞 (长按三连)' : '点赞 (长按三连)',
+      name: hasLike ? '已赞' : '点赞',
+      value: '长按三连',
+      labelFormat: TvHudLabelFormat.parens,
       active: hasLike,
       onPressed: intro.actionLikeVideo,
       onHoldStart: () {
@@ -1340,7 +1400,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.coin,
       icon: Icons.monetization_on_rounded,
-      label: hasCoin ? '已投币' : '投币',
+      name: hasCoin ? '已投币' : '投币',
       active: hasCoin,
       // Through [_openUpstreamPanel], so focus comes back to the player once
       // the panel closes (`N7`).
@@ -1355,7 +1415,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.favorite,
       icon: hasFav ? Icons.star_rounded : Icons.star_border_rounded,
-      label: hasFav ? '已收藏' : '收藏',
+      name: hasFav ? '已收藏' : '收藏',
       active: hasFav,
       onPressed: () =>
           _openUpstreamPanel(() => intro.showFavBottomSheet(context)),
@@ -1369,7 +1429,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.watchLater,
       icon: hasLater ? Icons.watch_later_rounded : Icons.watch_later_outlined,
-      label: hasLater ? '已在稍后再看' : '稍后再看',
+      name: hasLater ? '已在稍后再看' : '稍后再看',
       active: hasLater,
       onPressed: intro.viewLater,
     );
@@ -1392,7 +1452,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.audioQuality,
       icon: Icons.album_outlined,
-      label: '音质: ${current.desc}',
+      name: '音质',
+      value: current.desc,
+      labelFormat: TvHudLabelFormat.colon,
       onPressed: _onExo
           ? () => _showExoAudioDialog(ctr)
           : () => _openUpstreamPanel(panels.showSetAudioQa),
@@ -1409,13 +1471,15 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
         _playUrlOf(ctr)?.supportFormats == null) {
       return null;
     }
+    final String? decoding = _onExo ? _decodingName(ctr) : null;
     return _single(
       TvHudActionId.decodeFormat,
       icon: Icons.av_timer_outlined,
-      label: switch (_onExo ? _decodingName(ctr) : null) {
-        final String name => '解码格式: $name',
-        null => '解码格式',
-      },
+      name: '解码格式',
+      value: decoding,
+      labelFormat: decoding == null
+          ? TvHudLabelFormat.nameOnly
+          : TvHudLabelFormat.colon,
       onPressed: _onExo
           ? () => _showExoDecodeDialog(ctr)
           : () => _openUpstreamPanel(panels.showSetDecodeFormats),
@@ -1429,7 +1493,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.superResolution,
       icon: Icons.auto_awesome_rounded,
-      label: '超分辨率: ${_pl.superResolutionType.value.label}',
+      name: '超分辨率',
+      value: _pl.superResolutionType.value.label,
+      labelFormat: TvHudLabelFormat.colon,
       onPressed: _showSuperResolutionDialog,
     );
   }
@@ -1463,7 +1529,9 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.playerVolume,
       icon: Icons.volume_up_rounded,
-      label: '播放器音量: ${Pref.playerVolume.toStringAsFixed(0)}%',
+      name: '播放器音量',
+      value: '${Pref.playerVolume.toStringAsFixed(0)}%',
+      labelFormat: TvHudLabelFormat.colon,
       onPressed: () => _openUpstreamDialog(
         () => _upstream.showPlayerVolume(context, player),
       ),
@@ -1475,7 +1543,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.shutdownTimer,
       icon: Icons.hourglass_top_rounded,
-      label: '定时关闭',
+      name: '定时关闭',
       active: shutdownTimerService.isActive,
       onPressed: () => _openUpstreamPanel(
         () => _upstream.showShutdownTimer(
@@ -1504,7 +1572,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.reload,
       icon: Icons.refresh_rounded,
-      label: TvHudActionId.reload.titleFor(live: !_isVideo),
+      name: TvHudActionId.reload.titleFor(live: !_isVideo),
       onPressed: () {
         _hideHud();
         reload!();
@@ -1518,7 +1586,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.playerInfo,
       icon: Icons.info_outline_rounded,
-      label: '播放信息',
+      name: '播放信息',
       onPressed: player is TvExoPlayer
           ? () => _showExoPlayerInfo(player)
           : () => _openUpstreamPanel(
@@ -1530,7 +1598,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   TvHudAction _editButtonsAction() => _single(
     TvHudActionId.editButtons,
     icon: Icons.edit_rounded,
-    label: '编辑按钮',
+    name: '编辑按钮',
     onPressed: _openEditor,
   );
 
@@ -1542,7 +1610,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.fullSettings,
       icon: Icons.settings_rounded,
-      label: '完整设置',
+      name: '完整设置',
       onPressed: () => _openUpstreamPanel(panels.showSettingSheet),
     );
   }

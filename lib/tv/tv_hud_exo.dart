@@ -268,12 +268,14 @@ extension _TvHudExo on _TvHudActionTable {
   TvHudAction? _audioNormalizationAction() {
     final TvExoPlayer? exo = _exo;
     if (exo == null || !_isVideo || _pl.isPipMode) return null;
-    final String label = '音量均衡: ${TvExoHudText.normalizationEntry(exo.facts)}';
+    final String value = TvExoHudText.normalizationEntry(exo.facts);
     if (exo.facts.audioPassthrough) {
       return _single(
         TvHudActionId.audioNormalization,
         icon: Icons.equalizer_rounded,
-        label: label,
+        name: '音量均衡',
+        value: value,
+        labelFormat: TvHudLabelFormat.colon,
         dimmed: true,
         onPressed: () =>
             SmartDialog.showToast(TvExoHudText.passthroughNote(exo.facts)),
@@ -282,7 +284,9 @@ extension _TvHudExo on _TvHudActionTable {
     return _single(
       TvHudActionId.audioNormalization,
       icon: Icons.equalizer_rounded,
-      label: label,
+      name: '音量均衡',
+      value: value,
+      labelFormat: TvHudLabelFormat.colon,
       active: Pref.audioNormalization != TvExoSettings.off,
       onPressed: () => _showNormalizationDialog(exo),
     );

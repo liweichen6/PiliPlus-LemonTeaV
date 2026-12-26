@@ -1960,6 +1960,7 @@ void main() {
   group('settings values that break playback (M19.7)', _m197Tests);
 
   group('hiding, held keys and focus (M27.3)', _m273Tests);
+  group('HUD split and seek rebuild isolation (M28.1)', _m281Tests);
 }
 
 /// The remote's menu key, which opens and closes the HUD.
@@ -7304,4 +7305,165 @@ void _m273Tests() {
       }
     });
   }
+}
+
+void _m281Tests() {
+  test('TvHudLabelFormat joins name and value identically to classic labels', () {
+    expect(TvHudLabelFormat.nameOnly.join('切换路线', null), '切换路线');
+    expect(TvHudLabelFormat.nameOnly.join('切换路线', 'ignored'), '切换路线');
+    expect(
+      TvHudLabelFormat.colon.join('画质', '4K · 2160P45'),
+      '画质: 4K · 2160P45',
+    );
+    expect(TvHudLabelFormat.colon.join('画面', '自动'), '画面: 自动');
+    expect(TvHudLabelFormat.colon.join('解码格式', null), '解码格式');
+    expect(TvHudLabelFormat.colon.join('解码格式', ''), '解码格式');
+    expect(TvHudLabelFormat.parens.join('选集', '12'), '选集 (12)');
+    expect(TvHudLabelFormat.parens.join('醒目留言', '3'), '醒目留言 (3)');
+    expect(TvHudLabelFormat.parens.join('醒目留言', null), '醒目留言');
+    expect(TvHudLabelFormat.parens.join('点赞', '长按三连'), '点赞 (长按三连)');
+
+    final action = TvHudAction(
+      id: TvHudActionId.quality,
+      buttonId: 'quality',
+      icon: Icons.hd_rounded,
+      name: '画质',
+      value: '1080P 高清',
+      labelFormat: TvHudLabelFormat.colon,
+      onPressed: () {},
+    );
+    expect(action.name, '画质');
+    expect(action.value, '1080P 高清');
+    expect(action.labelFormat, TvHudLabelFormat.colon);
+    expect(action.label, '画质: 1080P 高清');
+
+    expect(TvHudStyle.classic.id, 'classic');
+    expect(TvHudStyle.classic.name, '经典');
+    expect(TvHudStyle.classic.arrangement, TvHudArrangement.splitTopBottom);
+    expect(TvHudStyle.classic.menuForm, TvHudMenuForm.rightList);
+    expect(TvHudStyle.classic.showsOwnFocus, isFalse);
+    expect(TvHudStyle.classic.hidesUpstreamThinBar, isFalse);
+
+    const look = TvHudButtonLook(
+      name: '选集',
+      value: '12',
+      labelFormat: TvHudLabelFormat.parens,
+      icon: Icons.playlist_play_rounded,
+    );
+    expect(look.label, '选集 (12)');
+  });
+
+  testWidgets(
+    'a seek step rebuilds only the time bar and seek display, not the rest '
+    'of the open HUD (from M27.4)',
+    (tester) async {
+      final _ActionScene scene = _ActionScene();
+      scene.pl.enableBlock = true;
+      scene.pl.showViewPoints = true;
+      scene.vdc
+        ..dmTrend.value = const Success<List<double>>([0.1, 0.8, 0.3])
+        ..showDmTrendChart.value = true
+        ..segmentProgressList.add(
+          const Segment(start: 0.1, end: 0.2, color: Colors.green),
+        )
+        ..viewPointList.addAll(const [
+          ViewPointSegment(end: 0.4, title: '开场', from: 0, to: 120),
+          ViewPointSegment(end: 1.0, title: '正片', from: 120, to: 300),
+        ]);
+      scene.intro
+        ..isShowOnlineTotal = true
+        ..total.value = '123'
+        ..videoDetail.value = VideoDetailData(
+          title: '分段测试视频',
+          pages: [
+            Part(cid: 101, page: 1, part: 'P1'),
+            Part(cid: 102, page: 2, part: 'P2'),
+          ],
+        );
+      await scene.pump(tester);
+      await _press(tester, dpadUp);
+      await tester.pumpAndSettle();
+
+      expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+      expect(find.byKey(TvPlayerHud.seekPreviewKey), findsNothing);
+
+      final List<Key> stationaryKeys = [
+        TvPlayerHud.titleKey,
+        TvPlayerHud.viewersKey,
+        TvPlayerHud.topRightGroupKey,
+        TvPlayerHud.bottomGroupKey,
+        TvPlayerHud.menuButtonKey,
+        TvPlayerHud.timeBarKey,
+        TvPlayerHud.dmChartKey,
+        TvPlayerHud.segmentMarksKey,
+        TvPlayerHud.chapterMarksKey,
+        TvHudAction.keyOf('danmakuToggle'),
+        TvHudAction.keyOf('danmakuSettings'),
+        TvHudAction.keyOf('dmChart'),
+        TvHudAction.keyOf('episodes.prev'),
+        TvHudAction.keyOf('episodes.next'),
+        TvHudAction.keyOf('episodes.list'),
+        TvHudAction.keyOf('quality'),
+        TvHudAction.keyOf('speed'),
+        TvHudAction.keyOf('videoFit'),
+      ];
+
+      final Map<Key, Widget> beforeWidgets = {};
+      for (final Key key in stationaryKeys) {
+        final Finder finder = find.byKey(key);
+        expect(finder, findsOneWidget, reason: 'expected $key to be built');
+        beforeWidgets[key] = tester.widget(finder);
+      }
+      final Finder barContainerFinder = find.descendant(
+        of: find.byKey(TvPlayerHud.timeBarKey),
+        matching: find.byType(AnimatedContainer),
+      );
+      final Widget barBefore = tester.widget(barContainerFinder);
+
+      void expectUnchanged(String step) {
+        for (final Key key in stationaryKeys) {
+          expect(
+            identical(tester.widget(find.byKey(key)), beforeWidgets[key]),
+            isTrue,
+            reason: '$key should not rebuild on $step',
+          );
+        }
+      }
+
+      String currentSeekText() => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(TvPlayerHud.seekPreviewKey),
+              matching: find.byType(Text),
+            ),
+          )
+          .data!;
+
+      // First seek step (+10 s).
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(find.byKey(TvPlayerHud.seekPreviewKey), findsOneWidget);
+      final String firstText = currentSeekText();
+      final Widget barAfterFirst = tester.widget(barContainerFinder);
+      expect(identical(barAfterFirst, barBefore), isFalse);
+      expectUnchanged('first seek step');
+
+      // Second seek step within 450 ms.
+      await tester.pump(const Duration(milliseconds: 200));
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      final String secondText = currentSeekText();
+      expect(secondText, isNot(firstText));
+      final Widget barAfterSecond = tester.widget(barContainerFinder);
+      expect(identical(barAfterSecond, barAfterFirst), isFalse);
+      expectUnchanged('second seek step');
+
+      // Seek preview clears after 1400 ms idle.
+      await tester.pump(const Duration(milliseconds: 1450));
+      expect(find.byKey(TvPlayerHud.seekPreviewKey), findsNothing);
+      final Widget barAfterClear = tester.widget(barContainerFinder);
+      expect(identical(barAfterClear, barAfterSecond), isFalse);
+      expectUnchanged('seek preview timeout');
+    },
+  );
 }
