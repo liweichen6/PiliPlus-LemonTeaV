@@ -3549,3 +3549,14 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Restore**: `播放器内核` restored to `ExoPlayer` and read back.
   * **Logcat**: `0` Dart/Kotlin exceptions, `0` `TvExoPlayer` errors, `0` `AndroidRuntime` errors. Two bursts of pre-existing Impeller validation `Frame bounds are not present in the atlas` occurred at fullscreen rotation.
 * **Next**: merge PR #214 once checks are green. Group 2 continues with `M20.15`, `M20.20` and `M20.16`.
+
+### [2026-12-26] Not Scheduled (`NS-1`): Keep Media Controls Playing After Back From a Stacked Video — In Code
+
+* **Status**: 🔄 In code 2026-12-26, on `claude/tv-ns-media-session-playing`. No device was used: `<phone-2>` check pending.
+* **Files Changed**: `lib/services/audio_handler.dart`, `test/tv_audio_handler_dispose_test.dart`, `docs/tv/ARCHITECTURE.md`, `docs/tv/PLAN.md`, and this file.
+* **What changed and why**:
+  * In `VideoPlayerServiceHandler.onVideoDetailDispose`, guarded the `playbackState.add(playbackState.value.copyWith(processingState: .ready, playing: false))` call behind `if (isPlaying?.call() != true && PlPlayerController.getPlayerStatusIfExists() != .playing)`.
+  * Previously, popping a stacked video page unconditionally wrote `playing: false` over the underlying video's active media session state even when it was still playing. It still restores `_item.last` and sets `playing: false` when paused or when no player is playing.
+  * Documented the upstream hook in `docs/tv/ARCHITECTURE.md` §1.2 and added unit tests in `test/tv_audio_handler_dispose_test.dart`.
+* **Verification**: `/tv-checks` run on this branch (see PR checks).
+* **Next**: check on `<phone-2>` (open a video, open a stacked video over it, press Back while playing, and verify `dumpsys media_session` stays `PLAYING(3)` with the first video's metadata restored), then mark `NS-1` done.
