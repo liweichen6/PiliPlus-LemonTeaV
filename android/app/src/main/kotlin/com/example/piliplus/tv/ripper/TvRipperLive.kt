@@ -8,6 +8,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -44,6 +45,7 @@ class TvRipperLive(
     private val segmentFetcher: TvLiveFetcher = TvLiveOkHttp(TvRipperProxy.liveClient, headers, now),
     existingAccel: TvLiveAccel? = null,
     private val log: (String) -> Unit = {},
+    private val io: Executor = TvRipperThreads.io,
 ) : TvRipperSession {
     private val normalizedHosts = normalizeHosts(customHosts)
     private val stateLock = Any()
@@ -145,7 +147,14 @@ class TvRipperLive(
         if (normalizeHosts(hosts) != normalizedHosts) return null
         if (!current.serves(url)) return null
         accel = null
+        // The next player may be mpv, which never says that it plays.
+        current.handOver()
         current
+    }
+
+    /** The player plays, or is paused ([TvLiveAccel.playing]). */
+    fun playing(on: Boolean) {
+        synchronized(stateLock) { accel }?.playing(on)
     }
 
     fun stats(): Map<String, Int> = synchronized(stateLock) { accel }?.stats() ?: emptyMap()
@@ -209,9 +218,11 @@ class TvRipperLive(
                 return
             }
             try {
-                TvRipperThreads.io.execute { handle(socket) }
-            } catch (_: RuntimeException) {
+                io.execute { handle(socket) }
+            } catch (e: Throwable) {
+                // No memory for a thread costs this request, not the server.
                 closeQuietly(socket)
+                if (!isClosed()) log("no thread: $e")
             }
         }
     }
@@ -271,7 +282,7 @@ class TvRipperLive(
         val finished = AtomicBoolean(false)
         val onDisconnect = AtomicReference<(() -> Unit)?>(null)
         try {
-            TvRipperThreads.io.execute {
+            io.execute {
                 try {
                     while (!finished.get() && input.read() >= 0) {
                         // Requests have no body; wait for peer close.
@@ -283,7 +294,8 @@ class TvRipperLive(
                     closeQuietly(socket)
                 }
             }
-        } catch (_: RuntimeException) {
+        } catch (_: Throwable) {
+            // Served all the same, with no one to see the player go.
         }
 
         try {

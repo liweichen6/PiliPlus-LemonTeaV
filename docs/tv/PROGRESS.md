@@ -136,7 +136,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.3` | The HUD Hides When It Should, and Held Keys Act Once | ✅ Done 2026-12-23 (TV check passed the same day; `R38` closed as no longer reproducible; group 1 of the order in `PLAN.md`'s M27 section) | `tv_player_hud.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ⏳ Planned (added 2026-12-22; measured before and after) | `tv_player_hud.dart`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.5` | 线程撕裂者 Passes On What It Already Has | ✅ Done 2026-12-25 (PR #201; all three parts real and fixed; on `<physical-tv>` the player gave up in 8 of 9 plays of the still stretch before and 0 of 9 after; two marks missed, the seeks and one short rebuffer, probably by chance, and merged on the user's "Merge"; the still picture after a return from Home isn't linked to it; added 2026-12-22, the ripper's own wait since 2026-12-23) | `TvRipperProxy.kt`, `TvRipperPace.kt` and their tests, `<physical-tv>` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ⏳ Planned (added 2026-12-22; measured before and after) | `TvLiveAccel.kt`, `TvRipperProxy.kt` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ✅ Done 2026-12-25 (PR #203; all three parts real and fixed; on `<physical-tv>` the last 3 of 10 paused minutes went from 45.6 to 0.00 MB/min, and the resume is as quick; a pause under about a minute and a half saves nothing; with 直播缓冲时长 at 2 s the reopening may be slower, too few runs to settle; checked on `<phone-2>` too; added 2026-12-22) | `TvLiveAccel.kt`, `TvRipperLive.kt`, `TvRipperBridge.kt`, `TvRipperProxy.kt`, `TvExoEngine.kt` and their tests, `<physical-tv>`, `<phone-2>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | ✅ Done 2026-12-24 (merged 2026-12-23 in PR #179, after `v2.2.1-fork.6533`; its run on `main` was green, and `v2.2.1-fork.6586` was released with the narrower permissions) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22; since 2026-12-24 also `health.sh`, which can't see a media service hang coming) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | ✅ Done 2026-12-25 (PR #196): all six bugs, the four real findings of a review (`P0-1` to `P0-4`) and a second reader's five, each with a test; checked twice on `<phone-2>` and `<physical-tv>`. One mark not met: coming back to the page during the fetch shows the loading sign on black, not on the last picture | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `tv_exo_qualities.dart`, `TvExoEngine.kt`, `lib/pages/video/controller.dart`, `lib/pages/live_room/controller.dart` |
@@ -3239,6 +3239,40 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: docs only. The contrast figure was worked out again with the app's own colour code. `privacy_check.sh`, `git diff --check` and `agents_sync.sh --check` pass.
 * **Next**: the user says when building starts (asked 2026-12-25). Then `M28.1` to `M28.3`, and a stop for their look at A.
 
+### [2026-12-25] Milestone M27 (Task `M27.6`): A Paused Live Room Stops Downloading — In Code
+
+* **Status**: 🔄 In code, on `claude/tv-m27-6-live-pause`, which holds `M27.5` (PR 201). No device was used: the check is still to come.
+* **Files Changed**: `TvLiveAccel.kt`, `TvRipperLive.kt`, `TvRipperBridge.kt`, `TvRipperProxy.kt` (the handler, shared), `TvExoEngine.kt`, `TvLiveAccelTest.kt`, `TvRipperLiveTest.kt`, `test/tv_exo_player_test.dart`; `docs/tv/PLAN.md`, `PLAYBACK_PARAMETERS.md`, `ARCHITECTURE.md`, `docs/thread-ripper.md` and this file.
+* **The pause**: real.
+  * **The cause**: Media3 1.11.1 loads a room's playlist again each segment's length, and has no notion of a pause there. The player goes on asking for segments until it holds 直播缓冲大小 (64 MB by default), then for none. 直播加速 went on fetching each one announced, and held up to 32 MiB of them.
+  * **Under mpv there's nothing to fix**, by reading: it stops reading once its cache is full, and ffmpeg loads the playlist only as it reads.
+  * **The fix**: the player says when it's paused, and the ripper fetches nothing ahead once a paused player has also asked for nothing new in 10 s and its next segment has left the playlist. What was fetched for it, or waits to be, goes, and none of it counts as known. A resume fetches the last 4 segments at once, as a stream's first playlist does; asked for again in the pause, the next playlist brings them.
+  * **The mark of 10 s**: counted from the last request's start, or its end if it was served. In a pause the player asks about each second while its buffer fills, and 5 s after a failure at most. A wrong guess can only happen in a pause: the next segment is then fetched as it's asked for, not ahead.
+  * **Why the pause is told**: mpv with 直播缓冲时长 reads nothing for a third of that time while it plays. By the time alone, it would lose what is fetched ahead for it. A room in 画中画, or with only its sound, plays.
+  * **A room opened again** counts as playing until its player says otherwise, and as having just asked, since the ripper's part goes over to the next player, which may be mpv.
+* **The resume**, by reading: the picture comes at once from the player's own buffer, as before. After a long pause that buffer ends where the room was paused, and the next segment has left the playlist. Media3 then reports it, and the player opens the room again at the live edge. The ripper fetches ahead again from the key press on, so that opening finds its segments there, as before, unless the buffer held only a second or two (below).
+* **A second reader's four points** (the same day; nothing that blocks): all real, each fixed and with a test.
+  * **A resume waited for the next playlist**, up to 1 s, before it fetched ahead again. Now it starts with the key press, from the playlist it has. That one must be no older than 3 s: a room starts about three segments of 1 s before the end, so of an older one the player would ask for nothing.
+  * **In a room whose playlist reaches back over about 10 s**, the rest came while the player's next segment was still listed. Now it waits until that one has left. Of the reader's two ways this is the simpler: the segments' numbers are read already. The other, the longer of 10 s and the playlist's length, needs the lengths too, and would end a segment too early for a player at the live edge. Most rooms list 6 to 9 s, and rest after 10 s as before.
+  * **A paused player stuck on one segment** asked for it every 5 s, and never came to rest. Asking again for the one that just failed, or that it gave up on, no longer counts; the first one served does. It took a few lines.
+  * **A stream opened while paused** had no test. The same open with the ripper's part handed over from the last player was at fault too: it rested on its first playlist. Such a room now counts as having just asked.
+  * **By a model of the player** (real time, over the real server; not in the repository), on `main` at `5daf5ec7d`, the first version and now:
+    * A 15 s playlist, a stream faster than one connection, paused 20 to 23 s: opened again at the live edge in 0, 12 and 0 of 12 runs.
+    * 直播缓冲时长 2 s, two pauses of 11 to 12 s with 1.5 s of play between: from the end of the buffer until 2 s are there again, 75–85, 396–828 and 369–454 ms, 6 runs each. On a faster line 70–82, 73–330 and 66–76 ms.
+    * So one case is still slower than `main`, by about 0.3 s: with half a second of buffer left, four segments don't come in time. Holding them through the pause would be the whole download again.
+* **The video mirror**: real, by reading. With only a `upos-` host in 自定义节点, a room had its own node and the mirror, and each second copy went to the mirror. What a mirror answers for a live segment wasn't tried.
+* **Out of memory**: real. The live path caught exceptions, not errors: the thread ended the app, and the segment's request waited 8 to 9 s.
+  * **Fixed on each thread of the live path**: a copy, a segment's own thread, a thread that can't be had, the node probe's timer, the loopback server's loop and the watcher of each request. The timer that closes a replaced session keeps its failures to itself.
+  * No node is blamed for it.
+  * **Not covered**: OkHttp's own threads, the same for videos; and a memory so full that the server can't even take a connection, which ends that room's server but not the app.
+* **The live room 15 s behind after Home**: explained, not from this fault and not touched. In the log of 2026-12-24 the room began 5.0 s behind, was paused for 10.5 s, and came back 15.1 s behind; 21 s later it was 14.7 s behind. It goes on where it was paused, and Media3's settings here never make it catch up. Whether a return should go to the live edge is the user's to decide.
+* **From `M27.5`, a segment that takes over 8 s**: real and left. The ripper sends a live segment whole, so the player's 8 s can run out first, and the segment starts again. It needs sending in parts, not a small fix. A segment that failed is now always reported by 8 s.
+* **Verification**:
+  * 24 new Kotlin tests and one in Dart, which reads the player's source. The pause's run on a clock of their own. Each fix was taken out by itself, and a test failed each time; for the second reader's points, 15 parts.
+  * The live tests passed 10 of 10 times with the Mac's cores kept busy.
+  * 294 of 294 Kotlin tests and 785 of 785 Dart tests, CI's own list, with `main` at `5daf5ec7d` in. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` pass.
+* **Next**: the device check, before and after: the bytes of a room paused for 10 minutes, the resume, 15 minutes of ordinary play, and Home and back. Then `M27.11`.
+
 ### [2026-12-25] Milestone M27 (Tasks `M27.5`, `M27.21`, `M27.22`): The Device Checks and the Merges — Done
 
 * **Status**: ✅ Done, all three. PR #201 (`M27.5`) merged at 15:58 EST, and PRs #197 (`M27.21`), #198 and #199 (`M27.22`) at 16:16 EST. Used: `<physical-tv>`, `<phone-2>` and `<phone>`. None of it is in a release yet.
@@ -3287,3 +3321,33 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **`M27.5`**: "Merge". **`M27.21` and `M27.22`**: "Merge it, and leave a task in not-scheduled to investigate the sound later". Both are in the entry above.
 * **Files Changed**: `docs/tv/PLAN.md` and this file. `HUD_STYLES.md` doesn't say when `M28` starts, so it stays as it is.
 * **Next**: `M20.15`.
+
+### [2026-12-25] Milestone M27 (Task `M27.6`): The Device Check — Done
+
+* **Status**: ✅ Done, on `claude/tv-m27-6-live-pause` (PR #203). Used: `<physical-tv>` and `<phone-2>`, 18:12 to 20:51 EST. Not in a release yet.
+* **Files Changed**: docs only: `docs/tv/PLAN.md` and this file. What the code changes is in the "In Code" entry above.
+* **How**: `main` at `5daf5ec7d` (before) against the branch at `fd37f4969` (after), both with a patch that only counts, on one 1080p AVC room of about 6 Mbit/s. `<phone-2>` ran only the after build. An analyst counted every figure again from the logs.
+
+  | On `<physical-tv>` | Before | After |
+  | :--- | :--- | :--- |
+  | A pause of 10 min, once each: its last 3 min | 45.6 MB/min | 0.00 MB/min |
+  | The whole of that pause | 444 MB | 67 MB |
+  | What the ripper holds at its end | 22.8 MB | 0.001 MB |
+  | The app's memory (PSS), from play to 9 min of pause | 163 to 267 MB | 158 to 238 MB |
+  | Resume after 10 min, 160 s and 160 s: from the key to play | 0.04 to 0.05 s | 0.04 to 0.05 s |
+  | The room opens again 87 to 89 s later: until its picture | 0.45, 0.47 and 0.42 s | 0.73, 0.44 and 0.43 s |
+  | 10 pauses of 5 s | no error, 0.04 to 0.05 s to play | the same, and the ripper never rested |
+  | 15 min of play, once each: bytes from the CDN for each one passed to the player | 1.001, no rebuffer | 1.001, no rebuffer, and the ripper never rested |
+  | Home and back while paused, 5 times | no error, no rebuffer | the same; the fifth time the player's buffer was full and the ripper rested, and the resume was as quick |
+  | 直播缓冲时长 at 2 s, two pauses close together, 5 rounds: the reopening, median | 0.48 s of 7 | 0.72 s of 6, one of 2.17 s |
+
+* **A pause under about a minute and a half saves nothing.** The player fills its own buffer first: 87 to 88 s here, with 直播缓冲大小 at 64 MB. The ripper rests about 95 s into the pause, once, and lets go of what it held.
+* **Too few to settle**: whether the reopening is slower with 直播缓冲时长 at 2 s. It leans 0.24 s that way, and the model of the player had said about 0.3 s. The user's setting is 不限制. One run of 15 minutes each can't rule out a rare rebuffer either.
+* **On `<phone-2>`**: 3 minutes each of 画中画, only the sound behind Home (后台播放 on), and mpv: the stream went on to the player all through, with no rest. One pause of 10 minutes: nothing fetched in its last 3, play 0.04 s after the resume, and one reopening of 0.11 s.
+  * **A stall of 1.9 s**, on the first of four returns from 画中画. The ripper wasn't resting anywhere near it, so the rest didn't cause it. No before build ran there to compare.
+  * **Under mpv** the ripper held 21 to 23 MB all through ordinary play. Whether that is new isn't known, for the same reason.
+* **Home and back**: each trip leaves the room 18 to 20 s further behind, on both builds, since it goes on where it was paused.
+* **Not run**: the sound with the screen off (the phone locks with a PIN), a room whose playlist reaches back over 10 s, and a network outage in a pause. Running out of memory and the video mirror stand on their JVM tests.
+* **Found on the way**: after a long pause's resume, both builds fetch at the full rate until the room opens again, 61 to 69 MB each time, and the player takes none of it. A row in Not Scheduled has the reason, from reading the code. It isn't in `M27.11`, which is about videos and other files.
+* **Verification**: docs only; no code changed since the entry above, but for `main` coming in with docs. `agents_sync.sh --check` and `privacy_check.sh` pass.
+* **Next**: `M27.11`, next in group 3; and `M20.15`.
