@@ -134,7 +134,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.1` | 检查更新 Offers Each Fork Release at Startup | ✅ Done 2026-12-23 (code 2026-12-22, TV check passed 2026-12-23; added 2026-12-22 at the user's request; group 1 of the order in `PLAN.md`'s M27 section). Follow-up: 取消 focused first, done 2026-12-23, TV check passed | `lib/tv/tv_update.dart`, `lib/utils/update.dart` (the hook), `test/tv_update_test.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.2` | Holding Select Presses Once, and Not Through 资源获取中 | ✅ Done 2026-12-23 (TV check passed the same day; with the held Select on a 搜索历史 chip; group 1 of the order in `PLAN.md`'s M27 section) | `tv_navigation.dart`, `adapters/tv_popup_adapter.dart`, `adapters/tv_chip_adapter.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.3` | The HUD Hides When It Should, and Held Keys Act Once | ✅ Done 2026-12-23 (TV check passed the same day; `R38` closed as no longer reproducible; group 1 of the order in `PLAN.md`'s M27 section) | `tv_player_hud.dart` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ⏳ Planned (added 2026-12-22; measured before and after) | `tv_player_hud.dart`, `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.4` | A Held Seek Costs Less | ✅ Done 2026-12-26 (PR #211; `<physical-tv>` ABBA passed: seeks/resets `−79.3%`/`−80.4%`, hold CPU `−12.6%`, `p=0.0215`, zero extra release lag, `0` dropped frames on 4K60 holds, edge cases and 4K60 safety passed; seek-rebuild item already done in `M28.1`) | `tv_player_hud.dart`, `test/tv_player_hud_test.dart`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.5` | 线程撕裂者 Passes On What It Already Has | ✅ Done 2026-12-25 (PR #201; all three parts real and fixed; on `<physical-tv>` the player gave up in 8 of 9 plays of the still stretch before and 0 of 9 after; two marks missed, the seeks and one short rebuffer, probably by chance, and merged on the user's "Merge"; the still picture after a return from Home isn't linked to it; added 2026-12-22, the ripper's own wait since 2026-12-23) | `TvRipperProxy.kt`, `TvRipperPace.kt` and their tests, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.6` | A Paused Live Room Stops Downloading | ✅ Done 2026-12-25 (PR #203; all three parts real and fixed; on `<physical-tv>` the last 3 of 10 paused minutes went from 45.6 to 0.00 MB/min, and the resume is as quick; a pause under about a minute and a half saves nothing; with 直播缓冲时长 at 2 s the reopening may be slower, too few runs to settle; checked on `<phone-2>` too; added 2026-12-22) | `TvLiveAccel.kt`, `TvRipperLive.kt`, `TvRipperBridge.kt`, `TvRipperProxy.kt`, `TvExoEngine.kt` and their tests, `<physical-tv>`, `<phone-2>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.7` | CI Checks `main` After Each Merge, and Every Test Runs | ✅ Done 2026-12-24 (merged 2026-12-23 in PR #179, after `v2.2.1-fork.6533`; its run on `main` was green, and `v2.2.1-fork.6586` was released with the narrower permissions) | `tv-checks.yml`, `tv-release.yml`, `test/tv_exo_hooks_test.dart`, `tool/tv_upstream_hooks.sh` (deleted) |
@@ -3442,6 +3442,20 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: docs only; no code changed since `7a5fcc028`. `agents_sync.sh --check` and `privacy_check.sh` pass.
 * **Next**: merge PR #207 once checks are green, then `M28.2` (A 影院).
 
+### [2026-12-26] Milestone M27 (Task `M27.4`): A Held Seek Costs Less — In Code
+
+* **Status**: 🔄 In code 2026-12-26, on `claude/tv-m27-4-held-seek`. No device was used: before/after held-seek measurements on `<physical-tv>` (1080p and guarded 4K) are pending.
+* **Files Changed**: `lib/tv/tv_player_hud.dart`, `test/tv_player_hud_test.dart`, `docs/tv/PLAN.md`, and this file.
+* **What changed and why**:
+  * Every rapid repeat during a held seek previously triggered a full `_pl.seekTo(target)` and `.whenComplete(() => _pl.play())`, clearing danmaku and cancelling out-of-buffer ripper requests on intermediate positions. (`M28.1` / PR #207 already completed the second item by isolating seek preview updates to `_seekState`.)
+  * `_seekRelative` now dispatches the first seek immediately and starts a 280 ms coalesce timer (`_kSeekCoalesceInterval`). Subsequent presses inside the window still update `_virtualSeekTarget`, `_virtualSeekSource`, and `_seekState.value` immediately, while recording `_pendingSeekTarget` / `_pendingSeekSource` to flush on the next 280 ms tick. The timer reschedules after flushing a pending target so long holds keep at most one seek per 280 ms.
+  * Pending targets always flush on key release (`KeyUpEvent` of `Left`, `Right`, `FastForward`, `Rewind`, both HUD open and hidden), on play or pause (`_pause`, `_play`, `_togglePlayPause`, and media Play/Pause/PlayPause keys), and when `_hideHud` runs (auto-hide timer, Back/Escape, menu key).
+  * A pause or playing-to-paused toggle bumps `_seekPlayGeneration` and flushes with `playAfter: false`, preventing either the flushed seek or an already in-flight seek's `.whenComplete` from calling `_pl.play()` and undoing the pause.
+  * Pending seeks are dropped when `_currentSource` changes (checked on tick, release, and next repeat), when `plPlayerController` swaps, or in `dispose()`. In-flight seeks also check source identity and `mounted` before calling `_pl.play()`.
+  * Preserved the `M19.16` Hi-Res FLAC completed-end guard: non-pause seeks only call `_pl.play()` when `state.completed != true`.
+* **Verification**: updated `N14: held FF and REW repeat, as the arrows do` to reflect coalescing (3 rapid events flush `[first, last]`) and added 8 `M27.4` tests covering immediate first seek + 280 ms coalescing, key release flush (HUD hidden and open), pause staying paused (including in-flight seek), PlayPause toggle pausing without playing after, Play flushing and playing, HUD hide flush (Back and menu key), source/episode change drop + `dispose()` cleanup, and Hi-Res FLAC completed-end guard on flushed seek. Full CI checks pending below.
+* **Next**: `<physical-tv>` before/after held-seek measurement (1080p, then 4K through `tool/tv_m17/run.sh`): CPU, dropped frames, and release-to-picture latency.
+
 ### [2026-12-26] Milestone M27 (Task `M27.8`): Run Reports That Don't Mix Two Runs, and Docs That Match the Tools — In Code
 
 * **Status**: 🔄 In code, on `claude/tv-m27-8-run-tools-docs`. Offline tool and log verification done; one live `health.sh quick` check on `<physical-tv>` is pending before marking `✅ Done`.
@@ -3468,3 +3482,17 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Live `<physical-tv>` re-check (`2026-12-26`, `052cd84ae`): **PASS** — `quick`: `media.player: ok, 0.12 s` (exit `0`, zero `SIGPIPE`/`WARN`); full: `media.player: ok, 0.28 s` (exit `0`, zero `SIGPIPE`/`WARN`).
   * Docs checks: `./tool/agents_sync.sh --check`, `./tool/privacy_check.sh --worktree`, and `./tool/privacy_check.sh --range origin/main`.
 * **Next**: merge PR #212 once checks are green.
+
+### [2026-12-26] Milestone M27 (Task `M27.4`): A Held Seek Costs Less — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-m27-4-held-seek` (PR #211). ABBA held-seek check passed on `<physical-tv>`; group 3 is closed (`M27.11`, `M27.19`, `M27.4` all done).
+* **Files Changed**: docs only in this merge commit (`docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`). Code changes are in `db3691d2f` (see the "In Code" entry above).
+* **TV ABBA held-seek check (`2026-12-26`, `B1, F1, F2, B2`, 20 non-clamped 5 s holds, `BV1kMxM6FECM`, `eefc8d385` vs `db3691d2f`; both independent analysts PASS)**:
+  * **Seeks & decoder resets** (`n=10` pairs): 1080p `B` med `92 [91, 93]` → `F` med `18 [18, 19]` (`−80.4%`); 4K60 `B` med `92 [92, 93]` → `F` med `19 [18, 19]` (`−79.3%`); paired `F − B` med `−73.0 [−75, −73]` (`0/10/0`, `p=0.0020`).
+  * **Hold CPU** (`n=10` pairs): 1080p `171.0 → 156.5 ticks/s` (`−8.5%`), 4K60 `152.7 → 126.8 ticks/s` (`−17.0%`, raw hold ticks `1419.5 → 1081`); paired raw ticks `−141.0 [−468, +39]`, hold ticks/s `−21.56 [−30.34, +1.16]` (`−12.6%`), adjusted hold-only `−118.4 t` — all `9/1`, **`p=0.0215`**, consistent in both block orders (`F1−B1` `−21.52`, `F2−B2` `−21.60`; negative control `cpu_settle_tps` `−0.77/s`, `p=1.00`).
+  * **Release-to-picture latency** (`uinput` created + 5.400 s proxy): `B` med `1440.0 [563, 3121]` vs `F` med `1377.5 [515, 2461]` ms (paired `−152.0 ms`, `6/10`, `p=0.7539`); `ls−dr` paired med `−3.0 ms` (`p=1.0000`) — zero extra coalesce lag on release.
+  * **Dropped frames**: `0` on all 4K60 holds (`F2`/`B2` drops `+91`/`+24` occurred between holds during normal playback); `0` on `F` 1080p holds (`0–1` on `B`).
+  * **Edge cases (`F1`/`F2`, 1080p)**: mid-video 2.5 s hold + Pause (and clamped 3 s edge) flushed final target (`1461696`/`1460666`) and stayed `PAUSED(2)` with no `play()`; HUD hidden and HUD open both flushed final target on release and resumed playing.
+  * **Safety (4K60 guarded)**: `hwRender:1, gdec:0`, `DEVICE 3840x2160` (`4,3,3,3`), `0` `CLIENT`/`guard stops`/`launcher reclaim`/`cannot dequeue -19`/errors.
+* **Verification**: `./tool/agents_sync.sh --check`, `./tool/privacy_check.sh --worktree`, and `./tool/privacy_check.sh --range origin/main`.
+* **Next**: merge PR #211 once checks are green; group 3 is closed.

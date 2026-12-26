@@ -224,6 +224,7 @@ class FakePlPlayerController extends Fake implements PlPlayerController {
   }
 
   final List<Duration> seekTargets = [];
+  Completer<void>? pendingSeekCompleter;
   @override
   void onForwardBackward(Duration target) {
     seekTargets.add(target);
@@ -232,6 +233,9 @@ class FakePlPlayerController extends Fake implements PlPlayerController {
   @override
   Future<void> seekTo(Duration position) async {
     seekTargets.add(position);
+    if (pendingSeekCompleter case final completer?) {
+      await completer.future;
+    }
   }
 
   bool? fullScreenTriggerStatus;
@@ -1961,6 +1965,7 @@ void main() {
 
   group('hiding, held keys and focus (M27.3)', _m273Tests);
   group('HUD split and seek rebuild isolation (M28.1)', _m281Tests);
+  group('held seek coalescing (M27.4)', _m274Tests);
 }
 
 /// The remote's menu key, which opens and closes the HUD.
@@ -6361,9 +6366,9 @@ void _m1911Tests() {
   testWidgets('N14: held FF and REW repeat, as the arrows do', (tester) async {
     final _ActionScene scene = _ActionScene();
     await scene.pump(tester);
-    for (final LogicalKeyboardKey key in [
-      LogicalKeyboardKey.mediaFastForward,
-      LogicalKeyboardKey.mediaRewind,
+    for (final (LogicalKeyboardKey key, List<int> expected) in [
+      (LogicalKeyboardKey.mediaFastForward, [40, 70]),
+      (LogicalKeyboardKey.mediaRewind, [20, 0]),
     ]) {
       scene.pl.seekTargets.clear();
       await tester.sendKeyDownEvent(key);
@@ -6371,7 +6376,13 @@ void _m1911Tests() {
       await tester.sendKeyRepeatEvent(key);
       await tester.sendKeyUpEvent(key);
       await tester.pump();
-      expect(scene.pl.seekTargets, hasLength(3), reason: '$key');
+      // First press seeks immediately; repeats inside 280 ms coalesce and
+      // flush the final target on release (M27.4).
+      expect(
+        [for (final Duration t in scene.pl.seekTargets) t.inSeconds],
+        expected,
+        reason: '$key',
+      );
       await tester.pump(const Duration(seconds: 2));
     }
   });
@@ -7464,6 +7475,410 @@ void _m281Tests() {
       final Widget barAfterClear = tester.widget(barContainerFinder);
       expect(identical(barAfterClear, barAfterSecond), isFalse);
       expectUnchanged('seek preview timeout');
+    },
+  );
+}
+
+void _m274Tests() {
+  testWidgets(
+    'first seek fires immediately and rapid repeats within 280 ms coalesce '
+    'while preview updates every press',
+    (tester) async {
+      final _ActionScene scene = _ActionScene();
+      await scene.pump(tester);
+
+      // t = 0: first seek dispatches immediately (+10 s -> 40 s).
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40],
+      );
+      expect(_seekText('00:40 / 05:00'), findsOneWidget);
+
+      // t = 100 ms: repeat updates preview to 50 s, does not seek yet.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40],
+      );
+      expect(_seekText('00:50 / 05:00'), findsOneWidget);
+
+      // t = 200 ms: repeat (3rd step, 2x -> +20 s -> 70 s) updates preview.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40],
+      );
+      expect(_seekText('01:10 / 05:00'), findsOneWidget);
+
+      // t = 280 ms: coalesce timer fires and dispatches only the last target.
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 70],
+      );
+
+      // Continuing to hold starts the next 280 ms window immediately after
+      // the tick, so repeats at t = 300/400/500 ms coalesce until t = 560 ms.
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(_seekText('01:30 / 05:00'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(_seekText('01:50 / 05:00'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(_seekText('02:20 / 05:00'), findsOneWidget);
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 70],
+      );
+
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 70, 140],
+      );
+
+      await tester.sendKeyUpEvent(dpadRight);
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 70, 140],
+      );
+    },
+  );
+
+  testWidgets(
+    'key release flushes the last target immediately with HUD hidden and open',
+    (tester) async {
+      final _ActionScene scene = _ActionScene();
+      await scene.pump(tester);
+
+      // HUD hidden: Left/Right release flushes immediately before 280 ms.
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40],
+      );
+      expect(_seekText('01:10 / 05:00'), findsOneWidget);
+
+      await tester.sendKeyUpEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 70],
+      );
+
+      // After idle reset, open HUD and repeat on the time bar.
+      await tester.pump(const Duration(seconds: 2));
+      scene.pl.seekTargets.clear();
+      await _press(tester, dpadUp);
+      await tester.pumpAndSettle();
+      expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+
+      await tester.sendKeyDownEvent(dpadLeft);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadLeft);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [20],
+      );
+      await tester.sendKeyUpEvent(dpadLeft);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [20, 10],
+      );
+
+      await tester.pump(const Duration(seconds: 6));
+    },
+  );
+
+  testWidgets(
+    'Pause during a held seek flushes the last target and stays paused '
+    '(never calls play)',
+    (tester) async {
+      final _ActionScene scene = _ActionScene();
+      final completer = Completer<void>();
+      scene.pl
+        ..playerStatus = PlayerStatus.playing
+        ..pendingSeekCompleter = completer;
+      await scene.pump(tester);
+
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40],
+      );
+
+      // Pause arrives while seek 40 is still in flight and 70 is pending.
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaPause);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 70],
+      );
+      expect(scene.pl.pauseCount, 1);
+
+      // Both in-flight seeks finish: neither may call play().
+      completer.complete();
+      await tester.pump();
+      expect(scene.pl.playCount, 0);
+
+      // Releasing the key after pausing sends no extra seek or play.
+      await tester.sendKeyUpEvent(dpadRight);
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 70],
+      );
+      expect(scene.pl.playCount, 0);
+    },
+  );
+
+  testWidgets(
+    'PlayPause toggle while playing flushes pending seek without playing after',
+    (tester) async {
+      final _ActionScene scene = _ActionScene();
+      final completer = Completer<void>();
+      scene.pl
+        ..playerStatus = PlayerStatus.playing
+        ..pendingSeekCompleter = completer;
+      await scene.pump(tester);
+
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40],
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 50],
+      );
+      expect(scene.pl.doubleTapCenterCount, 1);
+
+      // Both in-flight seeks finish: neither may call play() and undo pause.
+      completer.complete();
+      await tester.pump();
+      expect(scene.pl.playCount, 0);
+
+      await tester.sendKeyUpEvent(dpadRight);
+      await tester.pump(const Duration(seconds: 2));
+      expect(scene.pl.playCount, 0);
+    },
+  );
+
+  testWidgets(
+    'Play during a held seek flushes the last target and plays',
+    (tester) async {
+      final _ActionScene scene = _ActionScene();
+      scene.pl.playerStatus = PlayerStatus.paused;
+      await scene.pump(tester);
+
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40],
+      );
+      expect(scene.pl.playCount, 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlay);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 70],
+      );
+      expect(scene.pl.playCount, 2);
+
+      await tester.sendKeyUpEvent(dpadRight);
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets(
+    'HUD hide flushes the last pending target on Back and menu key',
+    (tester) async {
+      final _ActionScene scene = _ActionScene();
+      await scene.pump(tester);
+
+      // Hide via Back (Escape).
+      await _press(tester, dpadUp);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40],
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(_timeBar, findsNothing);
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 70],
+      );
+
+      // Hide via menu key.
+      await tester.sendKeyUpEvent(dpadRight);
+      await tester.pump(const Duration(seconds: 2));
+      scene.pl.seekTargets.clear();
+      await _press(tester, dpadUp);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40],
+      );
+      await tester.sendKeyEvent(menuKey);
+      await tester.pump();
+      expect(_timeBar, findsNothing);
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [40, 50],
+      );
+
+      await tester.sendKeyUpEvent(dpadRight);
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets(
+    'episode/source change drops a pending seek on timer, release, and next '
+    'repeat; dispose cancels pending timer cleanly',
+    (tester) async {
+      final _ActionScene scene = _ActionScene();
+      scene.pl
+        ..dataSource = NetworkSource(videoSource: 'ep1', audioSource: null)
+        ..fakePlayer.playerState.position = const Duration(seconds: 280);
+      await scene.pump(tester);
+
+      // Case 1: source changes before coalesce timer fires -> dropped on tick.
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [290],
+      );
+      scene.pl
+        ..dataSource = NetworkSource(videoSource: 'ep2', audioSource: null)
+        ..fakePlayer.playerState.position = Duration.zero;
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [290],
+      );
+
+      // Case 2: source changes before KeyUp -> dropped on release.
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [290, 10],
+      );
+      scene.pl
+        ..dataSource = NetworkSource(videoSource: 'ep3', audioSource: null)
+        ..fakePlayer.playerState.position = Duration.zero;
+      await tester.sendKeyUpEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [290, 10],
+      );
+
+      // Case 3: source changes mid-hold -> next repeat drops old pending seek
+      // and seeks the new episode from its own start.
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      scene.pl
+        ..dataSource = NetworkSource(videoSource: 'ep4', audioSource: null)
+        ..fakePlayer.playerState.position = Duration.zero;
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [290, 10, 10, 10],
+      );
+
+      // Case 4: dispose while a seek is pending cancels the timer cleanly.
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [290, 10, 10, 10],
+      );
+    },
+  );
+
+  testWidgets(
+    'Hi-Res FLAC seek to completed end (flushed on release) does not restart '
+    'playback',
+    (tester) async {
+      final _ActionScene scene = _ActionScene();
+      scene.pl.fakePlayer.playerState.position = const Duration(seconds: 280);
+      await scene.pump(tester);
+
+      await tester.sendKeyDownEvent(dpadRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.sendKeyRepeatEvent(dpadRight);
+      await tester.pump();
+      // First seek (290 s) did not end the video so it resumed.
+      expect(scene.pl.playCount, 1);
+
+      // Flushed seek reaches 300 s and the player marks completed = true.
+      scene.pl.fakePlayer.playerState.completed = true;
+      await tester.sendKeyUpEvent(dpadRight);
+      await tester.pump();
+      expect(
+        [for (final t in scene.pl.seekTargets) t.inSeconds],
+        [290, 300],
+      );
+      expect(scene.pl.playCount, 1);
+      await tester.pump(const Duration(seconds: 2));
     },
   );
 }
