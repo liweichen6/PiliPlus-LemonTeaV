@@ -174,6 +174,7 @@ class TvClipJob<F : Any>(
             }
             val found = read { found(reader) }
             facts["openMs"] = since(began)
+            facts["beginsUs"] = reader.beginsUs
             val choice = TvClipRules.choose(
                 TvClipRules.Stream(ask.codecs, found.format.width, found.format.height, found.fps, ask.bitRate, found.light),
                 { kit.codecs(false, it, found.format.width, found.format.height) },

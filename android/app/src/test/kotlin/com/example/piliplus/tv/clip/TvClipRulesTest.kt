@@ -24,7 +24,7 @@ class TvClipRulesTest {
         size: Boolean = true,
         bits: IntRange? = 1..160_000_000,
         hdrEditing: Boolean = false,
-    ) = Codec(name, hardware, profiles.toSet(), size, 4096, 2304, 120.0, bits, hdrEditing)
+    ) = Codec(name, hardware, profiles.associateWith { 100 + it }, size, 4096, 2304, 120.0, bits, hdrEditing)
 
     private val decoders = mapOf(
         AVC to listOf(codec("avc.dec", 1, 2, 8)),
@@ -64,9 +64,24 @@ class TvClipRulesTest {
             assertEquals("avc.enc", c.encoder.name)
             assertEquals(AVC, c.mime)
             assertEquals(TvClipRules.AVC_HIGH, c.profile)
+            assertEquals(108, c.upTo)
         }
         // The encoder's own profile where it has no High.
-        assertNull(choose("avc1.640032", encoders = mapOf(AVC to listOf(codec("avc.enc", 1)))).profile)
+        val own = choose("avc1.640032", encoders = mapOf(AVC to listOf(codec("avc.enc", 1))))
+        assertNull(own.profile)
+        assertNull(own.upTo)
+    }
+
+    @Test
+    fun `a profile has the lowest level that will do, or the encoder's highest`() {
+        // H.264 in 1080p60 is 4.2, whatever more the encoder has.
+        assertEquals(0x2000, TvClipRules.level(AVC, 0x80000) { it >= 0x2000 })
+        // H.265 in 4K60 is 5.1 of the main tier; 0x8000 is 5 of the other one.
+        assertEquals(0x10000, TvClipRules.level(HEVC, 0x2000000) { it >= 0x8000 })
+        for (mime in listOf(AVC, HEVC)) {
+            assertEquals(0x8000, TvClipRules.level(mime, 0x8000) { false })
+            assertEquals(0x4000, TvClipRules.level(mime, 0x4000) { it > 0x4000 })
+        }
     }
 
     @Test
@@ -74,10 +89,14 @@ class TvClipRulesTest {
         val pq = choose("hev1.2.4.L153.90", Light.PQ)
         assertEquals(HEVC, pq.mime)
         assertEquals(TvClipRules.HEVC_MAIN_10_HDR10, pq.profile)
+        assertEquals(100 + TvClipRules.HEVC_MAIN_10_HDR10, pq.upTo)
         assertEquals(TvClipRules.HEVC_MAIN_10, choose("hev1.2.4.L153.90", Light.HLG).profile)
         // An encoder with 10 bits that doesn't name HDR10 has the plain one.
         val plain = mapOf(HEVC to listOf(codec("hevc.enc", 1, 2)))
         assertEquals(TvClipRules.HEVC_MAIN_10, choose("hev1.2.4.L153.90", Light.PQ, encoders = plain).profile)
+        // HLG where 10 bits are only there as HDR10: that one's level.
+        val hdr10 = mapOf(HEVC to listOf(codec("hevc.enc", 1, 0x1000)))
+        assertEquals(100 + 0x1000, choose("hev1.2.4.L153.90", Light.HLG, encoders = hdr10).upTo)
         // Two that can: the one that says it's made for HDR.
         val two = mapOf(HEVC to listOf(codec("a", 1, 2), codec("b", 1, 2, hdrEditing = true)))
         assertEquals("b", choose("hev1.2.4.L153.90", Light.HLG, encoders = two).encoder.name)

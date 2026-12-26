@@ -74,7 +74,7 @@ class TvClipJobTest {
             listening?.let { TvClipReader(it, C.TRACK_TYPE_AUDIO, check, 0) }
 
         override fun codecs(encoder: Boolean, mime: String, width: Int, height: Int) =
-            listOf(Codec("$encoder", true, setOf(1, 2, 8), true, 4096, 2304))
+            listOf(Codec("$encoder", true, mapOf(1 to 1, 2 to 1, 8 to 1), true, 4096, 2304))
 
         override fun free() = room
 
@@ -265,8 +265,10 @@ class TvClipJobTest {
     @Test
     fun `from the very start, and to the very end`() {
         val start = Kit()
-        job(start, 0, 1_000).run()
+        val job = job(start, 0, 1_000)
+        job.run()
         // The first frame is at 0.067 s, and there's none before it.
+        assertEquals(66_666L, job.facts["beginsUs"])
         assertEquals(28, start.pictures.size)
         assertEquals(0, start.dropped - 1)
         assertEquals(0L, start.sounds.first())
@@ -407,6 +409,18 @@ class TvClipJobTest {
         job.stop(TvClipRules.STUCK)
         assertEquals(TvClipRules.CANCELLED, refused(kit, job).why)
         assertTrue(kit.open.isEmpty())
+    }
+
+    @Test
+    fun `取消 after the last frame, before the file is finished`() {
+        val kit = Kit()
+        lateinit var job: TvClipJob<*>
+        // All of it is said once, with nothing more to come but the file's end.
+        job = TvClipJob(kit, Ask("avc1.64000A", 30.0, 0, 3_000, 4_000)) {
+            if (it == 1.0) job.stop(TvClipRules.CANCELLED)
+        }
+        assertEquals(TvClipRules.CANCELLED, refused(kit, job).why)
+        assertEquals(30, kit.pictures.size)
     }
 
     @Test

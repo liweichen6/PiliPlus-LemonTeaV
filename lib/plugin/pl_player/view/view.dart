@@ -2084,6 +2084,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('动态截图'),
+            scrollable: true,
             content: Column(
               spacing: 12,
               mainAxisSize: MainAxisSize.min,

@@ -18,14 +18,30 @@ import com.example.piliplus.tv.clip.TvClipRules.Choice
 import java.io.File
 import java.nio.ByteBuffer
 
+/**
+ * Where the clips are made, in [dir]. Each has a file of its own, since the
+ * one before can still be on its way to the album. Whoever has a file deletes
+ * it, but for what was left as the app ended, which goes before the first.
+ */
+class TvClipFiles(private val dir: File) {
+    private var made = 0
+
+    fun next(): File {
+        if (made == 0) dir.deleteRecursively()
+        dir.mkdirs()
+        return File(dir, "clip${++made}.mp4")
+    }
+}
+
 /** Android's side of a [TvClipJob] (`M20.16`): the addresses, the codecs and the file. */
 @OptIn(UnstableApi::class)
 class TvClipKit(
     private val video: String,
     private val audio: String?,
     private val headers: Map<String, String>,
-    private val file: File,
+    file: () -> File,
 ) : TvClipJob.Kit<MediaFormat> {
+    private val file by lazy(file)
     private var encoder: TvClipEncoder? = null
 
     override fun video(check: () -> Unit) = TvClipReader(Http(video), C.TRACK_TYPE_VIDEO, check)

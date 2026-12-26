@@ -80,12 +80,13 @@ object TvClipRules {
 
     /**
      * One of the device's codecs, and what it declares for the stream's kind
-     * and size. [fps] and [bits] are null where it doesn't take the size.
+     * and size: each of its [profiles] with the highest level it has there.
+     * [fps] and [bits] are null where it doesn't take the size.
      */
     data class Codec(
         val name: String,
         val hardware: Boolean,
-        val profiles: Set<Int>,
+        val profiles: Map<Int, Int>,
         val takesSize: Boolean,
         val maxWidth: Int,
         val maxHeight: Int,
@@ -94,13 +95,17 @@ object TvClipRules {
         val hdrEditing: Boolean = false,
     )
 
-    /** What makes a clip from a stream of [source]. [profile] is null for the encoder's own. */
+    /**
+     * What makes a clip from a stream of [source]. [profile] and its highest
+     * level, [upTo], are both null for the encoder's own.
+     */
     data class Choice(
         val source: String,
         val decoder: Codec,
         val encoder: Codec,
         val mime: String,
         val profile: Int?,
+        val upTo: Int?,
         val bitRate: Int,
     )
 
@@ -124,30 +129,44 @@ object TvClipRules {
         val hdr = s.light != Light.SDR || profile != null
         val source = s.mime ?: throw Refused(DECODER)
         val decoder = best(
-            decoders(source).filter { it.takesSize && (!s.tenBits || it.profiles.any { p -> tenBits(source, p) }) },
+            decoders(source).filter { it.takesSize && (!s.tenBits || it.profiles.keys.any { p -> tenBits(source, p) }) },
         ) ?: throw Refused(DECODER)
         if (s.tenBits && !hdr) throw Refused(TEN_BIT)
         val mime = if (hdr) HEVC else AVC
         val all = encoders(mime)
-        val able = if (hdr) all.filter { it.profiles.any { p -> tenBits(mime, p) } } else all
+        val able = if (hdr) all.filter { it.profiles.keys.any { p -> tenBits(mime, p) } } else all
         if (able.isEmpty()) throw Refused(if (hdr) HDR_ENCODER else ENCODER)
         val sized = able.filter { it.takesSize }
         val encoder = best(sized) ?: able.maxBy { it.maxWidth.toLong() * it.maxHeight }.let {
             throw Refused(SIZE, mapOf("maxWidth" to it.maxWidth, "maxHeight" to it.maxHeight, "codec" to name(mime)))
+        }
+        val asked = when {
+            // PQ's own profile says that the static metadata is there.
+            s.light == Light.PQ && HEVC_MAIN_10_HDR10 in encoder.profiles -> HEVC_MAIN_10_HDR10
+            hdr -> HEVC_MAIN_10
+            else -> AVC_HIGH.takeIf { it in encoder.profiles }
         }
         return Choice(
             source,
             decoder,
             encoder,
             mime,
-            when {
-                // PQ's own profile says that the static metadata is there.
-                s.light == Light.PQ && HEVC_MAIN_10_HDR10 in encoder.profiles -> HEVC_MAIN_10_HDR10
-                hdr -> HEVC_MAIN_10
-                else -> AVC_HIGH.takeIf { it in encoder.profiles }
-            },
+            asked,
+            asked?.let { encoder.profiles[it] ?: encoder.profiles.values.max() },
             bitRate(s.width, s.height, s.fps, hevc = hdr, s.bitRate, encoder.bits),
         )
+    }
+
+    /**
+     * The level that goes with a [Choice]'s profile: Android wants the two
+     * together, and a phone that refuses a profile alone would refuse every
+     * 画质. It's the lowest that [suits] the clip, since the file names it and
+     * a player can refuse a high one, or else [upTo], Media3's for H.264.
+     */
+    fun level(mime: String, upTo: Int, suits: (Int) -> Boolean): Int {
+        // H.265's numbers go by turns through its two tiers, and the high one is for studios.
+        val step = if (mime == HEVC) 2 else 1
+        return generateSequence(1) { it shl step }.takeWhile { it in 1 until upTo }.firstOrNull(suits) ?: upTo
     }
 
     fun name(mime: String) = if (mime == HEVC) "H.265" else "H.264"

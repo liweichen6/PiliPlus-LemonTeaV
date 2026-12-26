@@ -50,6 +50,12 @@ class TvClipHdrTest {
     }
 
     @Test
+    fun `PQ that only a note names`() {
+        val note = byteArrayOf(0, 0, 1, 78, 1, 147.toByte(), 1, 16, 0x80.toByte())
+        assertEquals(Light.PQ, TvClipHdr(note).light(C.COLOR_TRANSFER_SDR))
+    }
+
+    @Test
     fun `without notes the header decides`() {
         assertEquals(Light.HLG, TvClipHdr().light(C.COLOR_TRANSFER_HLG))
         assertEquals(Light.PQ, TvClipHdr().light(C.COLOR_TRANSFER_ST2084))

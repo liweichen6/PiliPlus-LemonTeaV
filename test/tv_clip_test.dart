@@ -17,7 +17,6 @@ import 'package:PiliPlus/tv/tv_clip_dialog.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
-import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter/services.dart';
@@ -117,6 +116,7 @@ void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   final messenger = binding.defaultBinaryMessenger;
   const ripper = MethodChannel('com.example.piliplus/ripper');
+  const gallery = MethodChannel('com.fluttercandies/saver_gallery');
 
   late Directory dir;
   final toasts = <String>[];
@@ -125,9 +125,10 @@ void main() {
   final saved = <({String path, String name})>[];
 
   /// The bridge: what it makes of each stream, how it ends a clip, and the
-  /// frame that ExoPlayer shows.
+  /// frame that ExoPlayer shows; and how a save ends.
   late Map<String, Object?> Function(Map stream) support;
   late FutureOr<Map<String, Object?>> Function(Map args) start;
+  late FutureOr<Map<String, Object?>> Function() save;
   int? shown;
 
   setUpAll(() async {
@@ -150,17 +151,13 @@ void main() {
       list.clear();
     }
     TvClipDialog.toast = toasts.add;
-    TvClipDialog.saveFile =
-        ({required filePath, required fileName, needToast = false}) async {
-          saved.add((path: filePath, name: fileName));
-          if (needToast) toasts.add('已保存');
-        };
     support = (s) => switch (s['codecs'] as String) {
       final c when c.startsWith('dvh1.05') => {'why': 'dolbyVision'},
       _ when s['hdr'] == true => {'codec': 'H.265', 'bytesPerSecond': 3000000},
       _ => {'codec': 'H.264', 'bytesPerSecond': (s['width'] as int) * 1000},
     };
     start = (_) => {'file': '${dir.path}/clip.mp4'};
+    save = () => {'isSuccess': true};
     shown = null;
     messenger
       ..setMockMethodCallHandler(TvClip.channel, (call) async {
@@ -177,6 +174,19 @@ void main() {
         TvExoPlayer.channel,
         (call) async => call.method == 'shownMs' ? shown : null,
       )
+      ..setMockMethodCallHandler(gallery, (call) async {
+        final {
+          'filePath': String path,
+          'fileName': String name,
+          'relativePath': String album,
+        } = call.arguments as Map;
+        expect(
+          (call.method, album),
+          ('saveFileToGallery', 'Pictures/PiliPlus'),
+        );
+        saved.add((path: path, name: name));
+        return save();
+      })
       ..setMockMethodCallHandler(ripper, (call) async {
         ripped.add(call);
         return call.method == 'open'
@@ -192,10 +202,9 @@ void main() {
       RipperPlayer.kotlinForTesting = null;
       TvPlatform.setTvModeForTesting(false);
       TvClipDialog.toast = SmartDialog.showToast;
-      TvClipDialog.saveFile = ImageUtils.saveFileImg;
       TvExoPlayer.mediaServiceHung.value = false;
       await GStorage.setting.clear();
-      for (final c in [TvClip.channel, TvExoPlayer.channel, ripper]) {
+      for (final c in [TvClip.channel, TvExoPlayer.channel, ripper, gallery]) {
         messenger.setMockMethodCallHandler(c, null);
       }
     });
@@ -665,36 +674,86 @@ void main() {
       expect(page.plPlayerController.played, 1);
     });
 
-    testWidgets('away in the middle: it is saved, and says so once back', (
+    void away(WidgetTester tester) => [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ].forEach(tester.binding.handleAppLifecycleStateChanged);
+
+    void back(WidgetTester tester) => [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ].forEach(tester.binding.handleAppLifecycleStateChanged);
+
+    for (final (works, text) in [
+      (true, '动态截图已完成，请在相册里查看'),
+      (false, '保存失败，full'),
+    ]) {
+      testWidgets('away in the middle, once back: $text', (tester) async {
+        final end = Completer<Map<String, Object?>>();
+        start = (_) => end.future;
+        save = () => {'isSuccess': works, 'errorMessage': 'full'};
+        await show(tester);
+        await mp4(tester);
+        await tester.tap(find.text('确定'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        away(tester);
+        end.complete({'file': '${dir.path}/clip.mp4'});
+        await tester.pump(const Duration(seconds: 1));
+        expect(saved, hasLength(1));
+        expect(toasts, isEmpty);
+        expect(page.plPlayerController.played, 0);
+        back(tester);
+        await tester.pumpAndSettle();
+        expect(toasts, [text]);
+        expect(page.plPlayerController.played, 1);
+      });
+    }
+
+    testWidgets('正在保存 stays up, and away then it plays only once back', (
       tester,
     ) async {
       final end = Completer<Map<String, Object?>>();
-      start = (_) => end.future;
+      save = () => end.future;
       await show(tester);
       await mp4(tester);
       await tester.tap(find.text('确定'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      for (final state in [
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-      ]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-      }
-      end.complete({'file': '${dir.path}/clip.mp4'});
+      expect(find.text('正在保存'), findsOneWidget);
+      final cancel = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, '取消'),
+      );
+      expect(cancel.onPressed, isNull);
+      away(tester);
+      end.complete({'isSuccess': true});
       await tester.pump(const Duration(seconds: 1));
-      expect(saved, hasLength(1));
+      expect(find.text('正在保存'), findsNothing);
       expect(page.plPlayerController.played, 0);
-      for (final state in [
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-      }
+      back(tester);
       await tester.pumpAndSettle();
-      expect(toasts.last, '动态截图已完成，请在相册里查看');
+      expect(toasts, ['动态截图已完成，请在相册里查看']);
+      expect(page.plPlayerController.played, 1);
+    });
+
+    testWidgets('返回 while it saves cancels nothing', (tester) async {
+      final end = Completer<Map<String, Object?>>();
+      save = () => end.future;
+      await show(tester);
+      await mp4(tester);
+      await tester.tap(find.text('确定'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('正在保存'), findsNothing);
+      expect(calls.map((c) => c.method), isNot(contains('cancel')));
+      expect(page.plPlayerController.played, 0);
+      end.complete({'isSuccess': true});
+      await tester.pumpAndSettle();
+      expect(toasts, ['已保存']);
       expect(page.plPlayerController.played, 1);
     });
 
@@ -743,6 +802,11 @@ void main() {
     expect('TvClipDialog.row('.allMatches(view), hasLength(1));
     expect(view, contains('played ?? ctr.playerStatus.isPlaying'));
     expect(view, contains('WebpPreset preset = WebpPreset.def;'));
+    // With the row it's higher than a phone on its side.
+    expect(
+      view,
+      contains("Text('动态截图'),\n            scrollable: true,\n"),
+    );
     // The live room and the TV have no long press.
     expect(view, contains('&& !isLive\n'));
   });

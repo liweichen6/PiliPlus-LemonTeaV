@@ -67,6 +67,9 @@ class TvClipReader(
     val ms get() = ns / 1_000_000
     private var ns = 0L
 
+    /** The first frame's time by the index. ExoPlayer counts it in; mpv's position starts there. */
+    val beginsUs get() = index?.timesUs?.first()
+
     /** Whether it waits for the network now, for the watchdog of the codecs. */
     @Volatile
     var waiting = false

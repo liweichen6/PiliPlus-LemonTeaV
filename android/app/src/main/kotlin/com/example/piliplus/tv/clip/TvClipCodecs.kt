@@ -43,7 +43,7 @@ object TvClipCodecs {
                 Codec(
                     name = info.name,
                     hardware = info.hardware,
-                    profiles = all.profileLevels.map { it.profile }.toSet(),
+                    profiles = all.profileLevels.groupBy({ it.profile }, { it.level }).mapValues { it.value.max() },
                     takesSize = takes && (!encoder || CodecCapabilities.COLOR_FormatSurface in all.colorFormats),
                     maxWidth = video.supportedWidths.upper,
                     maxHeight = video.supportedHeights.upper,
@@ -53,6 +53,13 @@ object TvClipCodecs {
                         all.isFeatureSupported(CodecCapabilities.FEATURE_HdrEditing),
                 )
             }
+
+    /** Whether a clip of [video] is within a [level], by Android's own tables. */
+    fun suits(choice: Choice, video: Video, level: Int): Boolean = runCatching {
+        val most = CodecCapabilities.createFromProfileLevel(choice.mime, choice.profile!!, level).videoCapabilities!!
+        most.areSizeAndRateSupported(video.format.width, video.format.height, video.fps) &&
+            choice.bitRate in most.bitrateRange
+    }.getOrDefault(false)
 
     private fun Int.upTo(alignment: Int) = (this + alignment - 1) / alignment * alignment
 
@@ -184,7 +191,11 @@ class TvClipEncoder(choice: Choice, video: Video) : TvClipJob.Encoder<MediaForma
                 // Without them the packets are in the order of showing, and
                 // the file needs no edit list.
                 format.setInteger("max-bframes", 0)
-                choice.profile?.let { format.setInteger(MediaFormat.KEY_PROFILE, it) }
+                if (choice.profile != null && choice.upTo != null) {
+                    val level = TvClipRules.level(choice.mime, choice.upTo) { TvClipCodecs.suits(choice, video, it) }
+                    format.setInteger(MediaFormat.KEY_PROFILE, choice.profile)
+                    format.setInteger(MediaFormat.KEY_LEVEL, level)
+                }
                 val encoder = codec.codecInfo.getCapabilitiesForType(choice.mime).encoderCapabilities
                 if (encoder?.isBitrateModeSupported(EncoderCapabilities.BITRATE_MODE_VBR) == true) {
                     format.setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_VBR)

@@ -29,7 +29,6 @@ class TvClipBridge private constructor(
 ) : MethodChannel.MethodCallHandler {
     private val main = Handler(Looper.getMainLooper())
     private val probe = TvExoCodecProbe(context, main)
-    private val dir = File(context.cacheDir, "tv_clip")
 
     private class Running(
         private val main: Handler,
@@ -129,11 +128,12 @@ class TvClipBridge private constructor(
             call.argument<Number>("startMs")!!.toLong(),
             call.argument<Number>("endMs")!!.toLong(),
         )
+        val files = files ?: TvClipFiles(File(context.cacheDir, "tv_clip")).also { files = it }
         val kit = TvClipKit(
             call.argument<String>("video")!!,
             call.argument<String>("audio"),
             call.argument<Map<String, String>>("headers").orEmpty(),
-            File(dir, "clip.mp4"),
+            files::next,
         )
         var shown = 0
         val job = TvClipJob(kit, ask) { done ->
@@ -162,9 +162,6 @@ class TvClipBridge private constructor(
 
     private fun make(job: TvClipJob<*>, ask: TvClipJob.Ask): Map<String, Any?> {
         val answer = try {
-            // What a clip left that ended with the app.
-            dir.deleteRecursively()
-            dir.mkdirs()
             mapOf("file" to job.run())
         } catch (e: Refused) {
             mapOf("why" to e.why) + e.facts
@@ -179,7 +176,7 @@ class TvClipBridge private constructor(
     /** A line each for the read, the decode, the encode and the whole time. */
     private fun log(ask: TvClipJob.Ask, f: Map<String, Any?>, answer: Map<String, Any?>) {
         Log.i(TAG, "clip: ${ask.startMs}..${ask.endMs} ms of ${ask.codecs} ${f["size"]}@${f["fps"]} ${f["light"]}")
-        Log.i(TAG, "clip read: ${f["readBytes"]} bytes in ${f["readMs"]} ms, open after ${f["openMs"]} ms")
+        Log.i(TAG, "clip read: ${f["readBytes"]} bytes in ${f["readMs"]} ms, open after ${f["openMs"]} ms, video from ${f["beginsUs"]} us")
         Log.i(TAG, "clip decode: ${f["decoder"]} ${f["before"]} frames before the start in ${f["beforeMs"]} ms, drew ${f["drawn"]}")
         Log.i(
             TAG,
@@ -202,6 +199,9 @@ class TvClipBridge private constructor(
          * not. One for the process: a new activity has a bridge of its own.
          */
         private var running: Running? = null
+
+        /** One for the process too: a file of its own time can still be in use. */
+        private var files: TvClipFiles? = null
 
         fun register(engine: FlutterEngine, context: Context) {
             val channel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL)

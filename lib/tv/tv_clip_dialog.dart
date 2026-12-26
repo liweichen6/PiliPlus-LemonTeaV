@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/models/common/sponsor_block/action_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
@@ -16,10 +17,10 @@ import 'package:PiliPlus/pages/video/post_panel/view.dart';
 import 'package:PiliPlus/tv/tv_clip.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
-import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:saver_gallery/saver_gallery.dart';
 
 /// 格式 at the top of 动态截图, in the look of upstream's rows below it and as
 /// low as they are: in fullscreen their dialog has little room to spare.
@@ -140,19 +141,26 @@ abstract final class TvClipDialog {
       ),
     );
     if (toWebp) return webp();
-    if (ask != null) await _make(navigator, source, ask);
+    if (ask != null) {
+      final failed = await _make(navigator, source, ask);
+      final away = await _front();
+      toast(failed ?? (away ? '动态截图已完成，请在相册里查看' : '已保存'));
+    }
     if (resume) source.play();
   }
 
+  /// Makes the clip and saves it. Null once it's in the album, else why not.
+  ///
   /// The progress has a route of its own, which only 取消, 返回 and the end
   /// close: upstream's loading box goes with any other word on the screen.
-  static Future<void> _make(
+  static Future<String?> _make(
     NavigatorState navigator,
     TvClipSource source,
     _Ask ask,
   ) async {
-    final progress = ValueNotifier(0.0);
-    var done = false;
+    // From 0 to 1, and null while the file goes to the album.
+    final progress = ValueNotifier<double?>(0);
+    var made = false;
     final route = DialogRoute<void>(
       context: navigator.context,
       barrierDismissible: false,
@@ -160,12 +168,11 @@ abstract final class TvClipDialog {
     );
     unawaited(
       navigator.push(route).then((_) {
-        if (!done) TvClip.cancel();
+        if (!made) TvClip.cancel();
       }),
     );
-    final TvClipResult made;
     try {
-      made = await TvClip.make(
+      final clip = await TvClip.make(
         quality: ask.quality,
         sound: TvClip.sound(source.data),
         startMs: ask.startMs,
@@ -173,42 +180,24 @@ abstract final class TvClipDialog {
         ripper: source.ripper,
         progress: (value) => progress.value = value,
       );
-    } finally {
-      done = true;
-      if (route.isActive) navigator.removeRoute(route);
-    }
-    final file = made.file;
-    if (file == null) {
-      await _front();
-      toast(TvClip.text(made.why, made.facts));
-      return;
-    }
-    final away = _away;
-    try {
-      // Upstream's kind of name, and the file as it is.
-      await saveFile(
+      made = true;
+      final file = clip.file;
+      if (file == null) return TvClip.text(clip.why, clip.facts);
+      progress.value = null;
+      // As upstream's `ImageUtils.saveFileImg`, which doesn't say how it went.
+      final saved = await SaverGallery.saveFile(
         filePath: file,
         fileName: '${source.cid}-${_s(ask.startMs)}_${_s(ask.endMs)}.mp4',
-        needToast: true,
+        albumPath: 'Pictures/${Constants.appName}',
+        skipIfExists: false,
       );
-    } catch (_) {
-      toast('保存失败');
-    } finally {
       File(file).delete().ignore();
-    }
-    if (away) {
-      await _front();
-      toast('动态截图已完成，请在相册里查看');
+      return saved.isSuccess ? null : '保存失败，${saved.errorMessage}';
+    } finally {
+      made = true;
+      if (route.isActive) navigator.removeRoute(route);
     }
   }
-
-  @visibleForTesting
-  static Future<void> Function({
-    required String filePath,
-    required String fileName,
-    bool needToast,
-  })
-  saveFile = ImageUtils.saveFileImg;
 
   @visibleForTesting
   static void Function(String text) toast = SmartDialog.showToast;
@@ -221,9 +210,9 @@ abstract final class TvClipDialog {
   };
 
   /// The work goes on while the app is away, but a word that nobody sees and
-  /// a video that plays by itself wait until it's back.
-  static Future<void> _front() async {
-    if (!_away) return;
+  /// a video that plays by itself wait until it's back. Whether it was away.
+  static Future<bool> _front() async {
+    if (!_away) return false;
     final back = Completer<void>();
     final listener = AppLifecycleListener(
       onShow: () {
@@ -232,6 +221,7 @@ abstract final class TvClipDialog {
     );
     await back.future;
     listener.dispose();
+    return true;
   }
 }
 
@@ -428,32 +418,37 @@ class _ClipDialogState extends State<_ClipDialog> {
   }
 }
 
-/// How far the clip is. 取消 and 返回 end it.
+/// How far the clip is. 取消 and 返回 end it, but not a save: 返回 only closes
+/// the box then.
 class _ProgressDialog extends StatelessWidget {
   const _ProgressDialog(this.progress);
 
-  final ValueNotifier<double> progress;
+  final ValueNotifier<double?> progress;
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('动态截图'),
-    content: ValueListenableBuilder(
-      valueListenable: progress,
-      builder: (_, value, _) => Column(
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: progress,
+    builder: (context, value, _) => AlertDialog(
+      title: const Text('动态截图'),
+      content: Column(
         spacing: 12,
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(value == 0 ? '正在读取视频' : '正在转码 ${(value * 100).floor()}%'),
+          Text(switch (value) {
+            null => '正在保存',
+            0 => '正在读取视频',
+            _ => '正在转码 ${(value * 100).floor()}%',
+          }),
           LinearProgressIndicator(value: value == 0 ? null : value),
         ],
       ),
+      actions: [
+        TextButton(
+          onPressed: value == null ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+      ],
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-    ],
   );
 }
