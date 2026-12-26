@@ -542,6 +542,33 @@ void main() {
       expect(find.text('确定').hitTestable(), findsOneWidget);
     });
 
+    testWidgets('on its side it says what the clip is, with no scroll', (
+      tester,
+    ) async {
+      // `<phone-2>` in fullscreen. In its font 开始 and 结束 take two rows,
+      // and then there's room for these two lines and no third.
+      tester.view
+        ..physicalSize = const Size(827, 374)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await show(tester);
+      await mp4(tester);
+      final fold = tester.getRect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      expect(
+        tester.getCenter(find.text('选择画质: ')).dy,
+        tester.getCenter(find.text('10 秒')).dy,
+      );
+      for (final text in ['选择画质: ', '5.0 秒 · ']) {
+        final line = tester.getRect(find.textContaining(text));
+        expect(line.bottom, lessThanOrEqualTo(fold.bottom), reason: text);
+      }
+    });
+
     testWidgets('it opens at the frame on the screen, for 5 s', (tester) async {
       shown = 12333;
       final file = File('${dir.path}/made.mp4')..writeAsBytesSync([1]);
@@ -735,6 +762,71 @@ void main() {
       back(tester);
       await tester.pumpAndSettle();
       expect(toasts, ['动态截图已完成，请在相册里查看']);
+      expect(page.plPlayerController.played, 1);
+    });
+
+    /// Up to 正在保存, and what ends the save.
+    Future<VoidCallback> saving(WidgetTester tester) async {
+      final end = Completer<Map<String, Object?>>();
+      save = () => end.future;
+      await show(tester);
+      await mp4(tester);
+      await tester.tap(find.text('确定'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('正在保存'), findsOneWidget);
+      return () => end.complete({'isSuccess': true});
+    }
+
+    testWidgets('Home right before the save ends: it plays only once back', (
+      tester,
+    ) async {
+      final end = await saving(tester);
+      tester.binding.handleAppLifecycleStateChanged(.inactive);
+      end();
+      // `<phone-2>` took 0.34 s from here to `hidden`.
+      await tester.pump(const Duration(milliseconds: 340));
+      expect(toasts, isEmpty);
+      expect(page.plPlayerController.played, 0);
+      tester.binding.handleAppLifecycleStateChanged(.hidden);
+      tester.binding.handleAppLifecycleStateChanged(.paused);
+      await tester.pump(const Duration(seconds: 10));
+      expect(toasts, isEmpty);
+      expect(page.plPlayerController.played, 0);
+      back(tester);
+      await tester.pumpAndSettle();
+      expect(toasts, ['动态截图已完成，请在相册里查看']);
+      expect(page.plPlayerController.played, 1);
+    });
+
+    testWidgets('the notification shade at the end: once it is closed', (
+      tester,
+    ) async {
+      final end = await saving(tester);
+      tester.binding.handleAppLifecycleStateChanged(.inactive);
+      end();
+      await tester.pump(const Duration(seconds: 1));
+      expect(page.plPlayerController.played, 0);
+      tester.binding.handleAppLifecycleStateChanged(.resumed);
+      await tester.pumpAndSettle();
+      expect(toasts, ['已保存']);
+      expect(page.plPlayerController.played, 1);
+    });
+
+    testWidgets('in front without the focus, as in split screen: after 2 s', (
+      tester,
+    ) async {
+      final end = await saving(tester);
+      tester.binding.handleAppLifecycleStateChanged(.inactive);
+      end();
+      await tester.pump(const Duration(milliseconds: 1900));
+      expect(page.plPlayerController.played, 0);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(toasts, ['已保存']);
+      expect(page.plPlayerController.played, 1);
+      tester.binding.handleAppLifecycleStateChanged(.resumed);
+      await tester.pumpAndSettle();
+      expect(toasts, hasLength(1));
       expect(page.plPlayerController.played, 1);
     });
 

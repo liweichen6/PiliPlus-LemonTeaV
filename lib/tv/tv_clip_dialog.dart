@@ -204,24 +204,44 @@ abstract final class TvClipDialog {
 
   static String _s(int ms) => (ms / 1000).toStringAsFixed(3);
 
-  static bool get _away => switch (WidgetsBinding.instance.lifecycleState) {
-    .hidden || .paused || .detached => true,
-    _ => false,
-  };
+  /// How long `inactive` lasts at the most while the app is leaving: on
+  /// `<phone-2>` it was about 0.7 s from Home to `hidden`.
+  static const _leaving = Duration(seconds: 2);
 
   /// The work goes on while the app is away, but a word that nobody sees and
-  /// a video that plays by itself wait until it's back. Whether it was away.
+  /// a video that plays by itself wait until it's in front again. Whether it
+  /// was away.
+  ///
+  /// `inactive` can be either: Home was pressed and the launcher is coming,
+  /// or the app is in front without the focus, under the notification shade
+  /// or a system dialog, in split screen or in 画中画, for as long as that
+  /// takes. So once it has lasted for [_leaving], the app isn't leaving.
   static Future<bool> _front() async {
-    if (!_away) return false;
-    final back = Completer<void>();
-    final listener = AppLifecycleListener(
-      onShow: () {
-        if (!back.isCompleted) back.complete();
-      },
-    );
-    await back.future;
+    final front = Completer<void>();
+    var away = false;
+    Timer? stays;
+    void done() {
+      if (!front.isCompleted) front.complete();
+    }
+
+    void look(AppLifecycleState? state) {
+      stays?.cancel();
+      switch (state) {
+        case .inactive:
+          stays = Timer(_leaving, done);
+        case .hidden || .paused || .detached:
+          away = true;
+        case .resumed || null:
+          done();
+      }
+    }
+
+    final listener = AppLifecycleListener(onStateChange: look);
+    look(WidgetsBinding.instance.lifecycleState);
+    await front.future;
+    stays?.cancel();
     listener.dispose();
-    return true;
+    return away;
   }
 }
 
@@ -343,8 +363,13 @@ class _ClipDialogState extends State<_ClipDialog> {
             currentPos: () => _position,
             videoDuration: _duration,
           ),
+          // 选择画质 beside them where there's room: on its side a phone shows
+          // about five rows, and the line below says what the clip will be.
           Wrap(
             spacing: 8,
+            runSpacing: 12,
+            alignment: .center,
+            crossAxisAlignment: .center,
             children: [
               for (final n in _lengths)
                 ChoiceChip(
@@ -353,22 +378,23 @@ class _ClipDialogState extends State<_ClipDialog> {
                   onSelected: (_) =>
                       _segment.second = _endAfter(_segment.first, n),
                 ),
+              if (quality != null)
+                PopupMenuText<int>(
+                  title: '选择画质',
+                  value: () => _quality!.id,
+                  onSelected: (id) {
+                    setState(() => _quality = _all![id]);
+                    return true;
+                  },
+                  itemBuilder: (_) => [
+                    for (final f
+                        in widget.source.data.supportFormats ?? const [])
+                      _item(f.quality, f.newDesc ?? ''),
+                  ],
+                  getSelectTitle: _name,
+                ),
             ],
           ),
-          if (quality != null)
-            PopupMenuText<int>(
-              title: '选择画质',
-              value: () => _quality!.id,
-              onSelected: (id) {
-                setState(() => _quality = _all![id]);
-                return true;
-              },
-              itemBuilder: (_) => [
-                for (final f in widget.source.data.supportFormats ?? const [])
-                  _item(f.quality, f.newDesc ?? ''),
-              ],
-              getSelectTitle: _name,
-            ),
           Text(switch ((_error, quality)) {
             (final String error, _) => error,
             (_, null) => '正在查询手机的编解码器…',
