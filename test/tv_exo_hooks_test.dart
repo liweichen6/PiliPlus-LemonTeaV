@@ -2496,6 +2496,53 @@ void main() {
         facts.dispose();
       });
 
+      test('qualityLabel uses the smaller side on vertical videos (M27.10)', () {
+        TvExoFacts video({int? width, int? height, double? frameRate}) {
+          final facts = TvExoFacts()
+            ..setVideo({
+              'width': width,
+              'height': height,
+              'frameRate': frameRate,
+            })
+            ..setFirstFrame(1000);
+          addTearDown(facts.dispose);
+          return facts;
+        }
+
+        final vertical = video(width: 1080, height: 1920, frameRate: 30);
+        expect(TvExoHudText.qualityLabel('原画', vertical), '原画 · 1080P30');
+        expect(TvExoHudText.qualityLabel('1080P30', vertical), '1080P30');
+
+        final ultraWide = video(width: 1920, height: 800, frameRate: 24);
+        expect(TvExoHudText.qualityLabel('原画', ultraWide), '原画 · 800P24');
+
+        final noWidth = video(width: null, height: 1080, frameRate: 60);
+        expect(TvExoHudText.qualityLabel('原画', noWidth), '原画 · 1080P60');
+      });
+
+      test('closing live room clears playOwner only when it owns it (M27.10)', () {
+        final source = File('lib/pages/live_room/view.dart').readAsStringSync();
+        final disposeStart = source.indexOf('void dispose() {');
+        expect(disposeStart, isNonNegative);
+        final disposeEnd = source.indexOf('super.dispose();', disposeStart);
+        expect(disposeEnd, greaterThan(disposeStart));
+        final disposeBody = source.substring(disposeStart, disposeEnd);
+        expect(
+          disposeBody,
+          contains(
+            'if (PlPlayerController.playOwner == _playOwner) {\n'
+            '      PlPlayerController.setPlayCallBack(null);\n'
+            '    }',
+          ),
+        );
+        expect(
+          RegExp(r'PlPlayerController\.setPlayCallBack\(null\)')
+              .allMatches(disposeBody)
+              .length,
+          1,
+        );
+      });
+
       test('播放信息\'s 音量均衡 says what is done to the sound (M20.11)', () {
         final facts = TvExoFacts();
         String row() => TvExoHudText.infoRows(

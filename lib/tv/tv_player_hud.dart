@@ -362,12 +362,15 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   /// 降低画质 on ExoPlayer's failure screen (M17.10, item 6) and a fresh play
   /// link, for the player while this HUD's page is on top. A phone gets the
   /// same from `TvExoRecovery.page` (M20.4).
-  late final TvExoHudHooks _exoHooks = TvExoRecovery(
+  @override
+  late final TvExoRecovery _recovery = TvExoRecovery(
     player: () => _pl,
     video: () => _videoDetailCtr,
     live: () => _liveRoomCtr,
     lowerHere: () => _isFullScreen,
-  ).hooks;
+  );
+
+  late final TvExoHudHooks _exoHooks = _recovery.hooks;
 
   @override
   void initState() {
