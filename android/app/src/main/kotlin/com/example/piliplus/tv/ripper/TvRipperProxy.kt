@@ -103,8 +103,8 @@ internal object TvRipperThreads {
     val uncaught = AtomicInteger()
 
     // A failure on these threads costs a stream, never the app: Android's
-    // default handler would end the process.
-    private val survive = Thread.UncaughtExceptionHandler { thread, error ->
+    // default handler would end the process. [TvLiveAccel]'s have it too.
+    val survive = Thread.UncaughtExceptionHandler { thread, error ->
         uncaught.incrementAndGet()
         try {
             Log.w("TvRipper", "uncaught on ${thread.name}", error)
