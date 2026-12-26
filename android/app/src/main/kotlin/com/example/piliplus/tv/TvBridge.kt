@@ -18,6 +18,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import com.example.piliplus.tv.clip.TvClipBridge
 import com.example.piliplus.tv.exo.TvExoPlayer
 import com.example.piliplus.tv.ripper.TvRipperBridge
 import io.flutter.embedding.android.FlutterActivity
@@ -278,6 +279,7 @@ class TvBridge private constructor(
             ).setMethodCallHandler(TvBridge(activity))
             TvExoPlayer.register(flutterEngine, activity)
             TvRipperBridge.register(flutterEngine)
+            TvClipBridge.register(flutterEngine, activity)
         }
     }
 }

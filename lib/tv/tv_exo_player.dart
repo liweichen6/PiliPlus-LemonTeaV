@@ -145,10 +145,15 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   /// (M19.6). One that times out, or that the bridge refuses because an
   /// earlier one still waits, marks [mediaServiceHung] and throws a
   /// [PlatformException] with [mediaServiceHungCode], which the callers
-  /// already handle as a query that failed.
-  static Future<T?> codecQuery<T>(String method, [Object? arguments]) async {
+  /// already handle as a query that failed. [on] is another bridge with the
+  /// same guard (`TvClip`, M20.16).
+  static Future<T?> codecQuery<T>(
+    String method, [
+    Object? arguments,
+    MethodChannel on = channel,
+  ]) async {
     try {
-      final answer = await channel
+      final answer = await on
           .invokeMethod<T>(method, arguments)
           .timeout(codecQueryTimeout);
       mediaServiceHung.value = false;

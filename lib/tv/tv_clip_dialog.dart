@@ -1,0 +1,459 @@
+// The dialog of 动态截图 in MP4 (docs/tv/PLAN.md, M20.16), on a phone or
+// tablet. Upstream's dialog, for WebP, opens first as ever; its new first row
+// ([TvClipFormat]) leads here and back.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:PiliPlus/common/widgets/pair.dart';
+import 'package:PiliPlus/models/common/sponsor_block/action_type.dart';
+import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
+import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
+import 'package:PiliPlus/models/common/video/video_type.dart';
+import 'package:PiliPlus/models/video/play/url.dart';
+import 'package:PiliPlus/pages/video/controller.dart';
+import 'package:PiliPlus/pages/video/post_panel/popup_menu_text.dart';
+import 'package:PiliPlus/pages/video/post_panel/view.dart';
+import 'package:PiliPlus/tv/tv_clip.dart';
+import 'package:PiliPlus/tv/tv_exo_choice.dart';
+import 'package:PiliPlus/tv/tv_exo_player.dart';
+import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// 格式 at the top of 动态截图, in the look of upstream's rows below it and as
+/// low as they are: in fullscreen their dialog has little room to spare.
+/// [mp4] says which dialog it's in, and [other] opens the other one once this
+/// one is gone.
+class TvClipFormat extends StatelessWidget {
+  const TvClipFormat({super.key, this.mp4 = false, required this.other});
+
+  final bool mp4;
+  final VoidCallback other;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuText<bool>(
+    title: '格式',
+    value: () => mp4,
+    onSelected: (_) {
+      Navigator.of(context).pop();
+      other();
+      return true;
+    },
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: false, child: Text('WebP')),
+      PopupMenuItem(value: true, child: Text('MP4')),
+    ],
+    getSelectTitle: (mp4) => mp4 ? 'MP4' : 'WebP',
+  );
+}
+
+/// What the dialog and the work after it need of the page and its player.
+class TvClipSource {
+  const TvClipSource({
+    required this.data,
+    required this.cid,
+    required this.positionMs,
+    required this.durationMs,
+    required this.play,
+    required this.qualities,
+    this.watched,
+    this.ripper = true,
+  });
+
+  /// As the page plays now. Episodes go through the thread ripper by the
+  /// page's own rule (剧集加速).
+  factory TvClipSource.of(VideoDetailController page) {
+    final player = page.plPlayerController;
+    final data = page.data;
+    return TvClipSource(
+      data: data,
+      cid: player.cid,
+      positionMs: player.positionInMilliseconds,
+      durationMs: player.durationInMilliseconds,
+      play: player.play,
+      qualities: () => TvClip.qualities(data, page.currentDecodeFormats),
+      watched: page.currentVideoQa.value?.code,
+      ripper:
+          page.videoType != VideoType.pgc ||
+          Pref.threadRipperEpisodeEnabled && !data.isPreview,
+    );
+  }
+
+  final PlayUrlModel data;
+  final int? cid;
+  final int positionMs;
+  final int durationMs;
+  final VoidCallback play;
+  final Future<Map<int, TvClipQuality>> Function() qualities;
+  final int? watched;
+  final bool ripper;
+}
+
+abstract final class TvClipDialog {
+  /// The hook in upstream's dialog: 格式, whose MP4 opens this one over the
+  /// page's [context]; nothing where there's no MP4. [webp] is upstream's
+  /// long press, told whether the video was playing.
+  static List<Widget> row(
+    BuildContext context,
+    VideoDetailController page, {
+    required bool resume,
+    required ValueChanged<bool> webp,
+  }) => [
+    if (TvExoChoice.offered)
+      TvClipFormat(
+        other: () => open(
+          context,
+          TvClipSource.of(page),
+          resume: resume,
+          webp: () => webp(resume),
+        ),
+      ),
+  ];
+
+  /// Asks for a clip, makes it and saves it. The player has paused already,
+  /// and stays so meanwhile: that leaves the phone's decoders and the network
+  /// to the clip. [resume]: it was playing, and plays on afterwards, however
+  /// it ends. [webp] opens upstream's dialog instead.
+  static Future<void> open(
+    BuildContext context,
+    TvClipSource source, {
+    required bool resume,
+    required VoidCallback webp,
+  }) async {
+    if (source.data.isDrm) {
+      toast('这个视频有版权保护，不能存为 MP4');
+      if (resume) source.play();
+      return;
+    }
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final positionMs =
+        await TvClip.shownMs(source.positionMs) ?? source.positionMs;
+    if (!context.mounted) return;
+    var toWebp = false;
+    final ask = await showDialog<_Ask>(
+      context: context,
+      builder: (_) => _ClipDialog(
+        source: source,
+        positionMs: positionMs,
+        webp: () => toWebp = true,
+      ),
+    );
+    if (toWebp) return webp();
+    if (ask != null) await _make(navigator, source, ask);
+    if (resume) source.play();
+  }
+
+  /// The progress has a route of its own, which only 取消, 返回 and the end
+  /// close: upstream's loading box goes with any other word on the screen.
+  static Future<void> _make(
+    NavigatorState navigator,
+    TvClipSource source,
+    _Ask ask,
+  ) async {
+    final progress = ValueNotifier(0.0);
+    var done = false;
+    final route = DialogRoute<void>(
+      context: navigator.context,
+      barrierDismissible: false,
+      builder: (_) => _ProgressDialog(progress),
+    );
+    unawaited(
+      navigator.push(route).then((_) {
+        if (!done) TvClip.cancel();
+      }),
+    );
+    final TvClipResult made;
+    try {
+      made = await TvClip.make(
+        quality: ask.quality,
+        sound: TvClip.sound(source.data),
+        startMs: ask.startMs,
+        endMs: ask.endMs,
+        ripper: source.ripper,
+        progress: (value) => progress.value = value,
+      );
+    } finally {
+      done = true;
+      if (route.isActive) navigator.removeRoute(route);
+    }
+    final file = made.file;
+    if (file == null) {
+      await _front();
+      toast(TvClip.text(made.why, made.facts));
+      return;
+    }
+    final away = _away;
+    try {
+      // Upstream's kind of name, and the file as it is.
+      await saveFile(
+        filePath: file,
+        fileName: '${source.cid}-${_s(ask.startMs)}_${_s(ask.endMs)}.mp4',
+        needToast: true,
+      );
+    } catch (_) {
+      toast('保存失败');
+    } finally {
+      File(file).delete().ignore();
+    }
+    if (away) {
+      await _front();
+      toast('动态截图已完成，请在相册里查看');
+    }
+  }
+
+  @visibleForTesting
+  static Future<void> Function({
+    required String filePath,
+    required String fileName,
+    bool needToast,
+  })
+  saveFile = ImageUtils.saveFileImg;
+
+  @visibleForTesting
+  static void Function(String text) toast = SmartDialog.showToast;
+
+  static String _s(int ms) => (ms / 1000).toStringAsFixed(3);
+
+  static bool get _away => switch (WidgetsBinding.instance.lifecycleState) {
+    .hidden || .paused || .detached => true,
+    _ => false,
+  };
+
+  /// The work goes on while the app is away, but a word that nobody sees and
+  /// a video that plays by itself wait until it's back.
+  static Future<void> _front() async {
+    if (!_away) return;
+    final back = Completer<void>();
+    final listener = AppLifecycleListener(
+      onShow: () {
+        if (!back.isCompleted) back.complete();
+      },
+    );
+    await back.future;
+    listener.dispose();
+  }
+}
+
+typedef _Ask = ({TvClipQuality quality, int startMs, int endMs});
+
+/// The start and the end, which upstream's row sets by itself.
+class _Segment extends Pair<double, double> {
+  _Segment(double first, double second, this.changed)
+    : super(first: first, second: second);
+
+  final VoidCallback changed;
+
+  @override
+  set first(double value) {
+    super.first = value;
+    changed();
+  }
+
+  @override
+  set second(double value) {
+    super.second = value;
+    changed();
+  }
+}
+
+class _ClipDialog extends StatefulWidget {
+  const _ClipDialog({
+    required this.source,
+    required this.positionMs,
+    required this.webp,
+  });
+
+  final TvClipSource source;
+  final int positionMs;
+  final VoidCallback webp;
+
+  @override
+  State<_ClipDialog> createState() => _ClipDialogState();
+}
+
+class _ClipDialogState extends State<_ClipDialog> {
+  static const _lengths = [5, 10];
+
+  late final double _position = widget.positionMs / 1000;
+  late final double _duration = widget.source.durationMs / 1000;
+  late final _segment = _Segment(
+    _position,
+    _endAfter(_position, _lengths.first),
+    () => setState(() {}),
+  );
+  late final _model = PostSegmentModel(
+    segment: _segment,
+    category: SegmentType.sponsor,
+    actionType: ActionType.skip,
+  );
+
+  Map<int, TvClipQuality>? _all;
+  TvClipQuality? _quality;
+  String? _error;
+
+  double _endAfter(double start, int seconds) =>
+      (start + seconds).clamp(start, _duration < start ? start : _duration);
+
+  @override
+  void initState() {
+    super.initState();
+    _ask();
+  }
+
+  Future<void> _ask() async {
+    try {
+      final all = await widget.source.qualities();
+      _all = all;
+      _quality = TvClip.pick(all, widget.source.watched);
+      if (_quality == null) {
+        _error = TvClip.text(all.values.firstOrNull?.why);
+      }
+    } catch (_) {
+      _error = TvClip.text(
+        TvExoPlayer.mediaServiceHung.value ? 'hung' : 'failed',
+      );
+    }
+    if (mounted) setState(() {});
+  }
+
+  String _name(int id) =>
+      widget.source.data.supportFormats
+          ?.where((f) => f.quality == id)
+          .firstOrNull
+          ?.newDesc ??
+      _all?[id]?.stream.quality.desc ??
+      '$id';
+
+  /// Why it isn't the 画质 that's being watched.
+  String? get _instead {
+    final watched = _all?[widget.source.watched];
+    return watched?.why == null || _quality == null
+        ? null
+        : '${_name(watched!.id)}不能存为 MP4：${TvClip.brief(watched)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final quality = _quality;
+    final length = _segment.second - _segment.first;
+    final small = theme.textTheme.bodySmall;
+    return AlertDialog(
+      title: const Text('动态截图'),
+      scrollable: true,
+      content: Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TvClipFormat(mp4: true, other: widget.webp),
+          PostPanel.segmentWidget(
+            theme,
+            item: _model,
+            currentPos: () => _position,
+            videoDuration: _duration,
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final n in _lengths)
+                ChoiceChip(
+                  label: Text('$n 秒'),
+                  selected: (length - n).abs() < 0.0005,
+                  onSelected: (_) =>
+                      _segment.second = _endAfter(_segment.first, n),
+                ),
+            ],
+          ),
+          if (quality != null)
+            PopupMenuText<int>(
+              title: '选择画质',
+              value: () => _quality!.id,
+              onSelected: (id) {
+                setState(() => _quality = _all![id]);
+                return true;
+              },
+              itemBuilder: (_) => [
+                for (final f in widget.source.data.supportFormats ?? const [])
+                  _item(f.quality, f.newDesc ?? ''),
+              ],
+              getSelectTitle: _name,
+            ),
+          Text(switch ((_error, quality)) {
+            (final String error, _) => error,
+            (_, null) => '正在查询手机的编解码器…',
+            _ when length <= 0 => '结束时间要在开始之后',
+            (_, final q?) when !q.fits(length) =>
+              '超过 MP4 文件的 4 GB 上限，请截短一些，或换低一档画质',
+            (_, final q?) =>
+              '${length.toStringAsFixed(1)} 秒 · ${q.describe(length)}',
+          }, textAlign: TextAlign.center),
+          if (_instead case final text?)
+            Text(text, style: small, textAlign: TextAlign.center),
+          Text(
+            '*按所选画质重新编码；期间视频暂停，切到后台也会继续',
+            style: small,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            '取消',
+            style: TextStyle(color: theme.colorScheme.outline),
+          ),
+        ),
+        TextButton(
+          onPressed: quality == null || length <= 0 || !quality.fits(length)
+              ? null
+              : () => Navigator.of(context).pop((
+                  quality: quality,
+                  startMs: (_segment.first * 1000).round(),
+                  endMs: (_segment.second * 1000).round(),
+                )),
+          child: const Text('确定'),
+        ),
+      ],
+    );
+  }
+
+  PopupMenuItem<int> _item(int? id, String name) {
+    final q = _all?[id];
+    return PopupMenuItem(
+      enabled: q != null && q.why == null,
+      value: id,
+      child: Text(q?.why == null ? name : '$name（${TvClip.brief(q!)}）'),
+    );
+  }
+}
+
+/// How far the clip is. 取消 and 返回 end it.
+class _ProgressDialog extends StatelessWidget {
+  const _ProgressDialog(this.progress);
+
+  final ValueNotifier<double> progress;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('动态截图'),
+    content: ValueListenableBuilder(
+      valueListenable: progress,
+      builder: (_, value, _) => Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value == 0 ? '正在读取视频' : '正在转码 ${(value * 100).floor()}%'),
+          LinearProgressIndicator(value: value == 0 ? null : value),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('取消'),
+      ),
+    ],
+  );
+}

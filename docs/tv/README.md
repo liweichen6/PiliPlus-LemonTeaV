@@ -13,7 +13,7 @@
   - **Android 手机与平板**：保持上游触控 UI；视频与直播由 `TvExoChoice` 选择内核，默认使用 Media3 ExoPlayer，可在 `设置 → 音视频设置 → 播放器内核` 切回 mpv。iOS 与桌面端使用 mpv。
 - **渲染后端**：Android 启用 Impeller on Vulkan（`AndroidManifest.xml` 中 `EnableImpeller=true`，上游默认为 `false`，合并时务必保留）。
 - **Media3 ExoPlayer 与原生线程撕裂者**：
-  - ExoPlayer 通过 `SurfaceView` 绘制在透明 Flutter 界面之下的视频层；Kotlin 桥接位于 `android/app/src/main/kotlin/com/example/piliplus/tv/exo/`，已按职责拆分为 `TvExoPlayer.kt`、`TvExoEngine.kt`、`TvExoSurfaceHost.kt`、`TvExoSurfaceState.kt`、`TvExoShot.kt`、`TvExoShotHdr.kt` 与 `TvExoCodecProbe.kt`。
+  - ExoPlayer 通过 `SurfaceView` 绘制在透明 Flutter 界面之下的视频层；Kotlin 桥接位于 `android/app/src/main/kotlin/com/example/piliplus/tv/exo/`，已按职责拆分为 `TvExoPlayer.kt`、`TvExoEngine.kt`、`TvExoSurfaceHost.kt`、`TvExoSurfaceState.kt`、`TvExoShot.kt`、`TvExoShotHdr.kt` 与 `TvExoCodecProbe.kt`。动态截图的 MP4 转码在旁边的 `tv/clip/`。
   - 线程撕裂者（BTR）在 Android 上统一为共享 Kotlin 回环服务（`tv/ripper/TvRipper*.kt`、`TvRipperLive.kt`、`TvLiveAccel.kt`），同时服务 ExoPlayer 与 mpv 的点播与 HLS fMP4 直播间；非 Android 平台直连播放。
 - **框架补丁层**：通过构建期脚本维护 **39 个** Flutter SDK 与 `material_ui` 补丁（含 4 个 TV 焦点/按键补丁：`tv_gesture_detector.patch`、`tv_radio_group.patch`、`tv_ink_well.patch`、`material/tv_ink_well.patch`）。
 - **唯一真源链接**：

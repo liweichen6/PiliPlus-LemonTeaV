@@ -96,6 +96,7 @@ class TvExoPlayer private constructor(
                     result.success(null)
                 }
                 "screenshot" -> shot.take(engine.shown(), result::success)
+                "shownMs" -> result.success(engine.shownMs())
                 "stats" -> result.success(engine.stats())
                 "heapLimit" -> result.success(Runtime.getRuntime().maxMemory())
                 "normalHeap" -> result.success(normalHeap(host.activity))
