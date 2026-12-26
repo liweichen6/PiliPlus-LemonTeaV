@@ -1,6 +1,5 @@
 package com.example.piliplus.tv.exo
 
-import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -14,7 +13,7 @@ import kotlin.math.roundToInt
  *
  * Light is counted in SDR's white, 203 nits (BT.2408, and Android's own
  * figure). A frame's pixel has 10 bits each of red, green and blue from the
- * lowest bit up, by PQ or [hlg], in BT.2020's colors.
+ * lowest bit up, by PQ, in BT.2020's colors.
  *
  * The curve is Reinhard's with a white point, on the strongest of a pixel's
  * three colors: `x (1 + x / peak²) / (1 + x)`. An Android 16 phone's screen
@@ -26,7 +25,7 @@ import kotlin.math.roundToInt
  * One frame each, on one thread: [draw] looks at the whole frame first. The
  * gain has one point for [part] by [part] pixels.
  */
-class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
+class TvExoShotHdr(private val part: Int = 1) {
     /** The frame and its two pictures, a few rows at a time. */
     interface Strips {
         /** Rows [y] to [y] + [rows] of the frame. */
@@ -63,7 +62,6 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
         min(peak, max(LEAST, value(step).toFloat()))
     }
 
-    private val linear = if (hlg) HLG else PQ
     private val gains by lazy(LazyThreadSafetyMode.NONE) { gainCodes(peak) }
 
     /** The gain's size for one of the picture's: the last point may have fewer pixels. */
@@ -91,12 +89,11 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
     }
 
     private fun look(pixels: IntArray, count: Int) {
-        val most = if (hlg) HLG_MOST else PQ_MOST
         for (i in 0 until count) {
             val pixel = pixels[i]
             val code = max(pixel and 1023, max(pixel ushr 10 and 1023, pixel ushr 20 and 1023))
             // Most pixels can't be over SDR's white.
-            if (most[code] > 1) {
+            if (PQ_MOST[code] > 1) {
                 light(pixel) { red, green, blue ->
                     val strongest = max(red, max(green, blue))
                     if (strongest > 1) counts[steps(strongest)]++
@@ -143,17 +140,10 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
      * a cut would change its hue. Inline, for its 8 million calls.
      */
     private inline fun light(pixel: Int, use: (red: Float, green: Float, blue: Float) -> Unit) {
-        var r = linear[pixel and 1023]
-        var g = linear[pixel ushr 10 and 1023]
-        var b = linear[pixel ushr 20 and 1023]
-        var luminance = 0.2627002f * r + 0.6779981f * g + 0.0593017f * b
-        if (hlg) {
-            val system = SYSTEM[min(max(steps(luminance) + SYSTEM_FROM, 0), SYSTEM.size - 1)]
-            r *= system
-            g *= system
-            b *= system
-            luminance *= system
-        }
+        val r = PQ[pixel and 1023]
+        val g = PQ[pixel ushr 10 and 1023]
+        val b = PQ[pixel ushr 20 and 1023]
+        val luminance = 0.2627002f * r + 0.6779981f * g + 0.0593017f * b
         var red = 1.3435783f * r - 0.2821797f * g - 0.0613986f * b
         var green = -0.0652975f * r + 1.0757880f * g - 0.0104905f * b
         var blue = 0.0028218f * r - 0.0195985f * g + 1.0167767f * b
@@ -174,7 +164,6 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
         const val STRIP = 32
 
         private const val WHITE_NITS = 203.0
-        private const val HLG_NITS = 1000.0
         private const val OPAQUE = 0xFF shl 24
 
         // For [full], picked by figures from three frames (`PLAN.md`, `M20.20`).
@@ -191,25 +180,11 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
             return nits / WHITE_NITS
         }
 
-        /** HLG's (BT.2100) scene light, 0 to 1, for a signal from 0 to 1. */
-        fun hlg(signal: Double): Double = when {
-            signal <= 0.5 -> signal * signal / 3
-            else -> (exp((signal - 0.55991073) / 0.17883277) + 0.28466892) / 12
-        }
-
-        /**
-         * What HLG's scene light is multiplied by for a screen of 1000 nits,
-         * by its own [luminance] (BT.2100's system gamma, 1.2).
-         */
-        fun system(luminance: Double): Double = HLG_NITS / WHITE_NITS * luminance.pow(0.2)
-
         private val PQ = FloatArray(1024) { pq(it / 1023.0).toFloat() }
-        private val HLG = FloatArray(1024) { hlg(it / 1023.0).toFloat() }
 
         // The most light a pixel can have by its highest code: BT.2020's red
         // alone is 1.3436 of P3's.
         private val PQ_MOST = FloatArray(1024) { 1.344f * PQ[it] }
-        private val HLG_MOST = FloatArray(1024) { (1.344 * HLG[it] * system(HLG[it].toDouble())).toFloat() }
 
         /** sRGB's 8-bit code for light from 0 to 1. */
         private val SRGB = ByteArray(65536) {
@@ -227,10 +202,6 @@ class TvExoShotHdr(private val hlg: Boolean, private val part: Int = 1) {
 
         /** The middle of [step]. */
         private fun value(step: Int) = Float.fromBits((step + ONE shl 15) + (1 shl 14)).toDouble()
-
-        /** From 2^-27, under what one HLG code of blue gives, to 1. */
-        private const val SYSTEM_FROM = 27 * 256
-        private val SYSTEM = FloatArray(SYSTEM_FROM + 1) { system(value(it - SYSTEM_FROM)).toFloat() }
 
         /** The gain's 8-bit code by [steps], in equal parts of a doubling up to [peak]. */
         private fun gainCodes(peak: Float) = ByteArray(steps(peak) + 1) {
