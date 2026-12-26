@@ -100,7 +100,7 @@ abstract final class TvExoTouch {
     if (_exo(ctr.plPlayerController.videoPlayerController) == null) {
       return false;
     }
-    final PlayUrlModel? data = _dataOf(ctr);
+    final PlayUrlModel? data = TvExoRecovery.playUrlOf(ctr);
     final List<FormatItem>? formats = data?.supportFormats;
     final List<VideoItem>? videos = data?.dash?.video;
     final VideoQuality? current = ctr.currentVideoQa.value;
@@ -183,8 +183,8 @@ abstract final class TvExoTouch {
   static bool decodeFormats(VideoDetailController ctr, TvExoSheet sheet) {
     final TvExoPlayer? exo = _exo(ctr.plPlayerController.videoPlayerController);
     if (exo == null) return false;
-    final VideoItem? first = _firstVideoOf(ctr);
-    final PlayUrlModel? data = _dataOf(ctr);
+    final VideoItem? first = TvExoRecovery.firstVideoOf(ctr);
+    final PlayUrlModel? data = TvExoRecovery.playUrlOf(ctr);
     if (first == null || data == null) {
       SmartDialog.showToast('视频加载中');
       return true;
@@ -450,26 +450,5 @@ abstract final class TvExoTouch {
           ? null
           : Text(trailing, style: _subtitleStyle.copyWith(color: grey)),
     );
-  }
-
-  // ---- The page's late fields ----
-
-  /// The page's play URL, or `null` before the first one: its `late data`
-  /// throws until then.
-  static PlayUrlModel? _dataOf(VideoDetailController ctr) {
-    try {
-      return ctr.data;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Upstream's `firstVideo`, or `null` before the first play link.
-  static VideoItem? _firstVideoOf(VideoDetailController ctr) {
-    try {
-      return ctr.firstVideo;
-    } catch (_) {
-      return null;
-    }
   }
 }

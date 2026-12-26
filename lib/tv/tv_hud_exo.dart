@@ -142,28 +142,18 @@ extension _TvHudExo on _TvHudActionTable {
 
   // ---- 解码格式 ----
 
-  /// Upstream's `firstVideo`, or `null` while the page's first play link
-  /// is still being read (it's `late`, M17.11 review).
-  static VideoItem? _firstVideoOf(VideoDetailController ctr) {
-    try {
-      return ctr.firstVideo;
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// The codec being decoded, or the one asked for before the first frame;
   /// `null` before either is known.
   String? _decodingName(VideoDetailController ctr) {
     final String? codecs =
-        _exo?.facts.videoCodecs ?? _firstVideoOf(ctr)?.codecs;
+        _exo?.facts.videoCodecs ?? TvExoRecovery.firstVideoOf(ctr)?.codecs;
     return codecs == null ? null : TvExoCodec.name(codecs);
   }
 
   /// 解码格式 on ExoPlayer: every codec the server offers for the current
   /// quality, a greyed one with why, and the decoder each plays on.
   Future<void> _showExoDecodeDialog(VideoDetailController ctr) async {
-    final VideoItem? first = _firstVideoOf(ctr);
+    final VideoItem? first = TvExoRecovery.firstVideoOf(ctr);
     if (first == null) {
       SmartDialog.showToast('视频加载中');
       return;
@@ -331,7 +321,7 @@ extension _TvHudExo on _TvHudActionTable {
   Future<void> _showExoPlayerInfo(TvExoPlayer exo) async {
     final List<(String, String)> rows = TvExoHudText.infoRows(
       exo.facts,
-      origin: _originHost,
+      origin: _recovery.originHost(),
     );
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
@@ -350,17 +340,7 @@ extension _TvHudExo on _TvHudActionTable {
     });
   }
 
-  /// The CDN host of the video being played, as the play-URL API gave it.
-  String? get _originHost {
-    if (!_isVideo) return null;
-    try {
-      final String? url = _videoDetailCtr?.firstVideo.baseUrl;
-      return url == null ? null : Uri.tryParse(url)?.host;
-    } catch (_) {
-      return null; // `firstVideo` isn't set yet.
-    }
-  }
-
-  // A fresh play link, its deadline and 降低画质 on the failure screen are
-  // `TvExoRecovery`'s, which phones use too (M20.4, `S21`).
+  // A fresh play link, its deadline, the CDN host and 降低画质 on the
+  // failure screen are `TvExoRecovery`'s, which phones use too (M20.4,
+  // `S21`, M27.10).
 }
