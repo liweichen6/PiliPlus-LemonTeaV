@@ -13,7 +13,7 @@ This guide is for builders and contributors working on **PiliPlus-LemonTeaV** (`
   - **Android Phones & Tablets**: Keep upstream's touch UI. `TvExoChoice` selects the playback engine for videos and live rooms — Media3 ExoPlayer by default, or mpv via `设置 → 音视频设置 → 播放器内核`. iOS and desktop use mpv.
 - **Renderer**: Impeller on Vulkan (`EnableImpeller=true` in `AndroidManifest.xml`; upstream ships `false`, so preserve `true` across merges).
 - **Media3 ExoPlayer & Shared Kotlin BTR Service**:
-  - ExoPlayer renders to a `SurfaceView` beneath a transparent Flutter surface. The Kotlin bridge lives in `android/app/src/main/kotlin/com/example/piliplus/tv/exo/` and is split by concern into `TvExoPlayer.kt`, `TvExoEngine.kt`, `TvExoSurfaceHost.kt`, `TvExoSurfaceState.kt`, and `TvExoCodecProbe.kt`.
+  - ExoPlayer renders to a `SurfaceView` beneath a transparent Flutter surface. The Kotlin bridge lives in `android/app/src/main/kotlin/com/example/piliplus/tv/exo/` and is split by concern into `TvExoPlayer.kt`, `TvExoEngine.kt`, `TvExoSurfaceHost.kt`, `TvExoSurfaceState.kt`, `TvExoShot.kt`, `TvExoShotHdr.kt`, and `TvExoCodecProbe.kt`. The MP4 of 动态截图 is made in `tv/clip/` beside it.
   - On Android, the thread ripper runs as one shared Kotlin loopback service (`tv/ripper/TvRipper*.kt`, `TvRipperLive.kt`, `TvLiveAccel.kt`) serving both ExoPlayer and mpv for VOD and HLS fMP4 live rooms; non-Android platforms play direct.
 - **Build-Time Patches**: **39** Flutter SDK and `material_ui` patches (including 4 fork TV patches: `tv_gesture_detector.patch`, `tv_radio_group.patch`, `tv_ink_well.patch`, and `material/tv_ink_well.patch`).
 - **Single Sources of Truth**:

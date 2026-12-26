@@ -227,7 +227,7 @@ abstract final class TvExoSettings {
     '自动同步', // --autosync
     '视频同步', // --video-sync
     '超分辨率', // mpv's shaders
-    '全屏显示截图按钮', // no screenshot of the video plane
+    '全屏显示截图按钮', // the TV's HUD has no 截图
   };
 
   /// The hook around 音视频设置's and 播放器设置's lists (and so the
@@ -247,8 +247,8 @@ abstract final class TvExoSettings {
 
   /// Added to the subtitle of mpv's entries on a phone under ExoPlayer,
   /// where they change nothing until 播放器内核 is mpv (`M20.4`'s check on
-  /// `<phone-2>`). 全屏显示截图按钮 isn't noted: its long press makes a
-  /// 动态截图 under ExoPlayer too.
+  /// `<phone-2>`). 全屏显示截图按钮 isn't noted: its tap and its long press
+  /// work under ExoPlayer too (`M20.15`).
   static const String mpvNote = '（仅 mpv 内核生效）';
 
   static SettingsModel _noted(SettingsModel m) => switch (m) {
@@ -329,7 +329,7 @@ abstract final class TvExoSettings {
     leading: const Icon(Icons.play_circle_outline_rounded),
     getSubtitle: () =>
         '当前：$playerCoreTitle。ExoPlayer 按本机能力播放 HDR 真彩和杜比视界；'
-        'mpv 支持超分辨率、画面翻转和截图。关闭所有视频和直播页后，'
+        'mpv 支持超分辨率和画面翻转。关闭所有视频和直播页后，'
         '下次打开时生效',
     onTap: _playerCoreDialog,
   );

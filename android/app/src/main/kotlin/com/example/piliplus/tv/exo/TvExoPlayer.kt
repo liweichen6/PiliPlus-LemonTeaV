@@ -24,8 +24,9 @@ import java.util.WeakHashMap
  *
  * Split by concern in `M21.3` (`S5`): this file keeps the channel and each
  * open's generation; [TvExoEngine] has the Media3 player, its renderers and
- * its data sources; [TvExoSurfaceHost] the layer under Flutter's view; and
- * [TvExoCodecProbe] what the decoders, the display and the audio output take.
+ * its data sources; [TvExoSurfaceHost] the layer under Flutter's view;
+ * [TvExoShot] a phone's 截图; and [TvExoCodecProbe] what the decoders, the
+ * display and the audio output take.
  *
  * Events to Dart carry the generation of the open they belong to.
  */
@@ -38,6 +39,7 @@ class TvExoPlayer private constructor(
     private val probe = TvExoCodecProbe(activity.applicationContext, main)
     private val engine = TvExoEngine(activity.applicationContext, main, probe, ::send)
     private val host = TvExoSurfaceHost(activity, main, engine)
+    private val shot = TvExoShot(TvExoShot.Phone(activity.applicationContext, main))
 
     /** The open that events belong to, as Dart numbered it. */
     private var gen = 0
@@ -93,6 +95,8 @@ class TvExoPlayer private constructor(
                     release()
                     result.success(null)
                 }
+                "screenshot" -> shot.take(engine.shown(), result::success)
+                "shownMs" -> result.success(engine.shownMs())
                 "stats" -> result.success(engine.stats())
                 "heapLimit" -> result.success(Runtime.getRuntime().maxMemory())
                 "normalHeap" -> result.success(normalHeap(host.activity))
