@@ -361,6 +361,7 @@ class TvExoEngine(
             p.playWhenReady = o.play
             p.prepare()
         }
+        if (live) TvRipperBridge.livePlaying(o.play)
         // The speed outlives an open, and so may the decoder, which then
         // starts no other (`V22`).
         notes.note(TvExoNotes.DECODERS) { "open gen=${o.gen} speed=${p.playbackParameters.speed} decoder=$videoDecoder" }
@@ -538,7 +539,12 @@ class TvExoEngine(
             sendState()
         }
 
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sendState()
+        // A paused room's playlist goes on refreshing, and 直播加速 would fetch
+        // every segment it announces (`M27.6`).
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (live) TvRipperBridge.livePlaying(playWhenReady)
+            sendState()
+        }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             // The decoder's state at each start and stop (`M19.4`).
