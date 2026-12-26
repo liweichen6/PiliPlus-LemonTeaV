@@ -3560,3 +3560,16 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Documented the upstream hook in `docs/tv/ARCHITECTURE.md` §1.2 and added unit tests in `test/tv_audio_handler_dispose_test.dart`.
 * **Verification**: `/tv-checks` run on this branch (see PR checks).
 * **Next**: check on `<phone-2>` (open a video, open a stacked video over it, press Back while playing, and verify `dumpsys media_session` stays `PLAYING(3)` with the first video's metadata restored), then mark `NS-1` done.
+
+### [2026-12-26] Not Scheduled (`NS-1`): Media Controls Check Passed on `<phone-2>` — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-ns-media-session-playing` (PR #217). Checked on `<phone-2>`.
+* **Files Changed**: `docs/tv/PLAN.md` and this file (recording the `<phone-2>` check for `b51759030`).
+* **Device check (`2026-12-26`, `<phone-2>`, `android-arm64`, Awake, volume `0`, 无痕模式 ON)**:
+  * **后台播放**: initially OFF, turned ON for the test, restored OFF and read back at the end.
+  * **Try 1/2** (`BV1kMxM6FECM` V1 `PLAYING(3)` → `BV1NGZtBwELa` V2 `PLAYING(3)` → `KEYCODE_BACK`): `+0.4 s` `BUFFERING(6)` with V1 metadata restored (never flashed `PAUSED(2)`); `+2.4 s` `PLAYING(3)` (`position=9136`, Pause action present); `KEYCODE_MEDIA_PAUSE` paused cleanly (`PAUSED(2)` at `13770`).
+  * **Try 2/2**: `+0.5 s` `BUFFERING(6)` with V1 metadata restored and identical `updated=4983800655` (`playbackState` untouched); `+2.5 s` `PLAYING(3)` (`position=17258`); `KEYCODE_MEDIA_PAUSE` paused cleanly (`PAUSED(2)` at `19135`).
+  * **Paused negative control (1/1)**: V1 `PAUSED(2)` (`13770`) → V2 `PLAYING(3)` → Back: `+0.4 s` and `+2.9 s` both `PAUSED(2)` (`13770`) with V1 metadata.
+  * **Logcat**: `0` app errors/exceptions/crashes (single PID).
+* **Verification**: `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --range origin/main`.
+* **Next**: merge PR #217 once checks are green.
