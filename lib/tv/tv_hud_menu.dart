@@ -9,70 +9,37 @@ part of 'tv_player_hud.dart';
 /// closes the menu and returns its button, which the HUD then runs.
 class _TvHudMenuPanel extends StatelessWidget {
   const _TvHudMenuPanel({
+    this.style = TvHudStyle.classic,
     required this.source,
     required this.tripleAnimation,
   });
 
+  final TvHudStyle style;
   final TvHudActionSource source;
   final Animation<double> tripleAnimation;
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerRight,
-      child: Material(
-        key: TvPlayerHud.menuPanelKey,
-        color: const Color(0xF21A1C1E),
-        child: SizedBox(
-          width: 340,
-          height: double.infinity,
-          child: SafeArea(
-            left: false,
-            // The labels and availability read the controllers' Rx values.
-            child: Obx(() {
-              bool first = true;
-              final List<Widget> children = [];
-              for (final TvHudMenuGroup group in TvHudMenuGroup.values) {
-                final List<TvHudAction> actions = [
-                  for (final TvHudActionId id in TvHudActionId.values)
-                    if (id.group == group) ...source.resolveAction(id),
-                ];
-                if (actions.isEmpty) continue;
-                children.add(
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
-                    child: Text(
-                      group.label,
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                );
-                for (final TvHudAction action in actions) {
-                  children.add(
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: _entry(context, action, autofocus: first),
-                    ),
-                  );
-                  first = false;
-                }
-              }
-              return SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: children,
-                ),
-              );
-            }),
-          ),
-        ),
-      ),
-    );
+    final TvHudColors colors = style.colorsFor(context);
+    // The labels and availability read the controllers' Rx values.
+    return Obx(() {
+      bool first = true;
+      final List<({TvHudMenuGroup group, List<Widget> entries})> groups = [];
+      for (final TvHudMenuGroup group in TvHudMenuGroup.values) {
+        final List<TvHudAction> actions = [
+          for (final TvHudActionId id in TvHudActionId.values)
+            if (id.group == group) ...source.resolveAction(id),
+        ];
+        if (actions.isEmpty) continue;
+        final List<Widget> entries = [];
+        for (final TvHudAction action in actions) {
+          entries.add(_entry(context, action, autofocus: first));
+          first = false;
+        }
+        groups.add((group: group, entries: entries));
+      }
+      return style.buildMenuPanel(context, colors, groups: groups);
+    });
   }
 
   Widget _entry(
@@ -84,10 +51,13 @@ class _TvHudMenuPanel extends StatelessWidget {
     if (action.onHoldStart != null && action.onHoldEnd != null) {
       return _TvTripleLikePill(
         key: key,
+        style: style,
         autofocus: autofocus,
         alignment: Alignment.centerLeft,
         icon: action.icon,
-        label: action.label,
+        label: action.name,
+        value: action.value,
+        labelFormat: action.labelFormat,
         active: action.active,
         tripleAnimation: tripleAnimation,
         onStartTriple: action.onHoldStart!,
@@ -99,10 +69,13 @@ class _TvHudMenuPanel extends StatelessWidget {
     }
     return _TvHudPillButton(
       key: key,
+      style: style,
       autofocus: autofocus,
       alignment: Alignment.centerLeft,
       icon: action.icon,
-      label: action.label,
+      label: action.name,
+      value: action.value,
+      labelFormat: action.labelFormat,
       active: action.active,
       dimmed: action.dimmed,
       onPressed: () => Navigator.of(context).pop(action),
@@ -119,8 +92,13 @@ enum _TvHudEditorRow { topRight, bottom, unpinned }
 /// its row and Up and Down move it to the end of the row above or below.
 /// Select or Back puts it down. Every change is passed to [onChanged] at once.
 class _TvHudEditor extends StatefulWidget {
-  const _TvHudEditor({required this.initial, required this.onChanged});
+  const _TvHudEditor({
+    this.style = TvHudStyle.classic,
+    required this.initial,
+    required this.onChanged,
+  });
 
+  final TvHudStyle style;
   final TvHudGroups initial;
   final ValueChanged<TvHudGroups> onChanged;
 
@@ -279,33 +257,27 @@ class _TvHudEditorState extends State<_TvHudEditor> {
 
   Future<void> _confirmReset() async {
     _focusAfterFrame(_cancelResetNode);
+    final TvHudStyle style = widget.style;
     final bool? reset = await showDialog<bool>(
       context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xF21A1C1E),
-        title: const Text(
-          '恢复默认按钮？',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        content: Text(
-          _groups.live
-              ? '直播间的右上角、底部和显示按钮文字都会恢复默认。'
-              : '右上角、底部、显示按钮文字和按钮位置都会恢复默认。',
-          style: const TextStyle(color: Colors.white70, fontSize: 14),
-        ),
+      builder: (BuildContext dialogContext) => style.buildResetDialog(
+        dialogContext,
+        style.colorsFor(dialogContext),
+        title: '恢复默认按钮？',
+        message: _groups.live
+            ? '直播间的右上角、底部和显示按钮文字都会恢复默认。'
+            : '右上角、底部、显示按钮文字和按钮位置都会恢复默认。',
         actions: [
           _TvHudPillButton(
             key: TvPlayerHud.editorResetConfirmKey,
+            style: style,
             compact: true,
             label: '恢复',
             onPressed: () => Navigator.of(dialogContext).pop(true),
           ),
           // Focus starts on 取消, so a stray Select changes nothing.
           _TvHudPillButton(
+            style: style,
             focusNode: _cancelResetNode,
             compact: true,
             autofocus: true,
@@ -324,6 +296,7 @@ class _TvHudEditorState extends State<_TvHudEditor> {
   Widget _item(TvHudActionId id, {required bool autofocus}) {
     return _TvHudEditorItem(
       key: _keyOf(id),
+      style: widget.style,
       id: id,
       title: id.titleFor(live: _groups.live),
       focusNode: _nodeOf(id),
@@ -354,6 +327,8 @@ class _TvHudEditorState extends State<_TvHudEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final TvHudStyle style = widget.style;
+    final TvHudColors colors = style.colorsFor(context);
     final TvHudGroups groups = _groups;
     final TvHudActionId? firstPinned =
         groups.topRight.firstOrNull ?? groups.bottom.firstOrNull;
@@ -365,172 +340,162 @@ class _TvHudEditorState extends State<_TvHudEditor> {
       onPopInvokedWithResult: (bool didPop, _) {
         if (!didPop) setState(() => _carried = null);
       },
-      child: Center(
-        child: Material(
-          key: TvPlayerHud.editorKey,
-          color: const Color(0xF21A1C1E),
-          borderRadius: BorderRadius.circular(16),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 860,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+      child: style.buildEditorPanel(
+        context,
+        colors,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '编辑按钮',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '编辑按钮',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
+            const SizedBox(height: 10),
+            // A Wrap, so the controls fit at the largest text scale.
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                _TvHudPillButton(
+                  key: TvPlayerHud.editorShowLabelsKey,
+                  style: style,
+                  compact: true,
+                  autofocus: firstPinned == null,
+                  active: groups.showLabels,
+                  icon: groups.showLabels
+                      ? Icons.check_box_rounded
+                      : Icons.check_box_outline_blank_rounded,
+                  label: '显示按钮文字: ${groups.showLabels ? '开' : '关'}',
+                  onPressed: _toggleLabels,
+                ),
+                // A live room has no time bar.
+                if (!groups.live)
+                  _TvHudPillButton(
+                    key: TvPlayerHud.editorButtonsAboveBarKey,
+                    style: style,
+                    compact: true,
+                    active: groups.buttonsAboveBar,
+                    icon: groups.buttonsAboveBar
+                        ? Icons.check_box_rounded
+                        : Icons.check_box_outline_blank_rounded,
+                    label:
+                        '按钮在时间条上方: '
+                        '${groups.buttonsAboveBar ? '开' : '关'}',
+                    onPressed: _toggleButtonsAboveBar,
+                  ),
+                _TvHudPillButton(
+                  key: TvPlayerHud.editorResetKey,
+                  style: style,
+                  compact: true,
+                  icon: Icons.restore_rounded,
+                  label: '恢复默认',
+                  onPressed: _confirmReset,
+                ),
+                _TvHudPillButton(
+                  key: TvPlayerHud.editorDoneKey,
+                  style: style,
+                  compact: true,
+                  icon: Icons.done_rounded,
+                  label: '完成',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+              ],
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _rowTitle(
+                      '右上角 ${groups.topRight.length}/'
+                      '${TvHudGroups.maxTopRight}',
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  // A Wrap, so the controls fit at the largest text scale.
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: [
-                      _TvHudPillButton(
-                        key: TvPlayerHud.editorShowLabelsKey,
-                        compact: true,
-                        autofocus: firstPinned == null,
-                        active: groups.showLabels,
-                        icon: groups.showLabels
-                            ? Icons.check_box_rounded
-                            : Icons.check_box_outline_blank_rounded,
-                        label: '显示按钮文字: ${groups.showLabels ? '开' : '关'}',
-                        onPressed: _toggleLabels,
-                      ),
-                      // A live room has no time bar.
-                      if (!groups.live)
-                        _TvHudPillButton(
-                          key: TvPlayerHud.editorButtonsAboveBarKey,
-                          compact: true,
-                          active: groups.buttonsAboveBar,
-                          icon: groups.buttonsAboveBar
-                              ? Icons.check_box_rounded
-                              : Icons.check_box_outline_blank_rounded,
-                          label:
-                              '按钮在时间条上方: '
-                              '${groups.buttonsAboveBar ? '开' : '关'}',
-                          onPressed: _toggleButtonsAboveBar,
-                        ),
-                      _TvHudPillButton(
-                        key: TvPlayerHud.editorResetKey,
-                        compact: true,
-                        icon: Icons.restore_rounded,
-                        label: '恢复默认',
-                        onPressed: _confirmReset,
-                      ),
-                      _TvHudPillButton(
-                        key: TvPlayerHud.editorDoneKey,
-                        compact: true,
-                        icon: Icons.done_rounded,
-                        label: '完成',
-                        onPressed: () => Navigator.of(context).maybePop(),
-                      ),
-                    ],
-                  ),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _rowTitle(
-                            '右上角 ${groups.topRight.length}/'
-                            '${TvHudGroups.maxTopRight}',
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (final TvHudActionId id in groups.topRight)
+                          _item(id, autofocus: id == firstPinned),
+                        // The `⋮` button always comes last and can't be
+                        // moved, so it isn't focusable here.
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6),
+                          child: Icon(
+                            Icons.more_vert_rounded,
+                            color: Colors.white38,
+                            size: 20,
                           ),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                        ),
+                      ],
+                    ),
+                    _rowTitle('底部'),
+                    if (groups.bottom.isEmpty)
+                      _empty
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final TvHudActionId id in groups.bottom)
+                            _item(id, autofocus: id == firstPinned),
+                        ],
+                      ),
+                    _rowTitle('未固定'),
+                    if (unpinned.isEmpty) _empty,
+                    for (final TvHudMenuGroup group in TvHudMenuGroup.values)
+                      if (unpinned.any((id) => id.group == group))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              for (final TvHudActionId id in groups.topRight)
-                                _item(id, autofocus: id == firstPinned),
-                              // The `⋮` button always comes last and can't be
-                              // moved, so it isn't focusable here.
-                              const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 6),
-                                child: Icon(
-                                  Icons.more_vert_rounded,
-                                  color: Colors.white38,
-                                  size: 20,
+                              SizedBox(
+                                width: 92,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 9),
+                                  child: Text(
+                                    group.label,
+                                    style: const TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final TvHudActionId id in unpinned)
+                                      if (id.group == group)
+                                        _item(id, autofocus: false),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                          _rowTitle('底部'),
-                          if (groups.bottom.isEmpty)
-                            _empty
-                          else
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final TvHudActionId id in groups.bottom)
-                                  _item(id, autofocus: id == firstPinned),
-                              ],
-                            ),
-                          _rowTitle('未固定'),
-                          if (unpinned.isEmpty) _empty,
-                          for (final TvHudMenuGroup group
-                              in TvHudMenuGroup.values)
-                            if (unpinned.any((id) => id.group == group))
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    SizedBox(
-                                      width: 92,
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(top: 9),
-                                        child: Text(
-                                          group.label,
-                                          style: const TextStyle(
-                                            color: Colors.white54,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        children: [
-                                          for (final TvHudActionId id
-                                              in unpinned)
-                                            if (id.group == group)
-                                              _item(id, autofocus: false),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    carried == null
-                        ? 'OK 拿起按钮 · 返回 关闭'
-                        : '正在移动「${carried.titleFor(live: groups.live)}」 · ◀ ▶ 移动 · ▲ ▼ 换行 · '
-                              'OK 或 返回 放下',
-                    key: TvPlayerHud.editorHintKey,
-                    style: const TextStyle(color: Colors.white54, fontSize: 13),
-                  ),
-                ],
+                        ),
+                  ],
+                ),
               ),
             ),
-          ),
+            const SizedBox(height: 10),
+            Text(
+              carried == null
+                  ? 'OK 拿起按钮 · 返回 关闭'
+                  : '正在移动「${carried.titleFor(live: groups.live)}」 · ◀ ▶ 移动 · ▲ ▼ 换行 · '
+                        'OK 或 返回 放下',
+              key: TvPlayerHud.editorHintKey,
+              style: const TextStyle(color: Colors.white54, fontSize: 13),
+            ),
+          ],
         ),
       ),
     );
@@ -542,6 +507,7 @@ class _TvHudEditorState extends State<_TvHudEditor> {
 class _TvHudEditorItem extends StatefulWidget {
   const _TvHudEditorItem({
     super.key,
+    this.style = TvHudStyle.classic,
     required this.id,
     required this.title,
     required this.focusNode,
@@ -551,6 +517,7 @@ class _TvHudEditorItem extends StatefulWidget {
     required this.onFocusLost,
   });
 
+  final TvHudStyle style;
   final TvHudActionId id;
   final String title;
   final FocusNode focusNode;
@@ -568,8 +535,8 @@ class _TvHudEditorItemState extends State<_TvHudEditorItem> {
 
   @override
   Widget build(BuildContext context) {
-    final Color primary = Theme.of(context).colorScheme.primary;
-    final bool carried = widget.carried;
+    final TvHudStyle style = widget.style;
+    final TvHudColors colors = style.colorsFor(context);
     return KeyedSubtree(
       key: TvPlayerHud.editorItemKey(widget.id),
       child: Focus(
@@ -580,51 +547,13 @@ class _TvHudEditorItemState extends State<_TvHudEditorItem> {
           setState(() => _focused = hasFocus);
           if (!hasFocus) widget.onFocusLost();
         },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: carried
-                ? primary
-                : _focused
-                ? primary.withValues(alpha: 0.55)
-                : const Color(0x33FFFFFF),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: carried || _focused ? Colors.white : Colors.white24,
-              width: carried ? 2.6 : (_focused ? 2.2 : 1.2),
-            ),
-            boxShadow: carried
-                ? const [
-                    BoxShadow(
-                      color: Color(0xAA000000),
-                      blurRadius: 12,
-                      offset: Offset(0, 4),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              Icon(
-                carried ? Icons.open_with_rounded : widget.id.icon,
-                size: 16,
-                color: Colors.white,
-              ),
-              Text(
-                widget.title,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: carried || _focused
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
+        child: style.buildEditorItem(
+          context,
+          colors,
+          icon: widget.id.icon,
+          title: widget.title,
+          focused: _focused,
+          carried: widget.carried,
         ),
       ),
     );

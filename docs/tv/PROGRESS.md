@@ -153,7 +153,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.20` | A 番剧 Has 超分辨率 Again Under mpv | ✅ Done 2026-12-24 (added the same day from `M20.14`'s phone check, ahead of `M27.9` with the user's yes; checked on `<phone-2>`) | `lib/utils/page_utils.dart` (upstream's), `test/tv_exo_hooks_test.dart`, `<phone-2>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.21` | The Review of 2026-12-24 in Merged Code, First `F1` to `F4` | ✅ Done 2026-12-25 (PR #197; checked on all three; on `<phone>` a return to a playing video has its picture back in at most 0.41 s at 1080p60 and 1.22 s at 4K60, and its sound stops for 0.3 to 1.4 s, which the user took; added 2026-12-24, ahead of `M20.15`, the user's order) | `TvExoRules.kt`, `TvExoAudio.kt`, `TvExoLoadControl.kt`, `TvExoEngine.kt`, `tv_exo_player.dart` and their tests, `<physical-tv>`, `<phone-2>`, `<phone>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.22` | The Review of 2026-12-24, `F5` to `F13` | ✅ Done 2026-12-25 (PRs #198 and #199; `F5`, `F7`, `F9` and `F12` not real; checked on `<physical-tv>` and `<phone-2>`, but for `F11`'s pinches, which need a hand; added 2026-12-24, ahead of `M20.15`, the user's order) | `tv/exo/`, `lib/tv/tv_exo_settings.dart`, `tv_player_zoom.dart`, `tv_touch_player.dart` and their tests, `<physical-tv>`, `<phone-2>` |
-| **M28: New Looks for the TV Player's HUD** | — | `M28.1` | What the HUD Does, Apart From How It Looks | ⏳ Planned (added 2026-12-25; with an item each from `M27.4` and `M27.15`) | `tv_player_hud.dart`, `tv_hud_*.dart`, `test/tv_player_hud_test.dart` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.1` | What the HUD Does, Apart From How It Looks | ✅ Done 2026-12-26 (PR #207; `<physical-tv>` 9/9 panels crisp, paired `F4` ABBA passed, guarded 4K DV seek passed; includes `M27.4` seek-rebuild item and `M27.15` widget-split item) | `tv_player_hud.dart`, `tv_hud_*.dart`, `test/tv_player_hud_test.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.2` | A 影院 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_cinema.dart`, `tv_navigation.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.3` | `界面样式` and `HUD 颜色` | ⏳ Planned (added 2026-12-25; then a stop for the user's look) | `tv_hud_style_picker.dart`, `tv_hud_color_tile.dart`, `color_select.dart` (a hook) |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.4` | C 时间轴 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_timeline.dart`, `<physical-tv>` |
@@ -3409,3 +3409,35 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Post-fix (PR #208 `916122a0d`)**: 3/3 live-room-over-fullscreen-video flows (live `5050` ×2, `24158116` ×1) + 1/1 stacked video (`BV1fiHN6zEfx` → `BV1kMxM6FECM` → `BV1uV4y1d7K2` → Back ×2 showing `BV1kMxM6FECM`'s own 相关视频) passed. 0 `NoSuchMethodError`, 0 `RelatedController`, 0 `ErrorWidget` / Flutter error lines.
   * **Guard & health**: decoder starts read `hwRender:1, gdec:0` (5/5 before, 11/11 after); 1 `MediaCodec::reclaim` from the dev app PID (not launcher), 0 `cannot dequeue buffer -19`; `media.player: ok, 0.13 s`.
 * **Next**: merge PR #208 once checks are green (docs update only; no code changed since `916122a0d`).
+
+### [2026-12-26] Milestone M28 (Task `M28.1`): What the HUD Does, Apart From How It Looks — In Code
+
+* **Status**: 🔄 In code, on `claude/tv-m28-1-hud-split`. No device was used: the `<physical-tv>` check (`M18.1`'s `F4` before and after, plus a look at every panel) is still to come.
+* **Files Changed**: `lib/tv/tv_player_hud.dart`, `lib/tv/tv_hud_actions.dart`, `lib/tv/tv_hud_exo.dart`, `lib/tv/tv_hud_menu.dart`, `lib/tv/tv_hud_style.dart` (new), `lib/tv/tv_hud_style_classic.dart` (new), `lib/tv/tv_hud_widgets.dart` (new), `test/tv_player_hud_test.dart`, `docs/tv/PLAN.md` and this file.
+* **The split**:
+  * `tv_hud_style.dart` defines `TvHudStyle`, `TvHudColors`, `TvHudButtonLook`, `TvHudBarLook`, `TvHudOverlayData`, `TvHudSeekState`, `TvHudArrangement` (`allAtBottom`, `splitTopBottom`) and `TvHudMenuForm` (`fiveColumns`, `rightList`).
+  * `tv_hud_style_classic.dart` holds today's look verbatim as `经典` (`TvHudStyle.classic`), with the pill helpers (`_pillDecoration`, `_pillPadding`, `_pillLabel`).
+  * `tv_hud_widgets.dart` holds the standalone HUD widgets moved out after `_TvPlayerHudState` (completing `M27.15`'s second item): `_TvDmChart`, `_TvSegmentMarks`, `_TvChapterMarks`, `_TvTimeBar`, `_TvFocusLabelHost`, `_TvFocusLabelLayout`, `_TvHudPillButton`, `_TvTripleLikePill`, `_TvDialogOptionItem` and `_TvOptionListDialog`.
+  * `tv_hud_menu.dart` delegates panel, option header, editor panel, editor item and reset dialog rendering to `TvHudStyle`, while keeping all focus, carry/move and reset behavior.
+  * `TvHudAction` gains `name`, `value` and `labelFormat` (`TvHudLabelFormat.nameOnly`, `colon`, `parens`), with `label` computed identically so every existing string and test key stays unchanged.
+  * `_TvPlayerHudState` holds virtual seek preview updates in a `ValueNotifier<TvHudSeekState?>` (`_seekState`) instead of calling `setState` in `_seekRelative` and its 1400 ms timeout (completing `M27.4`'s second item). `_TvTimeBar` and the seek display listen to `_seekState` independently; the title, buttons, episode count, danmaku chart, segment marks and chapter marks are not rebuilt on seek steps.
+* **Verification**: 159 of 159 existing `test/tv_player_hud_test.dart` tests passed unchanged, plus 2 new `M28.1` tests (label formatting and seek-step rebuild isolation: 18 HUD widgets stay `identical` while the bar container and seek display rebuild). Full CI suite: 787 of 787 Dart tests passed; `flutter analyze --no-pub --no-fatal-infos lib test` reported 0 errors, 0 warnings, 66 infos (0 issues in `lib/tv`). `tv_patch.sh status` 39 of 39 applied; `agents_sync.sh --check` and `privacy_check.sh` pass. Kotlin tests not run (no Kotlin/Gradle changes).
+* **Next**: `<physical-tv>` check (`F4` before and after, plus every panel: HUD, `⋮` menu, choice lists, 播放信息, 编辑按钮, reset dialog, live room), then `M28.2` (A 影院).
+
+### [2026-12-26] Milestone M28 (Task `M28.1`): The Device Check — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-m28-1-hud-split` (PR #207). Used: `<physical-tv>` (1080p panel + paired `F4` ABBA runs, and guarded 4K DV seek). Not in a release yet.
+* **Files Changed**: docs only: `docs/tv/PLAN.md` and this file. What the code changes is in the "In Code" entry above.
+* **Panels (`P.apk`, `7a5fcc028`)**: 9/9 screenshots crisp, zero overflow, matching `经典` (`panel-hud`, `panel-seek`, `panel-menu`, `panel-choice`, `panel-info`, `panel-edit`, `panel-reset`, `panel-live-split`, `panel-live`). In `panel-live-split`, the top-left quick strip overlaps the upstream live header — verified identical on `origin/main` (`71ad15816`, pre-existing, not caused by `M28.1`).
+* **Paired `F4` ABBA (`fm-1r/bm-1r/bm-2r/fm-2r`, 1080p `BV1NGZtBwELa`, heavy danmaku ON, HUD open, `logging.patch`; both independent analysts agree PASS)**:
+  * Wall-clock span FPS: `Fm` **59.31** vs `Bm` **59.40** (Δ `−0.09 fps`; per-window median `58.43` vs `58.38`, gate `≥ −2.0`).
+  * Step `total p90`: `Fm` **57.14 ms** vs `Bm` **56.62 ms** (`+0.9%`, pure L/R `+0.1%`; gate `≤ +10%`).
+  * Step `work p90`: `Fm` **28.00 ms** vs `Bm` **27.20 ms** (`+2.9%`, pure L/R `+0.3%`; gate `≤ +10%`).
+  * `engine p50`: `Fm` `0.088 ms` vs `Bm` `0.086–0.087 ms`.
+  * `over16ms` (noise): `Fm` `17.50%` vs `Bm` `14.72%` (`*-r`, MW `p=0.386`; vs all `Bm` `17.00%`, MW `p=0.627`).
+  * `Skipped frames` bursts (HUD / `⋮` / `画质` open): **0** across all clean runs.
+  * Dropped video frames: `Bm` `0/2638`, `0/2623` (med `0.0`) vs `Fm` `0/2605`, `1/2626` (med `0.5`, `maxDroppedRun=1`).
+  * Note: v1 `fm-1`/`fm-2` excluded (lost the 5 s HUD timeout race during screencap/wake before first key; cleared by clean ABBA `*-r`). Consistent small `n=2` shifts in `decide p50` (+0.20 ms) and `build p50` (+0.085/+0.204 ms, `p ≥ 0.50`) noted to watch in `M28.2+`.
+* **Guarded 4K DV seek (`2026-12-26` gap check, `P.apk` `7a5fcc028`, `BV1NGZtBwELa`, 75 s guard)**: `dvhe.08.07 3840x2160`, `c2.mtk.dvhe.st.decoder`, `hwRender:1, secure:0, gdec:0`, `DEVICE` `0x10860000`, `15` seeks (`m2010 seek asked`/`by=dart`), `rendered=1080 dropped=3` (`0.28%`, `maxDroppedRun=1`, `droppedIn=0`), `0` guard stops/stalls/errors/`MediaCodec::reclaim`/`cannot dequeue -19`; `media.player: ok, 0.09 s`.
+* **Verification**: docs only; no code changed since `7a5fcc028`. `agents_sync.sh --check` and `privacy_check.sh` pass.
+* **Next**: merge PR #207 once checks are green, then `M28.2` (A 影院).
