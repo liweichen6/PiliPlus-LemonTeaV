@@ -115,7 +115,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M21: Player Rules** | — | `M21.5` | Device Pass, M22's Preset on the TV, and Docs | ⏳ Planned (the TV's preset from `M22.4` since 2026-12-10) | `<physical-tv>`, `<phone>`, `docs/tv/*` |
 | **M21: Player Rules** | — | `M21.6` | 仍要尝试 for Every Refused Stream | ✅ Done 2026-12-10, in code (ahead of M21's place, the user's ask) | `TvExoRules.kt`, `lib/tv/tv_exo_support.dart`, `lib/tv/tv_exo_picks.dart` |
 | **M21: Player Rules** | — | `M21.7` | ExoPlayer's Buffer Defaults From the Heap | ✅ Done 2026-12-10, in code (ahead of M21's place, the user's ask) | `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_platform.dart` |
-| **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ⏳ Planned (added 2026-11-30; after M18 and M24, and since 2026-12-10 before M21, the user's order; doesn't need the user's research, which `M22.2` waits for) | `<phone>`, media_kit (read), an uncommitted spike |
+| **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ✅ Done 2026-12-26 (`gpu-next` enabled, no LittleCMS 2 / scripting; `S25` confirmed `setSize` throws `UnsupportedError`, so `M22.3` needs a `media_kit` patch; baseline & screen-size spike measured on `<phone-2>` SM8750, optional `<phone>` sanity run later) | `<phone-2>` (SM8750), `libmpv.so`, `media_kit`, uncommitted spike (reverted) |
 | **M22: mpv Picture Quality** | — | `M22.2` | The User's Research and the Presets (Discussion Gate) | ⏳ Planned (the user's research and decisions) | `docs/tv/PLAN.md` |
 | **M22: mpv Picture Quality** | — | `M22.3` | Build | ⏳ Planned (only after `M22.2`) | `lib/scripts/` (a media_kit patch), `pl_player/controller.dart`, `assets/shaders/`, `video_settings.dart` |
 | **M22: mpv Picture Quality** | — | `M22.4` | Docs | ⏳ Planned (the TV's preset moved into `M21.5` on 2026-12-10) | `docs/tv/*` |
@@ -3550,6 +3550,73 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Logcat**: `0` Dart/Kotlin exceptions, `0` `TvExoPlayer` errors, `0` `AndroidRuntime` errors. Two bursts of pre-existing Impeller validation `Frame bounds are not present in the atlas` occurred at fullscreen rotation.
 * **Next**: merge PR #214 once checks are green. Group 2 continues with `M20.15`, `M20.20` and `M20.16`.
 
+### [2026-12-26] Not Scheduled Bundle `NS-5`: Tools, CI, Docs Hygiene & `TvExoHeapLog` Lifecycle Tests — In Progress (PR Open)
+
+* **Status**: 🔄 In code 2026-12-26, on `claude/tv-ns-hygiene` (draft PR pending). No device was used (JVM/host tests and docs/CI/tool hygiene only). Skipped `AGENTS.md` (PR #210) and `test/tv_navigation_test.dart` (PR #215) to avoid merge conflicts.
+* **Files Changed**: `tool/privacy_check.sh`, `.github/workflows/tv-release.yml`, `android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoHeapLog.kt`, `android/app/src/test/kotlin/com/example/piliplus/tv/exo/TvExoHeapLogTest.kt`, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md`, `docs/tv/README.md`, `docs/tv/README.en.md`, `docs/tv/PLAN.md`, and this file.
+* **What changed and why**:
+  * **`tool/privacy_check.sh`**: `--range BASE` now validates `git rev-parse --verify "${base}^{commit}"` before running `git diff`/`git log`, exiting 1 with a stderr message on missing or invalid refs instead of silently exiting 0.
+  * **`.github/workflows/tv-release.yml`**: added `timeout-minutes` to `prepare` (10), `android` (45), `release` (15), and `untag` (10) (`checks` is a reusable workflow call, where GitHub Actions disallows `timeout-minutes`). Pinned `actions/checkout` (`3d3c42e5aac5ba805825da76410c181273ba90b1 # v7`), `actions/setup-java` (`b6effb05e454b25005698d916606bdc6ffcbf961 # v5`), `actions/upload-artifact` (`cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7`), and `actions/download-artifact` (`9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8`); left `subosito/flutter-action` untouched.
+  * **`TvExoHeapLog` lifecycle tests**: added an `internal constructor` seam to `TvExoHeapLog.kt` (public constructor unchanged, `TvExoPlayer.kt` untouched) because `Activity.getApplication()` and `Handler.postDelayed`/`removeCallbacks` are `final` in the Android stub jar. Added 4 unit tests in `TvExoHeapLogTest.kt` covering release-mode `start()` no-op, `stop()` unregistration + timer cancellation + idempotence, `onActivityStopped`/`away 3s`/`away 10s`/`onActivityStarted` buffer readings and cancellation, and ignoring other activities plus `onActivityDestroyed` `by=app`/`by=android`.
+  * **Docs drift fixes**: updated `docs/tv/ARCHITECTURE.md` §1.2 (`32` upstream Dart files `+551 / −69` and a row for `utils/page_utils.dart`) and §2.1 (`_TvFocusRingPainter(this._ring) : super(repaint: _ring)`); added a 2026-12-26 follow-up to `docs/tv/REVIEW.md` (`803` Dart tests, `307` Kotlin tests, `32` upstream Dart files) and corrected `R6` for `tv_navigation.dart`'s `_isPressKey` Space handling; updated `docs/tv/README.md` and `docs/tv/README.en.md` to list all 13 files in `tv/exo/` (root `README.md` and `README.en.md` do not list `tv/exo/`).
+* **Verification**:
+  * `bash -n tool/privacy_check.sh` passed; `--range origin/main` exited 0; `--range does-not-exist-ref` printed `privacy_check.sh: invalid or missing base commit 'does-not-exist-ref'` and exited 1.
+  * `yaml.safe_load` validated `.github/workflows/tv-release.yml` (`prepare: 10`, `android: 45`, `release: 15`, `untag: 10`).
+  * `./tool/tv_patch.sh status`: 39/39 applied. `./tool/agents_sync.sh --check`: clean.
+  * `flutter analyze --no-pub --no-fatal-infos lib test`: exit 0 (0 errors, 0 warnings, 66 infos).
+  * CI Dart test suite: **803/803 passed** across 17 test files.
+  * Kotlin JVM unit tests (JDK 25): 307 total across 19 classes, all 8 `TvExoHeapLogTest` passed. During parallel execution with `flutter test`, `TvRipperProxyTest.aVideoIsFilledAtThePlayersPaceOnceItHoldsEnough` hit a timing assertion (`paced at 270336.0 B/s`); re-running it alone passed cleanly (`BUILD SUCCESSFUL`).
+* **Next**: review/merge once CI is green. No device run required for this bundle.
+
+### [2026-12-26] Not Scheduled (`NS-1`): Keep Media Controls Playing After Back From a Stacked Video — In Code
+
+* **Status**: 🔄 In code 2026-12-26, on `claude/tv-ns-media-session-playing`. No device was used: `<phone-2>` check pending.
+* **Files Changed**: `lib/services/audio_handler.dart`, `test/tv_audio_handler_dispose_test.dart`, `docs/tv/ARCHITECTURE.md`, `docs/tv/PLAN.md`, and this file.
+* **What changed and why**:
+  * In `VideoPlayerServiceHandler.onVideoDetailDispose`, guarded the `playbackState.add(playbackState.value.copyWith(processingState: .ready, playing: false))` call behind `if (isPlaying?.call() != true && PlPlayerController.getPlayerStatusIfExists() != .playing)`.
+  * Previously, popping a stacked video page unconditionally wrote `playing: false` over the underlying video's active media session state even when it was still playing. It still restores `_item.last` and sets `playing: false` when paused or when no player is playing.
+  * Documented the upstream hook in `docs/tv/ARCHITECTURE.md` §1.2 and added unit tests in `test/tv_audio_handler_dispose_test.dart`.
+* **Verification**: `/tv-checks` run on this branch (see PR checks).
+* **Next**: check on `<phone-2>` (open a video, open a stacked video over it, press Back while playing, and verify `dumpsys media_session` stays `PLAYING(3)` with the first video's metadata restored), then mark `NS-1` done.
+
+### [2026-12-26] Not Scheduled (`NS-1`): Media Controls Check Passed on `<phone-2>` — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-ns-media-session-playing` (PR #217). Checked on `<phone-2>`.
+* **Files Changed**: `docs/tv/PLAN.md` and this file (recording the `<phone-2>` check for `b51759030`).
+* **Device check (`2026-12-26`, `<phone-2>`, `android-arm64`, Awake, volume `0`, 无痕模式 ON)**:
+  * **后台播放**: initially OFF, turned ON for the test, restored OFF and read back at the end.
+  * **Try 1/2** (`BV1kMxM6FECM` V1 `PLAYING(3)` → `BV1NGZtBwELa` V2 `PLAYING(3)` → `KEYCODE_BACK`): `+0.4 s` `BUFFERING(6)` with V1 metadata restored (never flashed `PAUSED(2)`); `+2.4 s` `PLAYING(3)` (`position=9136`, Pause action present); `KEYCODE_MEDIA_PAUSE` paused cleanly (`PAUSED(2)` at `13770`).
+  * **Try 2/2**: `+0.5 s` `BUFFERING(6)` with V1 metadata restored and identical `updated=4983800655` (`playbackState` untouched); `+2.5 s` `PLAYING(3)` (`position=17258`); `KEYCODE_MEDIA_PAUSE` paused cleanly (`PAUSED(2)` at `19135`).
+  * **Paused negative control (1/1)**: V1 `PAUSED(2)` (`13770`) → V2 `PLAYING(3)` → Back: `+0.4 s` and `+2.9 s` both `PAUSED(2)` (`13770`) with V1 metadata.
+  * **Logcat**: `0` app errors/exceptions/crashes (single PID).
+* **Verification**: `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --range origin/main`.
+* **Next**: merge PR #217 once checks are green.
+
+### [2026-12-26] Milestone M22 (Task `M22.1`): libmpv Capabilities, `S25`, and Render-Size Spike — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-m22-1-mpv-study`. Measured on `<phone-2>` (SM8750), with an optional `<phone>` sanity run later. Docs only on this branch; the spike and `media_kit` edits were uncommitted and reverted clean afterwards.
+* **Files Changed**: `docs/tv/PLAN.md` (`M22` Roadmap row, `M22` Status line, `M22.1` heading and Result) and this file (status row and this entry).
+* **Static `libmpv.so` (`arm64-v8a` 14 MB & `armeabi-v7a` 13 MB — identical features)**:
+  * `mpv v0.41.0-dirty`, `FFmpeg n9.0.1`.
+  * Meson flags: `-Dstrip=true -Dprefer_static=true -Ddefault_library=shared -Dgpl=false -Dlibmpv=true -Dbuild-date=false -Dlua=disabled -Dcplayer=false -Diconv=disabled -Dvulkan=disabled -Dmanpage-build=disabled`.
+  * Enabled features: `aaudio android android-media-ndk audiotrack cplugins egl-android ffmpeg gl glibc-thread-name libass libdl libplacebo linux-fstatfs memrchr opensles posix ppoll pthread-condattr-setclock vector vt.h zlib`.
+  * `libplacebo v7.360.1`, OpenGL symbols (`pl_opengl_*`), **`gpu-next` enabled**, **no LittleCMS 2** (`libplacebo compiled without LittleCMS 2 support!`).
+  * **No scripting** (Lua disabled; 0 hits for `luaL_`, `liblua`, `mujs`, `quickjs`, `js-script`).
+* **`S25` (`AndroidVideoController.setSize`)**:
+  * Confirmed in both `media-kit` caches (`85f0a69` active and `73771ec`): throws `UnsupportedError('[AndroidVideoController.setSize] is not available on Android')`, so `M22.3` needs a `media_kit` patch.
+* **Baseline vs uncommitted screen-size spike (`<phone-2>`, `2688×1216` landscape, `BV1kMxM6FECM`, `hwdec=mediacodec`, `delayed=0`)**:
+  * `vo=gpu` baseline 4K60 (`3840×2160`, off): 3 passes (`0` Upscale), GPU `1.03–1.11 / 1.14–1.21 ms`, `0` drops.
+  * `vo=gpu` baseline 1080p60 (`1920×1080`): off = 3 passes (`0` Upscale), `0.28–0.29 / 0.32–0.33 ms`, `0` drops; `效率` = 22 passes (`0` Upscale), `16.07–16.84 / 17.30–18.08 ms`, `84→221` drops; `画质` = 27 passes (`0` Upscale), `44.53–45.10 / 95.34 ms`, `450→862` drops.
+  * `vo=gpu` screen size (`2162×1216`) 1080p60: off = 3 passes (`0` Upscale), `0.34–0.35 / 0.37–0.38 ms` (`+62 µs`), `0` drops; `效率` = 22 passes (`0` Upscale), `16.09–16.63 / 17.33–18.11 ms`, `82→219` drops; `画质` = 27 passes (`0` Upscale), `44.45–44.49 / 48.31–49.26 ms`, `497→913` drops.
+  * `vo=gpu` screen size (`2162×1216`) 720p30: off = 3 passes (`0` Upscale), `0.32 / 0.36 ms`, `0` drops; `效率` = 32 passes (**`9` Upscale**), `20.20–20.38 / 23.10 ms` (`42.45 ms` 1st), `11→11` drops (`0` steady); `画质` = 46 passes (**`18` Upscale**), `43.12–43.95 / 95.63–95.66 ms`, `11→77→140` drops.
+  * `vo=gpu-next` screen size (`2162×1216`) 720p30: off/`效率`/`画质` = 1/3/3 passes (`0` Upscale), `0` drops, no `vo-passes` GPU timings reported on GLES; **4K60 HDR10 (`BV1uV4y1d7K2`)** tone-mapped cleanly (`spline tone map (10000 -> 203), gamut map (perceptual)`), `4` startup drops (`aimagereader: acquireLatestImage failed: -30001` once at start).
+* **Key findings for `M22.2` (discussion gate)**:
+  * `Anime4K_Upscale_CNN_x2_*.glsl` gates on `OUTPUT.w MAIN.w / 1.200 > OUTPUT.h MAIN.h / 1.200 > *`: on `<phone-2>` (`2162×1216`), 1080p is `1.126×` (skipped), while 720p is `1.689×` and runs 9 (`效率`) / 18 (`画质`) Upscale passes. Even without Upscale, 1080p60 `画质` is `44.5 ms` avg (2.7× over a 16.7 ms frame budget) and `效率` is right at `16.1–16.8 ms`.
+  * `vo=gpu-next` works over GLES and tone-maps HDR10 without LittleCMS 2, but (a) reports no GLES `vo-passes` timings and (b) `Anime4K_Clamp_Highlights.glsl:42` fails to compile under `gpu-next` (`'MAINPRESUB_texOff' : no matching overloaded function found`) and gets silently disabled.
+  * `media_kit` caches and worktree were reverted clean after the spike; `<phone-2>` restored to clean `origin/main` with `播放器内核 = ExoPlayer`.
+* **Verification**: `./tool/agents_sync.sh --check`, `./tool/privacy_check.sh --worktree`, and `./tool/privacy_check.sh --range origin/main` (plus PR text check via `--text`). Docs-only task; `flutter pub get` / `flutter build apk --config-only` skipped per `tv-worker` instructions.
+* **Next**: `M22.2` discussion gate once the user brings their shader/super-resolution/frame-interpolation research (optional `<phone>` sanity run if wanted).
+
 ### [2026-12-26] Not Scheduled (`NS-2`): 线程撕裂者 Rescues Silent Head-of-Line Piece Before 8 s Timeout — In Code
 
 * **Status**: 🔄 In code 2026-12-26, on `claude/tv-ns-ripper-head-rescue`. No device was used: `<physical-tv>` check pending.
@@ -3569,3 +3636,15 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
     * `aPacedHeadPieceWithNoUntriedNodesDoesNotRescueEarly`: 2-node pool waited for `watch()`'s `>= 5_500 ms` timeout before round 1 retry (`6.488 s` test wall time).
   * Full Kotlin unit test suite (`./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug`, JDK 25): `306/306` passed, `0` failed, `0` skipped. `./tool/tv_patch.sh status` (`39/39` applied), `./tool/agents_sync.sh --check`, and `./tool/privacy_check.sh --range origin/main` passed.
 * **Next**: check on `<physical-tv>` (normal 1080p/4K playback with 线程撕裂者 on: verify no extra CDN churn on non-head paced pieces and clean recovery without Media3 8 s loopback read timeouts when mirrors stall).
+
+### [2026-12-26] Not Scheduled (`NS-2`): Guarded 4K DV and 4K60 AVC Checks Passed on `<physical-tv>` — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-ns-ripper-head-rescue` (PR #219). Checked on `<physical-tv>`.
+* **Files Changed**: docs only in this merge commit (`docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`). Code changes are in `21b1a887a` (see the "In Code" entry above).
+* **Device check (`2026-12-26`, `<physical-tv>`, `android-arm` dev build `21b1a887a`)**:
+  * **4K DV (`BV1NGZtBwELa`, 91 s guarded)**: `c2.mtk.dvhe.st.decoder`, `hwRender:1, gdec:0`, `DEVICE` (`0x10860000`, `3840x2160`), `0` guard stops, `firstFrame 4826 ms`, 3 seeks (`+10/+10/-10 s`) `1022–2128 ms`, `dropped=0`, `loadError 0`, `TvRipper` warn/err `0`, `0` read/HTTP timeouts, `0` rebuffers, `0` `MediaCodec::reclaim` / `cannot dequeue buffer -19`, `health.sh quick` `ok 0.08 s`.
+  * **4K60 AVC (`BV1kMxM6FECM`, 90 s guarded)**: `c2.mtk.avc.decoder`, `hwRender:1, gdec:0`, `DEVICE` (`V0_BT709`, `3840x2160`), `0` guard stops, `firstFrame 945 ms`, 2 forward seeks (`+10/+10 s`) `1623 ms` and `615 ms` (`0` drops after either), `loadError 0`, `TvRipper` warn/err `0`, `0` timeouts, `0` rebuffers, `0` `MediaCodec::reclaim` / `-19`, `health.sh quick` `ok 0.08 s` (`75` drops total: `55` during initial `20x LEFT` runway loop seeking to `0`, `+20` during 30 s steady 4K60 play).
+  * **Caveat**: plain dev build logs no synthetic stall test, so the silent-head rescue path itself rests on the 3 deterministic JVM tests (`TvRipperProxyTest`).
+  * **Restore**: restored `M28.3` (`ecda6f1f7`) back on `PiliPlus TV dev`, `health.sh quick` `ok 0.15 s`, TV `Asleep`.
+* **Verification**: `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --range origin/main`.
+* **Next**: merge PR #219 once checks are green.
