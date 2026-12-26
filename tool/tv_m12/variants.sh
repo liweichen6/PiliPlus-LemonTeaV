@@ -2,7 +2,7 @@
 # ==============================================================================
 # PiliPlus-LemonTeaV: Make the M12 Test Variants
 # ==============================================================================
-# Builds the 3-minute variants listed in docs/tv/M12_CRASH_DEBUG.md from the
+# Builds the 3-minute variants listed in docs/tv/archive/M12_CRASH_DEBUG.md from the
 # originals in ${M12_MEDIA}/originals (M2: AV1 4K59.94, M4: AVC 4K59.94) into
 # ${M12_MEDIA}/variants. Existing variants are skipped. Uses ffmpeg with the
 # VideoToolbox encoders where possible, libx264 where the encoder settings

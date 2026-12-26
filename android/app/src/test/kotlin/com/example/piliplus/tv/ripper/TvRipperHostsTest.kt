@@ -7,9 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The thread ripper's hosts in Kotlin (docs/tv/PLAN.md, M18.5): the cases of
- * test/thread_ripper_test.dart and the same upstream traces in
- * test/fixtures/, so the port behaves as the Dart.
+ * The thread ripper's hosts in Kotlin (docs/tv/PLAN.md, M18.5): cases ported
+ * from the Dart ripper tests removed in M18.7, and the upstream traces in
+ * test/fixtures/.
  */
 class TvRipperHostsTest {
     private fun url(text: String) = TvRipperUrl.parse(text)!!

@@ -3,7 +3,7 @@
 # PiliPlus-LemonTeaV: One M13.0 D-Pad Run on the TV
 # ==============================================================================
 # Replays D-pad keys on whatever is on screen, recorded by tool/tv_m12/run.sh.
-# Get to the screen by hand and check it first. See docs/tv/M13_BASELINE.md.
+# Get to the screen by hand and check it first. See docs/tv/archive/M13_BASELINE.md.
 #
 #   ./tool/tv_m13/run.sh NAME SECS KEY...
 #

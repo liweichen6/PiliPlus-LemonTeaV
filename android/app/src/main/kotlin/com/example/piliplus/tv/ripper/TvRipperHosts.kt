@@ -6,12 +6,12 @@ import kotlin.math.max
 import kotlin.math.min
 
 /*
- * The thread ripper's hosts, in Kotlin (docs/tv/PLAN.md, M18.5): a port of
- * `lib/services/thread_ripper/cdn_resolver.dart`, which adapts
+ * The thread ripper's hosts, in Kotlin (docs/tv/PLAN.md, M18.5): ported from
+ * the Dart ripper removed in M18.7, adapting
  * MrTangLuyao/Bilibili-thread-ripper 0.9.4.2 (`src/cdn-resolver.js`, relay
  * rules from 2026.11.15.1), MIT; docs/thread-ripper.md and
- * docs/licenses/bilibili-thread-ripper.txt. It behaves as the Dart does:
- * `TvRipperHostsTest` replays the same traces in test/fixtures/ripper_*.json,
+ * docs/licenses/bilibili-thread-ripper.txt.
+ * `TvRipperHostsTest` replays the traces in test/fixtures/ripper_*.json,
  * which tool/generate_ripper_resolver_fixture.cjs records from upstream's
  * JavaScript.
  *
