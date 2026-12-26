@@ -115,7 +115,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M21: Player Rules** | — | `M21.5` | Device Pass, M22's Preset on the TV, and Docs | ⏳ Planned (the TV's preset from `M22.4` since 2026-12-10) | `<physical-tv>`, `<phone>`, `docs/tv/*` |
 | **M21: Player Rules** | — | `M21.6` | 仍要尝试 for Every Refused Stream | ✅ Done 2026-12-10, in code (ahead of M21's place, the user's ask) | `TvExoRules.kt`, `lib/tv/tv_exo_support.dart`, `lib/tv/tv_exo_picks.dart` |
 | **M21: Player Rules** | — | `M21.7` | ExoPlayer's Buffer Defaults From the Heap | ✅ Done 2026-12-10, in code (ahead of M21's place, the user's ask) | `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_platform.dart` |
-| **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ⏳ Planned (added 2026-11-30; after M18 and M24, and since 2026-12-10 before M21, the user's order; doesn't need the user's research, which `M22.2` waits for) | `<phone>`, media_kit (read), an uncommitted spike |
+| **M22: mpv Picture Quality** | — | `M22.1` | The Render Size, and What libmpv Has | ✅ Done 2026-12-26 (`gpu-next` enabled, no LittleCMS 2 / scripting; `S25` confirmed `setSize` throws `UnsupportedError`, so `M22.3` needs a `media_kit` patch; baseline & screen-size spike measured on `<phone-2>` SM8750, optional `<phone>` sanity run later) | `<phone-2>` (SM8750), `libmpv.so`, `media_kit`, uncommitted spike (reverted) |
 | **M22: mpv Picture Quality** | — | `M22.2` | The User's Research and the Presets (Discussion Gate) | ⏳ Planned (the user's research and decisions) | `docs/tv/PLAN.md` |
 | **M22: mpv Picture Quality** | — | `M22.3` | Build | ⏳ Planned (only after `M22.2`) | `lib/scripts/` (a media_kit patch), `pl_player/controller.dart`, `assets/shaders/`, `video_settings.dart` |
 | **M22: mpv Picture Quality** | — | `M22.4` | Docs | ⏳ Planned (the TV's preset moved into `M21.5` on 2026-12-10) | `docs/tv/*` |
@@ -3567,3 +3567,28 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * CI Dart test suite: **803/803 passed** across 17 test files.
   * Kotlin JVM unit tests (JDK 25): 307 total across 19 classes, all 8 `TvExoHeapLogTest` passed. During parallel execution with `flutter test`, `TvRipperProxyTest.aVideoIsFilledAtThePlayersPaceOnceItHoldsEnough` hit a timing assertion (`paced at 270336.0 B/s`); re-running it alone passed cleanly (`BUILD SUCCESSFUL`).
 * **Next**: review/merge once CI is green. No device run required for this bundle.
+
+### [2026-12-26] Milestone M22 (Task `M22.1`): libmpv Capabilities, `S25`, and Render-Size Spike — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-m22-1-mpv-study`. Measured on `<phone-2>` (SM8750), with an optional `<phone>` sanity run later. Docs only on this branch; the spike and `media_kit` edits were uncommitted and reverted clean afterwards.
+* **Files Changed**: `docs/tv/PLAN.md` (`M22` Roadmap row, `M22` Status line, `M22.1` heading and Result) and this file (status row and this entry).
+* **Static `libmpv.so` (`arm64-v8a` 14 MB & `armeabi-v7a` 13 MB — identical features)**:
+  * `mpv v0.41.0-dirty`, `FFmpeg n9.0.1`.
+  * Meson flags: `-Dstrip=true -Dprefer_static=true -Ddefault_library=shared -Dgpl=false -Dlibmpv=true -Dbuild-date=false -Dlua=disabled -Dcplayer=false -Diconv=disabled -Dvulkan=disabled -Dmanpage-build=disabled`.
+  * Enabled features: `aaudio android android-media-ndk audiotrack cplugins egl-android ffmpeg gl glibc-thread-name libass libdl libplacebo linux-fstatfs memrchr opensles posix ppoll pthread-condattr-setclock vector vt.h zlib`.
+  * `libplacebo v7.360.1`, OpenGL symbols (`pl_opengl_*`), **`gpu-next` enabled**, **no LittleCMS 2** (`libplacebo compiled without LittleCMS 2 support!`).
+  * **No scripting** (Lua disabled; 0 hits for `luaL_`, `liblua`, `mujs`, `quickjs`, `js-script`).
+* **`S25` (`AndroidVideoController.setSize`)**:
+  * Confirmed in both `media-kit` caches (`85f0a69` active and `73771ec`): throws `UnsupportedError('[AndroidVideoController.setSize] is not available on Android')`, so `M22.3` needs a `media_kit` patch.
+* **Baseline vs uncommitted screen-size spike (`<phone-2>`, `2688×1216` landscape, `BV1kMxM6FECM`, `hwdec=mediacodec`, `delayed=0`)**:
+  * `vo=gpu` baseline 4K60 (`3840×2160`, off): 3 passes (`0` Upscale), GPU `1.03–1.11 / 1.14–1.21 ms`, `0` drops.
+  * `vo=gpu` baseline 1080p60 (`1920×1080`): off = 3 passes (`0` Upscale), `0.28–0.29 / 0.32–0.33 ms`, `0` drops; `效率` = 22 passes (`0` Upscale), `16.07–16.84 / 17.30–18.08 ms`, `84→221` drops; `画质` = 27 passes (`0` Upscale), `44.53–45.10 / 95.34 ms`, `450→862` drops.
+  * `vo=gpu` screen size (`2162×1216`) 1080p60: off = 3 passes (`0` Upscale), `0.34–0.35 / 0.37–0.38 ms` (`+62 µs`), `0` drops; `效率` = 22 passes (`0` Upscale), `16.09–16.63 / 17.33–18.11 ms`, `82→219` drops; `画质` = 27 passes (`0` Upscale), `44.45–44.49 / 48.31–49.26 ms`, `497→913` drops.
+  * `vo=gpu` screen size (`2162×1216`) 720p30: off = 3 passes (`0` Upscale), `0.32 / 0.36 ms`, `0` drops; `效率` = 32 passes (**`9` Upscale**), `20.20–20.38 / 23.10 ms` (`42.45 ms` 1st), `11→11` drops (`0` steady); `画质` = 46 passes (**`18` Upscale**), `43.12–43.95 / 95.63–95.66 ms`, `11→77→140` drops.
+  * `vo=gpu-next` screen size (`2162×1216`) 720p30: off/`效率`/`画质` = 1/3/3 passes (`0` Upscale), `0` drops, no `vo-passes` GPU timings reported on GLES; **4K60 HDR10 (`BV1uV4y1d7K2`)** tone-mapped cleanly (`spline tone map (10000 -> 203), gamut map (perceptual)`), `4` startup drops (`aimagereader: acquireLatestImage failed: -30001` once at start).
+* **Key findings for `M22.2` (discussion gate)**:
+  * `Anime4K_Upscale_CNN_x2_*.glsl` gates on `OUTPUT.w MAIN.w / 1.200 > OUTPUT.h MAIN.h / 1.200 > *`: on `<phone-2>` (`2162×1216`), 1080p is `1.126×` (skipped), while 720p is `1.689×` and runs 9 (`效率`) / 18 (`画质`) Upscale passes. Even without Upscale, 1080p60 `画质` is `44.5 ms` avg (2.7× over a 16.7 ms frame budget) and `效率` is right at `16.1–16.8 ms`.
+  * `vo=gpu-next` works over GLES and tone-maps HDR10 without LittleCMS 2, but (a) reports no GLES `vo-passes` timings and (b) `Anime4K_Clamp_Highlights.glsl:42` fails to compile under `gpu-next` (`'MAINPRESUB_texOff' : no matching overloaded function found`) and gets silently disabled.
+  * `media_kit` caches and worktree were reverted clean after the spike; `<phone-2>` restored to clean `origin/main` with `播放器内核 = ExoPlayer`.
+* **Verification**: `./tool/agents_sync.sh --check`, `./tool/privacy_check.sh --worktree`, and `./tool/privacy_check.sh --range origin/main` (plus PR text check via `--text`). Docs-only task; `flutter pub get` / `flutter build apk --config-only` skipped per `tv-worker` instructions.
+* **Next**: `M22.2` discussion gate once the user brings their shader/super-resolution/frame-interpolation research (optional `<phone>` sanity run if wanted).
