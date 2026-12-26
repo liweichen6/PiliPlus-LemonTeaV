@@ -179,7 +179,7 @@ void main() {
     await taken();
     await format('dolbyVision');
     await refused(_dolbyVision);
-    // The bridge knows whether its Android can take one of HDR.
+    // The bridge knows which HDR it can take, and on which Android.
     for (final hdr in ['hdr10', 'hlg']) {
       await format(hdr);
       await taken();

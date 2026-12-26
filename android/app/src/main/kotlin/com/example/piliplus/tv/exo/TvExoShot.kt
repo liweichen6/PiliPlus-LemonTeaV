@@ -29,9 +29,9 @@ import kotlin.concurrent.thread
  * danmaku, subtitles or controls, which are Flutter's. [take] scales it to
  * [size], the video's size as shown, as mpv's screenshot is.
  *
- * A normal video's picture is a PNG, and HDR's an Ultra HDR JPEG (`M20.20`):
- * Android would make HDR far too dark an SDR picture, so the copy keeps the
- * frame's own numbers and [TvExoShotHdr] makes the picture.
+ * A normal video's picture is a PNG, and an HDR one's in PQ an Ultra HDR JPEG
+ * (`M20.20`): Android would make it far too dark an SDR picture, so the copy
+ * keeps the frame's own numbers and [TvExoShotHdr] makes the picture.
  *
  * It holds the order of things and what is refused; [Device] is Android's
  * side, which the JVM tests stand in for. All of it is the main thread's but
@@ -216,14 +216,17 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
 
         /**
          * Why a frame of [light] can't be a picture on Android's [sdk], or
-         * null. HDR needs a bitmap that keeps its numbers, and Android has
+         * null. PQ needs a bitmap that keeps its numbers, and Android has
          * none before 14: made SDR by Android itself, an Android 16 phone's
-         * picture was 45 to 68% too dark (2026-12-25). Nobody has seen what a
-         * copy of 杜比视界 holds.
+         * picture was 45 to 68% too dark (2026-12-25). HLG's, by its standard's
+         * curve for a screen of 1000 nits, was 33 to 55% darker than the same
+         * phone showed the video, and the curve that phone uses isn't known
+         * (`PLAN.md`, `M20.20`). Nobody has seen what a copy of 杜比视界 holds.
          */
         fun refusal(light: Light, sdk: Int): String? = when (light) {
             Light.SDR -> null
-            Light.PQ, Light.HLG -> HDR.takeIf { sdk < TvExoShotHdr.SDK }
+            Light.PQ -> HDR.takeIf { sdk < TvExoShotHdr.SDK }
+            Light.HLG -> HDR
             Light.DOLBY_VISION -> DOLBY_VISION
         }
 
@@ -253,11 +256,11 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
          * screen and mpv show the video's numbers as they are: a BT.709
          * bitmap keeps them, and [write] marks it sRGB for an ordinary PNG.
          *
-         * HDR's numbers stay in the same way, in a bitmap of the frame's own
-         * PQ or HLG: 10 bits a color in the same 4 bytes a pixel.
+         * PQ's numbers stay in the same way, in a bitmap of its own: 10 bits a
+         * color in the same 4 bytes a pixel.
          */
         override fun picture(width: Int, height: Int, light: Light): Bitmap = when {
-            sdk >= TvExoShotHdr.SDK && light != Light.SDR -> numbers(width, height, light)
+            sdk >= TvExoShotHdr.SDK && light != Light.SDR -> numbers(width, height)
             KEEPS_NUMBERS -> Bitmap.createBitmap(
                 width, height, Bitmap.Config.ARGB_8888, true,
                 ColorSpace.get(ColorSpace.Named.BT709),
@@ -265,11 +268,11 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
             else -> Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         }
 
-        /** A bitmap for HDR's own numbers. */
+        /** A bitmap for PQ's own numbers. */
         @RequiresApi(TvExoShotHdr.SDK)
-        private fun numbers(width: Int, height: Int, light: Light) = Bitmap.createBitmap(
+        private fun numbers(width: Int, height: Int) = Bitmap.createBitmap(
             width, height, Bitmap.Config.RGBA_1010102, false,
-            ColorSpace.get(if (light == Light.HLG) ColorSpace.Named.BT2020_HLG else ColorSpace.Named.BT2020_PQ),
+            ColorSpace.get(ColorSpace.Named.BT2020_PQ),
         )
 
         // On the main thread, where the surface can't go meanwhile. Android
@@ -297,7 +300,7 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
             val file = File.createTempFile("shot", if (hdr) ".jpg" else ".png", folder)
             try {
                 val written = file.outputStream().buffered().use {
-                    if (hdr) jpeg(picture, light, it) else png(picture, it)
+                    if (hdr) jpeg(picture, it) else png(picture, it)
                 }
                 if (!written) throw IOException("no picture")
             } catch (e: Throwable) {
@@ -327,15 +330,15 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
          * for the memory.
          */
         @RequiresApi(TvExoShotHdr.SDK)
-        private fun jpeg(frame: Bitmap, light: Light, to: OutputStream): Boolean {
+        private fun jpeg(frame: Bitmap, to: OutputStream): Boolean {
             val since = System.nanoTime()
             val bitmaps = ArrayList<Bitmap>()
             try {
-                val strip = numbers(frame.width, TvExoShotHdr.STRIP, light).also(bitmaps::add)
+                val strip = numbers(frame.width, TvExoShotHdr.STRIP).also(bitmaps::add)
                 val sdr = Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888, false)
                     .also(bitmaps::add)
                 val part = if (frame.width * frame.height > PIXELS_4K) 2 else 1
-                val hdr = TvExoShotHdr(hlg = light == Light.HLG, part)
+                val hdr = TvExoShotHdr(part)
                 val map = Bitmap.createBitmap(
                     hdr.parts(frame.width), hdr.parts(frame.height), Bitmap.Config.ARGB_8888, false,
                 ).also(bitmaps::add)
@@ -368,7 +371,7 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
                 }
                 Log.i(
                     TAG,
-                    "shot $light peak=${(peak * 203).toInt()}nits full=${(hdr.full * 203).toInt()}nits " +
+                    "shot PQ peak=${(peak * 203).toInt()}nits full=${(hdr.full * 203).toInt()}nits " +
                         "mapped in ${ms(since)}ms",
                 )
                 return sdr.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, to)

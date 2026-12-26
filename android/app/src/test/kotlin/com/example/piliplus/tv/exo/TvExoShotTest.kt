@@ -136,30 +136,40 @@ class TvExoShotTest : TvExoShot.Device<String, String> {
         thenOneWorks()
     }
 
-    /** Android 14 is the first with a bitmap that keeps HDR's numbers. */
+    /** Android 14 is the first with a bitmap that keeps PQ's numbers. */
     @Test
-    fun hdrIsCopiedAndWrittenByItsOwnLightFromAndroid14() {
-        for (light in listOf(Light.PQ, Light.HLG)) {
-            for (version in listOf(29, 33)) {
-                sdk = version
-                take(sdr.copy(light = light))
-            }
-            assertEquals(listOf("hdr", "hdr"), why())
-            assertEquals(emptyList<String>(), asked)
+    fun pqIsCopiedAndWrittenByItsOwnLightFromAndroid14() {
+        for (version in listOf(29, 33)) {
+            sdk = version
+            take(sdr.copy(light = Light.PQ))
+        }
+        assertEquals(listOf("hdr", "hdr"), why())
+        assertEquals(emptyList<String>(), asked)
+        for (version in listOf(34, 37)) {
             answers.clear()
-            sdk = 34
-            take(sdr.copy(light = light))
+            asked.clear()
+            sdk = version
+            take(sdr.copy(light = Light.PQ))
             copied!!(PixelCopy.SUCCESS)
             work()
             assertEquals(listOf(saved), answers)
-            assertEquals(listOf("picture 1920x1080 $light", "copy layer", "write $light", "free"), asked)
+            assertEquals(listOf("picture 1920x1080 PQ", "copy layer", "write PQ", "free"), asked)
+            thenOneWorks()
+        }
+    }
+
+    /** HLG came out too dark on a phone, and 杜比视界 hasn't been tried. */
+    @Test
+    fun hlgAndDolbyVisionAreRefusedOnEveryAndroid() {
+        for (version in listOf(29, 33, 34, 37)) {
+            sdk = version
+            take(sdr.copy(light = Light.HLG))
+            take(sdr.copy(light = Light.DOLBY_VISION))
+            assertEquals(listOf("hdr", "dolbyVision"), why())
+            assertEquals(emptyList<String>(), asked)
             thenOneWorks()
             answers.clear()
             asked.clear()
-        }
-        for (version in listOf(29, 33, 34, 37)) {
-            assertNull(TvExoShot.refusal(Light.SDR, version))
-            assertEquals("dolbyVision", TvExoShot.refusal(Light.DOLBY_VISION, version))
         }
     }
 

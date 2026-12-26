@@ -62,7 +62,7 @@ Download the APK matching your device architecture from [Releases](https://githu
 ## Notes & Known Limitations
 
 - **TV `图像比例` = `自动` 3/4-width hardware cap on narrow videos**: On tested TV hardware, leaving system `图像比例` on `自动` constrains videos narrower than 16:9 to the middle 3/4 of the window. The app enables `适配电视的图像比例「自动」` by default so `自动`, `限制`, and `4:3` render correctly, but `拉伸` and `16:9` cannot exceed that hardware box. For full-bleed `拉伸`/`16:9`, switch the TV's `图像比例` to `16:9` and turn the app toggle off.
-- **Features unavailable on the ExoPlayer video plane**: mpv shaders and upscaling, volume above 100%, image flip, and screenshots of Dolby Vision pictures (phones can capture SDR qualities, and HDR ones from Android 14 on, as an Ultra HDR JPEG; long-press dynamic WebP capture still works).
+- **Features unavailable on the ExoPlayer video plane**: mpv shaders and upscaling, volume above 100%, image flip, and screenshots of Dolby Vision and HLG pictures (phones can capture SDR qualities, and HDR 真彩 (HDR10) from Android 14 on, as an Ultra HDR JPEG; long-press dynamic WebP capture still works).
 - **Maintenance scope**: This fork is maintained primarily for personal use and verified on a limited set of physical devices (one 32-bit MediaTek Android TV and Snapdragon Android phones).
 
 ---
