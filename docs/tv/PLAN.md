@@ -1083,10 +1083,11 @@ Ideas weighed and left out of the milestones, each with what would bring it back
     * **Files**: those named. Code moves and nothing else changes. No second reader. **Device check**: none.
     * **Done when**: the number of tests is the same before and after, and the checks pass.
     * **Size**: large. **Depends on**: `M27.7` (tests by pattern), and none of `M20.10`–`M20.13`, `M27.3`, `M27.4`, `M27.9`, `M27.10` and `M28` open on these files.
-  * **Task M27.16 (`⏳ Planned`; the user said yes to both parts, 2026-12-24) — The Privacy Hook and `AGENTS.md`**
+  * **Task M27.16 (`🔄 Draft PR — awaiting user review & manual merge`; the user said yes to both parts, 2026-12-24) — The Privacy Hook and `AGENTS.md`**
     * **The user said yes to both parts** (2026-12-24). It needed their own yes because it changes the repository's oversight rules. It runs with the upkeep group (group 4 of the order), not before.
     * **The privacy hook stops reads too** (`.claude/hooks/privacy_check.sh:38`): it takes every `gh api` for a post, and it leaves the folder out of the text it scans only for `cd … &&` (`:46`), so `cd <folder>; gh api …` is refused for the folder's path. Proposed: a post is a `gh api` with a method other than GET or with a field or input option, and `cd …;` counts like `cd … &&`. This narrows a safety check.
     * **`AGENTS.md`'s "Delegation" and "Checkpoint / Switch Provider"** concern only the coordinator, whose own file says nearly the same. Proposed: move them there, with one line in `AGENTS.md` and the file named in "Session Boot", so that Codex and Antigravity read it too. No second reader.
+    * **Drafted** (2026-12-26, on `claude/tv-m27-16-privacy-agents`): both parts implemented and tested locally (34 block cases exit 2, 16 pass cases exit 0; `agents_sync.sh --check` and `privacy_check.sh` pass). Not marked done — awaiting the user's review and manual merge.
     * **Files**: `.claude/hooks/privacy_check.sh` (Antigravity's hook calls it too), `AGENTS.md`, `.agents/agents/coordinator/agent.md` and its copy. **Device check**: none.
     * **Done when**: both parts are in. The hook's change is a drafted pull request that the user merges themselves, since a harness never loosens its own checks (`AGENTS.md`, `DEV_NOTES.md` §7), and the hook still stops every kind of post. The same goes for any part of `AGENTS.md`'s oversight rules that the move touches.
     * **Size**: small. **Depends on**: the user's own merge; `M27.14` also edits `AGENTS.md`.
