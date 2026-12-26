@@ -15,7 +15,14 @@ set -uo pipefail
 : "${M12_RUNS:?set M12_RUNS}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for name in "$@"; do
-  r="$(ls -td "${M12_RUNS}"/*-"${name}" 2>/dev/null | grep -v -- '-samples$' | head -n 1)"
+  r=""
+  while IFS= read -r cand; do
+    base="${cand##*/}"
+    if [[ -d "${cand}" && "${base}" =~ ^[0-9]{8}-[0-9]{6}-(.+)$ && "${BASH_REMATCH[1]}" == "${name}" ]]; then
+      r="${cand}"
+      break
+    fi
+  done < <(ls -td -- "${M12_RUNS}"/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-"${name}" 2>/dev/null || true)
   s="${M12_RUNS}/${name}-samples"
   if [[ -z "${r}" ]]; then
     echo "=== ${name}: no run folder found"

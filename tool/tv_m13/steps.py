@@ -15,7 +15,6 @@ p90, and the longest), and over the 0.5 s after each Select press, where `sum`
 is all of it and `longest` the longest piece (M27.12). A pass after a Select
 runs once the frame is built, so the frame's build time doesn't have it.
 """
-import glob
 import os
 import re
 import statistics as st
@@ -23,6 +22,7 @@ import sys
 
 RUNS = os.environ["M12_RUNS"]
 FRAME_BUDGET_MS = 16.667
+RUN_DIR_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-(.+)$")
 STEP = re.compile(
     r"\[m13\] step key=\w+ rep=(\d) moved=1 handled=\d input=(-?\d+) decide=(\d+) "
     r"ring=(\d+) wait=(\d+) build=(\d+) raster=(\d+) total=(-?\d+)"
@@ -48,7 +48,13 @@ print(f"{'run':<20}{'steps':>6}{'no move':>8}{'work p50':>9}{'p90':>7}{'p99':>7}
       f"{'ring':>6}{'wait':>6}{'over1f':>8}{'over16':>8}{'engine':>7}{'p90':>6}")
 engine_rows = []
 for name in sys.argv[1:]:
-    paths = sorted(glob.glob(f"{RUNS}/*-{name}"))
+    paths = sorted(
+        os.path.join(RUNS, entry)
+        for entry in os.listdir(RUNS)
+        if (m := RUN_DIR_RE.match(entry))
+        and m.group(1) == name
+        and os.path.isdir(os.path.join(RUNS, entry))
+    )
     if not paths:
         print(name, "no run")
         continue

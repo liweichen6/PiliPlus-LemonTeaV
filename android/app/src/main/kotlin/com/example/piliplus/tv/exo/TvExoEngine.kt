@@ -63,7 +63,7 @@ import com.example.piliplus.tv.ripper.TvRipperBridge
  * into the surfaces [TvExoSurfaceHost] hands it, as its [TvExoSurfaceSink],
  * and asks [probe] what the decoders declare.
  *
- * The settings are M17.2's (docs/tv/M17_MEDIA3_STUDY.md): Media3's default
+ * The settings are M17.2's (docs/tv/archive/M17_MEDIA3_STUDY.md): Media3's default
  * codec selector; no decoder fallback; no placeholder surface, so the decoder
  * is released with the surface and never runs on an EGL surface; audio focus
  * and the wake lock left with Dart; no frame-rate request; no tunneling.

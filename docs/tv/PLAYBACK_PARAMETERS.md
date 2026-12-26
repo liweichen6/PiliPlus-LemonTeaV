@@ -99,8 +99,8 @@ export ANDROID_SERIAL=<address> M12_RUNS=.scratch/<run>
 # 2. Guarded run (URL or '-' to drive by hand; stops dev app if video leaves the video plane)
 ./tool/tv_m17/run.sh <name> <secs> <url-or-dash>
 
-# 3. Summarize the run
-./tool/tv_m17/report.sh "${M12_RUNS}" <name>
+# 3. Summarize the run (takes run names only; reads M12_RUNS from the environment)
+./tool/tv_m17/report.sh <name>
 ```
 
-For start-up, seek, and CPU tracing (`W1`–`W5`), apply the temporary diagnostic patches in `tool/tv_m18/` (`start_trace.patch`, `no_opener.patch`, `bench.patch` + `bench.py`) in a device worktree only; never commit them applied.
+For start-up and seek tracing (`W1`–`W5`), apply the temporary diagnostic patches in `tool/tv_m18/` (`start_trace.patch`, `no_opener.patch`) in a device worktree only; never commit them applied.

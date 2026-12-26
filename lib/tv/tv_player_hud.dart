@@ -193,6 +193,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   );
 
   static const Duration _kLongPressSpeedDelay = Duration(milliseconds: 250);
+  static const Duration _kSeekCoalesceInterval = Duration(milliseconds: 280);
 
   StreamSubscription<bool>? _fullScreenSub;
   bool _hudVisible = false;
@@ -207,9 +208,17 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   int _openOverHud = 0;
   Timer? _autoHideTimer;
   Timer? _seekPreviewTimer;
+  Timer? _seekCoalesceTimer;
   Timer? _longPressSpeedTimer;
   bool _selectKeyDown = false;
   bool _longPressSpeedActive = false;
+  Duration? _pendingSeekTarget;
+  Object? _pendingSeekSource;
+
+  /// Bumped when pausing, swapping controllers, or disposing so an in-flight
+  /// seek's `.whenComplete` cannot call `_pl.play()` and undo a pause
+  /// (`M27.4`).
+  int _seekPlayGeneration = 0;
   /// The active look for the HUD. `经典` until `M28.2` / `M28.3` add 影院
   /// and `界面样式` switching.
   TvHudStyle get _style => TvHudStyle.classic;
@@ -379,6 +388,10 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.plPlayerController != widget.plPlayerController) {
       _cancelSelectHold();
+      _dropPendingSeek();
+      _seekPlayGeneration++;
+      _virtualSeekTarget = null;
+      _virtualSeekSource = null;
       _fullScreenSub?.cancel();
       _bindFullScreenListener();
       oldWidget.plPlayerController.removeStatusLister(_onPlayerStatusChanged);
@@ -390,11 +403,14 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   void dispose() {
     TvExoPlayer.removeHooks(_exoHooks);
     _cancelSelectHold();
+    _dropPendingSeek();
+    _seekPlayGeneration++;
     _pl.removeStatusLister(_onPlayerStatusChanged);
     _fullScreenSub?.cancel();
     _autoHideTimer?.cancel();
     _seekPreviewTimer?.cancel();
     _virtualSeekTarget = null;
+    _virtualSeekSource = null;
     _seekState.dispose();
     _surfaceFocusNode.dispose();
     _timeBarFocusNode.dispose();
@@ -593,6 +609,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     // After the holds: the end of one starts the timer again.
     _autoHideTimer?.cancel();
     _virtualSeekTarget = null;
+    _flushPendingSeek(playAfter: true);
     if (_hudVisible && mounted) {
       setState(() {
         _hudVisible = false;
@@ -640,8 +657,71 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         key == LogicalKeyboardKey.mediaTrackPrevious;
   }
 
+  bool _isSeekKey(LogicalKeyboardKey key) {
+    return key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.mediaFastForward ||
+        key == LogicalKeyboardKey.mediaRewind;
+  }
+
+  void _dropPendingSeek() {
+    _seekCoalesceTimer?.cancel();
+    _seekCoalesceTimer = null;
+    _pendingSeekTarget = null;
+    _pendingSeekSource = null;
+  }
+
+  void _flushPendingSeek({required bool playAfter}) {
+    final Duration? target = _pendingSeekTarget;
+    final Object? source = _pendingSeekSource;
+    _dropPendingSeek();
+    if (target == null) return;
+    if (!identical(source, _currentSource)) return;
+    if (_pl.isLive || !_hasPlayer) return;
+    _dispatchSeek(target, playAfter: playAfter);
+  }
+
+  void _onSeekCoalesceTimer() {
+    final Duration? target = _pendingSeekTarget;
+    final Object? source = _pendingSeekSource;
+    _pendingSeekTarget = null;
+    _pendingSeekSource = null;
+    if (target == null ||
+        !identical(source, _currentSource) ||
+        _pl.isLive ||
+        !_hasPlayer) {
+      _seekCoalesceTimer = null;
+      return;
+    }
+    _dispatchSeek(target, playAfter: true);
+    _seekCoalesceTimer = Timer(_kSeekCoalesceInterval, _onSeekCoalesceTimer);
+  }
+
+  void _dispatchSeek(Duration target, {required bool playAfter}) {
+    // Not upstream's `onForwardBackward`: it clamps to the player's length,
+    // which a new media resets to 0, so a seek while a video opened went to
+    // 0:00 and the resume point was lost (`F7`).
+    // It plays after the seek, unless the seek ended the video: one into a
+    // Hi-Res FLAC video's last seconds ends it at once (`M19.16`, lead 2),
+    // and play after the end starts it again from 0:00.
+    final int playGen = _seekPlayGeneration;
+    final Object? source = _currentSource;
+    _pl.seekTo(target).whenComplete(() {
+      if (!playAfter || !mounted) return;
+      if (_seekPlayGeneration != playGen) return;
+      if (!identical(_currentSource, source)) return;
+      if (_pl.videoPlayerController?.state.completed != true) _pl.play();
+    });
+  }
+
   void _togglePlayPause() {
     _virtualSeekTarget = null;
+    if (_pl.playerStatus.isPlaying) {
+      _seekPlayGeneration++;
+    }
+    // Seek only here: when resuming, onDoubleTapCenter() below starts
+    // playback; when pausing, playing after the seek would undo it (`M27.4`).
+    _flushPendingSeek(playAfter: false);
     if (_pl.isLive || (widget.canPlay?.call() ?? true)) {
       if (_hasPlayer) {
         // No setState here: the player reports its new state later and
@@ -657,8 +737,10 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   void _play() {
     _virtualSeekTarget = null;
     if (!_hasPlayer || !(_pl.isLive || (widget.canPlay?.call() ?? true))) {
+      _dropPendingSeek();
       return;
     }
+    _flushPendingSeek(playAfter: false);
     if (_pl.playerStatus.isCompleted) {
       // Restarts from the beginning, like the Play/Pause pill does.
       _pl.onDoubleTapCenter();
@@ -668,16 +750,27 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   }
 
   void _pause() {
+    _seekPlayGeneration++;
     _virtualSeekTarget = null;
+    _flushPendingSeek(playAfter: false);
     if (_hasPlayer) _pl.pause();
   }
 
   void _seekRelative({required bool forward}) {
     if (_pl.isLive || !_hasPlayer) return;
+    final Object? source = _currentSource;
+    final bool sourceChanged =
+        (_virtualSeekTarget != null &&
+            !identical(_virtualSeekSource, source)) ||
+        (_pendingSeekTarget != null && !identical(_pendingSeekSource, source));
+    if (sourceChanged) {
+      _dropPendingSeek();
+    }
     // The binding's sampling clock is the real clock in release builds and the
     // fake clock in tests, so key cadence can be driven with pump().
     final now = WidgetsBinding.instance.samplingClock.now();
-    if (_lastSeekKeyTime != null &&
+    if (!sourceChanged &&
+        _lastSeekKeyTime != null &&
         now.difference(_lastSeekKeyTime!) < const Duration(milliseconds: 450)) {
       // Reversing direction restarts the acceleration but keeps the virtual
       // target: the next step goes back from where the last one pointed, not
@@ -707,9 +800,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         ? state.duration
         : Duration(seconds: _pl.duration.value);
     final startPos =
-        (identical(_virtualSeekSource, _currentSource)
-            ? _virtualSeekTarget
-            : null) ??
+        (identical(_virtualSeekSource, source) ? _virtualSeekTarget : null) ??
         state.position;
     // With no length known yet (a video still opening), only 0 bounds it:
     // the player keeps a seek past the end for when it knows (`F7`).
@@ -720,17 +811,18 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         : math.max(0, rawMs);
     final target = Duration(milliseconds: targetMs);
     _virtualSeekTarget = target;
-    _virtualSeekSource = _currentSource;
+    _virtualSeekSource = source;
 
-    // Not upstream's `onForwardBackward`: it clamps to the player's length,
-    // which a new media resets to 0, so a seek while a video opened went to
-    // 0:00 and the resume point was lost (`F7`).
-    // It plays after the seek, unless the seek ended the video: one into a
-    // Hi-Res FLAC video's last seconds ends it at once (`M19.16`, lead 2),
-    // and play after the end starts it again from 0:00.
-    _pl.seekTo(target).whenComplete(() {
-      if (_pl.videoPlayerController?.state.completed != true) _pl.play();
-    });
+    // Send the first seek immediately; repeats inside the 280 ms window only
+    // update the preview and coalesce into the next tick or exit flush
+    // (`M27.4`).
+    if (_seekCoalesceTimer == null) {
+      _dispatchSeek(target, playAfter: true);
+      _seekCoalesceTimer = Timer(_kSeekCoalesceInterval, _onSeekCoalesceTimer);
+    } else {
+      _pendingSeekTarget = target;
+      _pendingSeekSource = source;
+    }
 
     final posStr = DurationUtils.formatDuration(target.inSeconds);
     final durStr = DurationUtils.formatDuration(totalDuration.inSeconds);
@@ -821,6 +913,19 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       }
       if (key == LogicalKeyboardKey.mediaRewind) {
         _seekRelative(forward: false);
+        return KeyEventResult.handled;
+      }
+    }
+    if (event is KeyUpEvent && _isSeekKey(key)) {
+      if (key == LogicalKeyboardKey.mediaFastForward ||
+          key == LogicalKeyboardKey.mediaRewind) {
+        _flushPendingSeek(playAfter: true);
+        return KeyEventResult.handled;
+      }
+      if (_pendingSeekTarget != null || _seekCoalesceTimer != null) {
+        _flushPendingSeek(playAfter: true);
+      }
+      if (!_hudVisible && _isFullScreen) {
         return KeyEventResult.handled;
       }
     }
@@ -1276,6 +1381,12 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         _seekRelative(forward: key == LogicalKeyboardKey.arrowRight);
         return KeyEventResult.handled;
       }
+    }
+    if (event is KeyUpEvent &&
+        (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight)) {
+      _flushPendingSeek(playAfter: true);
+      return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
