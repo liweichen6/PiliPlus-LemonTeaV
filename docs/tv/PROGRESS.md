@@ -3616,3 +3616,35 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `media_kit` caches and worktree were reverted clean after the spike; `<phone-2>` restored to clean `origin/main` with `播放器内核 = ExoPlayer`.
 * **Verification**: `./tool/agents_sync.sh --check`, `./tool/privacy_check.sh --worktree`, and `./tool/privacy_check.sh --range origin/main` (plus PR text check via `--text`). Docs-only task; `flutter pub get` / `flutter build apk --config-only` skipped per `tv-worker` instructions.
 * **Next**: `M22.2` discussion gate once the user brings their shader/super-resolution/frame-interpolation research (optional `<phone>` sanity run if wanted).
+
+### [2026-12-26] Not Scheduled (`NS-2`): 线程撕裂者 Rescues Silent Head-of-Line Piece Before 8 s Timeout — In Code
+
+* **Status**: 🔄 In code 2026-12-26, on `claude/tv-ns-ripper-head-rescue`. No device was used: `<physical-tv>` check pending.
+* **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/tv/ripper/TvRipperProxy.kt`, `android/app/src/test/kotlin/com/example/piliplus/tv/ripper/TvRipperProxyTest.kt`, `docs/tv/PLAN.md`, and this file.
+* **What changed and why**:
+  * Previously, while `pace.holds(GATHER_AHEAD)` (10 s) was true, `race()` never triggered `Silent()` rescue even for the piece at `line.first()` that the player's HTTP socket is waiting on, letting silent copies run into `watch()` timeouts (8.3–9.8 s when combined with pacing; `M27.5` reader note).
+  * Added `HEAD_SILENT_MS = 5000.0` ms, `allowTrickling: Boolean = true` on `allSilent(...)`, and `hasUntried: Boolean = false` on `race(...)` (passed as `tried.size < limit` from `download()`).
+  * In `race()`'s `waiting.isEmpty()` check (running on `TvRipperThreads.loop`, where `track.line` is owned and `Line.first()` reads a `ConcurrentLinkedQueue`):
+    * When `!pace.holds(GATHER_AHEAD)`: unchanged (`max(SILENT_MS, headMs * 3)`, `allowTrickling = true`).
+    * When `pace.holds(GATHER_AHEAD)` and non-head (`feed == null || track.line?.first() !== feed`): no rescue (keeps zero extra CDN churn and keeps looping every 250 ms for `M27.5`).
+    * When `pace.holds(GATHER_AHEAD)` and head-of-line with untried nodes left (`hasUntried`): rescue with `Silent()` after `max(HEAD_SILENT_MS, headMs * 3)` with `allowTrickling = false`, so bytes arriving within 5 s never trigger a rescue and silent heads move to untried nodes before `watch()`'s 5.5 s first-byte timeout and Media3's 8 s read timeout.
+    * When no untried nodes remain (`!hasUntried`): no `Silent()` churn.
+* **Verification**:
+  * Added `headStallAt`/`headStallMs`/`headStallEvery` to `KeepAliveCdn` and 3 deterministic JVM tests in `TvRipperProxyTest`:
+    * `aPacedHeadPieceSilentOnItsFirstTwoNodesRescuesWhileANonHeadPieceStaysPaced`: head piece rescued from latest silent copy in `4_750..5_499 ms` (before `watch()`'s 5.5 s timeout) and completed in `< 7_000 ms` (`6.825 s` test wall time), while the non-head piece behind it stayed un-rescued.
+    * `aPacedHeadPieceReceivingBytesWithinHeadSilentWindowDoesNotRescue`: steady `40 KiB/s` head piece (~6.4 s total, below `TRICKLE_MAX_BPS`, never silent for 5 s) completed with `0` requests to `c` or `d` (`7.503 s` test wall time).
+    * `aPacedHeadPieceWithNoUntriedNodesDoesNotRescueEarly`: 2-node pool waited for `watch()`'s `>= 5_500 ms` timeout before round 1 retry (`6.488 s` test wall time).
+  * Full Kotlin unit test suite (`./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug`, JDK 25): `306/306` passed, `0` failed, `0` skipped. `./tool/tv_patch.sh status` (`39/39` applied), `./tool/agents_sync.sh --check`, and `./tool/privacy_check.sh --range origin/main` passed.
+* **Next**: check on `<physical-tv>` (normal 1080p/4K playback with 线程撕裂者 on: verify no extra CDN churn on non-head paced pieces and clean recovery without Media3 8 s loopback read timeouts when mirrors stall).
+
+### [2026-12-26] Not Scheduled (`NS-2`): Guarded 4K DV and 4K60 AVC Checks Passed on `<physical-tv>` — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-ns-ripper-head-rescue` (PR #219). Checked on `<physical-tv>`.
+* **Files Changed**: docs only in this merge commit (`docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`). Code changes are in `21b1a887a` (see the "In Code" entry above).
+* **Device check (`2026-12-26`, `<physical-tv>`, `android-arm` dev build `21b1a887a`)**:
+  * **4K DV (`BV1NGZtBwELa`, 91 s guarded)**: `c2.mtk.dvhe.st.decoder`, `hwRender:1, gdec:0`, `DEVICE` (`0x10860000`, `3840x2160`), `0` guard stops, `firstFrame 4826 ms`, 3 seeks (`+10/+10/-10 s`) `1022–2128 ms`, `dropped=0`, `loadError 0`, `TvRipper` warn/err `0`, `0` read/HTTP timeouts, `0` rebuffers, `0` `MediaCodec::reclaim` / `cannot dequeue buffer -19`, `health.sh quick` `ok 0.08 s`.
+  * **4K60 AVC (`BV1kMxM6FECM`, 90 s guarded)**: `c2.mtk.avc.decoder`, `hwRender:1, gdec:0`, `DEVICE` (`V0_BT709`, `3840x2160`), `0` guard stops, `firstFrame 945 ms`, 2 forward seeks (`+10/+10 s`) `1623 ms` and `615 ms` (`0` drops after either), `loadError 0`, `TvRipper` warn/err `0`, `0` timeouts, `0` rebuffers, `0` `MediaCodec::reclaim` / `-19`, `health.sh quick` `ok 0.08 s` (`75` drops total: `55` during initial `20x LEFT` runway loop seeking to `0`, `+20` during 30 s steady 4K60 play).
+  * **Caveat**: plain dev build logs no synthetic stall test, so the silent-head rescue path itself rests on the 3 deterministic JVM tests (`TvRipperProxyTest`).
+  * **Restore**: restored `M28.3` (`ecda6f1f7`) back on `PiliPlus TV dev`, `health.sh quick` `ok 0.15 s`, TV `Asleep`.
+* **Verification**: `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --range origin/main`.
+* **Next**: merge PR #219 once checks are green.
