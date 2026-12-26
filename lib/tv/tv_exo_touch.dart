@@ -11,6 +11,7 @@ import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
+import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
 import 'package:PiliPlus/tv/tv_exo_picks.dart';
@@ -44,6 +45,26 @@ abstract final class TvExoTouch {
     final TvExoPlayer p => p,
     _ => null,
   };
+
+  /// The live room's 画质 button label (`M20.14`, pick 2): under ExoPlayer
+  /// it appends the decoded size and frame rate once the first frame is out
+  /// (`TvExoHudText.qualityLabel`) and updates live as [TvExoPlayer.facts]
+  /// changes. Under mpv or with no player, returns plain [Text].
+  static Widget liveQualityLabel(
+    PlPlayerController pl,
+    String name,
+    TextStyle style,
+  ) {
+    final TvExoPlayer? exo = _exo(pl.videoPlayerController);
+    if (exo == null) return Text(name, style: style);
+    return ListenableBuilder(
+      listenable: exo.facts,
+      builder: (_, _) => Text(
+        TvExoHudText.qualityLabel(name, exo.facts),
+        style: style,
+      ),
+    );
+  }
 
   /// The fullscreen bar's 画质 button under ExoPlayer (`M20.8`): upstream's
   /// label, opening the header's 选择画质, which is [videoQa]'s sheet, with
