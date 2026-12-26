@@ -163,6 +163,10 @@ class TvExoEngine(
     private val bound: Surface?
         get() = surfaceState.bound
 
+    /** The last frame drawn's light, for [shown]. Written on the playback thread. */
+    @Volatile
+    private var drawnLight: TvExoShot.Light? = null
+
     private val ticker = object : Runnable {
         override fun run() {
             sendPosition()
@@ -969,6 +973,18 @@ class TvExoEngine(
     /** What the player's buffer holds of the Java heap. */
     val bufferBytes: Int get() = loadControl?.totalBytesAllocated ?: 0
 
+    /** What 截图 copies ([TvExoShot]). */
+    fun shown(): TvExoShot.Shown<Surface> {
+        val size = player?.videoSize ?: VideoSize.UNKNOWN
+        return TvExoShot.Shown(
+            bound?.takeIf { player != null && !videoOff && it.isValid },
+            size.width,
+            size.height,
+            size.pixelWidthHeightRatio,
+            TvExoShot.shownLight(player?.videoFormat?.let { lightOf(it, null) }, drawnLight),
+        )
+    }
+
     /** For 播放信息 and the device runs. */
     fun stats(): Map<String, Any?> {
         val p = player ?: return mapOf("player" to false)
@@ -994,6 +1010,13 @@ class TvExoEngine(
     }
 
     // ---- Renderers ----
+
+    /** The light in [format]'s stream, or in what the decoder says of its frames. */
+    private fun lightOf(format: Format, output: MediaFormat?): TvExoShot.Light = TvExoShot.lightOf(
+        format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION,
+        output?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_TRANSFER) }?.getInteger(MediaFormat.KEY_COLOR_TRANSFER),
+        format.colorInfo?.colorTransfer,
+    )
 
     private fun fits(format: Format): Boolean {
         val limit = maxPixels
@@ -1025,10 +1048,14 @@ class TvExoEngine(
         ) {
             super.renderOutputBufferV21(codec, index, presentationTimeUs, releaseTimeNs)
             if (state != Renderer.STATE_STARTED) surfaceState.drawnStill = true
+            drawnLight = light
             val after = pictureAfter ?: return
             pictureAfter = null
             notes.note(TvExoNotes.SEEKS) { "picture=${presentationTimeUs / 1000} after=$after" }
         }
+
+        /** The light in the frames the decoder gives out now. */
+        private var light = TvExoShot.Light.SDR
 
         // An open or a seek Media3 runs moves the renderers; a seek it drops
         // doesn't. The decoder has drawn nothing since, of what plays from here.
@@ -1148,6 +1175,7 @@ class TvExoEngine(
         override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
             val resized = decoding?.let { it.width != format.width || it.height != format.height } == true
             decoding = format
+            light = lightOf(format, mediaFormat)
             measured = false
             // The new size's cap holds from here on. Asked first, since
             // Media3 drops its measured frame rate below.

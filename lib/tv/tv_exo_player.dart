@@ -23,6 +23,7 @@ import 'package:PiliPlus/tv/tv_exo_hosts.dart';
 import 'package:PiliPlus/tv/tv_exo_notes.dart';
 import 'package:PiliPlus/tv/tv_exo_recovery.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
+import 'package:PiliPlus/tv/tv_exo_shot.dart';
 import 'package:PiliPlus/tv/tv_exo_subtitles.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
@@ -1535,25 +1536,41 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
   @override
   Future<void> command(List<String> args) async {}
 
-  /// No screenshots on the video plane; both callers accept null.
+  /// The video's picture (`M20.15`), on a phone or tablet: the frame on the
+  /// layer, at the video's own size, with no danmaku, subtitles or controls,
+  /// as mpv's is. `null` when there's none, and a toast says why. Upstream's
+  /// 截图 shows and saves it. The TV takes none.
   @override
-  Future<ui.Image?> screenshot({bool synchronized = true}) async => null;
-
-  /// What the player's 截图 button says on a tap (`M20.7`): the decoder
-  /// draws into its own layer, which Flutter can't read, so instead of
-  /// 截图中 and then 截图失败 it says so at once. A long press still makes
-  /// a 动态截图 with its own mpv. `false` on mpv, which takes the shot.
-  static bool refuseScreenshot(Player? player) {
-    if (player is! TvExoPlayer) return false;
-    screenshotToast(screenshotRefused);
-    return true;
+  Future<ui.Image?> screenshot({bool synchronized = true}) async {
+    if (!TvExoChoice.offered) return null;
+    final content = _openedContent;
+    var why = _whyNoShot;
+    ui.Image? image;
+    if (why == null) (:image, :why) = await TvExoShot.take();
+    if (image != null && (disposed || content != _openedContent)) {
+      image.dispose();
+      image = null;
+      why = 'changed';
+    }
+    if (image == null && !disposed) shotToast(TvExoShot.text(why ?? ''));
+    return image;
   }
 
-  static const String screenshotRefused = 'ExoPlayer 的画面无法截图，长按截图按钮可动态截图';
+  /// Why there's no picture to take now, or `null`. What only the bridge
+  /// can tell, it answers itself: a retry's wait, a surface that's new, HDR
+  /// that it can't make right.
+  String? get _whyNoShot => switch (facts.hdr) {
+    _ when failed.value != null => 'stopped',
+    _ when _fetching => 'fetching',
+    _ when _soundOnly => 'soundOnly',
+    // Until the first frame, the layer still has the last video's.
+    _ when covered.value => 'noPicture',
+    'dolbyVision' => 'dolbyVision',
+    _ => null,
+  };
 
-  /// The toast for [refuseScreenshot]; tests swap it.
   @visibleForTesting
-  static void Function(String text) screenshotToast = SmartDialog.showToast;
+  static void Function(String text) shotToast = TvExoShot.toast;
 
   // ---- Subtitles: cues from the VTT text the app already has ----
 
