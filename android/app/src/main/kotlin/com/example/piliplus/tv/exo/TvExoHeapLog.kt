@@ -15,12 +15,28 @@ import java.io.File
  *
  * [activity]'s class only: the app's other pages come and go over it.
  */
-class TvExoHeapLog(
-    activity: Activity,
-    private val main: Handler,
+class TvExoHeapLog internal constructor(
+    private val application: Application,
+    private val page: Class<out Activity>,
     private val notes: TvExoNotes,
     private val buffer: () -> Int,
+    private val postDelayed: (Runnable, Long) -> Unit,
+    private val removeCallbacks: (Runnable) -> Unit,
 ) : Application.ActivityLifecycleCallbacks {
+    constructor(
+        activity: Activity,
+        main: Handler,
+        notes: TvExoNotes,
+        buffer: () -> Int,
+    ) : this(
+        application = activity.application,
+        page = activity.javaClass,
+        notes = notes,
+        buffer = buffer,
+        postDelayed = { check, ms -> main.postDelayed(check, ms) },
+        removeCallbacks = { check -> main.removeCallbacks(check) },
+    )
+
     /** Bytes: the heap in use and its limit, the player's buffer in it, and the address space taken. */
     data class Reading(val used: Long, val limit: Long, val buffer: Long, val space: Long?) {
         override fun toString(): String =
@@ -30,8 +46,6 @@ class TvExoHeapLog(
         private fun mb(bytes: Long) = bytes shr 20
     }
 
-    private val application = activity.application
-    private val page = activity.javaClass
     private var away = false
     private val checks = AWAY_MS.map { ms -> ms to Runnable { note("away ${ms / 1000}s") } }
 
@@ -49,7 +63,7 @@ class TvExoHeapLog(
         if (activity.javaClass != page) return
         away = true
         note("left")
-        checks.forEach { (ms, check) -> main.postDelayed(check, ms) }
+        checks.forEach { (ms, check) -> postDelayed(check, ms) }
     }
 
     override fun onActivityStarted(activity: Activity) {
@@ -72,7 +86,7 @@ class TvExoHeapLog(
 
     private fun settle() {
         away = false
-        checks.forEach { (_, check) -> main.removeCallbacks(check) }
+        checks.forEach { (_, check) -> removeCallbacks(check) }
     }
 
     private fun note(what: String) = notes.note(TvExoNotes.HEAP) {
