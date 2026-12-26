@@ -12,36 +12,15 @@ This repository is worked locally across **Claude Desktop (Code tab)**, **Google
 
 Before editing files or asking questions, read:
 1. `CLAUDE.local.md` (gitignored, if present) — local device addresses, paths, and working preferences.
-2. `docs/tv/INDEX.md` — every doc and what it's for; this file's "The User's Standing Rules"; and, before any device work, `docs/tv/DEVICES.md`.
-3. `.agents/state/HANDOFF.md`, `.agents/state/TASKS.md`, `.agents/state/MEMORY.md` and `.agents/state/DEVICE_LOCK` (gitignored, if present) — the live snapshot, the board of work in flight, operational gotchas, and who holds the devices.
-4. The Roadmap table at the top of `docs/tv/PLAN.md`, the status table of `docs/tv/PROGRESS.md`, and `gh pr list`.
-5. `git config core.hooksPath` says `.githooks`; if not, set it (once per clone), so this harness's commits get the privacy check.
+2. `.agents/agents/coordinator/agent.md` — delegation, parallel work, checkpoints, and usage limits when coordinating (Claude Code loads its copy in `.claude/agents/coordinator.md`; Antigravity and Codex read it here).
+3. `docs/tv/INDEX.md` — every doc and what it's for; this file's "The User's Standing Rules"; and, before any device work, `docs/tv/DEVICES.md`.
+4. `.agents/state/HANDOFF.md`, `.agents/state/TASKS.md`, `.agents/state/MEMORY.md` and `.agents/state/DEVICE_LOCK` (gitignored, if present) — the live snapshot, the board of work in flight, operational gotchas, and who holds the devices.
+5. The Roadmap table at the top of `docs/tv/PLAN.md`, the status table of `docs/tv/PROGRESS.md`, and `gh pr list`.
+6. `git config core.hooksPath` says `.githooks`; if not, set it (once per clone), so this harness's commits get the privacy check.
 
 Report in a few plain sentences (results first, times in `America/New_York`) where things stand and what you will do next.
 
-### 2. Delegation
-
-The user talks only to the coordinator; workers do the work and report back in a few lines, so the coordinator's context stays small. The agents are written once, in `.agents/agents/<name>/agent.md`; `tool/agents_sync.sh` writes Claude Code's copies in `.claude/agents/`, and CI fails when they differ. Codex, without these files, follows the same roles.
-
-* Keep the main checkout on `main` for planning, PR watching (`gh pr checks <n> --watch`), merging, and reporting. Do not edit code directly in the main checkout.
-* Delegate code and docs tasks to `tv-worker` (its own git worktree; it pushes early as a draft PR). **Up to three at once, only on tasks that touch different files**, started in plan order (the user, 2026-12-17). Merge one PR at a time; a later one rebases on `main` first. When a parallel `tv-worker`'s PR conflicts on `docs/tv/PLAN.md` or `docs/tv/PROGRESS.md` after an earlier PR merges, the coordinator resumes or dispatches a `tv-worker` on that branch to rebase on `origin/main` (keeping the main checkout read-only).
-* Delegate all `adb` / device checks to `tv-device-runner` in the persistent device worktree (see `CLAUDE.local.md`), **one run at a time** — there is one TV, and the runner holds `.agents/state/DEVICE_LOCK`. Hold device runs whenever the user says the TV is in use.
-* Delegate log analysis and independent re-derivation of deciding metrics to `run-analyst` subagents (2–3 independent passes when a number decides a gate).
-* Workers can't start workers: the coordinator chains worker → PR green → device run → analysts → merge.
-* Background subagents by default; a visible session of its own only for a big task the user wants to steer (for example `M25.2`), with their yes.
-* Ask the user only for a decision the plan leaves to them, a TV restart / hung media service, memory-pressure runs, or an irreversible step. Present one concise question with 2–4 options and your recommendation.
-
-### 3. Checkpoint / Switch Provider
-
-A harness can stop at any moment (a usage limit), and it can't write a handoff after that. So the coordinator checkpoints **after every step that changes state**: a dispatch, a PR opened or merged, a device run started or ended, a question asked or answered. Before each dispatch it checks usage where the harness shows it; **at 90% of the 5-hour limit or 95% of the weekly limit** it writes the full handoff and tells the user, letting running workers finish (the user, 2026-12-17; the weekly limit's 95% since 2026-12-24). In every harness, the last 10% of the 5-hour limit is there to finish what's running: past 90% the coordinator estimates, and starts a task only when the running work and that task, with its check, docs and merge, fit in what's left before the reset (the user, 2026-12-24). If it doesn't fit, or the coordinator can't tell, it waits; at 95% of the weekly limit it starts nothing new. In Claude Code, a `SessionStart` hook prints the handoff into a new session and a `Stop` hook asks for it when `TASKS.md` is more than 2 s newer. In Antigravity, `.agents/hooks.json` does the same: `SessionStart` injects `HANDOFF.md`, `TASKS.md`, and `DEVICE_LOCK`, while `Stop` reminds on normal stops when `TASKS.md` is more than 2 s newer and writes a zero-token snapshot to `HANDOFF.md` on error or quota cutoffs.
-
-At each checkpoint, and when the user says **`checkpoint`** or **`handoff`** (update steps 1 and 2 in the same turn and tool batch, `TASKS.md` first and `HANDOFF.md` second, so a cutoff cannot split them):
-1. Update `.agents/state/TASKS.md`: one row per piece of work in flight (task ID, agent or session, harness, branch, worktree, PR, state, last update). The milestone list stays in `PLAN.md`.
-2. Update `.agents/state/HANDOFF.md` with: active branch/PR numbers, what just completed, TV sleep status, any open blockers, and the exact next step.
-3. Append any newly discovered permanent gotchas to `.agents/state/MEMORY.md` (never put LAN IPs, serials, or local paths in committed files; those belong only in `CLAUDE.local.md`).
-4. When a milestone task finishes, update the milestone's **Status** line in `docs/tv/PLAN.md` in the same PR as its `PROGRESS.md` entry.
-
-When the user says **`resume`** in any provider, execute Session Boot and continue from `.agents/state/HANDOFF.md`.
+Delegation, parallel work, checkpoints, usage limits, and switching providers ("Delegation" and "Checkpoint / Switch Provider") live in `.agents/agents/coordinator/agent.md` (synced to `.claude/agents/coordinator.md` by `tool/agents_sync.sh`). When the user says **`resume`** in any provider, execute Session Boot and continue from `.agents/state/HANDOFF.md`.
 
 ## Rules
 
