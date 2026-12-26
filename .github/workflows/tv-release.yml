@@ -21,6 +21,7 @@ jobs:
   prepare:
     name: Resolve main's head
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       commit_sha: ${{ steps.version.outputs.commit_sha }}
       release_tag: ${{ steps.version.outputs.release_tag }}
@@ -35,7 +36,7 @@ jobs:
           fi
 
       - name: Checkout main
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
@@ -83,15 +84,16 @@ jobs:
     name: Build Android APKs
     needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout the commit being released
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare.outputs.commit_sha }}
           fetch-depth: 0
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: zulu
           java-version: "21"
@@ -136,7 +138,7 @@ jobs:
         run: flutter build apk --release --split-per-abi --dart-define-from-file=pili_release.json --no-pub
 
       - name: Upload Android APKs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: PiliPlus-custom-Android-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-*-release.apk
@@ -148,12 +150,13 @@ jobs:
     # A red TV check blocks the release even when the APKs built.
     if: ${{ !cancelled() && needs.checks.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Creates the tag and the release.
     permissions:
       contents: write
     steps:
       - name: Download app artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: release-assets
           merge-multiple: true
@@ -213,6 +216,7 @@ jobs:
     needs: [prepare, checks, android, release]
     if: ${{ always() && needs.checks.result == 'success' && needs.android.result == 'success' && needs.release.result != 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Deletes the tag.
     permissions:
       contents: write
