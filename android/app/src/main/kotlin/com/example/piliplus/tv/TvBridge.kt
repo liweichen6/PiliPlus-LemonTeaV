@@ -277,7 +277,7 @@ class TvBridge private constructor(
                 CHANNEL_NAME,
             ).setMethodCallHandler(TvBridge(activity))
             TvExoPlayer.register(flutterEngine, activity)
-            TvRipperBridge.register(flutterEngine)
+            TvRipperBridge.register(flutterEngine, activity.applicationContext)
         }
     }
 }

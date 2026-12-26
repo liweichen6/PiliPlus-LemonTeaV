@@ -141,7 +141,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22; since 2026-12-24 also `health.sh`, which can't see a media service hang coming) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | ✅ Done 2026-12-25 (PR #196): all six bugs, the four real findings of a review (`P0-1` to `P0-4`) and a second reader's five, each with a test; checked twice on `<phone-2>` and `<physical-tv>`. One mark not met: coming back to the page during the fetch shows the loading sign on black, not on the last picture | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `tv_exo_qualities.dart`, `TvExoEngine.kt`, `lib/pages/video/controller.dart`, `lib/pages/live_room/controller.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.10` | A Vertical 1080P Video Isn't Called 1920P, and a Closing Live Room Leaves the Video Under It Alone | ⏳ Planned (added 2026-12-22) | `tv_exo_hud_text.dart`, `live_room/view.dart` (a hook), `tv_exo_recovery.dart` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.11` | 线程撕裂者's Smaller Faults | ⏳ Planned (added 2026-12-22; measured before and after) | `TvRipperProxy.kt`, `TvRipperHosts.kt`, `TvRipperBridge.kt`, `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.11` | 线程撕裂者's Smaller Faults | ✅ Done 2026-12-26 (PR #209; paired 4K `<physical-tv>` check passed with no regressions, lower Native Heap PSS, 0 rebuffers/warnings; all 5 sub-changes kept; added 2026-12-22) | `TvRipperProxy.kt`, `TvRipperHosts.kt`, `TvRipperBridge.kt`, `TvBridge.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.12` | The Focus Engine Does Less per Frame and Says Each Rule Once | ✅ Done 2026-12-23 (added 2026-12-22; with 发评论's button, the 发送弹幕 bar, `R2` part 1 and `R5` items 1–3; ahead of its group at the user's word; measured on the TV before and after, both bars met, and its check passed; AI总结's sheet not checked) | `tv_navigation.dart`, `tv_focus_layers.dart`, `tv_focus_scorer.dart`, `adapters/`, `tv_platform.dart`, `tool/tv_m13/`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.13` | Player Starts, Seeks and Exit, Measured First | ⏳ Planned (added 2026-12-22; with `R33`; kept or dropped by the numbers) | `TvExoEngine.kt`, `tv_exo_qualities.dart`, `TvBridge.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.14` | Each Milestone's Log in Its Own File | ⏳ Planned (added 2026-12-22; M18's part too, closed since 2026-12-23) | `docs/tv/`, `AGENTS.md`, `.agents/` |
@@ -149,11 +149,11 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.16` | The Privacy Hook and `AGENTS.md` | ⏳ Planned (added 2026-12-22; the user said yes to both parts on 2026-12-24; with group 4, and the user merges the hook's change themselves) | `.claude/hooks/privacy_check.sh`, `AGENTS.md`, `.agents/agents/coordinator/` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.17` | When That Code Is Next Touched | ⏳ Planned (added 2026-12-22; only with other work, never keeps M27 open) | `TvRipperLive.kt`, `TvRipperProxy.kt`, `TvExoCodecProbe.kt`, `tv_exo_player.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.18` | Rapid or Held Seeks That Reach 0:00 or the End Stop Playback | ✅ Done 2026-12-23 (added the same day from `M27.3`'s TV check; the cause proven on the JVM and seen on the TV; the fix in before M18 closes, as the user chose, its TV check passed; the phones not checked) | `TvExoEngine.kt`, `TvExoRules.kt`, `TvExoSeekRetry.kt`, `TvExoSeekRetryTest.kt`, `<physical-tv>` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.19` | 相关视频 Can Turn Into a Grey Box After Back | ⏳ Planned (added 2026-12-24 from `M20.17`'s TV check, the user: "Plan these"; the cause isn't known; at the end of group 3, a proposal) | `lib/pages/video/related/controller.dart` (upstream's), `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.19` | 相关视频 Can Turn Into a Grey Box After Back | ✅ Done 2026-12-26 (PR #208; checked on `<physical-tv>`; pre-fix repro 2/2, post-fix 3/3 live-over-fullscreen and 1/1 stacked video passed with 0 errors) | `lib/pages/video/related/{controller,view}.dart` (upstream's), `test/tv_related_controller_test.dart`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.20` | A 番剧 Has 超分辨率 Again Under mpv | ✅ Done 2026-12-24 (added the same day from `M20.14`'s phone check, ahead of `M27.9` with the user's yes; checked on `<phone-2>`) | `lib/utils/page_utils.dart` (upstream's), `test/tv_exo_hooks_test.dart`, `<phone-2>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.21` | The Review of 2026-12-24 in Merged Code, First `F1` to `F4` | ✅ Done 2026-12-25 (PR #197; checked on all three; on `<phone>` a return to a playing video has its picture back in at most 0.41 s at 1080p60 and 1.22 s at 4K60, and its sound stops for 0.3 to 1.4 s, which the user took; added 2026-12-24, ahead of `M20.15`, the user's order) | `TvExoRules.kt`, `TvExoAudio.kt`, `TvExoLoadControl.kt`, `TvExoEngine.kt`, `tv_exo_player.dart` and their tests, `<physical-tv>`, `<phone-2>`, `<phone>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.22` | The Review of 2026-12-24, `F5` to `F13` | ✅ Done 2026-12-25 (PRs #198 and #199; `F5`, `F7`, `F9` and `F12` not real; checked on `<physical-tv>` and `<phone-2>`, but for `F11`'s pinches, which need a hand; added 2026-12-24, ahead of `M20.15`, the user's order) | `tv/exo/`, `lib/tv/tv_exo_settings.dart`, `tv_player_zoom.dart`, `tv_touch_player.dart` and their tests, `<physical-tv>`, `<phone-2>` |
-| **M28: New Looks for the TV Player's HUD** | — | `M28.1` | What the HUD Does, Apart From How It Looks | 🔄 In code 2026-12-26 (TV `F4` + panel check pending; includes `M27.4` seek-rebuild item and `M27.15` widget-split item) | `tv_player_hud.dart`, `tv_hud_*.dart`, `test/tv_player_hud_test.dart` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.1` | What the HUD Does, Apart From How It Looks | ✅ Done 2026-12-26 (PR #207; `<physical-tv>` 9/9 panels crisp, paired `F4` ABBA passed, guarded 4K DV seek passed; includes `M27.4` seek-rebuild item and `M27.15` widget-split item) | `tv_player_hud.dart`, `tv_hud_*.dart`, `test/tv_player_hud_test.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.2` | A 影院 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_cinema.dart`, `tv_navigation.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.3` | `界面样式` and `HUD 颜色` | ⏳ Planned (added 2026-12-25; then a stop for the user's look) | `tv_hud_style_picker.dart`, `tv_hud_color_tile.dart`, `color_select.dart` (a hook) |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.4` | C 时间轴 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_timeline.dart`, `<physical-tv>` |
@@ -3352,6 +3352,64 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: docs only; no code changed since the entry above, but for `main` coming in with docs. `agents_sync.sh --check` and `privacy_check.sh` pass.
 * **Next**: `M27.11`, next in group 3; and `M20.15`.
 
+### [2026-12-26] Milestone M27 (Task `M27.11`): 线程撕裂者's Smaller Faults — In Code
+
+* **Status**: 🔄 In code, on `claude/tv-m27-11-ripper-faults`. No device was used: before-and-after 4K measurement on `<physical-tv>` is still pending.
+* **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/tv/ripper/TvRipperProxy.kt`, `TvRipperHosts.kt`, `TvRipperBridge.kt`, `android/app/src/main/kotlin/com/example/piliplus/tv/TvBridge.kt` (one-line context pass), `android/app/src/test/kotlin/com/example/piliplus/tv/ripper/TvRipperHostsTest.kt`, `TvRipperProxyTest.kt`, `docs/tv/PLAN.md` and this file.
+* **What changed and why** (each kept self-contained so any performance sub-change that gains nothing on the TV can be reverted while keeping the ban fix):
+  * **DNS lookup stall (`TvRipperProxy.kt`)**: added `TvRipperDns` with a 2.5 s timeout (`LOOKUP_TIMEOUT_MS`), coalesced concurrent lookups per host, and a 60 s negative cache (`FAIL_CACHE_MS`) cleared on network change (`clearDnsCache()`). Timed-out lookups rest the node without adding a ban strike; cached hits call `TvRipperResolver.rest(url)` and skip `warmOne`'s `answered(url, ...)` update so a sub-millisecond hit never looks fast. Non-timeout `UnknownHostException` failures are cached for 60 s and remain normal failure strikes.
+  * **Ban strikes (`TvRipperHosts.kt`)**: `TvRipperBans.success(url)` clears non-refusal strikes for `url.host` and re-judges, lifting non-refusal bans after a later success while keeping refusal strikes (4xx) unchanged. Differs from upstream's ripper on purpose.
+  * **Fast-path ban check (`TvRipperHosts.kt`)**: `allowsNode` and `allows` return immediately when `banned.isEmpty()`, and `allows` computes `address(url)` once when anything is banned.
+  * **Cross-open node timings (`TvRipperHosts.kt`, `TvRipperProxy.kt`, `TvRipperBridge.kt`, `TvBridge.kt`)**: added `TvRipperNodeTimings` (10-minute TTL, cleared on network change), shared through `TvRipperBridge` across opens. `TvRipperResolver.warmCandidates()` ranks known-fast nodes (`<= 1,500 ms`) first, then unmeasured nodes, then known-slow nodes (`> 1,500 ms`), and `TvRipperProxy.warm()` uses it. `TvBridge.kt` passes `activity.applicationContext` to `TvRipperBridge.register` so a `ConnectivityManager.NetworkCallback` (API 24+) calls `onNetworkChanged()` when the active network changes or drops (including offline-to-new-network recovery).
+  * **Free losing replica buffers (`TvRipperProxy.kt`)**: `Feed.finish()` keeps only the single longest replica with bytes (removing losers first so the winner stays visible to the writer thread; releasing all if none received bytes), and calls `Receiving.release()` to drop `data`, `visible` and `onData` under a leaf lock so late reads on a cancelled copy cannot throw or repopulate `visible`.
+* **Verification**:
+  * 9 new Kotlin unit tests (5 in `TvRipperHostsTest`, 4 in `TvRipperProxyTest`), including a race check that caught a shadowed recursive `lookup()` call in `TvRipperDns` (fixed by renaming the lambda parameter to `resolver`) and a post-`putIfAbsent` negative-cache re-check.
+  * Full Kotlin suite (`:app:testDebugUnitTest -x compileFlutterBuildDebug`): 302 of 303 passed on the run; `TvRipperProxyTest.aVideoIsFilledAtThePlayersPaceOnceItHoldsEnough` hit the known wall-clock boundary flake (`paced at 270336.0 B/s`, just under `275251.2`) and passed on re-run without changing the test.
+  * `flutter analyze --no-pub --no-fatal-infos lib test`: 0 errors, 0 warnings, 66 infos.
+  * Dart tests (CI's list): 785 of 785 passed.
+  * `tv_patch.sh status`: 39 of 39 applied; `agents_sync.sh --check` and `privacy_check.sh` pass.
+* **Next**: guarded 4K before-and-after measurement on `<physical-tv>` (start times, warm-up node choice on reopen, DNS stall recovery if seen, and 4K start heap peaks with `M27.11` on vs `main`), then keep what pays off and drop what gains nothing except the ban fix.
+
+### [2026-12-26] Milestone M27 (Task `M27.11`): The Device Check — Done
+
+* **Status**: ✅ Done, on `claude/tv-m27-11-ripper-faults` (PR #209). Used: `<physical-tv>` (4K guarded runs). Not in a release yet.
+* **Files Changed**: docs only: `docs/tv/PLAN.md` and this file. What the code changes is in the "In Code" entry above.
+* **How**: paired interleaved `B1c, F1, F2, B2` comparing `origin/main` (`71ad15816`, `B`) vs PR #209 (`429fd942e`, `F`), independently verified by two analysts. (`B1` dry run was excluded: the dev app self-reclaimed `c2.android.aac.decoder` after a single Back left the player stacked, and `B1c` reused that PID.)
+* **Safety & Guard**: 24/24 valid opens `hwRender:1, gdec:0`, 24/24 `DEVICE` 3840x2160 (`V0_BT709` AVC, `0x10860000` DV), 0 `loadError`, 0 `PlaybackException`, 0 `TvRipper` warnings, 0 `cannot dequeue -19`, and 0 non-app `MediaCodec::reclaim`. Saved guard logs show `media.player: ok, 0.08 s` across `B1c, F1, F2, B2`.
+* **Rebuffers & `C2BqBuffer`**: `B` had 1 mid-play rebuffer (`B2/dv1`: 1,886 ms) and 2 `C2BqBuffer` consecutive-failure warnings (`B1c/dv2`, `B2/dv1`); `F` had 0 of both.
+* **Metrics**:
+
+  | On `<physical-tv>` | `B` (`origin/main`) | `F` (PR #209) | Paired `F − B` |
+  | :--- | :--- | :--- | :--- |
+  | 4K60 AVC `firstFrame` (`avc1`–`avc3`, n=6 each) | med 928 ms (713–1,708) | med 1,034 ms (658–1,426) | med 0.0 ms (+3/−3, `p=1.00`, variance not slowdown) |
+  | 4K60 AVC `firstFrame` incl. `reopen1` (n=8 each) | med 993.0 ms | med 991.0 ms | med −57.0 ms (`p=0.73`) |
+  | 4K60 AVC `reopen1` (n=2 each) | 1,326, 1,042 ms (med 1,184) | 943, 966 ms (med 954.5) | `p=0.50` |
+  | 4K Dolby Vision `firstFrame` (n=4 each) | med 3,958.5 ms (2,747–5,407) | med 2,571.0 ms (2,230–4,202) | med −1,727.5 ms (`p=0.625`); 0 dropped frames on all 8 DV opens |
+  | Java heap (n=12 each) | med 69.6 MiB (43.6–90.6) | med 68.7 MiB (50.5–82.7) | `p=0.39` |
+  | Native Heap PSS (paired, n=12) | — | — | med −3.95 MiB (0/12, `p=0.0005`); fresh-PID `F2 − B2` −3.33 MiB (0/6, `p=0.031`) |
+  | Fresh-PID max `VmPeak` (`/proc/<pid>/status`) | `B2` 2,363.5 MiB | `F1` 2,366.6 MiB, `F2` 2,361.1 MiB | flat (`B1c` reused `B1` PID: 2,427.2 MiB, elevating `VmHWM` and RSS) |
+
+* **Caveats**:
+  * Plain dev builds omit per-request `TvRipper` DNS, warm-up, and replica-free logs, so those behaviors stand on their JVM unit tests.
+  * `AVC` dropped frames totaled `B1c` 86, `F1` 175, `F2` 210, `B2` 266 (`F` inside `B2` range).
+  * `m2018`'s `space=` line (`VmSize` on Home leave) was not triggered to avoid Home bounces.
+* **Verdict**: no regressions; all 5 sub-changes kept.
+* **Verification**: docs only; no code changed since `429fd942e`. `agents_sync.sh --check` and `privacy_check.sh` pass.
+* **Next**: `M27.4` (held seeks) and `M20.15` (截图 in ExoPlayer).
+
+### [2026-12-26] Milestone M27 (Task `M27.19`): 相关视频 Can Turn Into a Grey Box After Back — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-m27-19-related-back` (PR #208). Checked on `<physical-tv>`.
+* **Files Changed**: `lib/pages/video/related/controller.dart`, `lib/pages/video/related/view.dart` (+7 / −3 lines total, upstream's), `test/tv_related_controller_test.dart`, `docs/tv/ARCHITECTURE.md`, `docs/tv/PLAN.md`, and this file.
+* **Root cause**: when a video opens in fullscreen, `VideoLayout` skips laying out `body` (`if (!isFullScreen)`), so `RelatedVideoPanel` is not mounted yet. Both recorded crashes (`m2012-fix` and `m2017-tv`, 2026-12-24) opened a video, then opened live room `5050` (`/liveRoom`, which pushes `int` `5050` as `Get.arguments` in `PageUtils.toLiveRoom`). Pressing Back on `/liveRoom` ran `PlPlayerController.onPopInvokedWithResult(false, null)` → `triggerFullScreen(status: false)` on the shared singleton `PlPlayerController` *before* `/liveRoom` popped. The covered `VideoDetailPage` rebuilt with `isFullScreen == false` while `Get.arguments` was still `5050`, inflated `RelatedVideoPanel`, and `RelatedController` threw `NoSuchMethodError: Class 'int' has no instance method '[]'. Receiver: 5050. Tried calling: []("bvid")`. Stacked video pages also read the top video's `bvid` instead of their own.
+* **Fix**: `RelatedController` now accepts an optional `String? bvid` (falling back to `Get.arguments['bvid']` only when omitted), and `RelatedVideoPanel` passes `Get.find<VideoDetailController>(tag: widget.heroTag).bvid`, matching `VideoReplyController`. `VideoDetailController.bvid` is read from the page's own `heroTag` and also stays current across episode switches.
+* **Verification**: `test/tv_related_controller_test.dart` covers both `/liveRoom` (`int` `5050`) and stacked video pages (`BV1videoB0002` over `BV1videoA0001`). Pre-fix it failed with `NoSuchMethodError: Class 'int' has no instance method '[]'. Receiver: 5050. Tried calling: []("bvid")` and `Actual: 'BV1videoB0002'`; post-fix both pass and request `Api.relatedList` with `BV1videoA0001`.
+* **TV check** (2026-12-26, `<physical-tv>`, 无痕模式 ON, `默认画质 1080P 60帧`, `线程撕裂者` ON, run through `tool/tv_m17/run.sh`):
+  * **Pre-fix repro (`origin/main` `71ad15816`)**: single video → live room `24158116` didn't throw (Video 1 mounted `RelatedVideoPanel` before fullscreen); stacked (`BV1fiHN6zEfx` → `BV1kMxM6FECM` → live room `5050` → Back) reproduced 2/2 (`NoSuchMethodError: Class 'int' has no instance method '[]'. Receiver: 5050. Tried calling: []("bvid")` at `RelatedController`, solid grey box).
+  * **Post-fix (PR #208 `916122a0d`)**: 3/3 live-room-over-fullscreen-video flows (live `5050` ×2, `24158116` ×1) + 1/1 stacked video (`BV1fiHN6zEfx` → `BV1kMxM6FECM` → `BV1uV4y1d7K2` → Back ×2 showing `BV1kMxM6FECM`'s own 相关视频) passed. 0 `NoSuchMethodError`, 0 `RelatedController`, 0 `ErrorWidget` / Flutter error lines.
+  * **Guard & health**: decoder starts read `hwRender:1, gdec:0` (5/5 before, 11/11 after); 1 `MediaCodec::reclaim` from the dev app PID (not launcher), 0 `cannot dequeue buffer -19`; `media.player: ok, 0.13 s`.
+* **Next**: merge PR #208 once checks are green (docs update only; no code changed since `916122a0d`).
+
 ### [2026-12-26] Milestone M28 (Task `M28.1`): What the HUD Does, Apart From How It Looks — In Code
 
 * **Status**: 🔄 In code, on `claude/tv-m28-1-hud-split`. No device was used: the `<physical-tv>` check (`M18.1`'s `F4` before and after, plus a look at every panel) is still to come.
@@ -3365,3 +3423,21 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `_TvPlayerHudState` holds virtual seek preview updates in a `ValueNotifier<TvHudSeekState?>` (`_seekState`) instead of calling `setState` in `_seekRelative` and its 1400 ms timeout (completing `M27.4`'s second item). `_TvTimeBar` and the seek display listen to `_seekState` independently; the title, buttons, episode count, danmaku chart, segment marks and chapter marks are not rebuilt on seek steps.
 * **Verification**: 159 of 159 existing `test/tv_player_hud_test.dart` tests passed unchanged, plus 2 new `M28.1` tests (label formatting and seek-step rebuild isolation: 18 HUD widgets stay `identical` while the bar container and seek display rebuild). Full CI suite: 787 of 787 Dart tests passed; `flutter analyze --no-pub --no-fatal-infos lib test` reported 0 errors, 0 warnings, 66 infos (0 issues in `lib/tv`). `tv_patch.sh status` 39 of 39 applied; `agents_sync.sh --check` and `privacy_check.sh` pass. Kotlin tests not run (no Kotlin/Gradle changes).
 * **Next**: `<physical-tv>` check (`F4` before and after, plus every panel: HUD, `⋮` menu, choice lists, 播放信息, 编辑按钮, reset dialog, live room), then `M28.2` (A 影院).
+
+### [2026-12-26] Milestone M28 (Task `M28.1`): The Device Check — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-m28-1-hud-split` (PR #207). Used: `<physical-tv>` (1080p panel + paired `F4` ABBA runs, and guarded 4K DV seek). Not in a release yet.
+* **Files Changed**: docs only: `docs/tv/PLAN.md` and this file. What the code changes is in the "In Code" entry above.
+* **Panels (`P.apk`, `7a5fcc028`)**: 9/9 screenshots crisp, zero overflow, matching `经典` (`panel-hud`, `panel-seek`, `panel-menu`, `panel-choice`, `panel-info`, `panel-edit`, `panel-reset`, `panel-live-split`, `panel-live`). In `panel-live-split`, the top-left quick strip overlaps the upstream live header — verified identical on `origin/main` (`71ad15816`, pre-existing, not caused by `M28.1`).
+* **Paired `F4` ABBA (`fm-1r/bm-1r/bm-2r/fm-2r`, 1080p `BV1NGZtBwELa`, heavy danmaku ON, HUD open, `logging.patch`; both independent analysts agree PASS)**:
+  * Wall-clock span FPS: `Fm` **59.31** vs `Bm` **59.40** (Δ `−0.09 fps`; per-window median `58.43` vs `58.38`, gate `≥ −2.0`).
+  * Step `total p90`: `Fm` **57.14 ms** vs `Bm` **56.62 ms** (`+0.9%`, pure L/R `+0.1%`; gate `≤ +10%`).
+  * Step `work p90`: `Fm` **28.00 ms** vs `Bm` **27.20 ms** (`+2.9%`, pure L/R `+0.3%`; gate `≤ +10%`).
+  * `engine p50`: `Fm` `0.088 ms` vs `Bm` `0.086–0.087 ms`.
+  * `over16ms` (noise): `Fm` `17.50%` vs `Bm` `14.72%` (`*-r`, MW `p=0.386`; vs all `Bm` `17.00%`, MW `p=0.627`).
+  * `Skipped frames` bursts (HUD / `⋮` / `画质` open): **0** across all clean runs.
+  * Dropped video frames: `Bm` `0/2638`, `0/2623` (med `0.0`) vs `Fm` `0/2605`, `1/2626` (med `0.5`, `maxDroppedRun=1`).
+  * Note: v1 `fm-1`/`fm-2` excluded (lost the 5 s HUD timeout race during screencap/wake before first key; cleared by clean ABBA `*-r`). Consistent small `n=2` shifts in `decide p50` (+0.20 ms) and `build p50` (+0.085/+0.204 ms, `p ≥ 0.50`) noted to watch in `M28.2+`.
+* **Guarded 4K DV seek (`2026-12-26` gap check, `P.apk` `7a5fcc028`, `BV1NGZtBwELa`, 75 s guard)**: `dvhe.08.07 3840x2160`, `c2.mtk.dvhe.st.decoder`, `hwRender:1, secure:0, gdec:0`, `DEVICE` `0x10860000`, `15` seeks (`m2010 seek asked`/`by=dart`), `rendered=1080 dropped=3` (`0.28%`, `maxDroppedRun=1`, `droppedIn=0`), `0` guard stops/stalls/errors/`MediaCodec::reclaim`/`cannot dequeue -19`; `media.player: ok, 0.09 s`.
+* **Verification**: docs only; no code changed since `7a5fcc028`. `agents_sync.sh --check` and `privacy_check.sh` pass.
+* **Next**: merge PR #207 once checks are green, then `M28.2` (A 影院).
