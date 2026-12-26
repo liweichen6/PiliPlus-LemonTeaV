@@ -59,8 +59,8 @@ import okhttp3.Response
 
 /*
  * The thread ripper's range engine and loopback server, in Kotlin
- * (docs/tv/PLAN.md, M18.5): a port of
- * `lib/services/thread_ripper/range_proxy.dart`, the fork's native download
+ * (docs/tv/PLAN.md, M18.5): ported from the Dart ripper removed in M18.7,
+ * the fork's native download
  * layer after MrTangLuyao/Bilibili-thread-ripper (MIT;
  * docs/licenses/bilibili-thread-ripper.txt). The player reads a track from
  * `http://127.0.0.1:<port>/<token>/<n>`; each of its ranges is fetched as

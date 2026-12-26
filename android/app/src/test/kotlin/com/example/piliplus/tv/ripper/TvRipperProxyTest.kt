@@ -35,8 +35,8 @@ import kotlin.math.max
 
 /**
  * The thread ripper's engine and loopback server in Kotlin (docs/tv/PLAN.md,
- * M18.5): the loopback cases of test/thread_ripper_test.dart, one for one,
- * against a local CDN that answers as that test's does.
+ * M18.5): loopback cases ported from the Dart ripper tests removed in M18.7,
+ * against a local CDN.
  */
 class TvRipperProxyTest {
     private lateinit var cdn: FakeCdn
@@ -2176,7 +2176,7 @@ class TvRipperProxyTest {
 }
 
 /**
- * A local CDN that answers as test/thread_ripper_test.dart's does: by path,
+ * A local CDN for loopback tests: answers by path,
  * good, refused, slow, hanging, reset, short, long, interrupted or paced.
  */
 class FakeCdn(@Volatile var source: ByteArray) {

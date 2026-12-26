@@ -5,8 +5,8 @@ import kotlin.math.min
 
 /*
  * The thread ripper's automatic concurrency, in Kotlin (docs/tv/PLAN.md,
- * M18.5): a port of `lib/services/thread_ripper/auto_concurrency.dart`,
- * which is MrTangLuyao/Bilibili-thread-ripper 2026.10.7.1's
+ * M18.5): ported from the Dart ripper removed in M18.7, itself matching
+ * MrTangLuyao/Bilibili-thread-ripper 2026.10.7.1's
  * `createAutoConcurrency`, MIT (docs/licenses/bilibili-thread-ripper.txt).
  * Its levels are upstream's, unchanged (the user, 2026-12-09).
  * `TvRipperAutoTest` replays test/fixtures/ripper_auto.json, recorded from
