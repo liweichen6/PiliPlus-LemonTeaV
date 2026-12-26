@@ -3549,3 +3549,23 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Restore**: `播放器内核` restored to `ExoPlayer` and read back.
   * **Logcat**: `0` Dart/Kotlin exceptions, `0` `TvExoPlayer` errors, `0` `AndroidRuntime` errors. Two bursts of pre-existing Impeller validation `Frame bounds are not present in the atlas` occurred at fullscreen rotation.
 * **Next**: merge PR #214 once checks are green. Group 2 continues with `M20.15`, `M20.20` and `M20.16`.
+
+### [2026-12-26] Not Scheduled (`NS-2`): 线程撕裂者 Rescues Silent Head-of-Line Piece Before 8 s Timeout — In Code
+
+* **Status**: 🔄 In code 2026-12-26, on `claude/tv-ns-ripper-head-rescue`. No device was used: `<physical-tv>` check pending.
+* **Files Changed**: `android/app/src/main/kotlin/com/example/piliplus/tv/ripper/TvRipperProxy.kt`, `android/app/src/test/kotlin/com/example/piliplus/tv/ripper/TvRipperProxyTest.kt`, `docs/tv/PLAN.md`, and this file.
+* **What changed and why**:
+  * Previously, while `pace.holds(GATHER_AHEAD)` (10 s) was true, `race()` never triggered `Silent()` rescue even for the piece at `line.first()` that the player's HTTP socket is waiting on, letting silent copies run into `watch()` timeouts (8.3–9.8 s when combined with pacing; `M27.5` reader note).
+  * Added `HEAD_SILENT_MS = 5000.0` ms, `allowTrickling: Boolean = true` on `allSilent(...)`, and `hasUntried: Boolean = false` on `race(...)` (passed as `tried.size < limit` from `download()`).
+  * In `race()`'s `waiting.isEmpty()` check (running on `TvRipperThreads.loop`, where `track.line` is owned and `Line.first()` reads a `ConcurrentLinkedQueue`):
+    * When `!pace.holds(GATHER_AHEAD)`: unchanged (`max(SILENT_MS, headMs * 3)`, `allowTrickling = true`).
+    * When `pace.holds(GATHER_AHEAD)` and non-head (`feed == null || track.line?.first() !== feed`): no rescue (keeps zero extra CDN churn and keeps looping every 250 ms for `M27.5`).
+    * When `pace.holds(GATHER_AHEAD)` and head-of-line with untried nodes left (`hasUntried`): rescue with `Silent()` after `max(HEAD_SILENT_MS, headMs * 3)` with `allowTrickling = false`, so bytes arriving within 5 s never trigger a rescue and silent heads move to untried nodes before `watch()`'s 5.5 s first-byte timeout and Media3's 8 s read timeout.
+    * When no untried nodes remain (`!hasUntried`): no `Silent()` churn.
+* **Verification**:
+  * Added `headStallAt`/`headStallMs`/`headStallEvery` to `KeepAliveCdn` and 3 deterministic JVM tests in `TvRipperProxyTest`:
+    * `aPacedHeadPieceSilentOnItsFirstTwoNodesRescuesWhileANonHeadPieceStaysPaced`: head piece rescued from latest silent copy in `4_750..5_499 ms` (before `watch()`'s 5.5 s timeout) and completed in `< 7_000 ms` (`6.825 s` test wall time), while the non-head piece behind it stayed un-rescued.
+    * `aPacedHeadPieceReceivingBytesWithinHeadSilentWindowDoesNotRescue`: steady `40 KiB/s` head piece (~6.4 s total, below `TRICKLE_MAX_BPS`, never silent for 5 s) completed with `0` requests to `c` or `d` (`7.503 s` test wall time).
+    * `aPacedHeadPieceWithNoUntriedNodesDoesNotRescueEarly`: 2-node pool waited for `watch()`'s `>= 5_500 ms` timeout before round 1 retry (`6.488 s` test wall time).
+  * Full Kotlin unit test suite (`./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug`, JDK 25): `306/306` passed, `0` failed, `0` skipped. `./tool/tv_patch.sh status` (`39/39` applied), `./tool/agents_sync.sh --check`, and `./tool/privacy_check.sh --range origin/main` passed.
+* **Next**: check on `<physical-tv>` (normal 1080p/4K playback with 线程撕裂者 on: verify no extra CDN churn on non-head paced pieces and clean recovery without Media3 8 s loopback read timeouts when mirrors stall).
