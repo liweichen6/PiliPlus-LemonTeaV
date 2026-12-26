@@ -3550,6 +3550,24 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Logcat**: `0` Dart/Kotlin exceptions, `0` `TvExoPlayer` errors, `0` `AndroidRuntime` errors. Two bursts of pre-existing Impeller validation `Frame bounds are not present in the atlas` occurred at fullscreen rotation.
 * **Next**: merge PR #214 once checks are green. Group 2 continues with `M20.15`, `M20.20` and `M20.16`.
 
+### [2026-12-26] Not Scheduled Bundle `NS-5`: Tools, CI, Docs Hygiene & `TvExoHeapLog` Lifecycle Tests — In Progress (PR Open)
+
+* **Status**: 🔄 In code 2026-12-26, on `claude/tv-ns-hygiene` (draft PR pending). No device was used (JVM/host tests and docs/CI/tool hygiene only). Skipped `AGENTS.md` (PR #210) and `test/tv_navigation_test.dart` (PR #215) to avoid merge conflicts.
+* **Files Changed**: `tool/privacy_check.sh`, `.github/workflows/tv-release.yml`, `android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoHeapLog.kt`, `android/app/src/test/kotlin/com/example/piliplus/tv/exo/TvExoHeapLogTest.kt`, `docs/tv/ARCHITECTURE.md`, `docs/tv/REVIEW.md`, `docs/tv/README.md`, `docs/tv/README.en.md`, `docs/tv/PLAN.md`, and this file.
+* **What changed and why**:
+  * **`tool/privacy_check.sh`**: `--range BASE` now validates `git rev-parse --verify "${base}^{commit}"` before running `git diff`/`git log`, exiting 1 with a stderr message on missing or invalid refs instead of silently exiting 0.
+  * **`.github/workflows/tv-release.yml`**: added `timeout-minutes` to `prepare` (10), `android` (45), `release` (15), and `untag` (10) (`checks` is a reusable workflow call, where GitHub Actions disallows `timeout-minutes`). Pinned `actions/checkout` (`3d3c42e5aac5ba805825da76410c181273ba90b1 # v7`), `actions/setup-java` (`b6effb05e454b25005698d916606bdc6ffcbf961 # v5`), `actions/upload-artifact` (`cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7`), and `actions/download-artifact` (`9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8`); left `subosito/flutter-action` untouched.
+  * **`TvExoHeapLog` lifecycle tests**: added an `internal constructor` seam to `TvExoHeapLog.kt` (public constructor unchanged, `TvExoPlayer.kt` untouched) because `Activity.getApplication()` and `Handler.postDelayed`/`removeCallbacks` are `final` in the Android stub jar. Added 4 unit tests in `TvExoHeapLogTest.kt` covering release-mode `start()` no-op, `stop()` unregistration + timer cancellation + idempotence, `onActivityStopped`/`away 3s`/`away 10s`/`onActivityStarted` buffer readings and cancellation, and ignoring other activities plus `onActivityDestroyed` `by=app`/`by=android`.
+  * **Docs drift fixes**: updated `docs/tv/ARCHITECTURE.md` §1.2 (`32` upstream Dart files `+551 / −69` and a row for `utils/page_utils.dart`) and §2.1 (`_TvFocusRingPainter(this._ring) : super(repaint: _ring)`); added a 2026-12-26 follow-up to `docs/tv/REVIEW.md` (`803` Dart tests, `307` Kotlin tests, `32` upstream Dart files) and corrected `R6` for `tv_navigation.dart`'s `_isPressKey` Space handling; updated `docs/tv/README.md` and `docs/tv/README.en.md` to list all 13 files in `tv/exo/` (root `README.md` and `README.en.md` do not list `tv/exo/`).
+* **Verification**:
+  * `bash -n tool/privacy_check.sh` passed; `--range origin/main` exited 0; `--range does-not-exist-ref` printed `privacy_check.sh: invalid or missing base commit 'does-not-exist-ref'` and exited 1.
+  * `yaml.safe_load` validated `.github/workflows/tv-release.yml` (`prepare: 10`, `android: 45`, `release: 15`, `untag: 10`).
+  * `./tool/tv_patch.sh status`: 39/39 applied. `./tool/agents_sync.sh --check`: clean.
+  * `flutter analyze --no-pub --no-fatal-infos lib test`: exit 0 (0 errors, 0 warnings, 66 infos).
+  * CI Dart test suite: **803/803 passed** across 17 test files.
+  * Kotlin JVM unit tests (JDK 25): 307 total across 19 classes, all 8 `TvExoHeapLogTest` passed. During parallel execution with `flutter test`, `TvRipperProxyTest.aVideoIsFilledAtThePlayersPaceOnceItHoldsEnough` hit a timing assertion (`paced at 270336.0 B/s`); re-running it alone passed cleanly (`BUILD SUCCESSFUL`).
+* **Next**: review/merge once CI is green. No device run required for this bundle.
+
 ### [2026-12-26] Not Scheduled (`NS-1`): Keep Media Controls Playing After Back From a Stacked Video — In Code
 
 * **Status**: 🔄 In code 2026-12-26, on `claude/tv-ns-media-session-playing`. No device was used: `<phone-2>` check pending.
