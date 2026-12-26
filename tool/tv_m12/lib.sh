@@ -10,7 +10,7 @@
 #   M12_MEDIA       folder with the test videos (originals/ and variants/)
 #   M12_RUNS        folder for run output (logs, samples, panic evidence)
 #
-# See docs/tv/M12_CRASH_DEBUG.md.
+# See docs/tv/archive/M12_CRASH_DEBUG.md.
 # ==============================================================================
 
 set -euo pipefail

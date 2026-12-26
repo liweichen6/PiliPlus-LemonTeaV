@@ -6,7 +6,7 @@ import org.junit.Test
 /**
  * The thread ripper's automatic concurrency in Kotlin (docs/tv/PLAN.md,
  * M18.5): upstream's traces in test/fixtures/ripper_auto.json and the cases
- * of test/thread_ripper_auto_test.dart.
+ * ported from the Dart ripper tests removed in M18.7.
  */
 class TvRipperAutoTest {
     @Test

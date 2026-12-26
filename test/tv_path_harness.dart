@@ -5,7 +5,7 @@
 // should land on. After every step the replay checks the focused node, that
 // the ring is drawn on it, and that all of it is on screen and inside every
 // list around it. The expected path is the correct behavior, including the
-// fixes from the M13.0 bug inventory (`docs/tv/M13_BASELINE.md`).
+// fixes from the M13.0 bug inventory (`docs/tv/archive/M13_BASELINE.md`).
 //
 // Until M13.6 removed the old rule chain, a path it got wrong was marked as
 // a known failure. The paths that were are named for their bug, `[bug N]`.

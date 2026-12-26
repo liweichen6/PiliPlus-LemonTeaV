@@ -82,7 +82,7 @@ It resolves `main`'s head as `v<pubspec version>-fork.<commit count>`, rejects n
   2. `lib/scripts/patch.ps1 android` applies all SDK and `material_ui` patches.
   3. `flutter analyze --no-pub --no-fatal-infos` on all of `lib` and `test` (errors and warnings fail; infos don't).
   4. `flutter test --no-pub` on every `*_test.dart` under `test/` but two that fail in upstream's own code, followed by Kotlin JVM unit tests (`:app:testDebugUnitTest`).
-- [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) checks PR titles and descriptions on open, synchronize, and edit.
+- [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) checks PR titles and descriptions when edited.
 
 ---
 
@@ -153,7 +153,7 @@ cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug
 | :--- | :--- |
 | `tool/tv_codecs.sh` | Print device `MediaCodecList` video decoders over adb (pass `all` for audio too) |
 | `tool/tv_m17/` | ExoPlayer guard & measurement scripts (`run.sh`, `report.sh`, `health.sh`, `layer.py`, `cadence.py`) |
-| `tool/tv_m18/` | Trace & bench patches (`start_trace.patch`, `no_opener.patch`, `bench.patch`, `bench.py`; never commit applied) |
+| `tool/tv_m18/` | Trace patches (`start_trace.patch`, `no_opener.patch`; never commit applied) |
 | `tool/tv_m20/phone_facts.sh` | Collect display, HDR, and decoder capabilities on Android phones/tablets |
 | `tool/tv_m13/` | D-pad per-step timing probe (`logging.patch`, `run.sh`, `steps.py`; see [`archive/M13_BASELINE.md`](./archive/M13_BASELINE.md)) |
 | `tool/tv_m12/` | M12 crash-debug capture tools (see [`archive/M12_CRASH_DEBUG.md`](./archive/M12_CRASH_DEBUG.md)) |
