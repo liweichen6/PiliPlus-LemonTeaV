@@ -1563,7 +1563,7 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
 
   /// Why there's no picture to take now, or `null`. What only the bridge
   /// can tell, it answers itself: a retry's wait, a surface that's new, HDR
-  /// on an Android that can't copy it.
+  /// that it can't make right.
   String? get _whyNoShot => switch (facts.hdr) {
     _ when failed.value != null => 'stopped',
     _ when _fetching => 'fetching',
