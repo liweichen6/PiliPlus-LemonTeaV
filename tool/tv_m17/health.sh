@@ -88,14 +88,7 @@ max_dequeue_count = 0
 max_dequeue_key = None
 year_ref = [2026, None]
 
-if log_path == "-":
-    fh = sys.stdin
-    close_fh = False
-else:
-    fh = open(log_path, "r", errors="replace")
-    close_fh = True
-
-try:
+with open(log_path, "r", errors="replace") as fh:
     for raw in fh:
         line = raw.rstrip("\r\n")
         if "launcherx" in line or "tvlauncher" in line:
@@ -129,9 +122,6 @@ try:
                     max_dequeue_span = span
                     max_dequeue_count = cur[2]
                     max_dequeue_key = key
-finally:
-    if close_fh:
-        fh.close()
 
 reasons = []
 launcher_reclaims = [
@@ -190,12 +180,18 @@ elif [[ "${adb_rc}" -ne 0 || ! "${out}" =~ [^[:space:]] ]]; then
   echo "media.player: no answer over adb after ${secs} s (asleep, shut down, or adb dropped)"
   rc=1
 else
-  log_out="$(timeout 15 adb shell 'logcat -d -v threadtime 2>&1' 2>&1)"
-  log_rc=$?
-  if [[ "${log_rc}" -eq 0 && -n "${log_out}" ]]; then
+  tmp_log="$(mktemp "${TMPDIR:-/tmp}/tv_health_log.XXXXXX")" || tmp_log=""
+  if [[ -n "${tmp_log}" ]]; then
+    trap 'rm -f "${tmp_log:-}"' EXIT
+    timeout 15 adb shell 'logcat -d -v threadtime 2>&1' > "${tmp_log}" 2>&1
+    log_rc=$?
+  else
+    log_rc=1
+  fi
+  if [[ "${log_rc}" -eq 0 && -s "${tmp_log}" ]]; then
     launcher_pids="$(timeout 5 adb shell 'pidof com.google.android.apps.tv.launcherx com.google.android.tvlauncher 2>/dev/null || true' 2>/dev/null | tr -d '\r')"
     app_pids="$(timeout 5 adb shell "pidof ${PKG} 2>/dev/null || true" 2>/dev/null | tr -d '\r')"
-    warn="$(printf '%s\n' "${log_out}" | check_early_hang_signs "${launcher_pids}" "${app_pids}" "-")"
+    warn="$(check_early_hang_signs "${launcher_pids}" "${app_pids}" "${tmp_log}")"
     warn_rc=$?
     if [[ "${warn_rc}" -ne 0 ]]; then
       echo "media.player: WARN (dumpsys ok, ${secs} s): ${warn}"
