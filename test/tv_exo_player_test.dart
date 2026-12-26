@@ -584,6 +584,34 @@ void main() {
       );
     });
 
+    test('a live room\'s pause and play reach 直播加速 (M27.6)', () {
+      // What it does with them is TvLiveAccelTest's.
+      final kotlin = File(
+        'android/app/src/main/kotlin/com/example/piliplus/tv/exo/TvExoEngine.kt',
+      ).readAsStringSync();
+      final open = kotlin.substring(
+        kotlin.indexOf('fun open(o: Open, begin: () -> Unit) {'),
+        kotlin.indexOf('fun play() {'),
+      );
+      // An open may change nothing for the listener below, and its session
+      // is new.
+      expect(
+        open.substring(open.indexOf('p.playWhenReady = o.play')),
+        contains('if (live) TvRipperBridge.livePlaying(o.play)'),
+      );
+      final change = kotlin.substring(
+        kotlin.indexOf('override fun onPlayWhenReadyChanged('),
+        kotlin.indexOf('override fun onIsPlayingChanged('),
+      );
+      expect(
+        change,
+        allOf(
+          contains('if (live) TvRipperBridge.livePlaying(playWhenReady)'),
+          contains('sendState()'),
+        ),
+      );
+    });
+
     test('the measured frame rate is counted at one speed and divided by it '
         '(V20, M19.14)', () {
       // At 2× the decoder puts out twice the frames each second. The rule is
