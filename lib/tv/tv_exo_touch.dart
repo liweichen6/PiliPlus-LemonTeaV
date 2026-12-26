@@ -11,6 +11,7 @@ import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
+import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_hud_text.dart';
 import 'package:PiliPlus/tv/tv_exo_picks.dart';
@@ -44,6 +45,26 @@ abstract final class TvExoTouch {
     final TvExoPlayer p => p,
     _ => null,
   };
+
+  /// The live room's 画质 button label (`M20.14`, pick 2): under ExoPlayer
+  /// it appends the decoded size and frame rate once the first frame is out
+  /// (`TvExoHudText.qualityLabel`) and updates live as [TvExoPlayer.facts]
+  /// changes. Under mpv or with no player, returns plain [Text].
+  static Widget liveQualityLabel(
+    PlPlayerController pl,
+    String name,
+    TextStyle style,
+  ) {
+    final TvExoPlayer? exo = _exo(pl.videoPlayerController);
+    if (exo == null) return Text(name, style: style);
+    return ListenableBuilder(
+      listenable: exo.facts,
+      builder: (_, _) => Text(
+        TvExoHudText.qualityLabel(name, exo.facts),
+        style: style,
+      ),
+    );
+  }
 
   /// The fullscreen bar's 画质 button under ExoPlayer (`M20.8`): upstream's
   /// label, opening the header's 选择画质, which is [videoQa]'s sheet, with
@@ -100,7 +121,7 @@ abstract final class TvExoTouch {
     if (_exo(ctr.plPlayerController.videoPlayerController) == null) {
       return false;
     }
-    final PlayUrlModel? data = _dataOf(ctr);
+    final PlayUrlModel? data = TvExoRecovery.playUrlOf(ctr);
     final List<FormatItem>? formats = data?.supportFormats;
     final List<VideoItem>? videos = data?.dash?.video;
     final VideoQuality? current = ctr.currentVideoQa.value;
@@ -183,8 +204,8 @@ abstract final class TvExoTouch {
   static bool decodeFormats(VideoDetailController ctr, TvExoSheet sheet) {
     final TvExoPlayer? exo = _exo(ctr.plPlayerController.videoPlayerController);
     if (exo == null) return false;
-    final VideoItem? first = _firstVideoOf(ctr);
-    final PlayUrlModel? data = _dataOf(ctr);
+    final VideoItem? first = TvExoRecovery.firstVideoOf(ctr);
+    final PlayUrlModel? data = TvExoRecovery.playUrlOf(ctr);
     if (first == null || data == null) {
       SmartDialog.showToast('视频加载中');
       return true;
@@ -450,26 +471,5 @@ abstract final class TvExoTouch {
           ? null
           : Text(trailing, style: _subtitleStyle.copyWith(color: grey)),
     );
-  }
-
-  // ---- The page's late fields ----
-
-  /// The page's play URL, or `null` before the first one: its `late data`
-  /// throws until then.
-  static PlayUrlModel? _dataOf(VideoDetailController ctr) {
-    try {
-      return ctr.data;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Upstream's `firstVideo`, or `null` before the first play link.
-  static VideoItem? _firstVideoOf(VideoDetailController ctr) {
-    try {
-      return ctr.firstVideo;
-    } catch (_) {
-      return null;
-    }
   }
 }

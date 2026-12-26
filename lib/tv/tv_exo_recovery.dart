@@ -100,7 +100,7 @@ class TvExoRecovery {
       // On 重试 after a fetch that 下集 came into and that failed, the page is
       // at another episode, and this is that one's first query: it brings
       // where it was left, its SponsorBlock and a 番剧's skips.
-      final before = _playUrlOf(ctr);
+      final before = playUrlOf(ctr);
       return _fetch(
         _FreshVideo(ctr, before),
         () => ctr.queryVideoUrl(fromReset: before != null),
@@ -133,7 +133,7 @@ class TvExoRecovery {
     }
     if (!fresh.answered || fresh.gone) return;
     final page = fresh.page;
-    if (page is VideoDetailController && _playUrlOf(page) == null) {
+    if (page is VideoDetailController && playUrlOf(page) == null) {
       // 下集 while the fresh link opened: the page's query was still out, so
       // upstream asked for nothing.
       unawaited(fresh.pl.pause());
@@ -186,7 +186,7 @@ class TvExoRecovery {
     final pl = page.plPlayerController;
     final player = pl.videoPlayerController;
     if (player is! TvExoPlayer || player.failed.value == null) return false;
-    if (_playUrlOf(page) != null) return false;
+    if (playUrlOf(page) != null) return false;
     TvExoPlayer.tryAnywayNext = false;
     page.videoState.value = true;
     if (!page.isQuerying && (autoplay ?? true)) unawaited(pl.play());
@@ -289,11 +289,7 @@ class TvExoRecovery {
     if (!_isVideo) return null;
     final VideoDetailController? ctr = video();
     if (ctr == null || ctr.isFileSource) return null;
-    try {
-      return TvExoPlayer.deadlineOf(ctr.firstVideo.baseUrl);
-    } catch (_) {
-      return null; // `firstVideo` isn't set yet.
-    }
+    return TvExoPlayer.deadlineOf(firstVideoOf(ctr)?.baseUrl);
   }
 
   /// The CDN host of the video being played, as the play-URL API gave it,
@@ -301,12 +297,10 @@ class TvExoRecovery {
   /// room or before the page has a stream.
   String? originHost() {
     if (!_isVideo) return null;
-    try {
-      final String? url = video()?.firstVideo.baseUrl;
-      return url == null ? null : Uri.tryParse(url)?.host;
-    } catch (_) {
-      return null; // `firstVideo` isn't set yet.
-    }
+    final VideoDetailController? ctr = video();
+    if (ctr == null) return null;
+    final String? url = firstVideoOf(ctr)?.baseUrl;
+    return url == null ? null : Uri.tryParse(url)?.host;
   }
 
   // ---- 降低画质 on the failure screen (M17.10, item 6) ----
@@ -317,12 +311,22 @@ class TvExoRecovery {
   /// The page's play URL, or `null` until the first one arrives: its
   /// `late data` throws before that (`F13`, `V32`). `null` too after 下集
   /// while the page still has the last episode's (`M27.9`).
-  static PlayUrlModel? _playUrlOf(VideoDetailController ctr) {
+  static PlayUrlModel? playUrlOf(VideoDetailController ctr) {
     try {
       final int cid = ctr.cid.value;
       return (_cids[ctr.data] ?? cid) == cid ? ctr.data : null;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Upstream's `firstVideo`, or `null` while the page's first play link
+  /// is still being read (it's `late`, M17.11 review).
+  static VideoItem? firstVideoOf(VideoDetailController ctr) {
+    try {
+      return ctr.firstVideo;
+    } catch (_) {
+      return null; // `firstVideo` isn't set yet.
     }
   }
 
@@ -335,7 +339,7 @@ class TvExoRecovery {
     if (_isVideo) {
       final VideoDetailController? ctr = video();
       final int? current = ctr?.currentVideoQa.value?.code;
-      final PlayUrlModel? data = ctr == null ? null : _playUrlOf(ctr);
+      final PlayUrlModel? data = ctr == null ? null : playUrlOf(ctr);
       final List<VideoItem>? videos = data?.dash?.video;
       if (ctr == null || current == null || videos == null) return null;
       final TvExoQualityReport? report = TvExoQualities.reportOf(data!);

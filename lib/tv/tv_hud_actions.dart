@@ -497,6 +497,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   bool get _isFullScreen;
   VideoDetailController? get _videoDetailCtr;
   LiveRoomController? get _liveRoomCtr;
+  TvExoRecovery get _recovery;
   List<({String label, BaseEpisodeItem item, bool isCurrent})>
   _collectEpisodes();
   Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder);
@@ -522,17 +523,6 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       return _videoDetailCtr?.isFileSource ?? false;
     } catch (_) {
       return false;
-    }
-  }
-
-  /// The page's play URL, or `null` until the first one arrives: its
-  /// `late data` throws before that, so Menu while a video loads drew error
-  /// boxes (`F13`, `V32`).
-  static PlayUrlModel? _playUrlOf(VideoDetailController ctr) {
-    try {
-      return ctr.data;
-    } catch (_) {
-      return null;
     }
   }
 
@@ -675,7 +665,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     if (ctr == null ||
         panels == null ||
         ctr.isFileSource ||
-        _playUrlOf(ctr)?.dash == null ||
+        TvExoRecovery.playUrlOf(ctr)?.dash == null ||
         current == null) {
       return null;
     }
@@ -1446,7 +1436,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
         ctr == null ||
         ctr.isFileSource ||
         current == null ||
-        (_playUrlOf(ctr)?.dash?.audio?.isEmpty ?? true)) {
+        (TvExoRecovery.playUrlOf(ctr)?.dash?.audio?.isEmpty ?? true)) {
       return null;
     }
     return _single(
@@ -1467,8 +1457,8 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     if (panels == null ||
         ctr == null ||
         ctr.isFileSource ||
-        _playUrlOf(ctr)?.dash == null ||
-        _playUrlOf(ctr)?.supportFormats == null) {
+        TvExoRecovery.playUrlOf(ctr)?.dash == null ||
+        TvExoRecovery.playUrlOf(ctr)?.supportFormats == null) {
       return null;
     }
     final String? decoding = _onExo ? _decodingName(ctr) : null;
