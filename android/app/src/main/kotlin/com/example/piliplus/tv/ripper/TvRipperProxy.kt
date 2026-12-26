@@ -9,9 +9,13 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.SecureRandom
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -47,6 +51,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Connection
 import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -169,6 +174,141 @@ internal object TvRipperThreads {
     }
 }
 
+/**
+ * OkHttp [Dns] wrapper that gives up a hanging name lookup after [timeoutMs]
+ * and remembers a failed hostname for [failCacheMs] or until [clear] on a
+ * network change (M27.11). Concurrent lookups for the same host share one call.
+ */
+internal class TvRipperDns(
+    private val resolver: (String) -> List<InetAddress> = { Dns.SYSTEM.lookup(it) },
+    private val timeoutMs: Long = LOOKUP_TIMEOUT_MS,
+    private val failCacheMs: Long = FAIL_CACHE_MS,
+    private val now: () -> Long = TvRipperClock::millis,
+    private val executor: ExecutorService = dnsExecutor,
+) : Dns {
+    internal class LookupTimeoutException(
+        host: String,
+        val cached: Boolean = false,
+    ) : UnknownHostException(
+        if (cached) "DNS lookup recently failed for $host" else "DNS lookup timed out for $host",
+    )
+
+    private class Failure(val timedOut: Boolean, val expiresAt: Long)
+
+    private class Pending {
+        val done = CountDownLatch(1)
+        @Volatile var addresses: List<InetAddress>? = null
+        @Volatile var failure: UnknownHostException? = null
+    }
+
+    private val generation = AtomicInteger()
+    private val failed = ConcurrentHashMap<String, Failure>()
+    private val inFlight = ConcurrentHashMap<String, Pending>()
+
+    fun clear() {
+        generation.incrementAndGet()
+        failed.clear()
+        inFlight.clear()
+    }
+
+    override fun lookup(hostname: String): List<InetAddress> {
+        val key = hostname.lowercase(Locale.ROOT)
+        val currentTime = now()
+        failed[key]?.let { entry ->
+            if (currentTime < entry.expiresAt) {
+                if (entry.timedOut) throw LookupTimeoutException(hostname, cached = true)
+                throw UnknownHostException("DNS lookup recently failed for $hostname")
+            }
+            failed.remove(key, entry)
+        }
+
+        val gen = generation.get()
+        val created = Pending()
+        val existing = inFlight.putIfAbsent(key, created)
+        val pending = existing ?: created
+        if (existing == null) {
+            // Re-check after claiming the slot in case a previous timed-out
+            // call populated [failed] and removed itself right before us.
+            failed[key]?.let { entry ->
+                if (now() < entry.expiresAt) {
+                    val cached = if (entry.timedOut) {
+                        LookupTimeoutException(hostname, cached = true)
+                    } else {
+                        UnknownHostException("DNS lookup recently failed for $hostname")
+                    }
+                    pending.failure = cached
+                    inFlight.remove(key, pending)
+                    pending.done.countDown()
+                    throw cached
+                }
+                failed.remove(key, entry)
+            }
+            try {
+                executor.execute {
+                    try {
+                        val result = resolver(hostname)
+                        if (result.isEmpty()) {
+                            throw UnknownHostException("No addresses returned for $hostname")
+                        }
+                        pending.addresses = result
+                    } catch (error: UnknownHostException) {
+                        pending.failure = error
+                        if (generation.get() == gen) {
+                            failed.putIfAbsent(key, Failure(timedOut = false, expiresAt = now() + failCacheMs))
+                        }
+                    } catch (error: Throwable) {
+                        val wrapped = UnknownHostException("DNS lookup failed for $hostname")
+                        wrapped.initCause(error)
+                        pending.failure = wrapped
+                        if (generation.get() == gen) {
+                            failed.putIfAbsent(key, Failure(timedOut = false, expiresAt = now() + failCacheMs))
+                        }
+                    } finally {
+                        inFlight.remove(key, pending)
+                        pending.done.countDown()
+                    }
+                }
+            } catch (rejected: Throwable) {
+                inFlight.remove(key, pending)
+                pending.done.countDown()
+                val wrapped = UnknownHostException("DNS lookup could not start for $hostname")
+                wrapped.initCause(rejected)
+                throw wrapped
+            }
+        }
+
+        val finished = try {
+            pending.done.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw LookupTimeoutException(hostname, cached = false)
+        }
+        if (!finished) {
+            if (generation.get() == gen) {
+                failed[key] = Failure(timedOut = true, expiresAt = now() + failCacheMs)
+            }
+            inFlight.remove(key, pending)
+            throw LookupTimeoutException(hostname, cached = false)
+        }
+        pending.addresses?.let { return it }
+        throw pending.failure ?: UnknownHostException("DNS lookup failed for $hostname")
+    }
+
+    companion object {
+        const val LOOKUP_TIMEOUT_MS = 2_500L
+        const val FAIL_CACHE_MS = 60_000L
+
+        private val dnsThreadCount = AtomicInteger()
+        private val dnsExecutor: ExecutorService =
+            ThreadPoolExecutor(0, Int.MAX_VALUE, 30, TimeUnit.SECONDS, SynchronousQueue()) { task ->
+                Thread(task, "tv-ripper-dns-${dnsThreadCount.incrementAndGet()}").also {
+                    it.isDaemon = true
+                    it.uncaughtExceptionHandler = TvRipperThreads.survive
+                }
+            }
+    }
+}
+
 /** A loopback ripper session (VOD range proxy or live HLS accelerator). */
 internal interface TvRipperSession {
     fun close()
@@ -188,9 +328,15 @@ class TvRipperProxy(
     private val onActiveRequestsChanged: ((Int) -> Unit)? = null,
     private val pace: TvRipperPace = TvRipperPace(),
     private val warmUp: Boolean = true,
+    private val nodeTimings: TvRipperNodeTimings? = null,
+    private val dns: Dns = sharedDns,
 ) : TvRipperSession {
     init {
         require(concurrency in 1..128)
+    }
+
+    private val httpClient: OkHttpClient by lazy {
+        if (dns === sharedDns) client else client.newBuilder().dns(dns).build()
     }
 
     private val fixedConcurrency = concurrency
@@ -240,7 +386,7 @@ class TvRipperProxy(
         get() = if (pieceMs == 0.0) 900 else (pieceMs * 1.5).roundToInt().coerceIn(250, 900)
 
     private val tracks = HashMap<String, Track>()
-    private val bans = TvRipperBans()
+    internal val bans = TvRipperBans()
     private val jobs = HashSet<Work>()
     private val waiters = ArrayList<Waiter>()
     private var sequence = 0
@@ -381,7 +527,7 @@ class TvRipperProxy(
         val id = "/$token/${tracks.size}"
         val custom = customHosts.any { TvRipperHosts.normalizeHost(it) != null }
         val track = Track(
-            TvRipperResolver(urls, bans, overseas || custom, originals),
+            TvRipperResolver(urls, bans, overseas || custom, originals, nodeTimings = nodeTimings),
             isAudio,
             deadlineOf(urls + (originals ?: emptyList())),
         )
@@ -520,7 +666,7 @@ class TvRipperProxy(
         track.resolver.originals
             .firstOrNull { it !in track.resolver.urls && !TvRipperHosts.isRelay(it) }
             ?.let { warmOpener(track, it) }
-        for (url in track.resolver.rescueCandidates().take(WARM_NODES)) {
+        for (url in track.resolver.warmCandidates(LATE_MS).take(WARM_NODES)) {
             if (warmed.add("${url.host}:${url.port}")) repeat(WARM_PER_NODE) { warmOne(track, url) }
         }
     }
@@ -568,11 +714,15 @@ class TvRipperProxy(
                 if (code == 206) track.resolver.answered(url, (call.headAt - call.startedAt) / 1_000_000)
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Throwable) {
+            } catch (error: Throwable) {
                 // No answer at all: a connect that timed out or a lookup
                 // that failed, 8-16 s in on `<physical-tv>`. The wait counts
                 // as the node's answer, so it ranks as slow as it was.
-                if (call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
+                // A cached DNS failure finishes in under a millisecond and
+                // must not overwrite that reading with 0 ms (M27.11).
+                if (call.headAt == 0L && !(error is TvRipperDns.LookupTimeoutException && error.cached)) {
+                    track.resolver.answered(url, call.elapsedMicros() / 1000)
+                }
             } finally {
                 watchdog?.cancel()
                 track.resolver.settled(url, call)
@@ -706,12 +856,23 @@ class TvRipperProxy(
             if (error is DeadLink) throw error
             if (receiving != null) resume?.keep(receiving.snapshot())
             if (!job.cancelled) {
-                if (call.received == 0L && call.headAt == 0L) track.resolver.answered(url, call.elapsedMicros() / 1000)
-                track.resolver.failure(url, status, call.received)
-                if (status == 412 || status == 429) {
-                    auto?.pushback()
-                } else if (call.received == 0L && error is RipperTimeout) {
-                    auto?.slow()
+                val elapsedMs = call.elapsedMicros() / 1000
+                if (error is TvRipperDns.LookupTimeoutException) {
+                    // A slow or timed-out name lookup rests the node without
+                    // a ban strike; a cached hit keeps its prior answer time (M27.11).
+                    if (error.cached) {
+                        track.resolver.rest(url)
+                    } else {
+                        track.resolver.silent(url, elapsedMs)
+                    }
+                } else {
+                    if (call.received == 0L && call.headAt == 0L) track.resolver.answered(url, elapsedMs)
+                    track.resolver.failure(url, status, call.received)
+                    if (status == 412 || status == 429) {
+                        auto?.pushback()
+                    } else if (call.received == 0L && error is RipperTimeout) {
+                        auto?.slow()
+                    }
                 }
             } else if (call.received >= 48 * 1024) {
                 track.resolver.sample(url, call.received * 1_000_000.0 / max(1L, call.elapsedMicros()))
@@ -780,7 +941,7 @@ class TvRipperProxy(
                 .header("Referer", referer)
                 .tag(Call::class.java, call)
                 .build()
-            val http = client.newCall(request)
+            val http = httpClient.newCall(request)
             call.http = http
             if (call.reason != 0) throw IOException("aborted")
             val response = http.execute()
@@ -1598,10 +1759,10 @@ class TvRipperProxy(
         val trying = HashSet<TvRipperUrl>()
     }
 
-    private class Piece(val bytes: ByteArray, val size: Int, val total: Long, val url: TvRipperUrl)
+    internal class Piece(val bytes: ByteArray, val size: Int, val total: Long, val url: TvRipperUrl)
 
     /** A verified prefix of a piece: the first [length] bytes of [data], which never change. */
-    private class Prefix(val data: ByteArray, val length: Int)
+    internal class Prefix(val data: ByteArray, val length: Int)
 
     private class Resume(val length: Long) {
         var prefix: Prefix? = null
@@ -1616,7 +1777,7 @@ class TvRipperProxy(
      * publishes them as [visible]; a writer reads up to its length and never
      * past it.
      */
-    private class Receiving {
+    internal class Receiving {
         // From the moment this copy held a connection: when its first and
         // latest bytes arrived (ms), and how many it received itself (its
         // base excluded).
@@ -1637,31 +1798,52 @@ class TvRipperProxy(
         /** Called with the new length as bytes arrive. */
         @Volatile var onData: ((Int) -> Unit)? = null
         private var base = 0
+        private var released = false
 
         fun prepare(size: Int, prefix: Prefix?) {
             val bytes = ByteArray(size)
             if (prefix != null) System.arraycopy(prefix.data, 0, bytes, 0, prefix.length)
-            base = prefix?.length ?: 0
-            data = bytes
-            visible = Prefix(bytes, base)
+            synchronized(this) {
+                base = prefix?.length ?: 0
+                released = false
+                data = bytes
+                visible = Prefix(bytes, base)
+            }
         }
 
         fun add(newLength: Int, count: Int, atMs: Long) {
             if (received == 0L) firstAt = atMs
             lastAt = atMs
             received += count
-            visible = Prefix(data!!, newLength)
-            onData?.invoke(newLength)
+            val callback = synchronized(this) {
+                val bytes = data ?: return
+                if (released) return
+                visible = Prefix(bytes, newLength)
+                onData
+            }
+            callback?.invoke(newLength)
         }
 
         fun clear() {
-            visible = data?.let { Prefix(it, base) }
+            synchronized(this) {
+                visible = if (released) null else data?.let { Prefix(it, base) }
+            }
+        }
+
+        /** Drops this losing replica's buffer once its piece has ended (M27.11). */
+        fun release() {
+            synchronized(this) {
+                released = true
+                data = null
+                visible = null
+                onData = null
+            }
         }
 
         fun snapshot(): Prefix? = visible
     }
 
-    private class View(val bytes: ByteArray, val offset: Int, val count: Int)
+    internal class View(val bytes: ByteArray, val offset: Int, val count: Int)
 
     /**
      * A piece still downloading, from file offset [start] to [end], readable
@@ -1669,7 +1851,7 @@ class TvRipperProxy(
      * same bytes. The loop adds copies; the response's writer reads them on
      * an out thread.
      */
-    private class Feed(val start: Long, val end: Long) {
+    internal class Feed(val start: Long, val end: Long) {
         private val replicas = CopyOnWriteArrayList<Receiving>()
 
         /** Every copy has ended, with the piece or without. */
@@ -1684,6 +1866,8 @@ class TvRipperProxy(
         /** The writer's thread while it waits for this piece's bytes. */
         @Volatile var reader: Thread? = null
 
+        internal val replicaCount: Int get() = replicas.size
+
         fun add(replica: Receiving) {
             replicas.add(replica)
             replica.onData = { length ->
@@ -1693,6 +1877,32 @@ class TvRipperProxy(
         }
 
         fun finish() {
+            // Keep only the single longest replica with bytes and free every
+            // losing replica's buffer right away (M27.11). Remove losers first
+            // so the winner stays visible in [replicas] throughout.
+            val snapshot = replicas.toList()
+            var winner: Receiving? = null
+            var longest = -1
+            for (replica in snapshot) {
+                val length = replica.visible?.length ?: -1
+                if (length > longest) {
+                    longest = length
+                    winner = replica
+                }
+            }
+            for (replica in snapshot) {
+                if (replica !== winner) {
+                    replicas.remove(replica)
+                    replica.release()
+                }
+            }
+            if (winner != null) {
+                winner.onData = null
+                if (longest <= 0) {
+                    replicas.remove(winner)
+                    winner.release()
+                }
+            }
             done = true
             reader?.let(LockSupport::unpark)
         }
@@ -2027,6 +2237,13 @@ class TvRipperProxy(
             }
         }
 
+        private val sharedDns = TvRipperDns()
+
+        /** Clears cached failed hostname lookups after a network change (M27.11). */
+        internal fun clearDnsCache() {
+            sharedDns.clear()
+        }
+
         /**
          * One client for every session, whose pool keeps each idle connection
          * 120 s, as Dart's kept them 15 s. Android's HttpURLConnection keeps 5
@@ -2038,6 +2255,7 @@ class TvRipperProxy(
         private val client: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .protocols(listOf(Protocol.HTTP_1_1))
+                .dns(sharedDns)
                 .connectionPool(ConnectionPool(256, 120, TimeUnit.SECONDS))
                 .connectTimeout(5_500, TimeUnit.MILLISECONDS)
                 .readTimeout(15_000, TimeUnit.MILLISECONDS)

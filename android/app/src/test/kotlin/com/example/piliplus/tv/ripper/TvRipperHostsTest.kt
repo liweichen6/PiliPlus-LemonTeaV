@@ -294,4 +294,139 @@ class TvRipperHostsTest {
         now += 6_000
         assertEquals(listOf(original, a, b), resolver.startCandidates())
     }
+
+    @Test
+    fun aLaterSuccessClearsNonRefusalStrikesAndKeepsRefusalStrikes() {
+        val bans = TvRipperBans()
+        val a = url("https://a.bilivideo.com/video.m4s?sign=one")
+        val aFresh = a.copy(query = "sign=two")
+        val b = a.copy(host = "b.bilivideo.com")
+
+        // A success on b does not clear a's non-refusal strike.
+        bans.failure(a, status = 502)
+        bans.success(b)
+        assertTrue(bans.allowsNode(a))
+        bans.failure(a, status = 0)
+        assertFalse(bans.allowsNode(a))
+
+        // A success on a clears its non-refusal strikes and lifts the ban.
+        bans.success(a)
+        assertTrue(bans.allowsNode(a))
+        // A single new non-refusal failure does not immediately re-ban it.
+        bans.failure(a, status = 502)
+        assertTrue(bans.allowsNode(a))
+        // A second one without an intervening success bans it again.
+        bans.failure(a, status = 0)
+        assertFalse(bans.allowsNode(a))
+
+        // Refusal strikes (403) stay even after a later success on the node.
+        val refused = TvRipperBans()
+        refused.failure(a, status = 403)
+        refused.success(aFresh)
+        refused.success(b)
+        refused.failure(a, status = 403)
+        assertFalse(refused.allows(a))
+        assertTrue(refused.allows(aFresh))
+    }
+
+    @Test
+    fun allowsFastPathStillChecksNodeAddressAndPairBans() {
+        val bans = TvRipperBans()
+        val a = url("https://a.bilivideo.com/video.m4s?sign=one")
+        val aOther = a.copy(query = "sign=two")
+        val b = a.copy(host = "b.bilivideo.com")
+        assertTrue(bans.allowsNode(a))
+        assertTrue(bans.allows(a))
+
+        // Pair ban: node stays allowed, only (a, sign=one) is blocked.
+        bans.success(a)
+        bans.success(b)
+        bans.failure(a, status = 403)
+        bans.failure(a, status = 403)
+        assertTrue(bans.allowsNode(a))
+        assertFalse(bans.allows(a))
+        assertTrue(bans.allows(aOther))
+        assertTrue(bans.allows(b))
+
+        // Node ban blocks the whole host.
+        bans.failure(b, status = 502)
+        bans.failure(b, status = 502)
+        assertFalse(bans.allowsNode(b))
+        assertFalse(bans.allows(b))
+        assertTrue(bans.allowsNode(a))
+    }
+
+    @Test
+    fun crossOpenNodeTimingsPersistForTenMinutesExpireAndClear() {
+        var now = 1_000L
+        val timings = TvRipperNodeTimings(now = { now })
+        val a = url("https://a.bilivideo.com/v.m4s?sign=x")
+        val b = url("https://b.bilivideo.com/v.m4s?sign=x")
+
+        val first = TvRipperResolver(listOf(a, b), now = { now }, nodeTimings = timings)
+        first.answered(a, 200)
+        now += 5_000
+        val second = TvRipperResolver(listOf(a, b), now = { now }, nodeTimings = timings)
+        assertEquals(200.0, second.answerMs(a, 999.0), 0.0)
+        assertEquals(999.0, second.answerMs(b, 999.0), 0.0)
+
+        // EMA carries across opens.
+        second.answered(a, 400)
+        assertEquals(200.0 * 0.6 + 400.0 * 0.4, first.answerMs(a, 999.0), 0.01)
+
+        // Still valid right before 10 minutes; expired at 10 minutes.
+        now += TvRipperNodeTimings.TTL_MS - 1
+        assertEquals(280.0, second.answerMs(a, 999.0), 0.01)
+        now += 1
+        assertEquals(999.0, second.answerMs(a, 999.0), 0.0)
+
+        // clear() wipes remembered timings immediately across resolvers.
+        second.answered(b, 150)
+        assertEquals(150.0, first.answerMs(b, 999.0), 0.0)
+        timings.clear()
+        assertEquals(999.0, first.answerMs(b, 999.0), 0.0)
+        assertEquals(999.0, second.answerMs(b, 999.0), 0.0)
+    }
+
+    @Test
+    fun warmCandidatesRanksFastNodesThenUnmeasuredThenSlowNodes() {
+        var now = 0L
+        val timings = TvRipperNodeTimings(now = { now })
+        val slow = url("https://slow.bilivideo.com/v.m4s?sign=x")
+        val unknown1 = url("https://u1.bilivideo.com/v.m4s?sign=x")
+        val fast2 = url("https://f2.bilivideo.com/v.m4s?sign=x")
+        val unknown2 = url("https://u2.bilivideo.com/v.m4s?sign=x")
+        val fast1 = url("https://f1.bilivideo.com/v.m4s?sign=x")
+        val slower = url("https://slower.bilivideo.com/v.m4s?sign=x")
+        val all = listOf(slow, unknown1, fast2, unknown2, fast1, slower)
+
+        val first = TvRipperResolver(all, now = { now }, nodeTimings = timings)
+        assertEquals(all, first.warmCandidates())
+        first.answered(slow, 2_000)
+        first.answered(slower, 3_000)
+        first.answered(fast2, 400)
+        first.answered(fast1, 180)
+
+        val second = TvRipperResolver(all, now = { now }, nodeTimings = timings)
+        assertEquals(
+            listOf(fast1, fast2, unknown1, unknown2, slow, slower),
+            second.warmCandidates(),
+        )
+    }
+
+    @Test
+    fun restAvoidsNodeWithoutBanningOrChangingAnswerTime() {
+        var now = 10_000L
+        val a = url("https://a.bilivideo.com/v.m4s?sign=x")
+        val b = url("https://b.bilivideo.com/v.m4s?sign=x")
+        val resolver = TvRipperResolver(listOf(a, b), now = { now })
+        resolver.answered(a, 2_500)
+        resolver.rest(a)
+        resolver.rest(a)
+        assertEquals(listOf(b), resolver.rescueCandidates())
+        assertEquals(listOf(a, b), resolver.usable())
+        assertEquals(2_500.0, resolver.answerMs(a, 300.0), 0.0)
+        now += 12_000
+        assertEquals(listOf(a, b), resolver.rescueCandidates())
+    }
 }

@@ -20,6 +20,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
@@ -1916,6 +1917,242 @@ class TvRipperProxyTest {
                 audioSocket.close()
             }
         }
+    }
+
+    @Test
+    fun dnsGivesUpSlowLookupCachesFailureAndClearsOnNetworkChange() {
+        val clock = AtomicLong(1_000L)
+        val releaseSlow = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val failNxdomain = AtomicBoolean(false)
+        val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        val dns = TvRipperDns(
+            resolver = { host ->
+                calls.incrementAndGet()
+                when {
+                    host.equals("slow.invalid", ignoreCase = true) -> {
+                        releaseSlow.await(5, TimeUnit.SECONDS)
+                        listOf(loopback)
+                    }
+                    host.equals("nx.invalid", ignoreCase = true) && failNxdomain.get() -> {
+                        throw UnknownHostException("nxdomain")
+                    }
+                    else -> listOf(loopback)
+                }
+            },
+            timeoutMs = 150,
+            failCacheMs = 60_000,
+            now = clock::get,
+        )
+
+        // Two concurrent lookups coalesce into one call and both time out promptly.
+        val started = System.nanoTime()
+        val f1 = pool.submit<Throwable?> {
+            try {
+                dns.lookup("SLOW.invalid")
+                null
+            } catch (error: Throwable) {
+                error
+            }
+        }
+        val f2 = pool.submit<Throwable?> {
+            try {
+                dns.lookup("slow.invalid")
+                null
+            } catch (error: Throwable) {
+                error
+            }
+        }
+        val e1 = f1.get(2, TimeUnit.SECONDS)
+        val e2 = f2.get(2, TimeUnit.SECONDS)
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("expected timeout under 1000 ms, took $tookMs ms", tookMs < 1_000)
+        assertTrue(e1 is TvRipperDns.LookupTimeoutException)
+        assertTrue(e2 is TvRipperDns.LookupTimeoutException)
+        assertTrue(
+            "expected at least one fresh timeout",
+            !(e1 as TvRipperDns.LookupTimeoutException).cached || !(e2 as TvRipperDns.LookupTimeoutException).cached,
+        )
+        assertEquals(1, calls.get())
+
+        // Repeat lookup inside 60 s fails immediately from the negative cache.
+        val cachedError = try {
+            dns.lookup("slow.invalid")
+            null
+        } catch (error: Throwable) {
+            error
+        }
+        assertTrue(cachedError is TvRipperDns.LookupTimeoutException && cachedError.cached)
+        assertEquals(1, calls.get())
+
+        // Release the old background lookup after clear(): it must not repopulate the cache.
+        dns.clear()
+        releaseSlow.countDown()
+        Thread.sleep(50)
+        assertEquals(listOf(loopback), dns.lookup("slow.invalid"))
+        assertEquals(2, calls.get())
+
+        // Non-timeout UnknownHostException is cached for 60 s and expires after TTL.
+        failNxdomain.set(true)
+        val nx1 = try {
+            dns.lookup("nx.invalid")
+            null
+        } catch (error: Throwable) {
+            error
+        }
+        assertTrue(nx1 is UnknownHostException && nx1 !is TvRipperDns.LookupTimeoutException)
+        assertEquals(3, calls.get())
+        val nx2 = try {
+            dns.lookup("nx.invalid")
+            null
+        } catch (error: Throwable) {
+            error
+        }
+        assertTrue(nx2 is UnknownHostException && nx2 !is TvRipperDns.LookupTimeoutException)
+        assertEquals(3, calls.get())
+
+        clock.addAndGet(60_000)
+        failNxdomain.set(false)
+        assertEquals(listOf(loopback), dns.lookup("nx.invalid"))
+        assertEquals(4, calls.get())
+    }
+
+    @Test
+    fun aTimedOutDnsLookupRestsTheNodeWithoutAddingABanStrike() {
+        val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        val release = CountDownLatch(1)
+        val dns = TvRipperDns(
+            resolver = { host ->
+                if (host == "slow.invalid") {
+                    release.await(5, TimeUnit.SECONDS)
+                    throw UnknownHostException("timed out")
+                }
+                listOf(loopback)
+            },
+            timeoutMs = 150,
+            failCacheMs = 60_000,
+        )
+        try {
+            val bytes = source(256 * 1024)
+            KeepAliveCdn(bytes, connectionBps = 2 shl 20).use { good ->
+                replace(
+                    TvRipperProxy(4, userAgent = "test", warmUp = false, dns = dns)
+                        .also { runBlocking { it.start() } },
+                )
+                val slowUrl = TvRipperUrl.parse("http://slow.invalid:${good.endpoint("/v").port}/v")!!
+                val goodUrl = TvRipperUrl.parse("http://good.invalid:${good.endpoint("/v").port}/v")!!
+                val url = runBlocking { proxy.registerCandidates(listOf(slowUrl, goodUrl)) }
+                val reply = fetch(url)
+                assertEquals(200, reply.status)
+                assertArrayEquals(bytes, reply.body)
+                assertTrue("timed-out DNS lookup banned the node", proxy.bans.allowsNode(slowUrl))
+
+                // A second attempt hits the cached DNS timeout immediately and still does not ban.
+                val secondUrl = runBlocking { proxy.registerCandidates(listOf(slowUrl, goodUrl)) }
+                assertEquals(200, fetch(secondUrl).status)
+                assertTrue("cached DNS timeout banned the node", proxy.bans.allowsNode(slowUrl))
+            }
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun crossOpenWarmUpRanksNodesBySharedNodeTimings() {
+        val timings = TvRipperNodeTimings()
+        val cdns = List(4) { KeepAliveCdn(source(256 * 1024), connectionBps = 2 shl 20) }
+        try {
+            val urls = cdns.map { it.endpoint("/v") }
+            // Node 0 is recorded as slow (> 1500 ms); node 3 is fast (100 ms);
+            // nodes 1 and 2 are unmeasured. On open, WARM_NODES=3 should warm
+            // node 3, node 1, and node 2, skipping slow node 0.
+            timings.record(urls[0].authority, 3_000)
+            timings.record(urls[3].authority, 100)
+            replace(
+                TvRipperProxy(4, userAgent = "test", warmUp = true, nodeTimings = timings)
+                    .also { runBlocking { it.start() } },
+            )
+            runBlocking { proxy.registerCandidates(urls) }
+            val deadline = System.nanoTime() + 2_000_000_000L
+            while (
+                (cdns[1].requests.isEmpty() || cdns[2].requests.isEmpty() || cdns[3].requests.isEmpty()) &&
+                System.nanoTime() < deadline
+            ) {
+                Thread.sleep(20)
+            }
+            assertTrue("fast node 3 not warmed", cdns[3].requests.isNotEmpty())
+            assertTrue("unmeasured node 1 not warmed", cdns[1].requests.isNotEmpty())
+            assertTrue("unmeasured node 2 not warmed", cdns[2].requests.isNotEmpty())
+            assertEquals("slow node 0 should not be warmed ahead of fast/unmeasured nodes", 0, cdns[0].requests.size)
+        } finally {
+            cdns.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun feedFinishKeepsOnlyLongestReplicaAndReleasesLosers() {
+        // Case 1: 3 replicas with different lengths -> keep only the longest.
+        val feed = TvRipperProxy.Feed(0, 2047)
+        val rShort = TvRipperProxy.Receiving().apply {
+            prepare(2048, null)
+            add(100, 100, 1)
+        }
+        val rBest = TvRipperProxy.Receiving().apply {
+            prepare(2048, null)
+            add(1024, 1024, 2)
+        }
+        val rMid = TvRipperProxy.Receiving().apply {
+            prepare(2048, null)
+            add(512, 512, 3)
+        }
+        feed.add(rShort)
+        feed.add(rBest)
+        feed.add(rMid)
+        feed.finish()
+        assertEquals(1, feed.replicaCount)
+        assertEquals(1024, feed.from(0)?.count)
+        assertNotNull(rBest.data)
+        assertNull(rShort.data)
+        assertNull(rShort.visible)
+        assertNull(rShort.onData)
+        assertNull(rMid.data)
+        assertNull(rMid.visible)
+        assertNull(rMid.onData)
+        // Late read finishing on a released losing replica must not throw or restore visible.
+        rShort.add(200, 100, 4)
+        assertNull(rShort.visible)
+        assertNull(rShort.data)
+
+        // Case 2: tied lengths -> keep the first replica (matching Feed.from()).
+        val tied = TvRipperProxy.Feed(0, 1023)
+        val first = TvRipperProxy.Receiving().apply {
+            prepare(1024, null)
+            add(512, 512, 1)
+        }
+        val second = TvRipperProxy.Receiving().apply {
+            prepare(1024, null)
+            add(512, 512, 2)
+        }
+        tied.add(first)
+        tied.add(second)
+        tied.finish()
+        assertEquals(1, tied.replicaCount)
+        assertNotNull(first.data)
+        assertNull(second.data)
+
+        // Case 3: all failed with 0 bytes -> keep none and release all buffers.
+        val empty = TvRipperProxy.Feed(0, 1023)
+        val e1 = TvRipperProxy.Receiving().apply { prepare(1024, null) }
+        val e2 = TvRipperProxy.Receiving().apply { prepare(1024, null) }
+        empty.add(e1)
+        empty.add(e2)
+        empty.finish()
+        assertEquals(0, empty.replicaCount)
+        assertNull(empty.from(0))
+        assertNull(e1.data)
+        assertNull(e1.visible)
+        assertNull(e2.data)
+        assertNull(e2.visible)
     }
 
     companion object {
