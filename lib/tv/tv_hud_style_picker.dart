@@ -29,16 +29,36 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
   static const Color _cardFg = Color(0xFFE6E9F6);
   static const Color _onFocus = Color(0xFF0B0D12);
 
-  late int _selectedIndex = math.max(
+  late final int _initialIndex = math.max(
     0,
     TvHudStyle.values.indexWhere((TvHudStyle s) => s.id == widget.initial.id),
   );
+  late int _selectedIndex = _initialIndex;
+  bool _initialFocusSettled = false;
   late final List<FocusNode> _nodes = [
     for (final TvHudStyle style in TvHudStyle.values)
       FocusNode(debugLabel: 'TvHudStylePicker:${style.id}'),
   ];
 
   TvHudStyle get _selected => TvHudStyle.values[_selectedIndex];
+
+  @override
+  void initState() {
+    super.initState();
+    // Explicitly focus the saved style card after the route promotes so
+    // `TvNavigation`'s first-focus scan cannot land on index 0 (`影院`) when
+    // `经典` is currently active.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final FocusNode target = _nodes[_initialIndex];
+      if (target.context != null &&
+          target.canRequestFocus &&
+          !target.hasPrimaryFocus) {
+        target.requestFocus();
+      }
+      _initialFocusSettled = true;
+    });
+  }
 
   @override
   void dispose() {
@@ -81,9 +101,12 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
     final TvHudStyle selected = _selected;
     final TvHudColors colors = selected.colorsFor(context);
     final Color accent = colors.primary;
+    final Color hintColor = Colors.white.withValues(alpha: 0.72);
 
+    // The picker cards always draw their own solid highlight, so keep the
+    // global focus ring off unconditionally (including while previewing `经典`).
     return TvOwnFocusHighlight(
-      enabled: selected.showsOwnFocus,
+      enabled: true,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -102,8 +125,7 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       spacing: 12.0,
                       children: [
                         const Text(
@@ -117,15 +139,33 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
                         ),
                         const Spacer(),
                         Flexible(
-                          child: Text(
-                            '◀ ▶ 预览 · OK 使用 · 返回 取消',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.72),
-                              fontSize: 15.0,
-                              fontWeight: FontWeight.w500,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.arrow_left_rounded,
+                                size: 20.0,
+                                color: hintColor,
+                              ),
+                              Icon(
+                                Icons.arrow_right_rounded,
+                                size: 20.0,
+                                color: hintColor,
+                              ),
+                              const SizedBox(width: 2.0),
+                              Flexible(
+                                child: Text(
+                                  '预览 · OK 使用 · 返回 取消',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: hintColor,
+                                    fontSize: 15.0,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -194,9 +234,9 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
       child: Focus(
         key: TvPlayerHud.stylePickerItemKey(style.id),
         focusNode: _nodes[index],
-        autofocus: index == _selectedIndex,
+        autofocus: index == _initialIndex,
         onFocusChange: (bool hasFocus) {
-          if (hasFocus && _selectedIndex != index) {
+          if (hasFocus && _initialFocusSettled && _selectedIndex != index) {
             setState(() => _selectedIndex = index);
             widget.onPreview(style);
           }

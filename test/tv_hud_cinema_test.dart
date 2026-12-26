@@ -1338,7 +1338,8 @@ void main() {
         expect(find.byKey(TvPlayerHud.stylePickerKey), findsOneWidget);
         expect(find.byKey(TvPlayerHud.titleKey), findsOneWidget);
 
-        // Preview 经典 with ▶: title jumps to top, ring appears immediately.
+        // Preview 经典 with ▶: title jumps to top, HUD shows classic, while
+        // the picker strip keeps its own card highlight (no yellow ring).
         await _press(tester, LogicalKeyboardKey.arrowRight);
         await tester.pumpAndSettle();
         expect(_focusOn(TvPlayerHud.stylePickerItemKey('classic')), isTrue);
@@ -1346,7 +1347,10 @@ void main() {
             .getTopLeft(find.byKey(TvPlayerHud.titleKey))
             .dy;
         expect(classicTitleY, lessThan(80));
-        expect(_ringPainter(tester).visible, isTrue);
+        expect(_ringPainter(tester).visible, isFalse);
+        expect(find.byIcon(Icons.arrow_left_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.arrow_right_rounded), findsOneWidget);
+        expect(find.textContaining('◀'), findsNothing);
         // Video playback and saved groups untouched during preview.
         expect(TvHudGroups.load(live: false), groupsBefore);
         expect(GStorage.setting.get(TvHudStyle.styleKey), isNull);
@@ -1397,6 +1401,61 @@ void main() {
         TvHudGroups.liveDefaults,
       );
     });
+
+    testWidgets(
+      'opening picker while 经典 is saved keeps initial focus on 经典 and '
+      'suppresses the yellow ring on the picker',
+      (tester) async {
+        await GStorage.setting.put(TvHudStyle.styleKey, 'classic');
+        final scene = _CinemaScene(useSavedStyle: true);
+        await scene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getTopLeft(find.byKey(TvPlayerHud.titleKey)).dy,
+          lessThan(80),
+        );
+        expect(_ringPainter(tester).visible, isTrue);
+
+        await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+        await tester.pumpAndSettle();
+        final Finder hudStyleEntry = find.byKey(
+          TvPlayerHud.menuEntryKey('hudStyle'),
+        );
+        await tester.ensureVisible(hudStyleEntry);
+        await tester.pumpAndSettle();
+        await tester.tap(hudStyleEntry);
+        await tester.pumpAndSettle();
+
+        // Lands on 经典 (not index 0 影院), no `预览` badge, HUD stays classic,
+        // and picker hides the global yellow ring.
+        expect(_focusOn(TvPlayerHud.stylePickerItemKey('classic')), isTrue);
+        expect(find.text('预览'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byKey(TvPlayerHud.stylePickerItemKey('classic')),
+            matching: find.text('使用中'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(find.byKey(TvPlayerHud.titleKey)).dy,
+          lessThan(80),
+        );
+        expect(_ringPainter(tester).visible, isFalse);
+
+        // ◀ moves to 影院 and starts live preview.
+        await _press(tester, LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(_focusOn(TvPlayerHud.stylePickerItemKey('cinema')), isTrue);
+        expect(
+          tester.getTopLeft(find.byKey(TvPlayerHud.titleKey)).dy,
+          greaterThan(200),
+        );
+        expect(_ringPainter(tester).visible, isFalse);
+      },
+    );
   });
 
   group('HUD 颜色 resolver, tile, caching, and contrast (M28.3)', () {
