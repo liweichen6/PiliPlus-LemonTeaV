@@ -122,7 +122,21 @@ class _TvHudCinemaStyle extends TvHudStyle {
   bool get optionUsesCompactInfoRows => true;
 
   @override
-  TvHudColors colorsFor(BuildContext context) => _defaultColors;
+  TvHudColors colorsFor(BuildContext context) {
+    final ColorScheme? override = TvHudColorResolver.resolveScheme(
+      context: context,
+    );
+    if (override == null) return _defaultColors;
+    return TvHudColors(
+      primary: override.primary,
+      onPrimary: override.onPrimary,
+      primaryContainer: override.primaryContainer,
+      onPrimaryContainer: override.onPrimaryContainer,
+      surface: override.surface,
+      onSurface: Colors.white,
+      onSurfaceMuted: const Color(0xB8FFFFFF),
+    );
+  }
 
   @override
   TextStyle titleStyle(TvHudColors colors) => const TextStyle(

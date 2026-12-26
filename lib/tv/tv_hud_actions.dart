@@ -222,6 +222,13 @@ enum TvHudActionId {
     scope: TvHudScope.video,
   ),
 
+  /// Opens the live-preview `界面样式` picker (`M28.3`).
+  hudStyle(
+    TvHudMenuGroup.other,
+    '界面样式',
+    Icons.style_rounded,
+  ),
+
   /// Opens the button editor (M14.3).
   editButtons(
     TvHudMenuGroup.other,
@@ -503,6 +510,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   _collectEpisodes();
   Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder);
   Future<void> _openEditor();
+  Future<void> _openStylePicker();
   void _hideHud({bool restoreFocus = true});
   void _resetAutoHideTimer();
   void _cancelAutoHideTimer();
@@ -638,6 +646,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       TvHudActionId.reload => _reloadAction(),
       TvHudActionId.playerInfo => _playerInfoAction(),
       TvHudActionId.fullSettings => _fullSettingsAction(),
+      TvHudActionId.hudStyle => _hudStyleAction(),
       TvHudActionId.editButtons => _editButtonsAction(),
     };
     if (id == TvHudActionId.episodes) return _episodeActions();
@@ -1594,6 +1603,15 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
             ),
     );
   }
+
+  TvHudAction _hudStyleAction() => _single(
+    TvHudActionId.hudStyle,
+    icon: Icons.style_rounded,
+    name: '界面样式',
+    value: _style.name,
+    labelFormat: TvHudLabelFormat.colon,
+    onPressed: _openStylePicker,
+  );
 
   TvHudAction _editButtonsAction() => _single(
     TvHudActionId.editButtons,

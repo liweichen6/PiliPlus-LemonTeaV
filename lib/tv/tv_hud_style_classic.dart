@@ -20,8 +20,14 @@ class _TvHudClassicStyle extends TvHudStyle {
   TvHudMenuForm get menuForm => TvHudMenuForm.rightList;
 
   @override
-  TvHudColors colorsFor(BuildContext context) =>
-      TvHudColors.fromColorScheme(Theme.of(context).colorScheme);
+  TvHudColors colorsFor(BuildContext context) {
+    final ColorScheme? override = TvHudColorResolver.resolveScheme(
+      context: context,
+    );
+    return TvHudColors.fromColorScheme(
+      override ?? Theme.of(context).colorScheme,
+    );
+  }
 
   @override
   TextStyle titleStyle(TvHudColors colors) => const TextStyle(

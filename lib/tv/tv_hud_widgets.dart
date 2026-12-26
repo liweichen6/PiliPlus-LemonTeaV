@@ -11,16 +11,17 @@ part of 'tv_player_hud.dart';
 class _TvDmChart extends StatelessWidget {
   const _TvDmChart({
     super.key,
+    required this.primary,
     required this.plPlayerController,
     required this.videoDetailController,
   });
 
+  final Color primary;
   final PlPlayerController plPlayerController;
   final VideoDetailController videoDetailController;
 
   @override
   Widget build(BuildContext context) {
-    final Color primary = Theme.of(context).colorScheme.primary;
     return RepaintBoundary(
       child: Obx(() {
         final bool show =
@@ -654,6 +655,22 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
   /// [AlertDialog] can give it less (`N28`).
   double? _listHeight;
   ScrollController? _scrollController;
+  final FocusNode _initialFocusNode = FocusNode(
+    debugLabel: 'TvHudOption:initial',
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_initialFocusNode.context != null &&
+          _initialFocusNode.canRequestFocus &&
+          !_initialFocusNode.hasPrimaryFocus) {
+        _initialFocusNode.requestFocus();
+      }
+    });
+  }
 
   bool get _compactInfo =>
       widget.isInfoList && widget.style.optionUsesCompactInfoRows;
@@ -763,6 +780,7 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
 
   @override
   void dispose() {
+    _initialFocusNode.dispose();
     _scrollController?.dispose();
     super.dispose();
   }
@@ -808,6 +826,9 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
                   child: _TvHudPillButton(
                     style: style,
                     surface: rowSurface,
+                    focusNode: index == autofocusIndex
+                        ? _initialFocusNode
+                        : null,
                     autofocus: index == autofocusIndex,
                     active: item.selected,
                     dimmed: item.dimmed,

@@ -223,34 +223,34 @@ class TvHudOverlayData {
 abstract class TvHudStyle {
   const TvHudStyle();
 
-  /// The classic look, still the default until `M28.3` switches to `影院`.
+  /// The classic look, retained for comparison until `M28.9`.
   static const TvHudStyle classic = _TvHudClassicStyle();
 
-  /// **A 影院** (`M28.2`, `HUD_STYLES.md` §4).
+  /// **A 影院** (`M28.2`, `HUD_STYLES.md` §4), the default style since `M28.3`.
   static const TvHudStyle cinema = _TvHudCinemaStyle();
 
   /// Settings-box key holding the selected style's [id].
-  static const String styleKey = 'tvHudStyle';
+  static const String styleKey = tvHudStyleKey;
 
   /// All available styles.
   static const List<TvHudStyle> values = [cinema, classic];
 
   /// Looks up a style by its persisted [id]. Unknown or null ids fall back
-  /// to [classic] in `M28.2` (`M28.3` changes the default to [cinema]).
+  /// to [cinema] (`M28.3`, `HUD_STYLES.md` §6).
   static TvHudStyle byId(String? id) => switch (id) {
-    'cinema' => cinema,
     'classic' => classic,
-    _ => classic,
+    'cinema' => cinema,
+    _ => cinema,
   };
 
-  /// Loads the saved style from the settings box, falling back to [classic]
+  /// Loads the saved style from the settings box, falling back to [cinema]
   /// when the box isn't open (widget tests) or holds an unknown value.
   static TvHudStyle load() {
     try {
       final Object? raw = GStorage.setting.get(styleKey);
       return byId(raw is String ? raw : null);
     } catch (_) {
-      return classic;
+      return cinema;
     }
   }
 

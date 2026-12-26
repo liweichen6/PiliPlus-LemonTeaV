@@ -1,5 +1,7 @@
+import 'package:PiliPlus/common/widgets/color_palette.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart'
     show Segment, SegmentProgressBar, ViewPointSegment;
+import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/video_decode_type.dart';
@@ -29,11 +31,15 @@ import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
+import 'package:PiliPlus/tv/tv_hud_color_tile.dart';
 import 'package:PiliPlus/tv/tv_navigation.dart';
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/tv/tv_player_hud.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
+import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -641,20 +647,20 @@ void main() {
     await GStorage.setting.clear();
   });
 
-  group('TvHudStyle persistence and lookup (M28.2)', () {
-    test('byId falls back to classic for null and unknown values', () {
+  group('TvHudStyle persistence and lookup (M28.2, M28.3)', () {
+    test('byId falls back to cinema for null and unknown values', () {
       expect(TvHudStyle.byId('cinema'), TvHudStyle.cinema);
       expect(TvHudStyle.byId('classic'), TvHudStyle.classic);
-      expect(TvHudStyle.byId(null), TvHudStyle.classic);
-      expect(TvHudStyle.byId('unknown_style'), TvHudStyle.classic);
+      expect(TvHudStyle.byId(null), TvHudStyle.cinema);
+      expect(TvHudStyle.byId('unknown_style'), TvHudStyle.cinema);
     });
 
     test('load reads tvHudStyle from settings box', () async {
-      expect(TvHudStyle.load(), TvHudStyle.classic);
-      await GStorage.setting.put(TvHudStyle.styleKey, 'cinema');
       expect(TvHudStyle.load(), TvHudStyle.cinema);
-      await GStorage.setting.put(TvHudStyle.styleKey, 'bogus');
+      await GStorage.setting.put(TvHudStyle.styleKey, 'classic');
       expect(TvHudStyle.load(), TvHudStyle.classic);
+      await GStorage.setting.put(TvHudStyle.styleKey, 'bogus');
+      expect(TvHudStyle.load(), TvHudStyle.cinema);
     });
   });
 
@@ -1231,7 +1237,7 @@ void main() {
       expect(find.text('视频编码'), findsOneWidget);
     });
 
-    testWidgets('KEYCODE_F9 toggles classic ↔ cinema and persists choice', (
+    testWidgets('KEYCODE_F9 no longer toggles HUD style after M28.3', (
       tester,
     ) async {
       final scene = _CinemaScene(useSavedStyle: true);
@@ -1239,30 +1245,418 @@ void main() {
       await _press(tester, LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
 
-      // Starts on classic (ring visible).
-      expect(TvHudStyle.load(), TvHudStyle.classic);
-      expect(_ringPainter(tester).visible, isTrue);
-
-      // Press F9 -> cinema (ring hidden, persisted).
-      await _press(tester, LogicalKeyboardKey.f9);
-      await tester.pump();
-      await tester.pump();
+      // Default is cinema (ring hidden).
       expect(TvHudStyle.load(), TvHudStyle.cinema);
       expect(_ringPainter(tester).visible, isFalse);
 
-      // Press F9 again -> back to classic.
+      // Press F9 -> stays on cinema, nothing saved.
       await _press(tester, LogicalKeyboardKey.f9);
-      await tester.pump();
-      await tester.pump();
-      expect(TvHudStyle.load(), TvHudStyle.classic);
-      expect(_ringPainter(tester).visible, isTrue);
-      // Let both queued SmartDialog toast timers + close animations expire.
-      for (int i = 0; i < 6; i++) {
-        await tester.pump(const Duration(seconds: 1));
-      }
-      await SmartDialog.dismiss(status: SmartStatus.allToast);
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(TvHudStyle.load(), TvHudStyle.cinema);
+      expect(GStorage.setting.get(TvHudStyle.styleKey), isNull);
+      expect(_ringPainter(tester).visible, isFalse);
     });
+  });
+
+  group('界面样式 picker and live switching (M28.3)', () {
+    test('hudStyle action is in 其他, pinnable, both scopes, not default pinned', () {
+      expect(TvHudActionId.hudStyle.group, TvHudMenuGroup.other);
+      expect(TvHudActionId.hudStyle.title, '界面样式');
+      expect(TvHudActionId.hudStyle.pinnable, isTrue);
+      expect(TvHudActionId.hudStyle.scope, TvHudScope.both);
+      expect(
+        TvHudGroups.defaults.topRight,
+        isNot(contains(TvHudActionId.hudStyle)),
+      );
+      expect(
+        TvHudGroups.defaults.bottom,
+        isNot(contains(TvHudActionId.hudStyle)),
+      );
+      expect(
+        TvHudGroups.liveDefaults.topRight,
+        isNot(contains(TvHudActionId.hudStyle)),
+      );
+      expect(
+        TvHudGroups.liveDefaults.bottom,
+        isNot(contains(TvHudActionId.hudStyle)),
+      );
+    });
+
+    testWidgets(
+      'picker opens 93 px from top with transparent barrier; ◀ ▶ previews; '
+      'Back restores without saving or changing groups; auto-hide pauses',
+      (tester) async {
+        final groupsBefore = TvHudGroups.load(live: false);
+        final scene = _CinemaScene(useSavedStyle: true);
+        await scene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+
+        // Starts in 影院 (title near bottom, ring hidden).
+        final double cinemaTitleY = tester
+            .getTopLeft(find.byKey(TvPlayerHud.titleKey))
+            .dy;
+        expect(cinemaTitleY, greaterThan(200));
+        expect(_ringPainter(tester).visible, isFalse);
+
+        // Open `⋮` menu -> `界面样式`.
+        await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+        await tester.pumpAndSettle();
+        final Finder hudStyleEntry = find.byKey(
+          TvPlayerHud.menuEntryKey('hudStyle'),
+        );
+        expect(hudStyleEntry, findsOneWidget);
+        expect(
+          find.descendant(of: hudStyleEntry, matching: find.text('界面样式')),
+          findsOneWidget,
+        );
+        await tester.tap(hudStyleEntry);
+        await tester.pumpAndSettle();
+
+        // Strip positioned 93 px from top, 48 px horizontal safe zone.
+        final Rect pickerRect = tester.getRect(
+          find.byKey(TvPlayerHud.stylePickerKey),
+        );
+        expect(pickerRect.top, closeTo(93.0, 0.5));
+        expect(pickerRect.left, closeTo(48.0, 0.5));
+        expect(pickerRect.right, closeTo(912.0, 0.5));
+        expect(find.byType(TvHudStyleMiniDrawing), findsNWidgets(2));
+
+        // Barrier is transparent so HUD underneath is not darkened.
+        final ModalRoute<dynamic>? route = ModalRoute.of(
+          tester.element(find.byKey(TvPlayerHud.stylePickerKey)),
+        );
+        expect(route, isA<DialogRoute<dynamic>>());
+        expect(
+          (route! as DialogRoute<dynamic>).barrierColor,
+          Colors.transparent,
+        );
+
+        // Auto-hide stays paused past 5 s while picker is open.
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pump();
+        expect(find.byKey(TvPlayerHud.stylePickerKey), findsOneWidget);
+        expect(find.byKey(TvPlayerHud.titleKey), findsOneWidget);
+
+        // Preview 经典 with ▶: title jumps to top, ring appears immediately.
+        await _press(tester, LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(_focusOn(TvPlayerHud.stylePickerItemKey('classic')), isTrue);
+        final double classicTitleY = tester
+            .getTopLeft(find.byKey(TvPlayerHud.titleKey))
+            .dy;
+        expect(classicTitleY, lessThan(80));
+        expect(_ringPainter(tester).visible, isTrue);
+        // Video playback and saved groups untouched during preview.
+        expect(TvHudGroups.load(live: false), groupsBefore);
+        expect(GStorage.setting.get(TvHudStyle.styleKey), isNull);
+
+        // Back restores original 影院 style without persisting.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byKey(TvPlayerHud.stylePickerKey), findsNothing);
+        expect(
+          tester.getTopLeft(find.byKey(TvPlayerHud.titleKey)).dy,
+          greaterThan(200),
+        );
+        expect(_ringPainter(tester).visible, isFalse);
+        expect(GStorage.setting.get(TvHudStyle.styleKey), isNull);
+        expect(TvHudGroups.load(live: false), groupsBefore);
+      },
+    );
+
+    testWidgets('OK persists selected style and works in live rooms', (
+      tester,
+    ) async {
+      final scene = _CinemaScene(live: true, useSavedStyle: true);
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvPlayerHud.menuEntryKey('hudStyle')));
+      await tester.pumpAndSettle();
+
+      // Switch to 经典 and confirm with OK.
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(TvPlayerHud.stylePickerKey), findsNothing);
+      expect(GStorage.setting.get(TvHudStyle.styleKey), 'classic');
+      expect(TvHudStyle.load(), TvHudStyle.classic);
+      expect(
+        tester.getTopLeft(find.byKey(TvPlayerHud.titleKey)).dy,
+        lessThan(80),
+      );
+      expect(_ringPainter(tester).visible, isTrue);
+      expect(
+        TvHudGroups.load(live: true),
+        TvHudGroups.liveDefaults,
+      );
+    });
+  });
+
+  group('HUD 颜色 resolver, tile, caching, and contrast (M28.3)', () {
+    setUp(TvHudColorResolver.resetCacheForTesting);
+
+    test('unknown saved color mode and invalid custom color fall back cleanly', () async {
+      expect(TvHudColorMode.byId(null), TvHudColorMode.styleDefault);
+      expect(TvHudColorMode.byId('bogus'), TvHudColorMode.styleDefault);
+      await GStorage.setting.put(TvHudColorResolver.modeKey, 'not_a_mode');
+      expect(TvHudColorMode.load(), TvHudColorMode.styleDefault);
+
+      await GStorage.setting.put(TvHudColorResolver.customColorKey, -5);
+      expect(TvHudColorResolver.loadCustomColor(), 0);
+      await GStorage.setting.put(TvHudColorResolver.customColorKey, 999);
+      expect(TvHudColorResolver.loadCustomColor(), 0);
+      final int customArgb = const Color(0xFF3366CC).toARGB32();
+      await GStorage.setting.put(TvHudColorResolver.customColorKey, customArgb);
+      expect(TvHudColorResolver.loadCustomColor(), customArgb);
+      expect(TvHudColorResolver.isCustomArgb(customArgb), isTrue);
+      expect(TvHudColorResolver.colorLabelFor(customArgb), '自定义');
+    });
+
+    test('followAppTheme uses ThemeUtils.darkTheme with zero recomputation', () {
+      final ColorScheme appDark = const Color(0xFFFF7299).asColorSchemeSeed(
+        FlexSchemeVariant.tonalSpot,
+        Brightness.dark,
+      );
+      ThemeUtils.darkTheme = ThemeData(
+        brightness: Brightness.dark,
+        colorScheme: appDark,
+      );
+      final ColorScheme? resolved = TvHudColorResolver.resolveScheme(
+        mode: TvHudColorMode.followAppTheme,
+      );
+      expect(resolved, isNotNull);
+      expect(resolved!.brightness, Brightness.dark);
+      expect(resolved.primary, appDark.primary);
+      expect(TvHudColorResolver.debugComputeCount, 0);
+    });
+
+    test('customList caches computed scheme until color or variant changes', () {
+      final ColorScheme? a1 = TvHudColorResolver.resolveScheme(
+        mode: TvHudColorMode.customList,
+        customColor: 1, // 粉红色
+        variant: FlexSchemeVariant.material,
+      );
+      expect(a1, isNotNull);
+      expect(TvHudColorResolver.debugComputeCount, 1);
+
+      final ColorScheme? a2 = TvHudColorResolver.resolveScheme(
+        mode: TvHudColorMode.customList,
+        customColor: 1,
+        variant: FlexSchemeVariant.material,
+      );
+      expect(identical(a1, a2), isTrue);
+      expect(TvHudColorResolver.debugComputeCount, 1);
+
+      final ColorScheme? b = TvHudColorResolver.resolveScheme(
+        mode: TvHudColorMode.customList,
+        customColor: 2, // 红色
+        variant: FlexSchemeVariant.material,
+      );
+      expect(b, isNotNull);
+      expect(b!.primary, isNot(equals(a1!.primary)));
+      expect(TvHudColorResolver.debugComputeCount, 2);
+
+      final ColorScheme? c = TvHudColorResolver.resolveScheme(
+        mode: TvHudColorMode.customList,
+        customColor: 2,
+        variant: FlexSchemeVariant.fidelity,
+      );
+      expect(c, isNotNull);
+      expect(TvHudColorResolver.debugComputeCount, 3);
+    });
+
+    testWidgets('TvHudColorTile renders SizedBox.shrink off TV', (tester) async {
+      TvPlatform.setTvModeForTesting(false);
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: TvHudColorTile())),
+      );
+      expect(find.byKey(TvHudColorTile.tileKey), findsNothing);
+      expect(find.text('HUD 颜色'), findsNothing);
+    });
+
+    testWidgets(
+      'TvHudColorTile opens SelectDialog with 3 modes and reveals palette + preview',
+      (tester) async {
+        TvPlatform.setTvModeForTesting(true);
+        addTearDown(() => TvPlatform.setTvModeForTesting(false));
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(960, 540);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            theme: ThemeData.dark(),
+            home: const Scaffold(
+              body: SingleChildScrollView(child: TvHudColorTile()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('HUD 颜色'), findsOneWidget);
+        expect(find.text('当前：样式默认'), findsOneWidget);
+
+        // Open SelectDialog and pick `跟随应用主题`.
+        await tester.tap(find.byKey(TvHudColorTile.tileKey));
+        await tester.pumpAndSettle();
+        expect(find.text('样式默认'), findsOneWidget);
+        expect(find.text('跟随应用主题'), findsOneWidget);
+        expect(find.text('从列表选择'), findsOneWidget);
+        await tester.tap(find.text('跟随应用主题'));
+        await tester.pumpAndSettle();
+        expect(
+          GStorage.setting.get(TvHudColorResolver.modeKey),
+          'followAppTheme',
+        );
+        expect(find.text('当前：跟随应用主题'), findsOneWidget);
+
+        // Switch to `从列表选择`: reveals 19 presets + 自定义 + preview.
+        await tester.tap(find.byKey(TvHudColorTile.tileKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('从列表选择'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ColorPalette), findsNWidgets(20));
+        expect(find.byKey(TvHudColorTile.previewKey), findsOneWidget);
+        expect(find.byType(TvHudStyleMiniDrawing), findsOneWidget);
+
+        // Pick 粉红色 (index 1).
+        await tester.tap(find.byKey(TvHudColorTile.swatchKey(1)));
+        await tester.pumpAndSettle();
+        expect(GStorage.setting.get(TvHudColorResolver.customColorKey), 1);
+        expect(find.text('当前：从列表选择 · 粉红色'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '影院 keeps white focus pill while accent follows; app light mode keeps HUD dark',
+      (tester) async {
+        final ColorScheme appDark = const Color(0xFFFF7299).asColorSchemeSeed(
+          FlexSchemeVariant.material,
+          Brightness.dark,
+        );
+        ThemeUtils.darkTheme = ThemeData(
+          brightness: Brightness.dark,
+          colorScheme: appDark,
+        );
+        await GStorage.setting.put(
+          TvHudColorResolver.modeKey,
+          TvHudColorMode.followAppTheme.id,
+        );
+
+        TvPlatform.setTvModeForTesting(true);
+        addTearDown(() => TvPlatform.setTvModeForTesting(false));
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(960, 540);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final pl = _FakePlPlayerController()..isLive = false;
+        final vdc = _FakeVideoDetailController(plPlayerController: pl);
+        final intro = _FakeUgcIntroController(
+          videoDetailCtr: vdc,
+          title: '浅色主题测试',
+        );
+
+        // Pump app in LIGHT mode!
+        await tester.pumpWidget(
+          GetMaterialApp(
+            theme: ThemeData.light(),
+            navigatorObservers: [FlutterSmartDialog.observer],
+            builder: FlutterSmartDialog.init(
+              builder: (_, Widget? child) => TvNavigation(child: child!),
+            ),
+            home: Scaffold(
+              body: TvPlayerHud(
+                plPlayerController: pl,
+                introController: intro,
+                onSendDanmaku: () {},
+                debugUpstream: _FakeUpstream(),
+                debugStyle: TvHudStyle.cinema,
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+
+        // Subtitle accent in 影院 follows the dark app theme's primary, not light.
+        final Text subtitle = tester.widget<Text>(
+          find.byKey(TvPlayerHud.viewersKey),
+        );
+        expect(subtitle.style?.color, appDark.primary);
+
+        // Move focus onto bottom button -> white pill!
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        final Finder firstBottom = find.byKey(
+          TvHudAction.keyOf('episodes.prev'),
+        );
+        expect(_focusOn(TvHudAction.keyOf('episodes.prev')), isTrue);
+        final AnimatedContainer pill = tester.widget<AnimatedContainer>(
+          find.descendant(
+            of: firstBottom,
+            matching: find.byType(AnimatedContainer),
+          ),
+        );
+        expect(
+          (pill.decoration! as BoxDecoration).color,
+          Colors.white,
+        );
+      },
+    );
+
+    test(
+      'onPrimary on primary contrast >= 7.6 across all 19 colors x 21 palette styles',
+      () {
+        expect(colorThemeTypes, hasLength(19));
+        expect(FlexSchemeVariant.values, hasLength(21));
+
+        double minContrast = double.infinity;
+        String worstCase = '';
+        for (final ({Color color, String label}) entry in colorThemeTypes) {
+          for (final FlexSchemeVariant variant in FlexSchemeVariant.values) {
+            final ColorScheme scheme = entry.color.asColorSchemeSeed(
+              variant,
+              Brightness.dark,
+            );
+            final double l1 = scheme.onPrimary.computeLuminance();
+            final double l2 = scheme.primary.computeLuminance();
+            final double hi = l1 > l2 ? l1 : l2;
+            final double lo = l1 > l2 ? l2 : l1;
+            final double ratio = (hi + 0.05) / (lo + 0.05);
+            if (ratio < minContrast) {
+              minContrast = ratio;
+              worstCase = '${entry.label} / ${variant.name}';
+            }
+            expect(
+              ratio,
+              greaterThanOrEqualTo(7.6),
+              reason:
+                  '${entry.label} / ${variant.name} had contrast '
+                  '${ratio.toStringAsFixed(2)}:1',
+            );
+          }
+        }
+        // ignore: avoid_print
+        print(
+          'M28.3 contrast check: min=${minContrast.toStringAsFixed(2)}:1 '
+          '($worstCase) across 19x21=399 dark schemes',
+        );
+      },
+    );
   });
 }
 

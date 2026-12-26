@@ -43,6 +43,7 @@ import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_exo_touch.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
+import 'package:PiliPlus/tv/tv_hud_color_tile.dart';
 import 'package:PiliPlus/tv/tv_navigation.dart' show TvOwnFocusHighlight;
 import 'package:PiliPlus/tv/tv_touch_player.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
@@ -70,6 +71,7 @@ part 'tv_hud_menu.dart';
 part 'tv_hud_style.dart';
 part 'tv_hud_style_cinema.dart';
 part 'tv_hud_style_classic.dart';
+part 'tv_hud_style_picker.dart';
 part 'tv_hud_widgets.dart';
 
 /// Self-contained 10-foot Android TV player HUD & D-pad controller.
@@ -162,6 +164,11 @@ class TvPlayerHud extends StatefulWidget {
   static Key menuEntryKey(String buttonId) =>
       ValueKey<String>('tvHudMenu:$buttonId');
 
+  /// The `界面样式` live-preview picker strip and its per-style cards (`M28.3`).
+  static const Key stylePickerKey = ValueKey<String>('tvHud:stylePicker');
+  static Key stylePickerItemKey(String styleId) =>
+      ValueKey<String>('tvHudStylePicker:$styleId');
+
   /// The editor's button for [id].
   static Key editorItemKey(TvHudActionId id) =>
       ValueKey<String>('tvHudEditor:${id.name}');
@@ -227,12 +234,14 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   /// (`M27.4`).
   int _seekPlayGeneration = 0;
 
-  /// Saved HUD style, reloaded when the HUD opens (`HUD_STYLES.md` §6) and
-  /// toggled via `KEYCODE_F9` for `M28.2`'s same-APK TV gate (§7).
+  /// Saved HUD style, reloaded when the HUD opens (`HUD_STYLES.md` §6).
   late TvHudStyle _savedStyle = TvHudStyle.load();
 
+  /// Temporary style previewed while `界面样式` is open (`M28.3`).
+  TvHudStyle? _previewStyle;
+
   @override
-  TvHudStyle get _style => widget.debugStyle ?? _savedStyle;
+  TvHudStyle get _style => _previewStyle ?? widget.debugStyle ?? _savedStyle;
 
   /// Virtual seek target and preview banner, held outside `setState` so each
   /// seek step rebuilds only the time bar and seek display (`M28.1`, from
@@ -578,6 +587,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   Future<void> _showOverHud<T>(
     WidgetBuilder builder, {
     ValueChanged<T?>? onResult,
+    Color? barrierColor = const Color(0x55000000),
   }) async {
     _openOverHud++;
     _autoHideTimer?.cancel();
@@ -585,7 +595,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     final DialogRoute<T> route = DialogRoute<T>(
       context: context,
       builder: builder,
-      barrierColor: const Color(0x55000000),
+      barrierColor: barrierColor,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
     );
     final T? result = await navigator.push(route);
@@ -634,18 +644,32 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         setState(() => _groups.value = TvHudGroups.load(live: _pl.isLive)),
   );
 
-  /// Dev-build gate switcher for `M28.2` (`HUD_STYLES.md` §7), toggling
-  /// `classic` ↔ `cinema` on `KEYCODE_F9` (never on TV remotes). Removed in
-  /// `M28.3` when `界面样式` replaces it.
-  void _toggleDevHudStyle() {
-    final TvHudStyle next = _style.id == TvHudStyle.cinema.id
-        ? TvHudStyle.classic
-        : TvHudStyle.cinema;
-    try {
-      unawaited(GStorage.setting.put(TvHudStyle.styleKey, next.id));
-    } catch (_) {}
-    setState(() => _savedStyle = next);
-    SmartDialog.showToast('样式：${next.name}');
+  @override
+  Future<void> _openStylePicker() async {
+    final TvHudStyle original = _style;
+    await _showOverHud<TvHudStyle>(
+      barrierColor: Colors.transparent,
+      (_) => _TvHudStylePicker(
+        initial: original,
+        onPreview: (TvHudStyle style) {
+          if (!mounted) return;
+          setState(() => _previewStyle = style);
+        },
+      ),
+      onResult: (TvHudStyle? chosen) {
+        if (chosen != null) {
+          try {
+            unawaited(GStorage.setting.put(TvHudStyle.styleKey, chosen.id));
+          } catch (_) {}
+          setState(() {
+            _savedStyle = chosen;
+            _previewStyle = null;
+          });
+        } else if (_previewStyle != null) {
+          setState(() => _previewStyle = null);
+        }
+      },
+    );
   }
 
   @override
@@ -1008,10 +1032,6 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       }
       if (key == LogicalKeyboardKey.mediaPause) {
         _pause();
-        return KeyEventResult.handled;
-      }
-      if (key == LogicalKeyboardKey.f9) {
-        _toggleDevHudStyle();
         return KeyEventResult.handled;
       }
       if (_isMenuKey(key)) {
@@ -1633,6 +1653,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
                 ? null
                 : _TvDmChart(
                     key: TvPlayerHud.dmChartKey,
+                    primary: colors.primary,
                     plPlayerController: _pl,
                     videoDetailController: videoDetailCtr,
                   ),

@@ -679,6 +679,7 @@ Widget _buildTestApp({
           onSkipSegment: onSkipSegment,
           debugUpstream: upstream,
           debugLiveRoom: liveRoom,
+          debugStyle: TvHudStyle.classic,
           child: child ?? Container(color: Colors.black),
         ),
       ),
@@ -2324,6 +2325,7 @@ class _VideoPageScene {
                     plPlayerController: pl,
                     introController: intro,
                     debugUpstream: upstream,
+                    debugStyle: TvHudStyle.classic,
                     onSendDanmaku: () {},
                     child: Container(color: Colors.black),
                   ),
@@ -2609,7 +2611,9 @@ void _recordedPaths() {
       (dpadDown, '重载视频'),
       (dpadDown, '播放信息'),
       (dpadDown, '完整设置'),
+      (dpadDown, '界面样式: 经典'),
       (dpadDown, '编辑按钮'),
+      (dpadUp, '界面样式: 经典'),
       (dpadUp, '完整设置'),
       (dpadBack, '更多'),
       (dpadDown, '00:30'),
@@ -2656,6 +2660,7 @@ void _recordedPaths() {
       (dpadDown, '定时关闭'),
       (dpadDown, '刷新'),
       (dpadDown, '播放信息'),
+      (dpadDown, '界面样式: 经典'),
       (dpadDown, '编辑按钮'),
       (dpadBack, '更多'),
       (dpadDown, '刷新|画质: 原画|切换路线|画面: 自动'),
@@ -3724,15 +3729,15 @@ List<String> _drawn(WidgetTester tester, Key group) {
 void _layoutTests() {
   test('saved lists: unknown, unpinnable and repeated ids are skipped, the '
       'top right keeps its first 17, and an empty list stays empty', () {
-    // The 24 pinnable entries of a video, in menu order, with noise mixed in.
+    // The 25 pinnable entries of a video, in menu order, with noise mixed in.
     final List<String> all = [
       for (final TvHudActionId id in TvHudActionId.values)
         if (id.pinnable && id.scope.allows(live: false)) id.name,
     ];
-    expect(all, hasLength(24));
+    expect(all, hasLength(25));
     final TvHudGroups groups = TvHudGroups.fromSaved(
       topRight: ['gone', 'editButtons', all[0], all[0], ...all.skip(1)],
-      bottom: [all[0], all[17], 42, all[23]],
+      bottom: [all[0], all[17], 42, all[24]],
       showLabels: false,
       buttonsAboveBar: true,
     );
@@ -3741,7 +3746,7 @@ void _layoutTests() {
     expect(groups.topRight.map((e) => e.name), all.take(17));
     // all[17] fell off the top right, so the bottom can have it; all[0] is
     // already pinned.
-    expect(groups.bottom.map((e) => e.name), [all[17], all[23]]);
+    expect(groups.bottom.map((e) => e.name), [all[17], all[24]]);
     expect(groups.showLabels, isFalse);
     expect(groups.buttonsAboveBar, isTrue);
 
@@ -4483,6 +4488,7 @@ void _liveRoomTests() {
         TvHudActionId.shutdownTimer,
         TvHudActionId.reload,
         TvHudActionId.playerInfo,
+        TvHudActionId.hudStyle,
         TvHudActionId.editButtons,
       ],
     );
