@@ -9652,19 +9652,195 @@ void main() {
       });
     }
   });
+
+  group('TvOwnFocusHighlight (M28.2)', () {
+    setUp(() => TvPlatform.setTvModeForTesting(true));
+    tearDown(() => TvPlatform.setTvModeForTesting(false));
+
+    Future<void> frames(WidgetTester tester, int count) async {
+      for (int i = 0; i < count; i++) {
+        tester.binding.scheduleFrame();
+        await tester.pump();
+      }
+    }
+
+    testWidgets(
+      'hides painted ring, keeps rect populated, and takes stationary short '
+      'path',
+      (tester) async {
+        final measures = _VisitCounter();
+        final node = FocusNode(debugLabel: 'ownFocus');
+        addTearDown(node.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TvNavigation(
+              child: Scaffold(
+                body: Center(
+                  child: _MeasureCounting(
+                    counter: measures,
+                    child: TvOwnFocusHighlight(
+                      enabled: true,
+                      child: ElevatedButton(
+                        focusNode: node,
+                        autofocus: true,
+                        onPressed: () {},
+                        child: const Text('影院按钮'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(node.hasPrimaryFocus, isTrue);
+        final dynamic painter = _ringPainter(tester);
+        expect(painter.rect, isNotNull);
+        expect(painter.visible, isFalse);
+
+        // Verify paint() emits no draw commands when hidden.
+        final canvas = _RecordingCanvas();
+        (painter as CustomPainter).paint(canvas, const Size(960, 540));
+        expect(canvas.drawCalls, 0);
+
+        // Stationary short path: zero full measurements across idle frames.
+        await frames(tester, 40);
+        measures.visits = 0;
+        await frames(tester, 10);
+        expect(measures.visits, 0, reason: 'stationary short path missed');
+      },
+    );
+
+    testWidgets('toggling enabled updates ring visibility on the same node', (
+      tester,
+    ) async {
+      final enabled = ValueNotifier<bool>(false);
+      addTearDown(enabled.dispose);
+      final node = FocusNode(debugLabel: 'toggleOwnFocus');
+      addTearDown(node.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TvNavigation(
+            child: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: enabled,
+                builder: (_, bool own, _) => TvOwnFocusHighlight(
+                  enabled: own,
+                  child: ElevatedButton(
+                    focusNode: node,
+                    autofocus: true,
+                    onPressed: () {},
+                    child: const Text('切换高亮'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_ringPainter(tester).visible, isTrue);
+      expect(_ringRect(tester), isNotNull);
+
+      enabled.value = true;
+      await tester.pump();
+      await tester.pump();
+      expect(_ringPainter(tester).visible, isFalse);
+      expect(_ringRect(tester), isNotNull);
+
+      enabled.value = false;
+      await tester.pump();
+      await tester.pump();
+      expect(_ringPainter(tester).visible, isTrue);
+      expect(_ringRect(tester), isNotNull);
+    });
+
+    testWidgets('preserves focus recovery near a removed control', (
+      tester,
+    ) async {
+      final showMiddle = ValueNotifier<bool>(true);
+      addTearDown(showMiddle.dispose);
+      final leftNode = FocusNode(debugLabel: 'left');
+      final midNode = FocusNode(debugLabel: 'mid');
+      final farNode = FocusNode(debugLabel: 'far');
+      addTearDown(() {
+        leftNode.dispose();
+        midNode.dispose();
+        farNode.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TvNavigation(
+            child: Scaffold(
+              body: TvOwnFocusHighlight(
+                enabled: true,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: showMiddle,
+                  builder: (_, bool present, _) => Row(
+                    children: [
+                      ElevatedButton(
+                        focusNode: leftNode,
+                        onPressed: () {},
+                        child: const Text('左'),
+                      ),
+                      if (present)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 12),
+                          child: ElevatedButton(
+                            focusNode: midNode,
+                            autofocus: true,
+                            onPressed: () {},
+                            child: const Text('中'),
+                          ),
+                        ),
+                      const Spacer(),
+                      ElevatedButton(
+                        focusNode: farNode,
+                        onPressed: () {},
+                        child: const Text('远'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(midNode.hasPrimaryFocus, isTrue);
+      expect(_ringRect(tester), isNotNull);
+      expect(_ringPainter(tester).visible, isFalse);
+
+      showMiddle.value = false;
+      await tester.pumpAndSettle();
+      // Recovers to the nearer button (`leftNode`), proving previousRect
+      // stayed populated while painting was hidden.
+      expect(leftNode.hasPrimaryFocus, isTrue);
+      expect(_ringRect(tester), isNotNull);
+      expect(_ringPainter(tester).visible, isFalse);
+    });
+  });
 }
 
 // The ring is the last CustomPaint under TvNavigation; its painter exposes the
-// rect it draws.
-Rect? _ringRect(WidgetTester tester) {
+// rect it draws and whether painting is enabled.
+dynamic _ringPainter(WidgetTester tester) {
   final Finder ring = find
       .descendant(
         of: find.byType(TvNavigation),
         matching: find.byType(CustomPaint),
       )
       .last;
-  return (tester.widget<CustomPaint>(ring).painter! as dynamic).rect as Rect?;
+  return tester.widget<CustomPaint>(ring).painter!;
 }
+
+Rect? _ringRect(WidgetTester tester) => _ringPainter(tester).rect as Rect?;
 
 /// Draws frames that nothing on the page asked for, and expects the ring to
 /// stay as it is, and so not to be painted again.
@@ -9852,4 +10028,17 @@ class _RenderMeasureCounting extends RenderProxyBox {
 class _FakeLoginController extends LoginPageController {
   @override
   Future<void> refreshQRCode() async {}
+}
+
+class _RecordingCanvas extends Fake implements Canvas {
+  int drawCalls = 0;
+
+  @override
+  void drawRRect(RRect rrect, Paint paint) => drawCalls++;
+
+  @override
+  void drawRect(Rect rect, Paint paint) => drawCalls++;
+
+  @override
+  void drawPath(Path path, Paint paint) => drawCalls++;
 }

@@ -28,6 +28,17 @@ enum TvHudMenuForm {
   rightList,
 }
 
+/// Which HUD surface is drawing a button, so styles that differentiate
+/// between bottom pills, five-column menu cells, right-docked option rows,
+/// and `播放信息` rows can render each accurately.
+enum TvHudButtonSurface {
+  hud,
+  menu,
+  optionList,
+  infoRow,
+  dialog,
+}
+
 /// Virtual seek target and preview banner text, carried in a `ValueNotifier`
 /// so each seek step rebuilds only the time bar and seek display (`M28.1`,
 /// from `M27.4`).
@@ -38,12 +49,16 @@ class TvHudSeekState {
     required this.duration,
     required this.forward,
     required this.text,
+    this.delta,
   });
 
   final Duration target;
   final Duration duration;
   final bool forward;
   final String text;
+
+  /// Cumulative seek offset from where the current seek burst started.
+  final Duration? delta;
 }
 
 /// The palette a style draws with, already resolved from `HUD 颜色` (M28.3).
@@ -96,6 +111,7 @@ class TvHudButtonLook {
     this.dimmed = false,
     this.focused = false,
     this.tripleProgress,
+    this.surface = TvHudButtonSurface.hud,
   });
 
   final String name;
@@ -114,6 +130,9 @@ class TvHudButtonLook {
   /// Non-null (0..1) while a 点赞 hold-to-triple animation is running.
   final double? tripleProgress;
 
+  /// Where this button is rendered (`HUD_STYLES.md` §4).
+  final TvHudButtonSurface surface;
+
   /// The full label joined according to [labelFormat].
   String get label => labelFormat.join(name, value);
 }
@@ -131,6 +150,9 @@ class TvHudBarLook {
     this.chart,
     this.segments,
     this.chapters,
+    this.dmTrend,
+    this.segmentList,
+    this.chapterList,
   });
 
   final int position;
@@ -154,6 +176,16 @@ class TvHudBarLook {
 
   /// Ready-made chapter marks strip widget.
   final Widget? chapters;
+
+  /// Raw 高能进度条 samples when [TvHudStyle.usesOwnBarData] is true.
+  final List<double>? dmTrend;
+
+  /// Raw SponsorBlock / 片头片尾 segments when [TvHudStyle.usesOwnBarData]
+  /// is true.
+  final List<Segment>? segmentList;
+
+  /// Raw uploader chapters when [TvHudStyle.usesOwnBarData] is true.
+  final List<ViewPointSegment>? chapterList;
 }
 
 /// Ready-made focusable and observable HUD slots passed into
@@ -169,6 +201,7 @@ class TvHudOverlayData {
     required this.showLabels,
     required this.buttonsAboveBar,
     required this.isLive,
+    this.seekListenable,
   });
 
   final Widget title;
@@ -179,6 +212,10 @@ class TvHudOverlayData {
   final bool showLabels;
   final bool buttonsAboveBar;
   final bool isLive;
+
+  /// Observed independently by styles that hide the title or dim buttons
+  /// while seeking (`HUD_STYLES.md` §3.3, §4).
+  final ValueListenable<TvHudSeekState?>? seekListenable;
 }
 
 /// One visual style for the TV player's HUD, its `⋮` menu, option lists,
@@ -186,8 +223,36 @@ class TvHudOverlayData {
 abstract class TvHudStyle {
   const TvHudStyle();
 
-  /// The default style until `M28.2` / `M28.3` add 影院 and switching.
+  /// The classic look, still the default until `M28.3` switches to `影院`.
   static const TvHudStyle classic = _TvHudClassicStyle();
+
+  /// **A 影院** (`M28.2`, `HUD_STYLES.md` §4).
+  static const TvHudStyle cinema = _TvHudCinemaStyle();
+
+  /// Settings-box key holding the selected style's [id].
+  static const String styleKey = 'tvHudStyle';
+
+  /// All available styles.
+  static const List<TvHudStyle> values = [cinema, classic];
+
+  /// Looks up a style by its persisted [id]. Unknown or null ids fall back
+  /// to [classic] in `M28.2` (`M28.3` changes the default to [cinema]).
+  static TvHudStyle byId(String? id) => switch (id) {
+    'cinema' => cinema,
+    'classic' => classic,
+    _ => classic,
+  };
+
+  /// Loads the saved style from the settings box, falling back to [classic]
+  /// when the box isn't open (widget tests) or holds an unknown value.
+  static TvHudStyle load() {
+    try {
+      final Object? raw = GStorage.setting.get(styleKey);
+      return byId(raw is String ? raw : null);
+    } catch (_) {
+      return classic;
+    }
+  }
 
   /// Stable identifier used for persistence (`classic`, `cinema`, etc.).
   String get id;
@@ -206,6 +271,47 @@ abstract class TvHudStyle {
   /// Whether upstream's thin bottom bar must be hidden while the HUD is open
   /// (`HUD_STYLES.md` §2; true for styles that leave the bottom edge free).
   bool get hidesUpstreamThinBar => false;
+
+  /// Whether the open HUD shows seek preview on the time bar instead of the
+  /// centered seek banner (`HUD_STYLES.md` §3.3).
+  bool get showsSeekOnBar => false;
+
+  /// Whether icon-only bottom-row buttons always show their focus label above
+  /// them (keeps text out of the outer 5 % bottom safe zone).
+  bool get bottomFocusLabelAbove => false;
+
+  /// Whether this style consumes raw curve/segment/chapter data inside
+  /// [buildTimeBar] instead of the prebuilt classic widgets.
+  bool get usesOwnBarData => false;
+
+  /// Spacing between top-right icon buttons and rows.
+  double get topRightSpacing => 8.0;
+
+  /// Spacing between bottom-row buttons.
+  double bottomRowSpacing({required bool showLabels}) => 10.0;
+
+  /// Option-list sizing hooks used by `_TvOptionListDialog` so lazy lists
+  /// measure rows accurately at every text scale.
+  double optionMinItemExtent({required bool info}) => 52.0;
+
+  double optionRowChrome({required bool info}) => 30.4;
+
+  double get optionMaxListHeight => 420.0;
+
+  double optionFontSize({required bool info}) => 14.0;
+
+  double optionSubtitleFontSize({required bool info}) => 12.0;
+
+  double optionWidth({required bool wide, required bool info}) =>
+      wide ? 720.0 : 480.0;
+
+  /// Whether `_TvOptionListDialog` lets the panel's flex layout size the list
+  /// height (filling the right-docked safe area) instead of capping at
+  /// [optionMaxListHeight].
+  bool get optionUsesExpandedHeight => false;
+
+  /// Whether `播放信息` uses compact two-column label/value rows.
+  bool get optionUsesCompactInfoRows => false;
 
   /// Resolves the active palette for [context].
   TvHudColors colorsFor(BuildContext context);
@@ -273,6 +379,7 @@ abstract class TvHudStyle {
     TvHudColors colors, {
     required String title,
     required bool wide,
+    bool info = false,
     required Widget content,
     required List<Widget> actions,
   });

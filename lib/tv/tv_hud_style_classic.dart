@@ -481,6 +481,7 @@ class _TvHudClassicStyle extends TvHudStyle {
     TvHudColors colors, {
     required String title,
     required bool wide,
+    bool info = false,
     required Widget content,
     required List<Widget> actions,
   }) => AlertDialog(

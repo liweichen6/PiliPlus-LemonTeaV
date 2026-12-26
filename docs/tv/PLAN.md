@@ -1277,7 +1277,7 @@ Ideas weighed and left out of the milestones, each with what would bring it back
 
 ### Milestone M28: New Looks for the TV Player's HUD
 * **Goal**: a HUD that looks as good as it works (the user, 2026-12-24: "The TV HUD works but it looks too basic"). Five styles, a switch, and a colour setting. The design, the numbers and the gate are in [`HUD_STYLES.md`](./HUD_STYLES.md); this section has only the tasks.
-* **Status** (2026-12-26): 🔄 In progress (`M28.1` done, PR #207; `M28.2` next). The user picked five of ten drawn styles and the order ("Plan all five, put into a new milestone. As you suggested, start with A and the switching first"), and asked for the colour setting.
+* **Status** (2026-12-26): 🔄 In progress (`M28.1` done, PR #207; `M28.2` in code, awaiting `<physical-tv>` gate). The user picked five of ten drawn styles and the order ("Plan all five, put into a new milestone. As you suggested, start with A and the switching first"), and asked for the colour setting.
 * **Rules**: one task at a time, since all touch the same files, and none of `M27.4`, `M27.10` and `M27.15` open beside one. Looks only: a change in what the HUD does goes in a task of its own. Each style's task ends with its gate on `<physical-tv>` (`HUD_STYLES.md` §7) and the user's look at it. The drawings stay outside the repository; the coordinator gives each worker their place.
 * **Tasks**:
   * **Task M28.1 (`✅ Done 2026-12-26`, PR #207) — What the HUD Does, Apart From How It Looks**
@@ -1289,10 +1289,12 @@ Ideas weighed and left out of the milestones, each with what would bring it back
     * **Done when**: nothing looks or acts differently, today's HUD tests pass unchanged, and a test shows that a seek step rebuilds only the bar and the seek display.
     * **Result** (2026-12-26, PR #207, `<physical-tv>`): 9/9 panel screenshots crisp with zero overflow matching `经典` (live header overlap in `panel-live-split` verified identical on `origin/main` `71ad15816`, pre-existing); paired `F4` ABBA passed with both independent analysts agreeing (span FPS `59.31` vs `59.40`, Δ `−0.09`; step `total p90` `+0.9%`, `work p90` `+2.9%`, 0 `Skipped frames` bursts, dropped frames med `0.5` vs `0.0`); guarded 4K DV seek (`15` seeks, `hwRender:1, gdec:0`) passed with `3/1080` dropped (`0.28%`, `maxDroppedRun=1`), 0 guard stops/stalls/errors, `media.player: ok, 0.09 s`.
     * **Size**: large. **Depends on**: none of `M27.4`, `M27.10`, `M27.15` open.
-  * **Task M28.2 (`⏳ Planned`) — A 影院**
+  * **Task M28.2 (`🔄 In code 2026-12-26`, awaiting `<physical-tv>` gate) — A 影院**
     * The whole style: HUD, bar, seeking, `⋮` in five columns, choice lists, 播放信息, 编辑按钮, live rooms. One highlight instead of two, with the focus engine's short way for each frame kept (`HUD_STYLES.md` §3.2). Two pull requests if it gets long: the HUD first, the panels second; not released between them.
-    * **To settle here**: what the five columns do when 播放 has more entries than fit (`HUD_STYLES.md` §3.1), and how a dev build changes the style for the gate before `M28.3` (§7).
-    * **Files**: `tv_hud_style_cinema.dart`, `tv_hud_style.dart`, `tv_hud_widgets.dart`, `tv_navigation.dart` (the marker), tests.
+    * **Settled here**:
+      * **Five-column `⋮` menu overflow (`HUD_STYLES.md` §3.1)**: each column wraps its entries in an independent `SingleChildScrollView` inside the `480 px` bottom scrim (`48 px` side insets, `27 px` bottom inset, `453 px` max content height), so 6-entry columns never scroll while an 11-entry `播放` column scrolls smoothly via D-pad without cramping columns or overflowing at text scales `1.0`–`1.6`.
+      * **Dev-build gate switcher (`HUD_STYLES.md` §7)**: `KEYCODE_F9` (`LogicalKeyboardKey.f9`, never on TV remotes) toggles `classic` ↔ `cinema`, persists to `GStorage.setting` under `tvHudStyle`, rebuilds the HUD, and toasts `样式：影院` / `样式：经典` (to be removed in `M28.3` when `界面样式` replaces it).
+    * **Files**: `tv_hud_style_cinema.dart`, `tv_hud_style.dart`, `tv_hud_style_classic.dart`, `tv_hud_widgets.dart`, `tv_hud_menu.dart`, `tv_hud_actions.dart`, `tv_hud_exo.dart`, `tv_player_hud.dart`, `tv_navigation.dart`, `test/tv_hud_cinema_test.dart`, `test/tv_navigation_test.dart`.
     * **Device check**: the gate, and the user's eye on bright, dark, HDR and 杜比视界 pictures.
     * **Done when**: the tests of `HUD_STYLES.md` §8 pass for it, and its gate.
     * **Size**: large, two player tasks. **Depends on**: `M28.1`.
