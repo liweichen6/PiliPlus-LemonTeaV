@@ -377,9 +377,12 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     }
     if (_item.isNotEmpty) {
       setMediaItem(_item.last);
-      playbackState.add(
-        playbackState.value.copyWith(processingState: .ready, playing: false),
-      );
+      if (isPlaying?.call() != true &&
+          PlPlayerController.getPlayerStatusIfExists() != .playing) {
+        playbackState.add(
+          playbackState.value.copyWith(processingState: .ready, playing: false),
+        );
+      }
     }
   }
 
