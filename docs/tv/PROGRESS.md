@@ -141,7 +141,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.8` | Run Reports That Don't Mix Two Runs, and Docs That Match the Tools | ⏳ Planned (added 2026-12-22; since 2026-12-24 also `health.sh`, which can't see a media service hang coming) | `tool/tv_m13/`, `tool/tv_m17/`, `tool/tv_m18/`, docs |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.9` | The Player Comes Back as You Left It After a Fresh Link or a Retry | ✅ Done 2026-12-25 (PR #196): all six bugs, the four real findings of a review (`P0-1` to `P0-4`) and a second reader's five, each with a test; checked twice on `<phone-2>` and `<physical-tv>`. One mark not met: coming back to the page during the fetch shows the loading sign on black, not on the last picture | `tv_exo_player.dart`, `tv_exo_recovery.dart`, `tv_exo_qualities.dart`, `TvExoEngine.kt`, `lib/pages/video/controller.dart`, `lib/pages/live_room/controller.dart` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.10` | A Vertical 1080P Video Isn't Called 1920P, and a Closing Live Room Leaves the Video Under It Alone | ⏳ Planned (added 2026-12-22) | `tv_exo_hud_text.dart`, `live_room/view.dart` (a hook), `tv_exo_recovery.dart` |
-| **M27: Fixes From the 2026-12-22 Review** | — | `M27.11` | 线程撕裂者's Smaller Faults | 🔄 In code 2026-12-26 (all 5 fixes in on `claude/tv-m27-11-ripper-faults`; TV 4K before-and-after measurement pending; added 2026-12-22) | `TvRipperProxy.kt`, `TvRipperHosts.kt`, `TvRipperBridge.kt`, `TvBridge.kt`, `<physical-tv>` |
+| **M27: Fixes From the 2026-12-22 Review** | — | `M27.11` | 线程撕裂者's Smaller Faults | ✅ Done 2026-12-26 (PR #209; paired 4K `<physical-tv>` check passed with no regressions, lower Native Heap PSS, 0 rebuffers/warnings; all 5 sub-changes kept; added 2026-12-22) | `TvRipperProxy.kt`, `TvRipperHosts.kt`, `TvRipperBridge.kt`, `TvBridge.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.12` | The Focus Engine Does Less per Frame and Says Each Rule Once | ✅ Done 2026-12-23 (added 2026-12-22; with 发评论's button, the 发送弹幕 bar, `R2` part 1 and `R5` items 1–3; ahead of its group at the user's word; measured on the TV before and after, both bars met, and its check passed; AI总结's sheet not checked) | `tv_navigation.dart`, `tv_focus_layers.dart`, `tv_focus_scorer.dart`, `adapters/`, `tv_platform.dart`, `tool/tv_m13/`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.13` | Player Starts, Seeks and Exit, Measured First | ⏳ Planned (added 2026-12-22; with `R33`; kept or dropped by the numbers) | `TvExoEngine.kt`, `tv_exo_qualities.dart`, `TvBridge.kt`, `<physical-tv>` |
 | **M27: Fixes From the 2026-12-22 Review** | — | `M27.14` | Each Milestone's Log in Its Own File | ⏳ Planned (added 2026-12-22; M18's part too, closed since 2026-12-23) | `docs/tv/`, `AGENTS.md`, `.agents/` |
@@ -3369,3 +3369,30 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * Dart tests (CI's list): 785 of 785 passed.
   * `tv_patch.sh status`: 39 of 39 applied; `agents_sync.sh --check` and `privacy_check.sh` pass.
 * **Next**: guarded 4K before-and-after measurement on `<physical-tv>` (start times, warm-up node choice on reopen, DNS stall recovery if seen, and 4K start heap peaks with `M27.11` on vs `main`), then keep what pays off and drop what gains nothing except the ban fix.
+
+### [2026-12-26] Milestone M27 (Task `M27.11`): The Device Check — Done
+
+* **Status**: ✅ Done, on `claude/tv-m27-11-ripper-faults` (PR #209). Used: `<physical-tv>` (4K guarded runs). Not in a release yet.
+* **Files Changed**: docs only: `docs/tv/PLAN.md` and this file. What the code changes is in the "In Code" entry above.
+* **How**: paired interleaved `B1c, F1, F2, B2` comparing `origin/main` (`71ad15816`, `B`) vs PR #209 (`429fd942e`, `F`), independently verified by two analysts. (`B1` dry run was excluded: the dev app self-reclaimed `c2.android.aac.decoder` after a single Back left the player stacked, and `B1c` reused that PID.)
+* **Safety & Guard**: 24/24 valid opens `hwRender:1, gdec:0`, 24/24 `DEVICE` 3840x2160 (`V0_BT709` AVC, `0x10860000` DV), 0 `loadError`, 0 `PlaybackException`, 0 `TvRipper` warnings, 0 `cannot dequeue -19`, and 0 non-app `MediaCodec::reclaim`. Saved guard logs show `media.player: ok, 0.08 s` across `B1c, F1, F2, B2`.
+* **Rebuffers & `C2BqBuffer`**: `B` had 1 mid-play rebuffer (`B2/dv1`: 1,886 ms) and 2 `C2BqBuffer` consecutive-failure warnings (`B1c/dv2`, `B2/dv1`); `F` had 0 of both.
+* **Metrics**:
+
+  | On `<physical-tv>` | `B` (`origin/main`) | `F` (PR #209) | Paired `F − B` |
+  | :--- | :--- | :--- | :--- |
+  | 4K60 AVC `firstFrame` (`avc1`–`avc3`, n=6 each) | med 928 ms (713–1,708) | med 1,034 ms (658–1,426) | med 0.0 ms (+3/−3, `p=1.00`, variance not slowdown) |
+  | 4K60 AVC `firstFrame` incl. `reopen1` (n=8 each) | med 993.0 ms | med 991.0 ms | med −57.0 ms (`p=0.73`) |
+  | 4K60 AVC `reopen1` (n=2 each) | 1,326, 1,042 ms (med 1,184) | 943, 966 ms (med 954.5) | `p=0.50` |
+  | 4K Dolby Vision `firstFrame` (n=4 each) | med 3,958.5 ms (2,747–5,407) | med 2,571.0 ms (2,230–4,202) | med −1,727.5 ms (`p=0.625`); 0 dropped frames on all 8 DV opens |
+  | Java heap (n=12 each) | med 69.6 MiB (43.6–90.6) | med 68.7 MiB (50.5–82.7) | `p=0.39` |
+  | Native Heap PSS (paired, n=12) | — | — | med −3.95 MiB (0/12, `p=0.0005`); fresh-PID `F2 − B2` −3.33 MiB (0/6, `p=0.031`) |
+  | Fresh-PID max `VmPeak` (`/proc/<pid>/status`) | `B2` 2,363.5 MiB | `F1` 2,366.6 MiB, `F2` 2,361.1 MiB | flat (`B1c` reused `B1` PID: 2,427.2 MiB, elevating `VmHWM` and RSS) |
+
+* **Caveats**:
+  * Plain dev builds omit per-request `TvRipper` DNS, warm-up, and replica-free logs, so those behaviors stand on their JVM unit tests.
+  * `AVC` dropped frames totaled `B1c` 86, `F1` 175, `F2` 210, `B2` 266 (`F` inside `B2` range).
+  * `m2018`'s `space=` line (`VmSize` on Home leave) was not triggered to avoid Home bounces.
+* **Verdict**: no regressions; all 5 sub-changes kept.
+* **Verification**: docs only; no code changed since `429fd942e`. `agents_sync.sh --check` and `privacy_check.sh` pass.
+* **Next**: `M27.4` (held seeks) and `M20.15` (截图 in ExoPlayer).
