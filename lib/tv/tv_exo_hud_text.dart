@@ -117,7 +117,7 @@ abstract final class TvExoHudText {
       ('分辨率', size),
       ('帧率', or(rate)),
       ('HDR', hdr),
-      ('视频解码器', or(facts.videoDecoder)),
+      ('视频解码', or(facts.videoDecoder)),
       ('丢帧', '${facts.dropped}'),
       (
         '音频',
