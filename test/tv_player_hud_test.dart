@@ -2637,6 +2637,12 @@ void _recordedPaths() {
     useTvScreen(tester);
     final TvExoPlayer exo = await TvExoPlayer.create(isLive: () => true);
     scene.pl.exoPlayer = exo;
+    // The live `画质` button shows only the selected quality name, with no
+    // decoded `· <res/fps>` suffix even once a frame is out (2026-12-27).
+    exo.facts
+      ..setVideo({'width': 1920, 'height': 1080, 'frameRate': 60})
+      ..setFirstFrame(420)
+      ..setMeasuredFps(59.6);
     await tester.pumpAndSettle();
     await walkPath(tester, '全屏', [
       (dpadRight, '暂停'),
@@ -4648,6 +4654,12 @@ void _liveRoomTests() {
     final TvHudActionSource source = await scene.pump(tester);
     final TvExoPlayer exo = await TvExoPlayer.create(isLive: () => true);
     scene.pl.exoPlayer = exo;
+    // The live `画质` button shows only the selected quality name, with no
+    // decoded `· <res/fps>` suffix even once a frame is out (2026-12-27).
+    exo.facts
+      ..setVideo({'width': 1920, 'height': 1080, 'frameRate': 60})
+      ..setFirstFrame(420)
+      ..setMeasuredFps(59.6);
     await tester.pumpAndSettle();
     await _press(tester, dpadUp);
 
@@ -5439,14 +5451,15 @@ void _exoTests() {
     final TvHudActionSource source = await scene.pump(tester);
     final TvExoPlayer exo = await _exoOn(scene);
 
-    // The label adds the decoded size and frame rate once a frame is out.
+    // The `画质` button shows only the selected quality name, with no decoded
+    // `· <res/fps>` suffix even once a frame is out (2026-12-27).
     expect(_one(source, TvHudActionId.quality).label, '画质: 1080P60');
     exo.facts
       ..setVideo({'width': 1920, 'height': 1080, 'frameRate': 59.94})
       ..setFirstFrame(900);
     expect(_one(source, TvHudActionId.quality).label, '画质: 1080P60');
     exo.facts.setMeasuredFps(30);
-    expect(_one(source, TvHudActionId.quality).label, '画质: 1080P60 · 1080P30');
+    expect(_one(source, TvHudActionId.quality).label, '画质: 1080P60');
 
     await _press(tester, dpadUp);
     _one(source, TvHudActionId.quality).onPressed();
@@ -7343,8 +7356,8 @@ void _m281Tests() {
     expect(TvHudLabelFormat.nameOnly.join('切换路线', null), '切换路线');
     expect(TvHudLabelFormat.nameOnly.join('切换路线', 'ignored'), '切换路线');
     expect(
-      TvHudLabelFormat.colon.join('画质', '4K · 2160P45'),
-      '画质: 4K · 2160P45',
+      TvHudLabelFormat.colon.join('画质', '4K'),
+      '画质: 4K',
     );
     expect(TvHudLabelFormat.colon.join('画面', '自动'), '画面: 自动');
     expect(TvHudLabelFormat.colon.join('解码格式', null), '解码格式');

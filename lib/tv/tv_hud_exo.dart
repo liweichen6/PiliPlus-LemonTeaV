@@ -16,11 +16,6 @@ extension _TvHudExo on _TvHudActionTable {
 
   bool get _onExo => _exo != null;
 
-  /// "原画 · 1080P60": the server's quality name, then the decoded size and
-  /// frame rate once the first frame is out (M17.7, decided).
-  String _qualityLabel(String name) =>
-      TvExoHudText.qualityLabel(name, _exo?.facts);
-
   // ---- 画质 ----
 
   // Picks, 仍要尝试 and the rows' words are `TvExoPicks`', which the touch

@@ -1,5 +1,5 @@
 // Words the HUD shows on ExoPlayer (docs/tv/PLAN.md, M17.10), apart from
-// the HUD so tests can read them: the quality label, 音质's rows, 播放信息
+// the HUD so tests can read them: 音质's rows, 播放信息
 // and 切换路线's rows and headings.
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_settings.dart';
@@ -8,49 +8,6 @@ import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 
 abstract final class TvExoHudText {
-  static final RegExp _nominalQualityPattern = RegExp(
-    r'^(\d+)P(\d+)?$',
-    caseSensitive: false,
-  );
-
-  /// "原画 · 1080P60": the server's quality name, then the decoded size
-  /// (smaller side, so vertical 1080×1920 reads 1080P, M27.10) and frame
-  /// rate once the first frame is out (M17.7, decided).
-  ///
-  /// Nominal `NP[fps]` labels suppress the redundant decoded suffix when the
-  /// height matches within 2.5% (e.g. `1078` for `1080`) and the fps matches
-  /// within 1.5 (when `name` specifies an fps; without an fps, only when no
-  /// fps is reported).
-  static String qualityLabel(String name, TvExoFacts? facts) {
-    if (facts == null || facts.firstFrameMs == null) return name;
-    final h = facts.height;
-    if (h == null || h <= 0) return name;
-    final w = facts.width;
-    final p = (w != null && w > 0 && w < h) ? w : h;
-    final fps = facts.measuredFps ?? facts.frameRate;
-    final rate = fps == null || fps <= 0 ? '' : '${fps.round()}';
-    final decoded = '${p}P$rate';
-    final Match? match = _nominalQualityPattern.firstMatch(name);
-    if (match != null) {
-      final int nominalP = int.parse(match.group(1)!);
-      final int? nominalFps = match.group(2) != null
-          ? int.parse(match.group(2)!)
-          : null;
-      final bool heightMatches =
-          (p - nominalP).abs() <= (nominalP * 0.025).round();
-      if (heightMatches) {
-        if (nominalFps != null) {
-          if (fps == null || fps <= 0 || (fps - nominalFps).abs() <= 1.5) {
-            return name;
-          }
-        } else if (rate.isEmpty) {
-          return name;
-        }
-      }
-    }
-    return decoded == name ? name : '$name · $decoded';
-  }
-
   /// What happens to an audio stream: the bridge's [support], or by its
   /// codec when the bridge didn't answer.
   static String audioPlays(String? codecs, String? support) {

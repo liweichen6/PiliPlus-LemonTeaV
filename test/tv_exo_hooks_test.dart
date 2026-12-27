@@ -2469,14 +2469,10 @@ void main() {
       });
 
       test('the HUD\'s words', () {
-        final facts = TvExoFacts();
-        expect(TvExoHudText.qualityLabel('原画', facts), '原画');
-        facts
+        final facts = TvExoFacts()
           ..setVideo({'width': 1920, 'height': 1080, 'frameRate': -1})
           ..setMeasuredFps(59.6)
           ..setFirstFrame(1300);
-        expect(TvExoHudText.qualityLabel('原画', facts), '原画 · 1080P60');
-        expect(TvExoHudText.qualityLabel('1080P60', facts), '1080P60');
         expect(
           TvExoHudText.routeHeader('http_hls', 'ts'),
           'HLS TS（http_hls · ts）',
@@ -2494,97 +2490,6 @@ void main() {
         final rows = TvExoHudText.infoRows(facts);
         expect(rows.firstWhere((r) => r.$1 == '音频解码').$2, '直通电视音频输出（不解码）');
         facts.dispose();
-      });
-
-      test('qualityLabel uses the smaller side on vertical videos (M27.10)', () {
-        TvExoFacts video({int? width, int? height, double? frameRate}) {
-          final facts = TvExoFacts()
-            ..setVideo({
-              'width': width,
-              'height': height,
-              'frameRate': frameRate,
-            })
-            ..setFirstFrame(1000);
-          addTearDown(facts.dispose);
-          return facts;
-        }
-
-        final vertical = video(width: 1080, height: 1920, frameRate: 30);
-        expect(TvExoHudText.qualityLabel('原画', vertical), '原画 · 1080P30');
-        expect(TvExoHudText.qualityLabel('1080P30', vertical), '1080P30');
-
-        final ultraWide = video(width: 1920, height: 800, frameRate: 24);
-        expect(TvExoHudText.qualityLabel('原画', ultraWide), '原画 · 800P24');
-
-        final noWidth = video(width: null, height: 1080, frameRate: 60);
-        expect(TvExoHudText.qualityLabel('原画', noWidth), '原画 · 1080P60');
-      });
-
-      test('qualityLabel tightens nominal NP[fps] suffixes (M28.3)', () {
-        TvExoFacts video({
-          int width = 1920,
-          int height = 1080,
-          double? frameRate,
-          double? measuredFps,
-        }) {
-          final facts = TvExoFacts()
-            ..setVideo({
-              'width': width,
-              'height': height,
-              'frameRate': frameRate ?? -1,
-            })
-            ..setFirstFrame(1000);
-          if (measuredFps != null) {
-            facts.setMeasuredFps(measuredFps);
-          }
-          addTearDown(facts.dispose);
-          return facts;
-        }
-
-        // Height within 2.5% (1078 vs 1080) and fps within 1.5 (59.3 vs 60).
-        expect(
-          TvExoHudText.qualityLabel(
-            '1080P60',
-            video(height: 1078, measuredFps: 59.3),
-          ),
-          '1080P60',
-        );
-        // Nominal fps mismatch -> keep decoded suffix.
-        expect(
-          TvExoHudText.qualityLabel('1080P60', video(measuredFps: 30)),
-          '1080P60 · 1080P30',
-        );
-        // Height mismatch (800P ultrawide vs 1080P) -> keep decoded suffix.
-        expect(
-          TvExoHudText.qualityLabel(
-            '1080P60',
-            video(height: 800, measuredFps: 60),
-          ),
-          '1080P60 · 800P60',
-        );
-        // Nominal label without fps keeps suffix when fps is reported.
-        expect(
-          TvExoHudText.qualityLabel('1080P', video(measuredFps: 60)),
-          '1080P · 1080P60',
-        );
-        // Nominal label without fps suppresses suffix when no fps is reported.
-        expect(
-          TvExoHudText.qualityLabel('1080P', video(frameRate: -1)),
-          '1080P',
-        );
-        // Non-NP[fps] labels keep suffix unchanged.
-        expect(
-          TvExoHudText.qualityLabel('原画', video(measuredFps: 60)),
-          '原画 · 1080P60',
-        );
-        expect(
-          TvExoHudText.qualityLabel('4K', video(width: 3840, height: 2160, measuredFps: 60)),
-          '4K · 2160P60',
-        );
-        expect(
-          TvExoHudText.qualityLabel('1080P+', video(measuredFps: 60)),
-          '1080P+ · 1080P60',
-        );
       });
 
       test('closing live room clears playOwner only when it owns it (M27.10)', () {

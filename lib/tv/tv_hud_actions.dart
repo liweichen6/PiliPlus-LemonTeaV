@@ -271,7 +271,7 @@ enum TvHudLabelFormat {
   /// Only [name] (e.g. `切换路线`, `章节`).
   nameOnly,
 
-  /// `name: value` (e.g. `画质: 4K · 2160P45`, `画面: 自动`).
+  /// `name: value` (e.g. `画质: 4K`, `画面: 自动`).
   colon,
 
   /// `name (value)` (e.g. `选集 (12)`, `醒目留言 (3)`, `点赞 (长按三连)`).
@@ -315,7 +315,7 @@ class TvHudAction {
   /// The button's short name without its current value (e.g. `画质`, `画面`).
   final String name;
 
-  /// The button's current value, when it shows one (e.g. `4K · 2160P45`, `开`).
+  /// The button's current value, when it shows one (e.g. `4K`, `开`).
   final String? value;
 
   /// How [name] and [value] join into [label].
@@ -664,7 +664,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
         TvHudActionId.quality,
         icon: Icons.hd_rounded,
         name: '画质',
-        value: _qualityLabel(liveCtr.currentQn.value?.desc ?? '默认'),
+        value: liveCtr.currentQn.value?.desc ?? '默认',
         labelFormat: TvHudLabelFormat.colon,
         onPressed: () => _showLiveQualityDialog(liveCtr),
       );
@@ -683,7 +683,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       TvHudActionId.quality,
       icon: Icons.hd_rounded,
       name: '画质',
-      value: _qualityLabel(current.shortDesc),
+      value: current.shortDesc,
       labelFormat: TvHudLabelFormat.colon,
       onPressed: _onExo
           ? () => _showExoQualityDialog(ctr)
