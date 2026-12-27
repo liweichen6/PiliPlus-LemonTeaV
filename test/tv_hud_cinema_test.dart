@@ -48,7 +48,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' hide Subtitle;
 
-// Tests for `M28.2` (**A 影院** TV player HUD style, `HUD_STYLES.md` §4 & §8)
+// Tests for `M28.2` (**A 无界** TV player HUD style, `HUD_STYLES.md` §4 & §8)
 // and shared arrangement checks across both `classic` (`splitTopBottom`) and
 // `cinema` (`allAtBottom`).
 
@@ -729,7 +729,7 @@ void main() {
     });
   }
 
-  group('A 影院 layout and behavior (M28.2)', () {
+  group('A 无界 layout and behavior (M28.2)', () {
     testWidgets('allAtBottom places title above time bar and buttons below', (
       tester,
     ) async {
@@ -1154,7 +1154,7 @@ void main() {
         for (final double scale in [1.0, 1.2, 1.4, 1.6]) {
           final scene = _CinemaScene(
             title:
-                '超长三行标题测试：这是一个用来检验在超大字体缩放下以及右上角塞满十七个图标时影院样式是否依然稳稳留出百分之五安全边距的标题',
+                '超长三行标题测试：这是一个用来检验在超大字体缩放下以及右上角塞满十七个图标时无界样式是否依然稳稳留出百分之五安全边距的标题',
             withChaptersAndSegments: true,
           );
           await scene.pump(tester, textScale: scale);
@@ -1258,10 +1258,10 @@ void main() {
     });
   });
 
-  group('界面样式 picker and live switching (M28.3)', () {
+  group('播控样式 picker and live switching (M28.3)', () {
     test('hudStyle action is in 其他, pinnable, both scopes, not default pinned', () {
       expect(TvHudActionId.hudStyle.group, TvHudMenuGroup.other);
-      expect(TvHudActionId.hudStyle.title, '界面样式');
+      expect(TvHudActionId.hudStyle.title, '播控样式');
       expect(TvHudActionId.hudStyle.pinnable, isTrue);
       expect(TvHudActionId.hudStyle.scope, TvHudScope.both);
       expect(
@@ -1292,14 +1292,14 @@ void main() {
         await _press(tester, LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
 
-        // Starts in 影院 (title near bottom, ring hidden).
+        // Starts in 无界 (title near bottom, ring hidden).
         final double cinemaTitleY = tester
             .getTopLeft(find.byKey(TvPlayerHud.titleKey))
             .dy;
         expect(cinemaTitleY, greaterThan(200));
         expect(_ringPainter(tester).visible, isFalse);
 
-        // Open `⋮` menu -> `界面样式`.
+        // Open `⋮` menu -> `播控样式`.
         await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
         await tester.pumpAndSettle();
         final Finder hudStyleEntry = find.byKey(
@@ -1307,7 +1307,7 @@ void main() {
         );
         expect(hudStyleEntry, findsOneWidget);
         expect(
-          find.descendant(of: hudStyleEntry, matching: find.text('界面样式')),
+          find.descendant(of: hudStyleEntry, matching: find.text('播控样式')),
           findsOneWidget,
         );
         await tester.tap(hudStyleEntry);
@@ -1355,7 +1355,7 @@ void main() {
         expect(TvHudGroups.load(live: false), groupsBefore);
         expect(GStorage.setting.get(TvHudStyle.styleKey), isNull);
 
-        // Back restores original 影院 style without persisting.
+        // Back restores original 无界 style without persisting.
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byKey(TvPlayerHud.stylePickerKey), findsNothing);
@@ -1428,7 +1428,7 @@ void main() {
         await tester.tap(hudStyleEntry);
         await tester.pumpAndSettle();
 
-        // Lands on 经典 (not index 0 影院), no `预览` badge, HUD stays classic,
+        // Lands on 经典 (not index 0 无界), no `预览` badge, HUD stays classic,
         // and picker hides the global yellow ring.
         expect(_focusOn(TvPlayerHud.stylePickerItemKey('classic')), isTrue);
         expect(find.text('预览'), findsNothing);
@@ -1445,7 +1445,7 @@ void main() {
         );
         expect(_ringPainter(tester).visible, isFalse);
 
-        // ◀ moves to 影院 and starts live preview.
+        // ◀ moves to 无界 and starts live preview.
         await _press(tester, LogicalKeyboardKey.arrowLeft);
         await tester.pumpAndSettle();
         expect(_focusOn(TvPlayerHud.stylePickerItemKey('cinema')), isTrue);
@@ -1458,7 +1458,7 @@ void main() {
     );
   });
 
-  group('HUD 颜色 resolver, tile, caching, and contrast (M28.3)', () {
+  group('播控配色 resolver, tile, caching, and contrast (M28.3)', () {
     setUp(TvHudColorResolver.resetCacheForTesting);
 
     test('unknown saved color mode and invalid custom color fall back cleanly', () async {
@@ -1537,7 +1537,7 @@ void main() {
         const MaterialApp(home: Scaffold(body: TvHudColorTile())),
       );
       expect(find.byKey(TvHudColorTile.tileKey), findsNothing);
-      expect(find.text('HUD 颜色'), findsNothing);
+      expect(find.text('播控配色'), findsNothing);
     });
 
     testWidgets(
@@ -1561,15 +1561,15 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('HUD 颜色'), findsOneWidget);
-        expect(find.text('当前：样式默认'), findsOneWidget);
+        expect(find.text('播控配色'), findsOneWidget);
+        expect(find.text('当前：跟随样式'), findsOneWidget);
 
         // Open SelectDialog and pick `跟随应用主题`.
         await tester.tap(find.byKey(TvHudColorTile.tileKey));
         await tester.pumpAndSettle();
-        expect(find.text('样式默认'), findsOneWidget);
+        expect(find.text('跟随样式'), findsOneWidget);
         expect(find.text('跟随应用主题'), findsOneWidget);
-        expect(find.text('从列表选择'), findsOneWidget);
+        expect(find.text('自定义颜色'), findsOneWidget);
         await tester.tap(find.text('跟随应用主题'));
         await tester.pumpAndSettle();
         expect(
@@ -1578,10 +1578,10 @@ void main() {
         );
         expect(find.text('当前：跟随应用主题'), findsOneWidget);
 
-        // Switch to `从列表选择`: reveals 19 presets + 自定义 + preview.
+        // Switch to `自定义颜色`: reveals 19 presets + 自定义 + preview.
         await tester.tap(find.byKey(TvHudColorTile.tileKey));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('从列表选择'));
+        await tester.tap(find.text('自定义颜色'));
         await tester.pumpAndSettle();
         expect(find.byType(ColorPalette), findsNWidgets(20));
         expect(find.byKey(TvHudColorTile.previewKey), findsOneWidget);
@@ -1591,12 +1591,47 @@ void main() {
         await tester.tap(find.byKey(TvHudColorTile.swatchKey(1)));
         await tester.pumpAndSettle();
         expect(GStorage.setting.get(TvHudColorResolver.customColorKey), 1);
-        expect(find.text('当前：从列表选择 · 粉红色'), findsOneWidget);
+        expect(find.text('当前：自定义颜色 · 粉红色'), findsOneWidget);
       },
     );
 
     testWidgets(
-      '影院 keeps white focus pill while accent follows; app light mode keeps HUD dark',
+      'custom ARGB color subtitle omits duplicate · 自定义 suffix',
+      (tester) async {
+        final int customArgb = const Color(0xFF3366CC).toARGB32();
+        await GStorage.setting.put(
+          TvHudColorResolver.modeKey,
+          TvHudColorMode.customList.id,
+        );
+        await GStorage.setting.put(
+          TvHudColorResolver.customColorKey,
+          customArgb,
+        );
+        TvPlatform.setTvModeForTesting(true);
+        addTearDown(() => TvPlatform.setTvModeForTesting(false));
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(960, 540);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            theme: ThemeData.dark(),
+            home: const Scaffold(
+              body: SingleChildScrollView(child: TvHudColorTile()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('当前：自定义颜色'), findsOneWidget);
+        expect(find.text('当前：自定义颜色 · 自定义'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '无界 keeps white focus pill while accent follows; app light mode keeps HUD dark',
       (tester) async {
         final ColorScheme appDark = const Color(0xFFFF7299).asColorSchemeSeed(
           FlexSchemeVariant.material,
@@ -1651,7 +1686,7 @@ void main() {
         await _press(tester, LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
 
-        // Subtitle accent in 影院 follows the dark app theme's primary, not light.
+        // Subtitle accent in 无界 follows the dark app theme's primary, not light.
         final Text subtitle = tester.widget<Text>(
           find.byKey(TvPlayerHud.viewersKey),
         );

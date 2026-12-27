@@ -21,21 +21,21 @@ const String tvHudStyleKey = 'tvHudStyle';
 /// library (keeps `color_select.dart` free of circular imports).
 String tvHudStyleNameFor(String? id) => switch (id) {
   'classic' => '经典',
-  _ => '影院',
+  _ => '无界',
 };
 
 /// How the TV player HUD resolves its colours (`M28.3`, `docs/tv/HUD_STYLES.md` §5).
 enum TvHudColorMode {
-  /// Each style uses its own default colours (`影院`: `#AFC6FF` / white focus;
+  /// Each style uses its own default colours (`无界`: `#AFC6FF` / white focus;
   /// `经典`: the page theme's `primary`).
-  styleDefault('styleDefault', '样式默认', '每个样式用自己的颜色'),
+  styleDefault('styleDefault', '跟随样式', '每个样式用自己的颜色'),
 
   /// Follows the app's dark scheme (`ThemeUtils.darkTheme`), even when the app
   /// is in `浅色` mode.
   followAppTheme('followAppTheme', '跟随应用主题', '和应用用同一种颜色'),
 
   /// Uses a colour picked in `选择应用主题` with the app's `调色板风格`.
-  customList('customList', '从列表选择', '只给 HUD 选一种颜色');
+  customList('customList', '自定义颜色', '仅用于播放控制栏');
 
   const TvHudColorMode(this.id, this.label, this.description);
 
@@ -64,7 +64,7 @@ enum TvHudColorMode {
   }
 }
 
-/// Resolves and caches the dark [ColorScheme] for `HUD 颜色` (`M28.3`).
+/// Resolves and caches the dark [ColorScheme] for `播控配色` (`M28.3`).
 ///
 /// The computed scheme for [TvHudColorMode.customList] is cached and only
 /// recomputed when the picked colour or `调色板风格` changes, never on each
@@ -229,7 +229,7 @@ abstract final class TvHudColorResolver {
 }
 
 /// Vector mini-drawing of a TV HUD style (`pick.html`, `setting.html`), shared
-/// between the `界面样式` live preview strip and the `HUD 颜色` preview tile.
+/// between the `播控样式` live preview strip and the `播控配色` preview tile.
 /// Contains no blur shadows or repeating animations.
 class TvHudStyleMiniDrawing extends StatelessWidget {
   const TvHudStyleMiniDrawing({
@@ -454,7 +454,7 @@ class _TvHudMiniPainter extends CustomPainter {
       oldDelegate.styleId != styleId || oldDelegate.accent != accent;
 }
 
-/// TV-only `HUD 颜色` tile placed in `选择应用主题` (`color_select.dart`).
+/// TV-only `播控配色` tile placed in `选择应用主题` (`color_select.dart`).
 ///
 /// Renders nothing off TV (`!TvPlatform.isTv`).
 class TvHudColorTile extends StatefulWidget {
@@ -496,7 +496,7 @@ class _TvHudColorTileState extends State<TvHudColorTile> {
     final TvHudColorMode? result = await showDialog<TvHudColorMode>(
       context: context,
       builder: (BuildContext context) => SelectDialog<TvHudColorMode>(
-        title: 'HUD 颜色',
+        title: '播控配色',
         value: _mode,
         values: TvHudColorMode.values.map((e) => (e, e.label)).toList(),
         subtitleBuilder: (context, index, value) => Text(
@@ -544,6 +544,9 @@ class _TvHudColorTileState extends State<TvHudColorTile> {
 
   String _subtitleText() {
     if (_mode == TvHudColorMode.customList) {
+      if (TvHudColorResolver.isCustomArgb(_customColor)) {
+        return '当前：${_mode.label}';
+      }
       return '当前：${_mode.label} · ${TvHudColorResolver.colorLabelFor(_customColor)}';
     }
     return '当前：${_mode.label}';
@@ -664,7 +667,7 @@ class _TvHudColorTileState extends State<TvHudColorTile> {
           key: TvHudColorTile.tileKey,
           onTap: _onTapTile,
           leading: const Icon(Icons.color_lens_outlined),
-          title: Text('HUD 颜色', style: titleStyle),
+          title: Text('播控配色', style: titleStyle),
           subtitle: Text(_subtitleText(), style: subTitleStyle),
         ),
         AnimatedHeightWidgetExt(

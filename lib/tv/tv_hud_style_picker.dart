@@ -1,6 +1,6 @@
 part of 'tv_player_hud.dart';
 
-// Live-preview `界面样式` strip opened over the HUD from `⋮` -> `其他`
+// Live-preview `播控样式` strip opened over the HUD from `⋮` -> `其他`
 // (`M28.3`, `docs/tv/HUD_STYLES.md` §6, drawing `pick.html`).
 //
 // Positioned 93 px from the top with 48 px horizontal safe margins and a
@@ -46,7 +46,7 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
   void initState() {
     super.initState();
     // Explicitly focus the saved style card after the route promotes so
-    // `TvNavigation`'s first-focus scan cannot land on index 0 (`影院`) when
+    // `TvNavigation`'s first-focus scan cannot land on index 0 (`无界`) when
     // `经典` is currently active.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -129,7 +129,7 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
                       spacing: 12.0,
                       children: [
                         const Text(
-                          '界面样式',
+                          '播控样式',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 22.0,

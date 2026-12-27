@@ -222,10 +222,10 @@ enum TvHudActionId {
     scope: TvHudScope.video,
   ),
 
-  /// Opens the live-preview `界面样式` picker (`M28.3`).
+  /// Opens the live-preview `播控样式` picker (`M28.3`).
   hudStyle(
     TvHudMenuGroup.other,
-    '界面样式',
+    '播控样式',
     Icons.style_rounded,
   ),
 
@@ -1607,7 +1607,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   TvHudAction _hudStyleAction() => _single(
     TvHudActionId.hudStyle,
     icon: Icons.style_rounded,
-    name: '界面样式',
+    name: '播控样式',
     value: _style.name,
     labelFormat: TvHudLabelFormat.colon,
     onPressed: _openStylePicker,

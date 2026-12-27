@@ -447,7 +447,12 @@ class TvRipperProxy(
      * waited for the 5.5 s timeout, while the player waited for them at a
      * start or a seek (M18.3's trace on `<physical-tv>`).
      */
-    private fun allSilent(receiving: List<Receiving>, launched: Set<Int>, delayMs: Int): Boolean {
+    private fun allSilent(
+        receiving: List<Receiving>,
+        launched: Set<Int>,
+        delayMs: Int,
+        allowTrickling: Boolean = true,
+    ): Boolean {
         val now = System.nanoTime()
         var latest = 0L
         for (index in launched) {
@@ -458,7 +463,8 @@ class TvRipperProxy(
             latest = max(latest, startedAt)
             val ran = (now - startedAt) / 1_000_000
             val moving = ran - copy.firstAt
-            val trickling = moving >= max(delayMs, 750) &&
+            val trickling = allowTrickling &&
+                moving >= max(delayMs, 750) &&
                 connectionBps > 0.0 &&
                 copy.received * 1000.0 / moving < min(TRICKLE_MAX_BPS, connectionBps * TRICKLE_SHARE)
             if (copy.received > 0 && ran - copy.lastAt < delayMs && !trickling) return false
@@ -1016,6 +1022,7 @@ class TvRipperProxy(
         resume: Resume? = null,
         feed: Feed? = null,
         kept: MutableList<Deferred<Unit>>? = null,
+        hasUntried: Boolean = false,
     ): Piece {
         val result = CompletableDeferred<Piece>()
         val jobs = ArrayList<Work>()
@@ -1109,12 +1116,29 @@ class TvRipperProxy(
                             // two rescues sent nothing until their 5.5 s
                             // timeouts, and 4K stalled 4.7 s (M18.3's fifth
                             // check).
-                            // Not while the player holds enough, but the
-                            // loop goes on: it ended here, and a piece whose
-                            // copies were silent when the buffer then fell
-                            // waited out their limits (M27.5).
-                            if (!pace.holds(GATHER_AHEAD) &&
-                                allSilent(receiving, launched, max(SILENT_MS, headMs * 3).toInt())
+                            // Not while the player holds enough for non-head
+                            // pieces, but the loop goes on: it ended here, and
+                            // a piece whose copies were silent when the buffer
+                            // then fell waited out their limits (M27.5).
+                            // For the piece at the head of the line that the
+                            // player is waiting on, rescue once all its copies
+                            // have sent nothing for [HEAD_SILENT_MS] and
+                            // untried nodes remain, so the next nodes take over
+                            // before Media3's 8 s read timeout (NS-2).
+                            val held = pace.holds(GATHER_AHEAD)
+                            val head = feed != null && track.line?.first() === feed
+                            val silentLimit = when {
+                                !held -> max(SILENT_MS, headMs * 3).toInt()
+                                head && hasUntried -> max(HEAD_SILENT_MS, headMs * 3).toInt()
+                                else -> 0
+                            }
+                            if (silentLimit > 0 &&
+                                allSilent(
+                                    receiving,
+                                    launched,
+                                    silentLimit,
+                                    allowTrickling = !held,
+                                )
                             ) {
                                 result.completeExceptionally(Silent())
                                 break
@@ -1284,6 +1308,7 @@ class TvRipperProxy(
                         resume = resume,
                         feed = feed,
                         kept = kept,
+                        hasUntried = tried.size < limit,
                     )
                     job.check()
                     auto?.delivered(piece.size.toLong())
@@ -2321,6 +2346,11 @@ class TvRipperProxy(
         // How long every copy of a piece may send nothing, while the player
         // waits on it, before the piece goes to the next nodes.
         private const val SILENT_MS = 2000.0
+
+        // When the player holds GATHER_AHEAD or more, only the head-of-line
+        // piece rescues after this silence (if untried nodes remain), so the
+        // next nodes take over before Media3's 8 s read timeout (NS-2).
+        private const val HEAD_SILENT_MS = 5000.0
         private const val TRICKLE_MAX_BPS = 96 * 1024.0
         private const val TRICKLE_SHARE = 0.15
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")

@@ -64,12 +64,14 @@ class TvRipperProxyTest {
         auto: TvRipperAuto? = null,
         onActive: ((Int) -> Unit)? = null,
         warmUp: Boolean = true,
+        pace: TvRipperPace = TvRipperPace(),
     ): TvRipperProxy {
         val proxy = TvRipperProxy(
             concurrency,
             auto = auto,
             userAgent = "test",
             onActiveRequestsChanged = onActive,
+            pace = pace,
             warmUp = warmUp,
         )
         runBlocking { proxy.start() }
@@ -1824,6 +1826,250 @@ class TvRipperProxyTest {
     }
 
     @Test
+    fun aPacedHeadPieceSilentOnItsFirstTwoNodesRescuesWhileANonHeadPieceStaysPaced() {
+        // Player holds 30 s (>= GATHER_AHEAD) the whole time. Two fast nodes
+        // hang before sending their 206 head from stallAt on; two slower nodes
+        // work. Only the head piece at line.first() rescues after HEAD_SILENT_MS
+        // (before watch()'s 5.5 s first-byte timeout) and finishes in < 7 s;
+        // the non-head piece behind it must not rescue while still behind head.
+        warmTheJvm()
+        val bytes = source(8 shl 20)
+        val stallAt = 4L shl 20
+        fun silent() = KeepAliveCdn(
+            bytes,
+            connectionBps = 4 shl 20,
+            headStallAt = stallAt,
+            headStallMs = 20_000,
+            headStallEvery = true,
+        )
+        fun works() = KeepAliveCdn(bytes, headMs = 20, connectionBps = 3 shl 20)
+        silent().use { a ->
+            silent().use { b ->
+                works().use { c ->
+                    works().use { d ->
+                        val clock = AtomicLong(1_000L)
+                        val pace = TvRipperPace(now = clock::get)
+                        replace(newProxy(4, warmUp = false, pace = pace))
+                        val url = runBlocking { proxy.registerCandidates(listOf(a, b, c, d).map { it.endpoint("/v") }) }
+                        val stop = AtomicBoolean()
+                        val signals = pool.submit {
+                            while (!stop.get()) {
+                                proxy.buffer(30.0, false)
+                                Thread.sleep(50)
+                            }
+                        }
+                        fun asked(node: KeepAliveCdn, end: Long) =
+                            node.requests.filter { it.first >= stallAt && it.second == end }.map { it.third }
+                        try {
+                            Reading(url, bytes).use { player ->
+                                val reader = pool.submit {
+                                    while (!stop.get() && player.total < bytes.size) {
+                                        check(player.read(12_000) > 0) { "stopped at ${player.total}" }
+                                    }
+                                }
+                                // Wait until the player is near stallAt, then advance past SETTLE_MS
+                                // so pace.holds(GATHER_AHEAD) is definitely true before stallAt.
+                                val warmDeadline = System.nanoTime() + 10_000_000_000L
+                                while (player.total < 512 * 1024 && System.nanoTime() < warmDeadline) Thread.sleep(20)
+                                clock.addAndGet(TvRipperPace.SETTLE_MS)
+                                proxy.buffer(30.0, false)
+                                // Wait until both head and non-head pieces have silent copies on a and b.
+                                fun stuckPieces() = (a.requests + b.requests)
+                                    .filter { it.first >= stallAt }
+                                    .map { it.second }
+                                    .distinct()
+                                    .sorted()
+                                    .filter { asked(a, it).isNotEmpty() && asked(b, it).isNotEmpty() }
+                                val waitDeadline = System.nanoTime() + 15_000_000_000L
+                                while (stuckPieces().size < 2 && System.nanoTime() < waitDeadline) Thread.sleep(20)
+                                assertTrue("expected pace to hold >= 10 s before stallAt", pace.holds(10.0))
+                                val stuck = stuckPieces()
+                                assertTrue("expected at least 2 stuck pieces, got $stuck", stuck.size >= 2)
+                                val headEnd = stuck[0]
+                                val behindEnd = stuck[1]
+                                assertTrue(asked(c, headEnd).isEmpty() && asked(d, headEnd).isEmpty())
+                                assertTrue(asked(c, behindEnd).isEmpty() && asked(d, behindEnd).isEmpty())
+
+                                // Wait for head rescue to reach c or d while behindEnd is still non-head.
+                                val rescueDeadline = System.nanoTime() + 10_000_000_000L
+                                while (
+                                    asked(c, headEnd).isEmpty() &&
+                                    asked(d, headEnd).isEmpty() &&
+                                    System.nanoTime() < rescueDeadline
+                                ) {
+                                    Thread.sleep(20)
+                                }
+                                val headMoved = (asked(c, headEnd) + asked(d, headEnd)).minOrNull()
+                                assertNotNull("head piece to $headEnd never rescued", headMoved)
+                                // Non-head piece behind it must NOT have rescued yet.
+                                assertTrue(
+                                    "non-head piece $behindEnd rescued early while head $headEnd was still pending",
+                                    asked(c, behindEnd).isEmpty() && asked(d, behindEnd).isEmpty(),
+                                )
+                                // Head rescue must finish before Media3's 8 s read timeout (< 7 s).
+                                val headFirst = (asked(a, headEnd) + asked(b, headEnd)).min()
+                                val headLatest = (asked(a, headEnd) + asked(b, headEnd)).max()
+                                val rescuedAfterLatestMs = (headMoved!! - headLatest) / 1_000_000
+                                val rescueAfterFirstMs = (headMoved - headFirst) / 1_000_000
+                                while (player.total <= headEnd && System.nanoTime() < rescueDeadline) Thread.sleep(20)
+                                val headDoneMs = (System.nanoTime() - headFirst) / 1_000_000
+                                assertTrue(
+                                    "head piece rescued after $rescuedAfterLatestMs ms from latest copy (expected 4750..5499)",
+                                    rescuedAfterLatestMs in 4_750..5_499,
+                                )
+                                assertTrue(
+                                    "head piece completed in $headDoneMs ms (rescue at $rescueAfterFirstMs ms); expected < 7000 ms",
+                                    headDoneMs < 7_000,
+                                )
+                                stop.set(true)
+                                reader.get(15, TimeUnit.SECONDS)
+                            }
+                        } finally {
+                            stop.set(true)
+                            signals.get(5, TimeUnit.SECONDS)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aPacedHeadPieceReceivingBytesWithinHeadSilentWindowDoesNotRescue() {
+        // Player holds 30 s (>= GATHER_AHEAD). The single 256 KiB tail piece at
+        // stallAt delivers steady 40 KiB/s bytes (~6.4 s total, never silent
+        // for 5 s) on node a while node b hangs before headers. Neither
+        // HEAD_SILENT_MS nor trickling may trigger a rescue to c or d.
+        warmTheJvm()
+        val stallAt = 128L * 1024 + 4L * 1024 * 1024
+        val bytes = source((stallAt + 256 * 1024).toInt())
+        KeepAliveCdn(
+            bytes,
+            connectionBps = 4 shl 20,
+            trickleFrom = stallAt,
+            trickleBps = 40 * 1024,
+        ).use { a ->
+            KeepAliveCdn(
+                bytes,
+                headMs = 20,
+                connectionBps = 4 shl 20,
+                headStallAt = stallAt,
+                headStallMs = 20_000,
+                headStallEvery = true,
+            ).use { b ->
+                KeepAliveCdn(bytes, headMs = 150, connectionBps = 256 * 1024).use { c ->
+                    KeepAliveCdn(bytes, headMs = 150, connectionBps = 256 * 1024).use { d ->
+                        val clock = AtomicLong(1_000L)
+                        val pace = TvRipperPace(now = clock::get)
+                        replace(newProxy(2, warmUp = false, pace = pace))
+                        val url = runBlocking { proxy.registerCandidates(listOf(a, b, c, d).map { it.endpoint("/v") }) }
+                        val stop = AtomicBoolean()
+                        val signals = pool.submit {
+                            while (!stop.get()) {
+                                proxy.buffer(30.0, false)
+                                Thread.sleep(50)
+                            }
+                        }
+                        try {
+                            Reading(url, bytes).use { player ->
+                                while (player.total < 64 * 1024) check(player.read(5_000) > 0)
+                                clock.addAndGet(TvRipperPace.SETTLE_MS)
+                                proxy.buffer(30.0, false)
+                                val settleDeadline = System.nanoTime() + 2_000_000_000L
+                                while (!pace.holds(10.0) && System.nanoTime() < settleDeadline) Thread.sleep(10)
+                                val reader = pool.submit {
+                                    while (player.total < bytes.size) check(player.read(12_000) > 0)
+                                }
+                                reader.get(20, TimeUnit.SECONDS)
+                                assertTrue("expected pace to hold >= 10 s", pace.holds(10.0))
+                                val tail = a.requests.firstOrNull { it.first >= stallAt }
+                                assertNotNull("expected node a to serve the slow tail; a=${a.requests.map { it.first..it.second }}", tail)
+                                val tailMs = (System.nanoTime() - tail!!.third) / 1_000_000
+                                assertTrue("expected slow tail to take >= 5 s, took $tailMs ms", tailMs >= 5_000)
+                                assertTrue(
+                                    "node c should not be asked for bytes delivered within HEAD_SILENT_MS",
+                                    c.requests.none { it.first >= stallAt },
+                                )
+                                assertTrue(
+                                    "node d should not be asked for bytes delivered within HEAD_SILENT_MS",
+                                    d.requests.none { it.first >= stallAt },
+                                )
+                            }
+                        } finally {
+                            stop.set(true)
+                            signals.get(5, TimeUnit.SECONDS)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aPacedHeadPieceWithNoUntriedNodesDoesNotRescueEarly() {
+        // Only 2 nodes total, so no untried node exists after [a, b].
+        // HEAD_SILENT_MS rescue must stay off and let watch()'s 5.5 s
+        // first-byte timeout govern instead of churning into round 1 early.
+        warmTheJvm()
+        val stallAt = 512L * 1024
+        val bytes = source((stallAt + 512 * 1024).toInt())
+        fun silent() = KeepAliveCdn(
+            bytes,
+            connectionBps = 1 shl 20,
+            headStallAt = stallAt,
+            headStallMs = 20_000,
+            headStallEvery = true,
+        )
+        silent().use { a ->
+            silent().use { b ->
+                replace(newProxy(4, warmUp = false))
+                val url = runBlocking { proxy.registerCandidates(listOf(a, b).map { it.endpoint("/v") }) }
+                val stop = AtomicBoolean()
+                val signals = pool.submit {
+                    while (!stop.get()) {
+                        proxy.buffer(30.0, false)
+                        Thread.sleep(50)
+                    }
+                }
+                try {
+                    Reading(url, bytes).use { player ->
+                        val reader = pool.submit {
+                            try {
+                                while (!stop.get()) {
+                                    if (player.read(12_000) <= 0) break
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                        val deadline = System.nanoTime() + 12_000_000_000L
+                        fun round0(node: KeepAliveCdn) = node.requests.filter { it.first >= stallAt }.minByOrNull { it.third }
+                        while ((round0(a) == null || round0(b) == null) && System.nanoTime() < deadline) Thread.sleep(20)
+                        val r0a = round0(a)
+                        val r0b = round0(b)
+                        assertNotNull(r0a)
+                        assertNotNull(r0b)
+                        val headEnd = r0a!!.second
+                        val latestR0 = max(r0a.third, r0b!!.third)
+                        fun retries() = (a.requests + b.requests)
+                            .filter { it.first >= stallAt && it.second == headEnd && it.third > latestR0 }
+                            .sortedBy { it.third }
+                        while (retries().isEmpty() && System.nanoTime() < deadline) Thread.sleep(20)
+                        val firstRetry = retries().firstOrNull()
+                        assertNotNull("expected round 1 retry after watch() timeout", firstRetry)
+                        val afterMs = (firstRetry!!.third - latestR0) / 1_000_000
+                        assertTrue("expected retry after watch() timeout (>= 5500 ms), got $afterMs ms", afterMs >= 5_500)
+                        stop.set(true)
+                        reader.cancel(true)
+                    }
+                } finally {
+                    stop.set(true)
+                    signals.get(5, TimeUnit.SECONDS)
+                }
+            }
+        }
+    }
+
+    @Test
     fun abortStaleLoadCancelsPreSeekGetImmediatelyAndRespectsBeforeNanosAndVideoOnly() {
         warmTheJvm()
         val bytes = source(2 shl 20)
@@ -2366,6 +2612,9 @@ class KeepAliveCdn(
     private val cutFrom: Long = -1,
     private val trickleFrom: Long = -1,
     private val trickleBps: Int = 0,
+    private val headStallAt: Long = -1,
+    private val headStallMs: Long = 0,
+    private val headStallEvery: Boolean = false,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"))
     private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -2424,6 +2673,12 @@ class KeepAliveCdn(
                 val range = lines.drop(1).first { it.lowercase().startsWith("range:") }.substringAfter(':').trim()
                 val (start, end) = TvRipperProxy.parseRange(range, source.size.toLong())
                 requests.add(Triple(start, end, System.nanoTime()))
+                val headStall = if (headStallEvery) {
+                    headStallAt in 0..start
+                } else {
+                    headStallAt in start..end && stalled.compareAndSet(false, true)
+                }
+                if (headStall) Thread.sleep(headStallMs)
                 if (headMs > 0) Thread.sleep(headMs)
                 out.write(
                     (

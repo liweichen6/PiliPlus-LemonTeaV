@@ -164,7 +164,7 @@ class TvPlayerHud extends StatefulWidget {
   static Key menuEntryKey(String buttonId) =>
       ValueKey<String>('tvHudMenu:$buttonId');
 
-  /// The `界面样式` live-preview picker strip and its per-style cards (`M28.3`).
+  /// The `播控样式` live-preview picker strip and its per-style cards (`M28.3`).
   static const Key stylePickerKey = ValueKey<String>('tvHud:stylePicker');
   static Key stylePickerItemKey(String styleId) =>
       ValueKey<String>('tvHudStylePicker:$styleId');
@@ -237,7 +237,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   /// Saved HUD style, reloaded when the HUD opens (`HUD_STYLES.md` §6).
   late TvHudStyle _savedStyle = TvHudStyle.load();
 
-  /// Temporary style previewed while `界面样式` is open (`M28.3`).
+  /// Temporary style previewed while `播控样式` is open (`M28.3`).
   TvHudStyle? _previewStyle;
 
   @override
