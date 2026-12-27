@@ -3648,3 +3648,18 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * **Restore**: restored `M28.3` (`ecda6f1f7`) back on `PiliPlus TV dev`, `health.sh quick` `ok 0.15 s`, TV `Asleep`.
 * **Verification**: `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --range origin/main`.
 * **Next**: merge PR #219 once checks are green.
+
+### [2026-12-26] App-Wide Non-HUD Copy & Naming Polish (Piece A) — Done
+
+* **Status**: ✅ Done 2026-12-26, on `claude/tv-copy-polish`. No device was used.
+* **Files Changed**: `lib/services/thread_ripper/ripper_settings.dart`, `lib/tv/tv_exo_settings.dart`, `lib/tv/tv_exo_player.dart`, `lib/tv/tv_exo_capabilities.dart`, `lib/tv/tv_exo_support.dart`, `lib/tv/tv_exo_hud_text.dart`, `lib/tv/tv_exo_picks.dart`, `lib/tv/tv_exo_view.dart`, `test/tv_exo_hooks_test.dart`, `test/tv_exo_player_test.dart`, `test/tv_player_hud_test.dart`, `docs/tv/ARCHITECTURE.md`, and this file. No persisted keys changed, and `docs/tv/PLAN.md` and `docs/tv/HUD_STYLES.md` were left untouched.
+* **What changed and why** (the user's wording polish):
+  * `线程撕裂者` subtitle drops the internal version number (`多节点并发下载音视频，减少缓冲卡顿；下次加载视频生效`). `线程撕裂者：自动并发数` (moved above manual, `（推荐）` moved into the subtitle) and `线程撕裂者：手动并发数` (renamed from `并发数`) read clearly as a pair. Custom host prompts spell `B 站媒体节点` / `B 站媒体服务器地址`.
+  * `适配电视的图像比例「自动」` is shortened to `适配电视自动比例` (key `tvExoWidenNonWide` unchanged).
+  * `显示器` is unified to `屏幕` in `解码能力` (`屏幕 HDR`, `屏幕` section) and refusal strings (`屏幕未报告…`).
+  * `此播放器只…` is replaced with `ExoPlayer 仅…` in `音量均衡` help, custom dialog, and `whyOff`.
+  * `播放信息` row 5 changes `视频解码器` to `视频解码` to match `音频解码`; `解码能力`'s `视频解码器` / `音频解码器` sections stay unchanged.
+  * Quality and codec switch toasts change `已变为` to `已切换为`.
+  * Failure screen remote hint changes `按确认键重试` to `按 OK 重试`.
+* **Verification**: `./tool/tv_patch.sh status` (`39/39` applied), `./tool/agents_sync.sh --check`, `./tool/privacy_check.sh --worktree`, `flutter analyze --no-pub --no-fatal-infos lib test` (`0` errors, `0` warnings, `66` infos), and CI `flutter test` (`806/806` passed).
+* **Next**: merge once CI is green.

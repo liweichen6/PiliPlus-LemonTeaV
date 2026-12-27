@@ -229,7 +229,7 @@ class TvExoCapabilities {
   /// The page's rows: sections with a title, a detail and a line to copy.
   List<({String? section, String title, String detail})> get rows => [
     (
-      section: '显示器',
+      section: '屏幕',
       title: '当前模式',
       detail: display == null ? '—' : modeText(display!),
     ),

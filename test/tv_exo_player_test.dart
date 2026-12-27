@@ -2953,7 +2953,7 @@ void main() {
       await player.open(const Media(_videoUrl));
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(view());
-      expect(find.text('按确认键重试　·　按下键降低画质（1080P 高清）'), findsOneWidget);
+      expect(find.text('按 OK 重试　·　按下键降低画质（1080P 高清）'), findsOneWidget);
       expect(find.text('重试'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
@@ -5137,7 +5137,7 @@ void main() {
         why(TvExoNormalization.highDynamic, measured: -31.2),
         '本视频响度低于 -28 LUFS，不调整',
       );
-      expect(why('acompressor'), '此播放器只支持 loudnorm 和 dynaudnorm，不调整');
+      expect(why('acompressor'), 'ExoPlayer 仅支持 loudnorm 和 dynaudnorm，不调整');
       expect(why('1', live: true), '直播不做均衡');
     });
 

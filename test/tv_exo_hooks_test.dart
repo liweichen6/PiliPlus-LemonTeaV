@@ -811,8 +811,8 @@ void main() {
         '线程撕裂者',
         '线程撕裂者：剧集加速',
         '线程撕裂者：海外节点',
-        '线程撕裂者：并发数',
-        '线程撕裂者：自动并发数（推荐）',
+        '线程撕裂者：自动并发数',
+        '线程撕裂者：手动并发数',
         '线程撕裂者：自定义节点',
         RipperSettings.liveAccelTitle,
         '直播 CDN 设置',
@@ -1222,7 +1222,7 @@ void main() {
           'else if (!TvPlatform.isTv)',
           // 音频输出设备's words.
           "'跟随\${TvPlatform.isTv ? '电视' : '系统'}的音频输出'",
-          // 适配电视的图像比例「自动」.
+          // 适配电视自动比例.
           'if (TvPlatform.isTv)',
         ],
         'lib/tv/tv_exo_view.dart': [
@@ -1776,8 +1776,8 @@ void main() {
           'yes',
         ], const {});
         expect(model.dash!.video!.availableVideoQualities, {120, 116, 80});
-        expect(_desc(model, 125), 'HDR 真彩（显示器未报告 HDR10）');
-        expect(_desc(model, 126), '杜比视界（显示器未报告杜比视界）');
+        expect(_desc(model, 125), 'HDR 真彩（屏幕未报告 HDR10）');
+        expect(_desc(model, 126), '杜比视界（屏幕未报告杜比视界）');
         expect(
           TvExoQualities.playable(126, 'dolbyVision', const {
             TvExoQualities.displayHdr10,
@@ -2081,7 +2081,7 @@ void main() {
         );
         expect(
           const TvExoRefusal.display(hevc52, 'HDR10').short,
-          '显示器未报告 HDR10',
+          '屏幕未报告 HDR10',
         );
         expect(r({'kind': 'size'}).tryable, isFalse);
         expect(r({'kind': 'size', 'tryable': true}).tryable, isTrue);
@@ -2120,7 +2120,7 @@ void main() {
         );
         expect(
           TvExoPicks.tryAnywayDetail(display),
-          endsWith('显示器未报告 HDR10。画面可能不正常。只试一次，失败时停在失败画面'),
+          endsWith('屏幕未报告 HDR10。画面可能不正常。只试一次，失败时停在失败画面'),
         );
         expect(
           TvExoPicks.tryAnywayDetail(level),
@@ -2436,7 +2436,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('解码能力（视频 1 · 音频 0）'), findsOneWidget);
-        expect(find.text('显示器'), findsOneWidget);
+        expect(find.text('屏幕'), findsOneWidget);
         expect(find.text('3840×2160 @ 60 Hz'), findsOneWidget);
         expect(find.text('HDR10'), findsOneWidget);
         expect(find.text('E-AC-3'), findsOneWidget);
@@ -2604,7 +2604,7 @@ void main() {
         );
         expect(
           sent('acompressor=threshold=0.1', measured: -20),
-          '自定义 · 此播放器只支持 loudnorm 和 dynaudnorm，不调整',
+          '自定义 · ExoPlayer 仅支持 loudnorm 和 dynaudnorm，不调整',
         );
 
         // 关闭, with and without data.

@@ -292,13 +292,13 @@ abstract final class TvExoSettings {
 
   /// The hook at the top of 音视频设置: 播放器内核 on an Android phone or
   /// tablet (M20.4); 解码能力 under ExoPlayer (M17.10); and
-  /// 适配电视的图像比例「自动」 on the TV (M19.1). Nothing elsewhere.
+  /// 适配电视自动比例 on the TV (M19.1). Nothing elsewhere.
   static List<SettingsModel> get entries => [
     if (TvExoChoice.offered) playerCoreEntry,
     if (TvExoChoice.setting)
       NormalModel(
         title: '解码能力',
-        subtitle: '本机的视频、音频解码器，显示器 HDR 和音频直通，ExoPlayer 按这些判断能否播放',
+        subtitle: '本机的视频、音频解码器，屏幕 HDR 和音频直通，ExoPlayer 按这些判断能否播放',
         leading: const Icon(Icons.memory_rounded),
         onTap: (_, _) => Get.to(() => const TvExoCapabilitiesPage()),
       ),
@@ -353,7 +353,7 @@ abstract final class TvExoSettings {
 
   // ---- 图像比例 自动 on the TV (M19.1, the user's option A) ----
 
-  static const String widenTitle = '适配电视的图像比例「自动」';
+  static const String widenTitle = '适配电视自动比例';
   static const String widenKey = 'tvExoWidenNonWide';
 
   /// On by default on a MediaTek SoC, whose TV picture logic narrows a
@@ -486,7 +486,7 @@ abstract final class TvExoSettings {
           '视频没有响度数据，或响度低于 -28 LUFS 时不调整。其他参数不生效$fixed';
     }
     if (n.mode == 'dynamic') return '按 f、g、r、p、m 动态调整，其他参数不生效$fixed';
-    return '此播放器只支持 loudnorm 和 dynaudnorm，按关闭处理';
+    return 'ExoPlayer 仅支持 loudnorm 和 dynaudnorm，按关闭处理';
   }
 
   /// 音量均衡's dialog on TV: the four options, each with what it does, and
@@ -590,7 +590,7 @@ class _CustomFilterDialogState extends State<_CustomFilterDialog> {
       children: [
         const Text(
           '例如 loudnorm=I=-18:TP=-1 或 dynaudnorm=f=250:g=5:p=0.5\n'
-          '此播放器只读取 loudnorm 的 I、TP 和 dynaudnorm 的 f、g、r、p、m',
+          'ExoPlayer 仅读取 loudnorm 的 I、TP 和 dynaudnorm 的 f、g、r、p、m',
         ),
         TextField(
           controller: _controller,
