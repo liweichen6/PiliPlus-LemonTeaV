@@ -1876,7 +1876,7 @@ void main() {
 
         await _press(tester, LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
-        expect(scene.pl.subtitlePaddingB, 190);
+        expect(scene.pl.subtitlePaddingB, 236);
         expect(scene.pl.subtitleStyleUpdateCount, 1);
 
         // Switch preview to `经典` in `播控样式` -> lifts to 140 live.
@@ -1888,10 +1888,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(scene.pl.subtitlePaddingB, 140);
 
-        // Back restores `无界` -> lifts back to 190.
+        // Back restores `无界` -> lifts back to 236.
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        expect(scene.pl.subtitlePaddingB, 190);
+        expect(scene.pl.subtitlePaddingB, 236);
 
         // Hide HUD -> restores original 30.
         await tester.binding.handlePopRoute();
@@ -1901,27 +1901,27 @@ void main() {
         // Exit fullscreen while HUD is open -> restores original 30.
         await _press(tester, LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
-        expect(scene.pl.subtitlePaddingB, 190);
+        expect(scene.pl.subtitlePaddingB, 236);
         scene.pl.isFullScreen.value = false;
         await tester.pumpAndSettle();
         expect(scene.pl.subtitlePaddingB, 30);
 
-        // Return to fullscreen -> lifts back to 190, dispose restores 30.
+        // Return to fullscreen -> lifts back to 236, dispose restores 30.
         scene.pl.isFullScreen.value = true;
         await tester.pumpAndSettle();
-        expect(scene.pl.subtitlePaddingB, 190);
+        expect(scene.pl.subtitlePaddingB, 236);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
         expect(scene.pl.subtitlePaddingB, 30);
 
-        // Case 2: higher custom padding (220) is preserved.
+        // Case 2: higher custom padding (260) is preserved.
         final highScene = _CinemaScene(useSavedStyle: true);
         highScene.vdc!.vttSubtitlesIndex.value = 1;
-        highScene.pl.subtitlePaddingB = 220;
+        highScene.pl.subtitlePaddingB = 260;
         await highScene.pump(tester);
         await _press(tester, LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
-        expect(highScene.pl.subtitlePaddingB, 220);
+        expect(highScene.pl.subtitlePaddingB, 260);
         expect(highScene.pl.subtitleStyleUpdateCount, 0);
 
         // Case 3: soft subtitles off (`vttSubtitlesIndex == 0`) skips lift.

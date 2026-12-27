@@ -81,7 +81,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
   bool get showsOwnFocus => true;
 
   @override
-  int get subtitleLiftPadding => 190;
+  int get subtitleLiftPadding => 236;
 
   @override
   bool get showsSeekOnBar => true;

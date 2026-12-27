@@ -24,7 +24,7 @@ Nothing here is built, and nothing was measured on the TV unless a line says so.
   * **Hidden while the TV HUD or a TV panel is open (`M28.3`)**: upstream hides it only while `showControls` is on, which the TV never turns on. `pl_player/view/view.dart` now checks `plPlayerController.showControls.value || TvPlayerHud.hidesBottomBar` so the thin bar and its curve never peek under any style, menu, or TV dialog.
 * **The first focus**: the time bar; in a live room, the first bottom button; with none, `⋮`.
 * **No blur of the video** (`C28` in [`ARCHITECTURE.md`](./ARCHITECTURE.md)): the video is on a layer of its own.
-* **Subtitles (`M28.3`)**: while the fullscreen HUD is open on a video with soft subtitles enabled (`vttSubtitlesIndex != 0`), `TvPlayerHud` temporarily raises `subtitlePaddingB` to at least `style.subtitleLiftPadding` (`190 px` for `无界`, `140 px` for `经典`, never lowering a higher user value) and restores it when closing the HUD, leaving fullscreen, or disposing.
+* **Subtitles (`M28.3`)**: while the fullscreen HUD is open on a video with soft subtitles enabled (`vttSubtitlesIndex != 0`), `TvPlayerHud` temporarily raises `subtitlePaddingB` to at least `style.subtitleLiftPadding` (`236 px` for `无界`, raised from `190 px` after `<physical-tv>` check showed slight overlap with the title/scrim feather; `140 px` for `经典`; never lowering a higher user value) and restores it when closing the HUD, leaving fullscreen, or disposing.
 * **The quick strip** in the split view (全屏, 播/暂, 醒目留言) and the seek banner in the middle with the HUD hidden: same place and size. They take the chosen colours only.
 
 Two rules for the new styles that today's HUD doesn't follow:
