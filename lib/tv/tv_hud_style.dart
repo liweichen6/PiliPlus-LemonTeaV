@@ -11,11 +11,11 @@ part of 'tv_player_hud.dart';
 /// How a style arranges the HUD's main parts.
 enum TvHudArrangement {
   /// Title and top-right icons, time bar and bottom row all at the bottom
-  /// (A 影院, B 底座, C 时间轴).
+  /// (A 无界, B 质感, C 监看).
   allAtBottom,
 
   /// Title and top-right icons at the top, time bar and bottom row at the
-  /// bottom (D 小岛, J 贴纸, `经典`).
+  /// bottom (D 浮岛, J 波普, `经典`).
   splitTopBottom,
 }
 
@@ -24,7 +24,7 @@ enum TvHudMenuForm {
   /// Five columns (four in a live room), one per group, all entries visible.
   fiveColumns,
 
-  /// A scrolling list docked at the right edge (`经典`, B 底座).
+  /// A scrolling list docked at the right edge (`经典`, B 质感).
   rightList,
 }
 
@@ -61,7 +61,7 @@ class TvHudSeekState {
   final Duration? delta;
 }
 
-/// The palette a style draws with, already resolved from `HUD 颜色` (M28.3).
+/// The palette a style draws with, already resolved from `播控配色` (M28.3).
 @immutable
 class TvHudColors {
   const TvHudColors({
@@ -223,10 +223,10 @@ class TvHudOverlayData {
 abstract class TvHudStyle {
   const TvHudStyle();
 
-  /// The classic look, still the default until `M28.3` switches to `影院`.
+  /// The classic look, still the default until `M28.3` switches to `无界`.
   static const TvHudStyle classic = _TvHudClassicStyle();
 
-  /// **A 影院** (`M28.2`, `HUD_STYLES.md` §4).
+  /// **A 无界** (`M28.2`, `HUD_STYLES.md` §4).
   static const TvHudStyle cinema = _TvHudCinemaStyle();
 
   /// Settings-box key holding the selected style's [id].

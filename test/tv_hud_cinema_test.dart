@@ -42,7 +42,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' hide Subtitle;
 
-// Tests for `M28.2` (**A 影院** TV player HUD style, `HUD_STYLES.md` §4 & §8)
+// Tests for `M28.2` (**A 无界** TV player HUD style, `HUD_STYLES.md` §4 & §8)
 // and shared arrangement checks across both `classic` (`splitTopBottom`) and
 // `cinema` (`allAtBottom`).
 
@@ -723,7 +723,7 @@ void main() {
     });
   }
 
-  group('A 影院 layout and behavior (M28.2)', () {
+  group('A 无界 layout and behavior (M28.2)', () {
     testWidgets('allAtBottom places title above time bar and buttons below', (
       tester,
     ) async {
@@ -1148,7 +1148,7 @@ void main() {
         for (final double scale in [1.0, 1.2, 1.4, 1.6]) {
           final scene = _CinemaScene(
             title:
-                '超长三行标题测试：这是一个用来检验在超大字体缩放下以及右上角塞满十七个图标时影院样式是否依然稳稳留出百分之五安全边距的标题',
+                '超长三行标题测试：这是一个用来检验在超大字体缩放下以及右上角塞满十七个图标时无界样式是否依然稳稳留出百分之五安全边距的标题',
             withChaptersAndSegments: true,
           );
           await scene.pump(tester, textScale: scale);

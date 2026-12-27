@@ -636,7 +636,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
 
   /// Dev-build gate switcher for `M28.2` (`HUD_STYLES.md` §7), toggling
   /// `classic` ↔ `cinema` on `KEYCODE_F9` (never on TV remotes). Removed in
-  /// `M28.3` when `界面样式` replaces it.
+  /// `M28.3` when `播控样式` replaces it.
   void _toggleDevHudStyle() {
     final TvHudStyle next = _style.id == TvHudStyle.cinema.id
         ? TvHudStyle.classic

@@ -11,7 +11,7 @@ Every doc in `docs/tv/`, `docs/tv/archive/` and `docs/tv/archive/rearchitecture/
 * [`ARCHITECTURE.md`](./ARCHITECTURE.md): the design, the upstream files the fork hooks (§1.2), and the 29 invariants (`C1`–`C23`, `C25`–`C30`). Live.
 * [`REVIEW.md`](./REVIEW.md): the current open findings summary, the original M8 code review snapshot, and findings `R1`–`R41`. Live.
 * [`PLAYBACK_PARAMETERS.md`](./PLAYBACK_PARAMETERS.md): Media3 ExoPlayer (TV + phones/tablets) and shared Kotlin thread ripper parameters, M18 before/after metrics, and live reproduction commands. Live.
-* [`HUD_STYLES.md`](./HUD_STYLES.md): `M28`'s build plan for the TV HUD's five new styles: what stays, how the code splits, each style's sizes and colours, `HUD 颜色`, `界面样式`, the gate and the tests. Live while `M28` is open.
+* [`HUD_STYLES.md`](./HUD_STYLES.md): `M28`'s build plan for the TV HUD's five new styles: what stays, how the code splits, each style's sizes and colours, `播控配色`, `播控样式`, the gate and the tests. Live while `M28` is open.
 * [`README.md`](./README.md) and [`README.en.md`](./README.en.md): contributor, build, upstream sync, CI, release, and signing guides (Chinese and English). Live.
 * [`../thread-ripper.md`](../thread-ripper.md): the shared Kotlin thread ripper and HLS fMP4 live acceleration reference, in Chinese. Live.
 

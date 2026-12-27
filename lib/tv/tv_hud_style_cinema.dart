@@ -1,6 +1,6 @@
 part of 'tv_player_hud.dart';
 
-// **A 影院** style for the TV player's HUD (M28.2, docs/tv/HUD_STYLES.md §4).
+// **A 无界** style for the TV player's HUD (M28.2, docs/tv/HUD_STYLES.md §4).
 //
 // Type and light over a dark cinema scrim: no boxes, no blur shadows, and no
 // repeating animations. The one solid element on screen is what has focus
@@ -69,7 +69,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
   String get id => 'cinema';
 
   @override
-  String get name => '影院';
+  String get name => '无界';
 
   @override
   TvHudArrangement get arrangement => TvHudArrangement.allAtBottom;
