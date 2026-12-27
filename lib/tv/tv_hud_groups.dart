@@ -144,7 +144,7 @@ class TvHudGroups {
   /// group is always icon-only.
   final bool showLabels;
 
-  /// `按钮在时间条上方`: the bottom row sits above the time bar instead of
+  /// `按钮在进度条上方`: the bottom row sits above the time bar instead of
   /// under it.
   final bool buttonsAboveBar;
 
@@ -176,7 +176,7 @@ class TvHudGroups {
   );
 
   /// Saves the lists under the video or live keys. A live room's groups
-  /// leave `按钮在时间条上方` alone, since it isn't theirs.
+  /// leave `按钮在进度条上方` alone, since it isn't theirs.
   Future<void> save(Box<dynamic> box) => box.putAll(<String, Object>{
     live ? liveTopRightKey : topRightKey: [
       for (final TvHudActionId id in topRight) id.name,

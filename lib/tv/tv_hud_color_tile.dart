@@ -529,7 +529,7 @@ class _TvHudColorTileState extends State<TvHudColorTile> {
       builder: (BuildContext context) => AlertDialog(
         clipBehavior: Clip.hardEdge,
         contentPadding: const EdgeInsets.symmetric(vertical: 16),
-        title: const Text('Color Picker'),
+        title: const Text('选择颜色'),
         content: SlideColorPicker(
           color: initialColor,
           onChanged: (Color? color) {

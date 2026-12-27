@@ -1010,7 +1010,7 @@ void main() {
       'columns',
       (tester) async {
         // Video with parts, translate, chapters, segments -> 11 entries in 播放
-        // (画质, 倍速, 画面比例, 字幕, 翻译, 上集, 下集, 选集, 分段信息, 片段信息, 播放顺序).
+        // (画质, 倍速, 画面比例, 字幕, 翻译, 上集, 下集, 选集, 章节, 空降助手, 播放顺序).
         final videoScene = _CinemaScene(
           withChaptersAndSegments: true,
           withTranslate: true,
@@ -1592,6 +1592,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(GStorage.setting.get(TvHudColorResolver.customColorKey), 1);
         expect(find.text('当前：自定义颜色 · 粉红色'), findsOneWidget);
+
+        // Open custom color picker dialog -> Chinese title `选择颜色`.
+        await tester.tap(find.byKey(TvHudColorTile.customPickerKey));
+        await tester.pumpAndSettle();
+        expect(find.text('选择颜色'), findsOneWidget);
+        expect(find.text('Color Picker'), findsNothing);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
       },
     );
 

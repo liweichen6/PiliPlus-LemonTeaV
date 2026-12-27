@@ -16,9 +16,9 @@ Nothing here is built, and nothing was measured on the TV unless a line says so.
 
 ## 2. What stays the same in every style
 
-* **All of today's functions**: 24 pinnable entries in a video and 11 in a live room, the top-right group (17 entries at most, and `⋮`) in rows of 6, the bottom group in one row that scrolls sideways, `显示按钮文字`, `按钮在时间条上方`, separate lists for live rooms, the title up to 3 lines, `N人正在看` or the live room's line, greyed rows with a reason that still take focus, 点赞's hold for 三连, hold-Select for 3x.
+* **All of today's functions**: 24 pinnable entries in a video and 11 in a live room, the top-right group (17 entries at most, and `⋮`) in rows of 6, the bottom group in one row that scrolls sideways, `显示按钮文字`, `按钮在进度条上方`, separate lists for live rooms, the title up to 3 lines, `N人正在看` or the live room's line, greyed rows with a reason that still take focus, 点赞's hold for 三连, hold-Select for 3x.
   * 选集 is one entry but up to three buttons (上集, 下集, 选集), so a full top-right group can spill into a fourth row.
-* **Upstream's own panels** that the HUD opens (弹幕设置, 弹幕列表, 字幕设置, 定时关闭, 完整设置 and so on) stay as they are: they are upstream's, and phones use them too.
+* **Upstream's own panels** that the HUD opens (弹幕设置, 弹幕列表, 字幕设置, 定时关闭, 更多选项 and so on) stay as they are: they are upstream's, and phones use them too.
 * **What stays open behind a panel**: `⋮` and 编辑按钮 open over the HUD, whose timer waits. A choice list, 播放信息 and upstream's panels hide the HUD first.
 * **The thin bar with the HUD hidden**: unchanged, with the 高能进度条 curve and 空降助手's colours. It is upstream's.
   * **It is drawn under the open HUD too.** Upstream hides it only while `showControls` is on, and the TV never turns that on. Today's bottom fade all but covers it: a TV screenshot of today's HUD, brightened, shows the bar and its curve at the bottom edge. A's fade should cover it too, and C's panel does. B, D and J leave the screen's bottom edge free, so there it would show as a second bar with its own curve, which their drawings don't have. They have to hide it while the HUD is open: a small hook in upstream's `pl_player/view/view.dart`, or a way to cover it.
@@ -52,7 +52,7 @@ Two rules for the new styles that today's HUD doesn't follow:
   1. *All at the bottom*: title and icons, bar, buttons. Used by A, B and C.
   2. *Title and icons at the top, bar and buttons at the bottom*, as today. Used by D, J and `经典`.
 * **Two menu forms**, shared: *five columns, one per group, all entries on one screen* (A, C, J, and D as rows of round icons), and *a list at the right that scrolls* (B and `经典`). In a live room it is four: 互动 has nothing there.
-  * **A video can have more entries than the drawings.** They have 22, with 6 in 播放. By the code a video can have 27, with 11 in 播放: parts or a 合集 add 上集 and 下集, and 翻译, 分段信息 and 片段信息 show where the video has them. `播控样式` makes it 28. At 50 px a row and more, 11 rows don't fit on a screen of 540 px. Not drawn: settle it in `M28.2` (the group goes on in a second column, or the column scrolls) and show the user.
+  * **A video can have more entries than the drawings.** They have 22, with 6 in 播放. By the code a video can have 27, with 11 in 播放: parts or a 合集 add 上集 and 下集, and 翻译, 章节 and 空降助手 show where the video has them. `播控样式` makes it 28. At 50 px a row and more, 11 rows don't fit on a screen of 540 px. Not drawn: settle it in `M28.2` (the group goes on in a second column, or the column scrolls) and show the user.
 * **Files**: `lib/tv/tv_hud_style.dart` (the classes above), `lib/tv/tv_hud_widgets.dart` (the shared parts, moved out of `tv_player_hud.dart`; this was the second item of `M27.15`), and one file per style: `tv_hud_style_cinema.dart`, `_timeline`, `_islands`, `_dock`, `_stickers`, `_classic`. All are fork-only, and `part`s like today's, so they can use the HUD's private classes. `播控配色`'s tile can't be only a `part`: `color_select.dart` has to import it, so it is a library of its own, or a public class of the HUD's.
 * **The keys tests use stay** (`TvPlayerHud.titleKey`, `optionListKey`, `TvHudAction.keyOf` and so on), so today's 157 HUD tests run against every arrangement.
 
@@ -116,7 +116,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Seeking | A yellow flag on the bar with the time, 22.5; chapter names under the bar. **No preview picture in this task**: that is its own (`M28.8`) |
 | Menu | Five columns of cells, 53 px each, 419 px high in all |
 | Choice list | Three columns of cells; a row that can't play spans all three |
-| 按钮在时间条上方 | The curve is about half as tall |
+| 按钮在进度条上方 | The curve is about half as tall |
 
 ### D 浮岛 (third)
 
@@ -152,7 +152,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Bar | 16 px with an outline; a round marker shows playing or paused |
 | Seeking | A pink speech bubble with the time, 42 |
 | Menu | A dark sheet `#262C40`; five columns in five colours: `#8FB0FF`, `#FFD166`, `#8FE0B4`, `#CDB4FF`, `#F3EEDF` |
-| 按钮在时间条上方 | While seeking, the buttons hide: the bubble needs the room |
+| 按钮在进度条上方 | While seeking, the buttons hide: the bubble needs the room |
 | Turned text | The title, the focused sticker and the bubble only |
 
 ### Not drawn: the bar focused, not seeking

@@ -86,19 +86,19 @@ enum TvHudActionId {
     scope: TvHudScope.video,
   ),
 
-  /// 分段信息: the uploader's chapters.
+  /// 章节: the uploader's chapters.
   viewPoints(
     TvHudMenuGroup.play,
-    '分段信息',
+    '章节',
     Icons.view_list_rounded,
     scope: TvHudScope.video,
   ),
 
-  /// 片段信息: SponsorBlock's segments (and Bilibili's 片头 / 片尾 for PGC),
+  /// 空降助手: SponsorBlock's segments (and Bilibili's 片头 / 片尾 for PGC),
   /// upstream's `showSBDetail`, where each can be skipped or jumped to.
   segments(
     TvHudMenuGroup.play,
-    '片段信息',
+    '空降助手',
     Icons.fast_forward_outlined,
     scope: TvHudScope.video,
   ),
@@ -213,11 +213,11 @@ enum TvHudActionId {
     '定时关闭',
     Icons.hourglass_top_rounded,
   ),
-  reload(TvHudMenuGroup.other, '重载视频', Icons.refresh_rounded),
+  reload(TvHudMenuGroup.other, '重新加载', Icons.refresh_rounded),
   playerInfo(TvHudMenuGroup.other, '播放信息', Icons.info_outline_rounded),
   fullSettings(
     TvHudMenuGroup.other,
-    '完整设置',
+    '更多选项',
     Icons.settings_rounded,
     scope: TvHudScope.video,
   ),
@@ -261,14 +261,14 @@ enum TvHudActionId {
   final TvHudScope scope;
 
   /// The entry's name in the editor of a video ([live] false) or a live room:
-  /// 重载视频 is 刷新 in a live room.
+  /// 重新加载 is 刷新 in a live room.
   String titleFor({required bool live}) =>
       live && this == TvHudActionId.reload ? '刷新' : title;
 }
 
 /// How a [TvHudAction]'s [name] and [value] join into its plain [label].
 enum TvHudLabelFormat {
-  /// Only [name] (e.g. `切换路线`, `分段信息`).
+  /// Only [name] (e.g. `切换路线`, `章节`).
   nameOnly,
 
   /// `name: value` (e.g. `画质: 4K · 2160P45`, `画面: 自动`).
@@ -569,7 +569,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
         ? null
         : _topRoute(navigator);
     open();
-    // A panel can close itself and open another in its place (a 完整设置
+    // A panel can close itself and open another in its place (a 更多选项
     // item's `Get.back()` and then its own panel): wait for each until the
     // route from before is on top again (`N7`).
     Route<dynamic>? waiting = navigator == null ? null : _topRoute(navigator);
@@ -1043,7 +1043,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.viewPoints,
       icon: Icons.view_list_rounded,
-      name: '分段信息',
+      name: '章节',
       active: ctr.showVP.value,
       onPressed: () =>
           _openUpstreamPanel(() => _upstream.showViewPoints(context, ctr)),
@@ -1065,7 +1065,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.segments,
       icon: Icons.fast_forward_outlined,
-      name: '片段信息',
+      name: '空降助手',
       onPressed: () => _openUpstreamPanel(ctr.showSBDetail),
     );
   }
@@ -1628,7 +1628,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     return _single(
       TvHudActionId.fullSettings,
       icon: Icons.settings_rounded,
-      name: '完整设置',
+      name: '更多选项',
       onPressed: () => _openUpstreamPanel(panels.showSettingSheet),
     );
   }

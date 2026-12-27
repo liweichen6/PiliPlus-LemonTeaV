@@ -212,7 +212,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                 ),
           );
 
-    // `按钮在时间条上方` flips bar and button row while keeping head on top.
+    // `按钮在进度条上方` flips bar and button row while keeping head on top.
     final List<Widget> lowerChildren = data.buttonsAboveBar
         ? [
             bottomSection,

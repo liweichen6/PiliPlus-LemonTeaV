@@ -115,7 +115,7 @@ class _TvHudClassicStyle extends TvHudStyle {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 14,
-              // `按钮在时间条上方` puts the bottom row first.
+              // `按钮在进度条上方` puts the bottom row first.
               verticalDirection: data.buttonsAboveBar
                   ? VerticalDirection.up
                   : VerticalDirection.down,

@@ -88,7 +88,7 @@ class _TvHudMenuPanel extends StatelessWidget {
 enum _TvHudEditorRow { topRight, bottom, unpinned }
 
 /// The button editor (agreed with the user, 2026-11-07): a top row with
-/// `显示按钮文字`, `按钮在时间条上方`, `恢复默认` and `完成`, then the rows
+/// `显示按钮文字`, `按钮在进度条上方`, `恢复默认` and `完成`, then the rows
 /// 右上角, 底部 and 未固定.
 /// Select picks a button up; while it's carried, Left and Right move it along
 /// its row and Up and Down move it to the end of the row above or below.
@@ -393,7 +393,7 @@ class _TvHudEditorState extends State<_TvHudEditor> {
                         ? Icons.check_box_rounded
                         : Icons.check_box_outline_blank_rounded,
                     label:
-                        '按钮在时间条上方: '
+                        '按钮在进度条上方: '
                         '${groups.buttonsAboveBar ? '开' : '关'}',
                     onPressed: _toggleButtonsAboveBar,
                   ),
@@ -498,14 +498,51 @@ class _TvHudEditorState extends State<_TvHudEditor> {
               ),
             ),
             const SizedBox(height: 10),
-            Text(
-              carried == null
-                  ? 'OK 拿起按钮 · 返回 关闭'
-                  : '正在移动「${carried.titleFor(live: groups.live)}」 · ◀ ▶ 移动 · ▲ ▼ 换行 · '
-                        'OK 或 返回 放下',
-              key: TvPlayerHud.editorHintKey,
-              style: const TextStyle(color: Colors.white54, fontSize: 13),
-            ),
+            if (carried == null)
+              const Text(
+                'OK 拿起按钮 · 返回 关闭',
+                key: TvPlayerHud.editorHintKey,
+                style: TextStyle(color: Colors.white54, fontSize: 13),
+              )
+            else
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '正在移动「${carried.titleFor(live: groups.live)}」 · ',
+                    key: TvPlayerHud.editorHintKey,
+                    style: const TextStyle(color: Colors.white54, fontSize: 13),
+                  ),
+                  const Icon(
+                    Icons.arrow_left_rounded,
+                    size: 18,
+                    color: Colors.white54,
+                  ),
+                  const Icon(
+                    Icons.arrow_right_rounded,
+                    size: 18,
+                    color: Colors.white54,
+                  ),
+                  const Text(
+                    ' 移动 · ',
+                    style: TextStyle(color: Colors.white54, fontSize: 13),
+                  ),
+                  const Icon(
+                    Icons.arrow_drop_up_rounded,
+                    size: 18,
+                    color: Colors.white54,
+                  ),
+                  const Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: 18,
+                    color: Colors.white54,
+                  ),
+                  const Text(
+                    ' 换行 · OK 或 返回 放下',
+                    style: TextStyle(color: Colors.white54, fontSize: 13),
+                  ),
+                ],
+              ),
           ],
         ),
       ),

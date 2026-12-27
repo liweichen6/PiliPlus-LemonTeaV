@@ -239,7 +239,7 @@ extension _TvHudExo on _TvHudActionTable {
                   ..plPlayerController.cacheAudioQa = newQa.code
                   ..currentAudioQa = newQa
                   ..updatePlayer();
-                SmartDialog.showToast('音质已变为：${newQa.desc}');
+                SmartDialog.showToast('音质已切换为：${newQa.desc}');
                 if (!_pl.tempPlayerConf) {
                   await GStorage.setting.put(
                     await ConnectivityUtils.isWiFi

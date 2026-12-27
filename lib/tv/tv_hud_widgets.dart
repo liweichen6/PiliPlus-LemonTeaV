@@ -66,7 +66,7 @@ class _TvSegmentMarks extends StatelessWidget {
   }
 }
 
-/// The uploader's chapters (分段信息) over the bar, with their titles, as
+/// The uploader's chapters (章节) over the bar, with their titles, as
 /// upstream's bar draws them (`ViewPointSegmentProgressBar`), while its
 /// `showViewPoints` setting and the chapter switch are on.
 class _TvChapterMarks extends StatelessWidget {
