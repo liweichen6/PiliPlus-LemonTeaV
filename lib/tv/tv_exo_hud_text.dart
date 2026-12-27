@@ -8,9 +8,19 @@ import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 
 abstract final class TvExoHudText {
+  static final RegExp _nominalQualityPattern = RegExp(
+    r'^(\d+)P(\d+)?$',
+    caseSensitive: false,
+  );
+
   /// "原画 · 1080P60": the server's quality name, then the decoded size
   /// (smaller side, so vertical 1080×1920 reads 1080P, M27.10) and frame
   /// rate once the first frame is out (M17.7, decided).
+  ///
+  /// Nominal `NP[fps]` labels suppress the redundant decoded suffix when the
+  /// height matches within 2.5% (e.g. `1078` for `1080`) and the fps matches
+  /// within 1.5 (when `name` specifies an fps; without an fps, only when no
+  /// fps is reported).
   static String qualityLabel(String name, TvExoFacts? facts) {
     if (facts == null || facts.firstFrameMs == null) return name;
     final h = facts.height;
@@ -20,7 +30,24 @@ abstract final class TvExoHudText {
     final fps = facts.measuredFps ?? facts.frameRate;
     final rate = fps == null || fps <= 0 ? '' : '${fps.round()}';
     final decoded = '${p}P$rate';
-    // A video's short name is often the same ("1080P60"): say it once.
+    final Match? match = _nominalQualityPattern.firstMatch(name);
+    if (match != null) {
+      final int nominalP = int.parse(match.group(1)!);
+      final int? nominalFps = match.group(2) != null
+          ? int.parse(match.group(2)!)
+          : null;
+      final bool heightMatches =
+          (p - nominalP).abs() <= (nominalP * 0.025).round();
+      if (heightMatches) {
+        if (nominalFps != null) {
+          if (fps == null || fps <= 0 || (fps - nominalFps).abs() <= 1.5) {
+            return name;
+          }
+        } else if (rate.isEmpty) {
+          return name;
+        }
+      }
+    }
     return decoded == name ? name : '$name · $decoded';
   }
 

@@ -303,6 +303,12 @@ class FakePlPlayerController extends Fake implements PlPlayerController {
   }
 
   @override
+  int subtitlePaddingB = 30;
+
+  @override
+  void updateSubtitleStyle() {}
+
+  @override
   bool isAnim = false;
 
   @override

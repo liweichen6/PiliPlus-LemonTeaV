@@ -272,6 +272,10 @@ abstract class TvHudStyle {
   /// (`HUD_STYLES.md` §2; true for styles that leave the bottom edge free).
   bool get hidesUpstreamThinBar => false;
 
+  /// Bottom subtitle padding (logical px) while this style's fullscreen HUD
+  /// is open so soft subtitles clear the controls (`HUD_STYLES.md` §2).
+  int get subtitleLiftPadding => 140;
+
   /// Whether the open HUD shows seek preview on the time bar instead of the
   /// centered seek banner (`HUD_STYLES.md` §3.3).
   bool get showsSeekOnBar => false;

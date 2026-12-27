@@ -56,6 +56,7 @@ import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_touch.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
 import 'package:PiliPlus/tv/tv_player_zoom.dart';
+import 'package:PiliPlus/tv/tv_player_hud.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
@@ -1697,7 +1698,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             right: 0,
             child: Obx(
               () {
-                final showControls = plPlayerController.showControls.value;
+                final showControls =
+                    plPlayerController.showControls.value ||
+                    TvPlayerHud.hidesBottomBar;
                 final bool offstage;
                 switch (plPlayerController.progressType) {
                   case .alwaysShow:

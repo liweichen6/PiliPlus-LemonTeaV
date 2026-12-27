@@ -1319,8 +1319,8 @@ Ideas weighed and left out of the milestones, each with what would bring it back
   * **Task M28.5 (`⏳ Planned`) — D 浮岛**. **Size**: large, two player tasks: its menu and its rows are its own. **Depends on**: `M28.3`.
   * **Task M28.6 (`⏳ Planned`) — B 质感**. **Size**: medium to large. **Depends on**: `M28.3`.
   * **Task M28.7 (`⏳ Planned`) — J 波普**. **Size**: medium to large. **Depends on**: `M28.3`.
-    * **For `M28.4` to `M28.7`**: the files are the style's own, `tv_hud_style.dart` and tests. Before building, the state "bar focused, not seeking" is drawn for the user. Done when the tests of `HUD_STYLES.md` §8 and the gate of §7 pass and the user has seen it. A style that can't pass is simplified once, then put to the user.
-    * **For `M28.5` to `M28.7`**: these three leave the screen's bottom edge free, where upstream's thin bar would show under the open HUD (`HUD_STYLES.md` §2). The first of them hides it.
+    * **For `M28.4` to `M28.7`**: before building, revisit [`HUD_STYLES.md`](./HUD_STYLES.md) §4.1 (render updated concept drawings first and confirm moving `B 质感` ahead of `D 浮岛`). The files are the style's own, `tv_hud_style.dart` and tests. Before building, the state "bar focused, not seeking" is drawn for the user. Done when the tests of `HUD_STYLES.md` §8 and the gate of §7 pass and the user has seen it. A style that can't pass is simplified once, then put to the user.
+    * **For `M28.5` to `M28.7`**: upstream's thin bottom bar is already hidden while the TV HUD or a TV dialog is open since `M28.3` (`TvPlayerHud.hidesBottomBar` in `pl_player/view/view.dart`).
   * **Task M28.8 (`⏳ Planned`, needs the user's yes after its measurement) — A Preview Picture While Seeking**
     * Bilibili's own preview pictures, which the app already loads for touch on phones (`滑动跳转预览视频缩略图`) and the TV never shows. First a measurement on `<physical-tv>`: memory, loading time, and a held seek at 4K, through the guard. Then the numbers to the user. For C as drawn; any style could use it.
     * **Size**: medium. **Depends on**: `M28.4`.

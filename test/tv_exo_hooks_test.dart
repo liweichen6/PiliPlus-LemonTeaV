@@ -2520,6 +2520,73 @@ void main() {
         expect(TvExoHudText.qualityLabel('原画', noWidth), '原画 · 1080P60');
       });
 
+      test('qualityLabel tightens nominal NP[fps] suffixes (M28.3)', () {
+        TvExoFacts video({
+          int width = 1920,
+          int height = 1080,
+          double? frameRate,
+          double? measuredFps,
+        }) {
+          final facts = TvExoFacts()
+            ..setVideo({
+              'width': width,
+              'height': height,
+              'frameRate': frameRate ?? -1,
+            })
+            ..setFirstFrame(1000);
+          if (measuredFps != null) {
+            facts.setMeasuredFps(measuredFps);
+          }
+          addTearDown(facts.dispose);
+          return facts;
+        }
+
+        // Height within 2.5% (1078 vs 1080) and fps within 1.5 (59.3 vs 60).
+        expect(
+          TvExoHudText.qualityLabel(
+            '1080P60',
+            video(height: 1078, measuredFps: 59.3),
+          ),
+          '1080P60',
+        );
+        // Nominal fps mismatch -> keep decoded suffix.
+        expect(
+          TvExoHudText.qualityLabel('1080P60', video(measuredFps: 30)),
+          '1080P60 · 1080P30',
+        );
+        // Height mismatch (800P ultrawide vs 1080P) -> keep decoded suffix.
+        expect(
+          TvExoHudText.qualityLabel(
+            '1080P60',
+            video(height: 800, measuredFps: 60),
+          ),
+          '1080P60 · 800P60',
+        );
+        // Nominal label without fps keeps suffix when fps is reported.
+        expect(
+          TvExoHudText.qualityLabel('1080P', video(measuredFps: 60)),
+          '1080P · 1080P60',
+        );
+        // Nominal label without fps suppresses suffix when no fps is reported.
+        expect(
+          TvExoHudText.qualityLabel('1080P', video(frameRate: -1)),
+          '1080P',
+        );
+        // Non-NP[fps] labels keep suffix unchanged.
+        expect(
+          TvExoHudText.qualityLabel('原画', video(measuredFps: 60)),
+          '原画 · 1080P60',
+        );
+        expect(
+          TvExoHudText.qualityLabel('4K', video(width: 3840, height: 2160, measuredFps: 60)),
+          '4K · 2160P60',
+        );
+        expect(
+          TvExoHudText.qualityLabel('1080P+', video(measuredFps: 60)),
+          '1080P+ · 1080P60',
+        );
+      });
+
       test('closing live room clears playOwner only when it owns it (M27.10)', () {
         final source = File('lib/pages/live_room/view.dart').readAsStringSync();
         final disposeStart = source.indexOf('void dispose() {');

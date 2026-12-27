@@ -175,6 +175,16 @@ class _FakePlPlayerController extends Fake implements PlPlayerController {
   void setPlayRepeat(PlayRepeat type) => playRepeat = type;
 
   @override
+  int subtitlePaddingB = 30;
+
+  int subtitleStyleUpdateCount = 0;
+
+  @override
+  void updateSubtitleStyle() {
+    subtitleStyleUpdateCount++;
+  }
+
+  @override
   RuleFilter filters = RuleFilter.empty();
 
   final Set<ValueChanged<PlayerStatus>> _statusListeners = {};
@@ -1757,6 +1767,172 @@ void main() {
           'M28.3 contrast check: min=${minContrast.toStringAsFixed(2)}:1 '
           '($worstCase) across 19x21=399 dark schemes',
         );
+      },
+    );
+  });
+
+  group('A 无界 polish: scrim, hide behind menu, thin bar, subtitle lift (M28.3)', () {
+    Opacity hudOpacity(WidgetTester tester) => tester.widget<Opacity>(
+      find
+          .ancestor(
+            of: find.byKey(TvPlayerHud.titleKey),
+            matching: find.byType(Opacity),
+          )
+          .first,
+    );
+
+    testWidgets(
+      'resting HUD hides via Opacity(0.0) behind ⋮ and 编辑按钮, stays 1.0 behind 播控样式',
+      (tester) async {
+        final scene = _CinemaScene(useSavedStyle: true);
+        await scene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+
+        expect(hudOpacity(tester).opacity, 1.0);
+
+        // Open `⋮` menu -> resting HUD hidden at Opacity(0.0).
+        await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+        await tester.pumpAndSettle();
+        expect(hudOpacity(tester).opacity, 0.0);
+
+        // Choose `播控样式` -> menu closes, picker opens, HUD visible again.
+        await tester.tap(find.byKey(TvPlayerHud.menuEntryKey('hudStyle')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(TvPlayerHud.stylePickerKey), findsOneWidget);
+        expect(hudOpacity(tester).opacity, 1.0);
+
+        // Close picker -> still 1.0.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(hudOpacity(tester).opacity, 1.0);
+
+        // Open `⋮` menu -> `编辑按钮` -> resting HUD hidden at Opacity(0.0).
+        await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+        await tester.pumpAndSettle();
+        expect(hudOpacity(tester).opacity, 0.0);
+        await tester.tap(find.byKey(TvPlayerHud.menuEntryKey('editButtons')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(TvPlayerHud.editorKey), findsOneWidget);
+        expect(hudOpacity(tester).opacity, 0.0);
+
+        // Close editor -> HUD visible again at 1.0.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(hudOpacity(tester).opacity, 1.0);
+      },
+    );
+
+    testWidgets(
+      'TvPlayerHud.hidesBottomBar tracks HUD and TV option dialogs, false off TV and on dispose',
+      (tester) async {
+        final scene = _CinemaScene(useSavedStyle: true);
+        await scene.pump(tester);
+        expect(TvPlayerHud.hidesBottomBar, isFalse);
+
+        // Open HUD -> hidesBottomBar becomes true.
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(TvPlayerHud.hidesBottomBar, isTrue);
+
+        // Off TV -> always false even while HUD is open.
+        TvPlatform.setTvModeForTesting(false);
+        expect(TvPlayerHud.hidesBottomBar, isFalse);
+        TvPlatform.setTvModeForTesting(true);
+        expect(TvPlayerHud.hidesBottomBar, isTrue);
+
+        // Open a TV option dialog (`倍速`) -> HUD hides, dialog stays open,
+        // hidesBottomBar remains true.
+        await tester.tap(find.byKey(TvHudAction.keyOf('speed')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(TvPlayerHud.optionListKey), findsOneWidget);
+        expect(TvPlayerHud.hidesBottomBar, isTrue);
+
+        // Dismiss dialog -> hidesBottomBar returns to false.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byKey(TvPlayerHud.optionListKey), findsNothing);
+        expect(TvPlayerHud.hidesBottomBar, isFalse);
+
+        // Re-open HUD, then dispose -> hidesBottomBar resets to false.
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(TvPlayerHud.hidesBottomBar, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(TvPlayerHud.hidesBottomBar, isFalse);
+      },
+    );
+
+    testWidgets(
+      'subtitle lift raises subtitlePaddingB for 无界/经典, preserves higher custom padding, '
+      'updates live on style preview, skips when subtitles off, and restores cleanly',
+      (tester) async {
+        // Case 1: soft subtitles enabled (`vttSubtitlesIndex != 0`).
+        final scene = _CinemaScene(useSavedStyle: true);
+        scene.vdc!.vttSubtitlesIndex.value = 1;
+        scene.pl.subtitlePaddingB = 30;
+        await scene.pump(tester);
+
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(scene.pl.subtitlePaddingB, 190);
+        expect(scene.pl.subtitleStyleUpdateCount, 1);
+
+        // Switch preview to `经典` in `播控样式` -> lifts to 140 live.
+        await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(TvPlayerHud.menuEntryKey('hudStyle')));
+        await tester.pumpAndSettle();
+        await _press(tester, LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(scene.pl.subtitlePaddingB, 140);
+
+        // Back restores `无界` -> lifts back to 190.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(scene.pl.subtitlePaddingB, 190);
+
+        // Hide HUD -> restores original 30.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(scene.pl.subtitlePaddingB, 30);
+
+        // Exit fullscreen while HUD is open -> restores original 30.
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(scene.pl.subtitlePaddingB, 190);
+        scene.pl.isFullScreen.value = false;
+        await tester.pumpAndSettle();
+        expect(scene.pl.subtitlePaddingB, 30);
+
+        // Return to fullscreen -> lifts back to 190, dispose restores 30.
+        scene.pl.isFullScreen.value = true;
+        await tester.pumpAndSettle();
+        expect(scene.pl.subtitlePaddingB, 190);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(scene.pl.subtitlePaddingB, 30);
+
+        // Case 2: higher custom padding (220) is preserved.
+        final highScene = _CinemaScene(useSavedStyle: true);
+        highScene.vdc!.vttSubtitlesIndex.value = 1;
+        highScene.pl.subtitlePaddingB = 220;
+        await highScene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(highScene.pl.subtitlePaddingB, 220);
+        expect(highScene.pl.subtitleStyleUpdateCount, 0);
+
+        // Case 3: soft subtitles off (`vttSubtitlesIndex == 0`) skips lift.
+        final offScene = _CinemaScene(useSavedStyle: true);
+        offScene.vdc!.vttSubtitlesIndex.value = 0;
+        offScene.pl.subtitlePaddingB = 24;
+        await offScene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(offScene.pl.subtitlePaddingB, 24);
+        expect(offScene.pl.subtitleStyleUpdateCount, 0);
       },
     );
   });
