@@ -159,10 +159,11 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 
 The HUD opens like this, so it is the state seen most. It is drawn for A (`A13`). The rule for the others: the bar looks as it does while seeking, but the title stays, the buttons keep full strength, and there is no big time. Draw it from the first build of each style and show the user.
 
-### 4.1 Revisit before building C, B, D, J (saved 2026-12-27)
+### 4.1 Revisit for A 无界 and before building C, B, D, J (saved 2026-12-27)
 
 * **Prerequisite**: before starting `M28.4` (`C 监看`) or any later style, render updated concept drawings first (kept outside the repository with the other concept drawings) showing the tweaks below for the user to review before coding.
 * **Proposed build order tweak (to confirm when revisiting)**: move **`B 质感`** ahead of **`D 浮岛`** (`A 无界` → `C 监看` → `B 质感` → `D 浮岛` → `J 波普`) so the three lowest-risk daily drivers ship first.
+* **`A 无界` option dialogs (design/dev deferred)**: the resting HUD and `更多` (`⋮`) stay anchored at the bottom, whereas most other pickers (`画质`, `音质`, `倍速`, `画面比例`, `字幕`, `选集`, `切换路线`, etc.) still slide in from the side as top-to-bottom lists, pulling visual focus toward the top. Give these option dialogs a bottom-anchored style matching `更多` — needs layout design work first (to handle short option sets vs. longer or two-line lists like `画质`/`音质`/`选集`/`切换路线`), with concept drawings when revisiting.
 * **`C 监看`**: keep opaque `#0D1017` deck + fixed-size cells; borrow a compact 1-line live tech readout from unchosen `H 取景器` (e.g., `HEVC · 4K · 59.9fps · DV · 192K` beside the timecode).
 * **`B 质感`**: keep glowing seek pill (`B02`) and right-docked `⋮` card (`B03`, ~68% video visible); replace 1.5× focus width expansion with fixed button widths + corner-radius (`7 px → full pill`) and color morphing (true Material 3 Expressive, zero row relayout on 32-bit MediaTek).
 * **`D 浮岛`**: give every circular icon a fixed `70 px` layout slot and animate focus via `Transform.scale` (zero horizontal reflow); evaluate moving `浮岛` to all-at-bottom (3 stacked dark capsules) so top pills don't collide with top-half scrolling danmaku.
