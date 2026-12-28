@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:PiliPlus/common/widgets/animated_height.dart';
+import 'package:PiliPlus/common/widgets/expandable.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart'
@@ -9,6 +11,8 @@ import 'package:PiliPlus/common/widgets/radio_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_pinned_header.dart';
+import 'package:PiliPlus/common/widgets/translucent_column.dart';
+import 'package:PiliPlus/pages/video/introduction/ugc/widgets/ugc_intro_layout.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
@@ -9825,6 +9829,431 @@ void main() {
       expect(_ringRect(tester), isNotNull);
       expect(_ringPainter(tester).visible, isFalse);
     });
+  });
+
+  group('UgcIntroPanel focus and expand (M29.1)', () {
+    setUp(() => TvPlatform.setTvModeForTesting(true));
+    tearDown(() => TvPlatform.setTvModeForTesting(false));
+
+    Future<void> pumpIntro(
+      WidgetTester tester, {
+      required ValueNotifier<bool> expanded,
+      required VoidCallback onAi,
+      required VoidCallback onCopyTitle,
+      required VoidCallback onTag,
+      String title = 'A very long sample video title for testing expand',
+      bool enableAi = true,
+      Widget? season,
+    }) async {
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TvNavigation(
+            child: Scaffold(
+              body: Row(
+                children: [
+                  const SizedBox(width: 360, height: 540),
+                  Expanded(
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                          sliver: SliverUgcIntro(
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable: expanded,
+                              builder: (context, isExpanded, _) {
+                                Widget titleGesture(bool exp) =>
+                                    GestureDetector(
+                                      onLongPress: onCopyTitle,
+                                      child: Text(
+                                        title,
+                                        maxLines: exp ? null : 2,
+                                        overflow: exp
+                                            ? TextOverflow.visible
+                                            : TextOverflow.ellipsis,
+                                      ),
+                                    );
+
+                                Widget stat = const Row(
+                                  spacing: 10,
+                                  children: [
+                                    Text('1.2万'),
+                                    Text('345'),
+                                    Text('2026-12-28'),
+                                  ],
+                                );
+                                if (enableAi) {
+                                  stat = Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      stat,
+                                      Positioned(
+                                        right: 8,
+                                        child: Center(
+                                          child: GestureDetector(
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap: onAi,
+                                            child: const SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: Icon(
+                                                Icons.auto_awesome,
+                                                size: 18,
+                                                semanticLabel: 'AI总结',
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                }
+
+                                final Widget body = GestureDetector(
+                                  onTap: () => expanded.value = !expanded.value,
+                                  child: TranslucentColumn(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const SizedBox(height: 8),
+                                      ExpandablePanel(
+                                        collapsed: titleGesture(false),
+                                        expanded: titleGesture(true),
+                                        expand: isExpanded,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      stat,
+                                      AnimatedHeightWidgetExt(
+                                        expand: isExpanded,
+                                        duration: const Duration(
+                                          milliseconds: 300,
+                                        ),
+                                        child: TranslucentColumn(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const SizedBox(
+                                              height: 8,
+                                              width: double.infinity,
+                                            ),
+                                            Row(
+                                              spacing: 12,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                GestureDetector(
+                                                  onTap: () {},
+                                                  child: const Text('BV1test'),
+                                                ),
+                                                GestureDetector(
+                                                  onTap: () {},
+                                                  child: const Text('av12345'),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 8),
+                                            const Text('description text'),
+                                            NoTranslucentArea(
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 8,
+                                                ),
+                                                child: Wrap(
+                                                  spacing: 8,
+                                                  runSpacing: 8,
+                                                  children: [
+                                                    GestureDetector(
+                                                      onTap: onTag,
+                                                      child: const Text('标签一'),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+
+                                return UgcIntroLayout(
+                                  isPortrait: false,
+                                  user: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {},
+                                    child: const Text('UP主'),
+                                  ),
+                                  body: body,
+                                  actions: Row(
+                                    children: [
+                                      Expanded(
+                                        child: IconButton(
+                                          onPressed: () {},
+                                          icon: const Icon(
+                                            Icons.thumb_up,
+                                            semanticLabel: '点赞',
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: IconButton(
+                                          onPressed: () {},
+                                          icon: const Icon(
+                                            Icons.share,
+                                            semanticLabel: '分享',
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  season: season,
+                                  part: null,
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    String focusTexts() {
+      final f = FocusManager.instance.primaryFocus;
+      if (f?.context is! Element) return '';
+      final texts = <String>[];
+      void visit(Element e) {
+        final w = e.widget;
+        if (w is Text && w.data != null) texts.add(w.data!);
+        if (w is Icon && w.semanticLabel != null) {
+          texts.add(w.semanticLabel!);
+        }
+        e.visitChildElements(visit);
+      }
+      visit(f!.context as Element);
+      return texts.join('|');
+    }
+
+    testWidgets(
+      'Select on title toggles 简介 expand while keeping focus on title, and Down reaches bvid and tags',
+      (tester) async {
+        final expanded = ValueNotifier<bool>(false);
+        addTearDown(expanded.dispose);
+        int copyCount = 0;
+        int tagTaps = 0;
+
+        await pumpIntro(
+          tester,
+          expanded: expanded,
+          enableAi: false,
+          onAi: () {},
+          onCopyTitle: () => copyCount++,
+          onTag: () => tagTaps++,
+        );
+
+        final titleFocus = Focus.of(
+          tester.element(
+            find.text('A very long sample video title for testing expand').first,
+          ),
+        );
+        titleFocus.requestFocus();
+        await tester.pumpAndSettle();
+
+        // Short Select toggles expand and keeps focus on title.
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(expanded.value, isTrue);
+        expect(copyCount, 0);
+        expect(titleFocus.hasPrimaryFocus, isTrue);
+
+        // Down reaches bvid, Right reaches av, Down reaches tag.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(focusTexts(), 'BV1test');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(focusTexts(), 'av12345');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(
+          focusTexts(),
+          '标签一',
+          reason:
+              'primary=${FocusManager.instance.primaryFocus} '
+              'rect=${FocusManager.instance.primaryFocus?.rect}',
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(tagTaps, 1);
+
+        // Long-press Select on title still copies title without toggling expand.
+        titleFocus.requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(copyCount, 1);
+        expect(expanded.value, isTrue);
+
+        // A second short Select collapses 简介 again.
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(expanded.value, isFalse);
+      },
+    );
+
+    testWidgets(
+      'AI总结 icon is reachable by Down from short and long titles above a SeasonPanel, and Select triggers its onTap',
+      (tester) async {
+        for (final String title in [
+          '短标题',
+          'A very long sample video title for testing expand',
+        ]) {
+          final expanded = ValueNotifier<bool>(false);
+          addTearDown(expanded.dispose);
+          int aiTaps = 0;
+
+          await pumpIntro(
+            tester,
+            title: title,
+            expanded: expanded,
+            onAi: () => aiTaps++,
+            onCopyTitle: () {},
+            onTag: () {},
+            season: SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: InkWell(
+                onTap: () {},
+                child: const Text('合集面板'),
+              ),
+            ),
+          );
+
+          final titleFocus = Focus.of(
+            tester.element(find.text(title).first),
+          );
+          titleFocus.requestFocus();
+          await tester.pumpAndSettle();
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(focusTexts(), 'AI总结', reason: 'title="$title"');
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.select);
+          await tester.pumpAndSettle();
+          expect(aiTaps, 1, reason: 'title="$title"');
+
+          // Down from AI总结 reaches 分享 (rightmost action directly below
+          // stat when crossAxisExtent < 600, matching TV split view), and Up
+          // returns to AI总结, then title.
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(focusTexts(), '分享', reason: 'title="$title"');
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          expect(focusTexts(), 'AI总结', reason: 'title="$title"');
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          expect(focusTexts(), title, reason: 'title="$title"');
+        }
+      },
+    );
+
+    testWidgets(
+      'body GestureDetector does not swallow AI总结 as a micro-action',
+      (tester) async {
+        final expanded = ValueNotifier<bool>(false);
+        addTearDown(expanded.dispose);
+        final prevRecord = TvFocusTraversalPolicy.debugRecordScores;
+        TvFocusTraversalPolicy.debugRecordScores = true;
+        addTearDown(() {
+          TvFocusTraversalPolicy.debugRecordScores = prevRecord;
+          TvFocusTraversalPolicy.debugLastDecision.value = null;
+        });
+
+        await pumpIntro(
+          tester,
+          title: '短标题',
+          expanded: expanded,
+          onAi: () {},
+          onCopyTitle: () {},
+          onTag: () {},
+        );
+
+        // Focus the body GestureDetector itself and verify AI总结 is NOT
+        // dropped as a 'sec' micro-action owned by a non-primary container.
+        final aiNode = Focus.of(tester.element(find.bySemanticsLabel('AI总结')));
+        final bodyNode = aiNode.ancestors.firstWhere(
+          (FocusNode n) => n.context?.widget is Focus,
+        );
+        bodyNode.requestFocus();
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        final decision = TvFocusTraversalPolicy.debugLastDecision.value;
+        expect(decision, isNotNull);
+        final aiScore = decision!.scores.firstWhere(
+          (TvFocusScore s) => identical(s.node, aiNode),
+        );
+        expect(aiScore.dropped, isNot('sec'));
+      },
+    );
+
+    testWidgets(
+      'nested GestureDetector with non-null onTap still calls only its own onTap',
+      (tester) async {
+        int outerTaps = 0;
+        int innerTaps = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TvNavigation(
+              child: Scaffold(
+                body: GestureDetector(
+                  onTap: () => outerTaps++,
+                  child: Column(
+                    children: [
+                      GestureDetector(
+                        onTap: () => innerTaps++,
+                        onLongPress: () {},
+                        child: const Text('inner'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        Focus.of(tester.element(find.text('inner'))).requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+
+        expect(innerTaps, 1);
+        expect(outerTaps, 0);
+      },
+    );
   });
 }
 

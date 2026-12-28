@@ -1538,6 +1538,56 @@ void _m273Tests() {
     await _expectHidesInFiveSeconds(tester);
   });
 
+  testWidgets('held media-key repeats are swallowed while a dialog covers the '
+      'player HUD (M29.1)', (tester) async {
+    final ActionScene scene = ActionScene()..pl.isFullScreen.value = true;
+    await scene.pump(tester);
+
+    // Open a dialog over the player so the HUD no longer receives keys.
+    final BuildContext ctx = tester.element(find.byType(Scaffold).first);
+    showDialog<void>(
+      context: ctx,
+      builder: (_) => AlertDialog(
+        title: const Text('对话框'),
+        actions: [
+          TextButton(onPressed: () {}, child: const Text('确定')),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final int playPauseBefore = scene.pl.doubleTapCenterCount;
+    final int playBefore = scene.pl.playCount;
+    final int pauseBefore = scene.pl.pauseCount;
+
+    for (final LogicalKeyboardKey key in [
+      LogicalKeyboardKey.mediaPlayPause,
+      LogicalKeyboardKey.mediaPlay,
+      LogicalKeyboardKey.mediaPause,
+      LogicalKeyboardKey.mediaTrackNext,
+      LogicalKeyboardKey.mediaTrackPrevious,
+    ]) {
+      // Initial press passes through normally (the dialog doesn't consume it).
+      expect(await tester.sendKeyDownEvent(key), isFalse, reason: '$key down');
+      // Every held repeat must be swallowed by TvNavigation so Android's media
+      // session never toggles playback or skips episodes repeatedly.
+      for (int i = 0; i < 3; i++) {
+        expect(
+          await tester.sendKeyRepeatEvent(key),
+          isTrue,
+          reason: '$key repeat $i',
+        );
+      }
+      expect(await tester.sendKeyUpEvent(key), isFalse, reason: '$key up');
+    }
+
+    expect(scene.pl.doubleTapCenterCount, playPauseBefore);
+    expect(scene.pl.playCount, playBefore);
+    expect(scene.pl.pauseCount, pauseBefore);
+    expect(scene.intro.nextPlayCount + scene.intro.prevPlayCount, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   // It never did leave the HUD up: the button ends its own hold on any other
   // key, which starts the 5 s.
   testWidgets('a media key during a 点赞 hold ends it, and the HUD goes 5 s '

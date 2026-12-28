@@ -82,7 +82,7 @@ This document holds the task status matrix for the **open** milestones of [`docs
 | **M28: New Looks for the TV Player's HUD** | — | `M28.7` | J 波普 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_stickers.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.8` | A Preview Picture While Seeking | ⏳ Planned (added 2026-12-25; measured first, then the user's yes) | `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.9` | The End | ⏳ Planned (added 2026-12-25; ask the user before `经典` goes) | `lib/tv/`, `docs/tv/`, the READMEs |
-| **M29: TV D-pad Focus & Remote Polish** | — | `M29.1` | TV D-pad Focus & Held Media-Key Polish | ⏳ Planned (added 2026-12-28) | `lib/tv/adapters/`, `lib/tv/tv_focus_scorer.dart`, `lib/tv/tv_navigation.dart`, `test/tv_*.dart`, `<physical-tv>` |
+| **M29: TV D-pad Focus & Remote Polish** | — | `M29.1` | TV D-pad Focus & Held Media-Key Polish | ✅ Done 2026-12-28 (verified on `<physical-tv>`, PR #232) | `lib/tv/tv_focus_scorer.dart`, `lib/tv/tv_navigation.dart`, `test/tv_*.dart`, `<physical-tv>` |
 
 Archived Phase 6 milestones (status rows moved with their logs on 2026-12-28 by `M27.14`):
 
