@@ -435,3 +435,13 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
   * Failure screen remote hint changes `按确认键重试` to `按 OK 重试`.
 * **Verification**: `./tool/tv_patch.sh status` (`39/39` applied), `./tool/agents_sync.sh --check`, `./tool/privacy_check.sh --worktree`, `flutter analyze --no-pub --no-fatal-infos lib test` (`0` errors, `0` warnings, `66` infos), and CI `flutter test` (`806/806` passed).
 * **Next**: merge once CI is green.
+
+### [2026-12-28] CI & Workflow: Local `/tv-checks` PR Gate + Fast GitHub Hygiene Check — Done
+
+* **Status**: ✅ Done 2026-12-28, on `claude/tv-ci-local-pr-gate` (PR `#227`; `AGENTS.md` rules 2–3 approved by the user). Docs and workflow only; no app code changed and no device was used.
+* **Files Changed**: `.github/workflows/tv-checks.yml`, `AGENTS.md`, `.agents/skills/tv-checks/SKILL.md`, `.agents/skills/tv-task/SKILL.md`, `.agents/agents/{coordinator,tv-worker}/agent.md`, `.claude/agents/{coordinator,tv-worker}.md`, `docs/tv/PLAN.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/README.md`, `docs/tv/README.en.md`, and this file.
+* **What changed and why**:
+  * **`.github/workflows/tv-checks.yml`**: kept job ID `tv-checks` and name `TV analyze and tests` so the existing `main: PR and TV checks` ruleset stays satisfied in ~10 s with zero GitHub Settings changes. Removed `Detect a docs-only change` and gated the 7 Flutter/Dart/Kotlin steps on `if: github.event_name != 'pull_request'`, so PRs run only `agents_sync` and `privacy_check`, while `workflow_call` (`tv-release.yml`) and `workflow_dispatch` keep the full clean-room Linux analyze, Dart tests, and Kotlin tests (blocking releases on failure).
+  * **Oversight rules and agent docs**: updated `AGENTS.md` (rules 2–3, standing rules summary, "Checks"), `.agents/skills/{tv-checks,tv-task}/SKILL.md`, `.agents/agents/{coordinator,tv-worker}/agent.md` (synced to `.claude/agents/` via `./tool/agents_sync.sh`), `docs/tv/PLAN.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/README.md`, and `docs/tv/README.en.md` so code/test PRs require local `/tv-checks` (with Kotlin `testDebugUnitTest` without `--no-daemon` whenever `android/` or `pubspec.yaml` changes) plus the fast GitHub PR check (and device check for app code).
+* **Verification**: YAML parsed with both Ruby and Python; `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --range origin/main` passed; PR title and body checked with `./tool/privacy_check.sh --text`; GitHub `TV checks/TV analyze and tests` passed in 11 s on the draft PR.
+* **Next**: merge PR `#227` once the amended commit's fast GitHub PR check is green.

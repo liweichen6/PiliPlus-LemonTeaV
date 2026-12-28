@@ -1,9 +1,13 @@
 # PiliPlus TV fork: analyze the app and run its tests. Fork-only file.
-# Runs on every pull request into main (require "TV analyze and tests" in the
-# branch protection of main), by manual dispatch, and is called by
-# tv-release.yml before every release, where a failure means no APK is
-# published and no release is created. (M27.7's post-merge push trigger on
-# main was dropped on 2026-12-28; its full lib/test coverage below remains.)
+# On pull_request into main, runs fast repo hygiene checks (agents_sync and
+# privacy_check, ~10 s) while code/test PRs run /tv-checks locally before
+# merging (AGENTS.md rule 3). Keeping job ID `tv-checks` and name
+# "TV analyze and tests" satisfies the `main: PR and TV checks` ruleset.
+# On workflow_call (tv-release.yml) and workflow_dispatch, runs the full
+# clean-room Linux analyze, Dart tests, and Kotlin tests; a failure in a
+# release blocks APK publication and release creation. (M27.7's post-merge
+# push trigger on main was dropped on 2026-12-28; its full lib/test coverage
+# below remains.)
 name: TV checks
 
 on:
@@ -40,29 +44,6 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
 
-      # A change to the docs alone skips everything from Flutter on in a pull
-      # request compared with its base. Any other run (a release via
-      # workflow_call or a manual workflow_dispatch) checks everything.
-      - name: Detect a docs-only change
-        id: scope
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          changed=""
-          if [ "${EVENT_NAME}" = "pull_request" ]; then
-            changed="$(git diff --name-only "${PR_BASE}...HEAD")"
-          fi
-          doc_re='^(README(\.[A-Za-z0-9_-]+)?\.md|AGENTS\.md|CLAUDE\.md|docs/.*\.md|\.agents/(skills|agents)/.*\.md|\.agents/agents/[^/]+/claude\.yml|\.claude/agents/.*\.md)$'
-          # Not `printf | grep -q`: grep stops at the first match, and with
-          # pipefail a list past the pipe's 64 KB then counted as docs-only.
-          if [ -z "${changed}" ] || grep -qvE "${doc_re}" <<< "${changed}"; then
-            echo "docs_only=false" >> "${GITHUB_OUTPUT}"
-          else
-            echo "docs_only=true" >> "${GITHUB_OUTPUT}"
-          fi
-
       # Claude Code's agent files are written from .agents/agents/ by
       # tool/agents_sync.sh, so the harnesses can't drift apart.
       - name: Check the agent files are in step
@@ -84,7 +65,7 @@ jobs:
           ./tool/privacy_check.sh --text "${RUNNER_TEMP}/pr_text.txt"
 
       - name: Setup Flutter
-        if: steps.scope.outputs.docs_only != 'true'
+        if: github.event_name != 'pull_request'
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
@@ -94,7 +75,7 @@ jobs:
       # Also runs `flutter pub get`. A patch that no longer applies (for example
       # after a Flutter bump) fails this step.
       - name: Apply project Flutter & TV patches
-        if: steps.scope.outputs.docs_only != 'true'
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: lib/scripts/patch.ps1 android
 
@@ -102,14 +83,14 @@ jobs:
       # fork changes (M27.7). Infos are not fatal: upstream has some of its own.
       # Errors and warnings are.
       - name: Analyze lib and test
-        if: steps.scope.outputs.docs_only != 'true'
+        if: github.event_name != 'pull_request'
         shell: bash
         run: flutter analyze --no-pub --no-fatal-infos lib test
 
       # flutter test builds native assets for the Linux host; the cnativeapi
       # build hook needs the GTK 3, X11 and Xi development packages.
       - name: Install Linux build dependencies
-        if: steps.scope.outputs.docs_only != 'true'
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           sudo apt-get update
@@ -122,7 +103,7 @@ jobs:
       # * dlna_utils_test.dart: two tests expect dlna_dart to reject the
       #   addresses of older Lebo receivers, which it accepts since 0.1.3.
       - name: Run Dart tests
-        if: steps.scope.outputs.docs_only != 'true'
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           flutter test --no-pub $(find test -name '*_test.dart' \
@@ -136,7 +117,7 @@ jobs:
       # local.properties, which the repository ignores; the Dart build is
       # skipped, since the unit tests don't need it (M19.15, R34).
       - name: Setup Java
-        if: steps.scope.outputs.docs_only != 'true'
+        if: github.event_name != 'pull_request'
         uses: actions/setup-java@v5
         with:
           distribution: zulu
@@ -147,7 +128,7 @@ jobs:
             android/**/gradle-wrapper.properties
 
       - name: Run TV Kotlin tests
-        if: steps.scope.outputs.docs_only != 'true'
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           flutter build apk --config-only --no-pub
