@@ -1368,6 +1368,272 @@ void main() {
     });
   });
 
+  group('overlay polish (M20.24)', () {
+    test('same-video reopen preserves videoSize and _pixelRatio; other '
+        'content clears them', () async {
+      final bridge = ExoBridge();
+      Object? cid = 1;
+      var live = false;
+      final player = await TvExoPlayer.create(
+        isLive: () => live,
+        content: () => cid,
+      );
+      await player.open(const Media(exoVideoUrl));
+      await bridge.send('firstFrame', {'ms': 300});
+      await bridge.send('videoSize', {'w': 1440, 'h': 1080, 'par': 4 / 3});
+      expect(player.videoSize.value, const Size(1920, 1080));
+      expect(player.covered.value, isFalse);
+
+      // Same video, another quality / codec / fresh link: keep the held
+      // picture's size and pixel aspect ratio so fitRect doesn't stretch it.
+      await player.open(const Media('https://cdn/v-720.m4s?e=2'));
+      expect(player.videoSize.value, const Size(1920, 1080));
+      expect(player.covered.value, isFalse);
+      // Verify _pixelRatio stayed 4/3 via a videoFormat event (dw = w * par).
+      await bridge.send('videoFormat', {
+        'mime': 'video/avc',
+        'width': 1440,
+        'height': 1080,
+      });
+      expect(player.state.videoParams.dw, 1920);
+      expect(player.state.videoParams.aspect, closeTo(16 / 9, 1e-9));
+
+      // Another video clears videoSize, resets _pixelRatio to 1, and covers.
+      cid = 2;
+      await player.open(const Media('https://cdn/other.m4s?e=1'));
+      expect(player.videoSize.value, isNull);
+      expect(player.covered.value, isTrue);
+      await bridge.send('videoFormat', {
+        'mime': 'video/avc',
+        'width': 1440,
+        'height': 1080,
+      });
+      expect(player.state.videoParams.dw, 1440);
+      expect(player.state.videoParams.aspect, closeTo(4 / 3, 1e-9));
+
+      // Video -> live also clears videoSize and covers.
+      await bridge.send('firstFrame', {'ms': 400});
+      await bridge.send('videoSize', {'w': 1280, 'h': 720});
+      expect(player.videoSize.value, const Size(1280, 720));
+      live = true;
+      await player.open(const Media('https://live/room.m3u8?k=1'));
+      expect(player.videoSize.value, isNull);
+      expect(player.covered.value, isTrue);
+      await player.dispose();
+    });
+
+    test('helpers return inert values off ExoPlayer', () {
+      final mpv = NotExo();
+      expect(TvExoView.hidesSpinner(mpv), isFalse);
+      expect(TvExoView.hidesControls(mpv), isFalse);
+      expect(TvExoView.overlayListenable(mpv), isNull);
+      expect(TvExoView.hidesSpinner(null), isFalse);
+      expect(TvExoView.hidesControls(null), isFalse);
+      expect(TvExoView.overlayListenable(null), isNull);
+    });
+
+    testWidgets('upstream loading spinner hides while recovering without '
+        'failure and reappears otherwise', (tester) async {
+      ExoBridge();
+      final exo = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(exo.dispose);
+      final pl = _OverlayController(exo)
+        ..dataStatus.value = DataStatus.loading
+        ..isBuffering.value = true
+        ..buffered.value = 12;
+      final toolbar = AnimationController(vsync: tester, value: 1);
+      addTearDown(toolbar.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            width: 400,
+            height: 225,
+            child: PLVideoPlayer(
+              plPlayerController: pl,
+              toolbarAnimCtr: toolbar,
+              headerControl: const SizedBox.shrink(),
+              bottomControl: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      // Initially no recovering overlay: upstream spinner & buffered time show.
+      expect(TvExoView.hidesSpinner(exo), isFalse);
+      expect(find.bySemanticsLabel('加载中'), findsOneWidget);
+      expect(find.text('00:12'), findsOneWidget);
+
+      // Recovering without failure: hide upstream spinner behind 正在刷新链接….
+      exo.recovering.value = '正在刷新链接…';
+      await tester.pump();
+      expect(TvExoView.hidesSpinner(exo), isTrue);
+      expect(find.bySemanticsLabel('加载中'), findsNothing);
+      expect(find.text('00:12'), findsNothing);
+      expect(find.text('正在刷新链接…'), findsOneWidget);
+
+      // Once failed, hidesSpinner is false again (and failure screen shows).
+      exo.failed.value = '视频链接打开失败';
+      await tester.pump();
+      expect(TvExoView.hidesSpinner(exo), isFalse);
+      expect(find.bySemanticsLabel('加载中'), findsOneWidget);
+      expect(find.text('00:12'), findsOneWidget);
+
+      // Clearing failure while recovering hides spinner again; clearing
+      // recovering brings spinner back.
+      exo.failed.value = null;
+      await tester.pump();
+      expect(find.bySemanticsLabel('加载中'), findsNothing);
+      exo.recovering.value = null;
+      await tester.pump();
+      expect(find.bySemanticsLabel('加载中'), findsOneWidget);
+      expect(find.text('00:12'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('touch bottom control hides on failure screen so 重试 and '
+        '降低画质 tap cleanly at 400×225 while header back stays visible', (
+      tester,
+    ) async {
+      final bridge = ExoBridge(failOpen: true);
+      final exo = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(exo.dispose);
+      var lowered = 0;
+      var backTaps = 0;
+      var barTaps = 0;
+      final hooks = TvExoHudHooks(
+        lowerQuality: () => (label: '1080P 高清', run: () => lowered++),
+        refetch: () => null,
+      );
+      TvExoPlayer.addHooks(hooks);
+      addTearDown(() => TvExoPlayer.removeHooks(hooks));
+
+      tester.view
+        ..physicalSize = const Size(400, 225)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final pl = _OverlayController(exo)
+        ..isFullScreen.value = false
+        ..showControls.value = true;
+      final toolbar = AnimationController(vsync: tester, value: 1);
+      addTearDown(toolbar.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 400,
+              height: 225,
+              child: PLVideoPlayer(
+                plPlayerController: pl,
+                toolbarAnimCtr: toolbar,
+                headerControl: SizedBox(
+                  height: 40,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: GestureDetector(
+                      onTap: () => backTaps++,
+                      child: const Text('返回'),
+                    ),
+                  ),
+                ),
+                // Tall opaque bottom bar covering where 重试/降低画质 sit.
+                bottomControl: GestureDetector(
+                  onTap: () => barTaps++,
+                  child: const SizedBox(
+                    height: 110,
+                    width: 400,
+                    child: ColoredBox(color: Color(0xCC000000)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(ColoredBox), findsWidgets);
+
+      await exo.open(const Media(exoVideoUrl));
+      await tester.pump();
+      expect(exo.failed.value, isNotNull);
+      expect(TvExoView.hidesControls(exo), isTrue);
+
+      // Header back stays visible and clickable.
+      expect(find.text('返回'), findsOneWidget);
+      await tester.tap(find.text('返回'));
+      expect(backTaps, 1);
+
+      // 降低画质 and 重试 are unobstructed even though showControls is true.
+      expect(find.text('降低画质（1080P 高清）'), findsOneWidget);
+      await tester.tap(find.text('降低画质（1080P 高清）'));
+      expect(lowered, 1);
+      expect(barTaps, 0);
+
+      final opens = bridge.opens.length;
+      bridge.failOpen = false;
+      await tester.tap(find.text('重试'));
+      await tester.pump();
+      expect(barTaps, 0);
+      expect(bridge.opens, hasLength(opens + 1));
+      expect(exo.failed.value, isNull);
+      expect(TvExoView.hidesControls(exo), isFalse);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('fullscreen lock and screenshot buttons hide while failed '
+        'and return after retry', (tester) async {
+      final bridge = ExoBridge(failOpen: true);
+      final exo = await TvExoPlayer.create(isLive: () => false);
+      addTearDown(exo.dispose);
+      tester.view
+        ..physicalSize = const Size(960, 540)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final pl = _OverlayController(exo, fsLock: true, fsScreenshot: true)
+        ..isFullScreen.value = true
+        ..showControls.value = true;
+      final toolbar = AnimationController(vsync: tester, value: 1);
+      addTearDown(toolbar.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            width: 960,
+            height: 540,
+            child: PLVideoPlayer(
+              plPlayerController: pl,
+              toolbarAnimCtr: toolbar,
+              headerControl: const SizedBox.shrink(),
+              bottomControl: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byTooltip('锁定'), findsOneWidget);
+      expect(find.byTooltip('截图'), findsOneWidget);
+
+      await exo.open(const Media(exoVideoUrl));
+      await tester.pump();
+      expect(find.byTooltip('锁定'), findsNothing);
+      expect(find.byTooltip('截图'), findsNothing);
+
+      bridge.failOpen = false;
+      await exo.play();
+      await tester.pump();
+      expect(find.byTooltip('锁定'), findsOneWidget);
+      expect(find.byTooltip('截图'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  });
+
   group('the view after dispose (M19.16, lead 9)', () {
     testWidgets('a view still mounted when its player is disposed rebuilds '
         'without subscribing again', (tester) async {
@@ -1507,5 +1773,34 @@ class _BackgroundController extends _ZoomController {
   @override
   Future<void> pause({bool notify = true, bool isInterrupt = false}) =>
       videoPlayerController.pause();
+}
+
+/// [_ZoomController] with the spinner and fullscreen button getters read by
+/// `M20.24`'s overlay polish tests.
+class _OverlayController extends _ZoomController {
+  _OverlayController(
+    super.videoPlayerController, {
+    bool fsLock = false,
+    bool fsScreenshot = false,
+  }) : _fsLock = fsLock,
+       _fsScreenshot = fsScreenshot;
+
+  final bool _fsLock;
+  final bool _fsScreenshot;
+
+  @override
+  final RxInt buffered = RxInt(0);
+
+  @override
+  final RxInt duration = RxInt(0);
+
+  @override
+  bool get showFsLockBtn => _fsLock;
+
+  @override
+  bool get showFsScreenshotBtn => _fsScreenshot;
+
+  @override
+  Future<void>? refreshPlayer() => null;
 }
 

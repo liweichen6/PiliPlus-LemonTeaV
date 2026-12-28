@@ -283,7 +283,11 @@ void main() {
 
     test('formats fill the size, tracks, HDR and 播放信息\'s facts', () async {
       final bridge = ExoBridge();
-      final player = await TvExoPlayer.create(isLive: () => false);
+      var cid = 1;
+      final player = await TvExoPlayer.create(
+        isLive: () => false,
+        content: () => cid,
+      );
       await player.open(const Media(exoVideoUrl));
       await bridge.send('videoSize', {'w': 3840, 'h': 2160});
       await bridge.send('videoFormat', {
@@ -334,6 +338,7 @@ void main() {
       await bridge.send('firstFrame', {'ms': 90});
       expect(facts.firstFrameMs, 640);
       // A new media clears them.
+      cid = 2;
       await player.open(const Media('https://cdn/next.m4s'));
       expect(facts.videoDecoder, isNull);
       expect(facts.firstFrameMs, isNull);
