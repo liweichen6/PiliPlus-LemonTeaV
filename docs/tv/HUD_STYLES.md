@@ -16,15 +16,15 @@ Nothing here is built, and nothing was measured on the TV unless a line says so.
 
 ## 2. What stays the same in every style
 
-* **All of today's functions**: 24 pinnable entries in a video and 11 in a live room, the top-right group (17 entries at most, and `⋮`) in rows of 6, the bottom group in one row that scrolls sideways, `显示按钮文字`, `按钮在时间条上方`, separate lists for live rooms, the title up to 3 lines, `N人正在看` or the live room's line, greyed rows with a reason that still take focus, 点赞's hold for 三连, hold-Select for 3x.
+* **All of today's functions**: 24 pinnable entries in a video and 11 in a live room, the top-right group (17 entries at most, and `⋮`) in rows of 6, the bottom group in one row that scrolls sideways, `显示按钮文字`, `按钮在进度条上方`, separate lists for live rooms, the title up to 3 lines, `N人正在看` or the live room's line, greyed rows with a reason that still take focus, 点赞's hold for 三连, hold-Select for 3x.
   * 选集 is one entry but up to three buttons (上集, 下集, 选集), so a full top-right group can spill into a fourth row.
-* **Upstream's own panels** that the HUD opens (弹幕设置, 弹幕列表, 字幕设置, 定时关闭, 完整设置 and so on) stay as they are: they are upstream's, and phones use them too.
-* **What stays open behind a panel**: `⋮` and 编辑按钮 open over the HUD, whose timer waits. A choice list, 播放信息 and upstream's panels hide the HUD first.
+* **Upstream's own panels** that the HUD opens (弹幕设置, 弹幕列表, 字幕设置, 定时关闭, 更多选项 and so on) stay as they are: they are upstream's, and phones use them too.
+* **What stays open behind a panel**: `⋮` and 编辑按钮 keep the HUD mounted with its timer paused, while hiding the resting HUD (`Opacity(0.0)`) so text never bleeds behind the menu or editor (`M28.3`). `播控样式` keeps it visible for live preview. A choice list, 播放信息 and upstream's panels hide the HUD first.
 * **The thin bar with the HUD hidden**: unchanged, with the 高能进度条 curve and 空降助手's colours. It is upstream's.
-  * **It is drawn under the open HUD too.** Upstream hides it only while `showControls` is on, and the TV never turns that on. Today's bottom fade all but covers it: a TV screenshot of today's HUD, brightened, shows the bar and its curve at the bottom edge. A's fade should cover it too, and C's panel does. B, D and J leave the screen's bottom edge free, so there it would show as a second bar with its own curve, which their drawings don't have. They have to hide it while the HUD is open: a small hook in upstream's `pl_player/view/view.dart`, or a way to cover it.
+  * **Hidden while the TV HUD or a TV panel is open (`M28.3`)**: upstream hides it only while `showControls` is on, which the TV never turns on. `pl_player/view/view.dart` now checks `plPlayerController.showControls.value || TvPlayerHud.hidesBottomBar` so the thin bar and its curve never peek under any style, menu, or TV dialog.
 * **The first focus**: the time bar; in a live room, the first bottom button; with none, `⋮`.
 * **No blur of the video** (`C28` in [`ARCHITECTURE.md`](./ARCHITECTURE.md)): the video is on a layer of its own.
-* **Subtitles**: today's HUD covers them while it is open, because it never turns on upstream's `showControls`, which is what lifts them on phones (to at least 70 px from the bottom). The new styles cover them too. Lifting them isn't in this plan; it needs the user's word.
+* **Subtitles (`M28.3`)**: while the fullscreen HUD is open on a video with soft subtitles enabled (`vttSubtitlesIndex != 0`), `TvPlayerHud` temporarily raises `subtitlePaddingB` to at least `style.subtitleLiftPadding` (`236 px` for `无界`, raised from `190 px` after `<physical-tv>` check showed slight overlap with the title/scrim feather; `140 px` for `经典`; never lowering a higher user value) and restores it when closing the HUD, leaving fullscreen, or disposing.
 * **The quick strip** in the split view (全屏, 播/暂, 醒目留言) and the seek banner in the middle with the HUD hidden: same place and size. They take the chosen colours only.
 
 Two rules for the new styles that today's HUD doesn't follow:
@@ -52,7 +52,7 @@ Two rules for the new styles that today's HUD doesn't follow:
   1. *All at the bottom*: title and icons, bar, buttons. Used by A, B and C.
   2. *Title and icons at the top, bar and buttons at the bottom*, as today. Used by D, J and `经典`.
 * **Two menu forms**, shared: *five columns, one per group, all entries on one screen* (A, C, J, and D as rows of round icons), and *a list at the right that scrolls* (B and `经典`). In a live room it is four: 互动 has nothing there.
-  * **A video can have more entries than the drawings.** They have 22, with 6 in 播放. By the code a video can have 27, with 11 in 播放: parts or a 合集 add 上集 and 下集, and 翻译, 分段信息 and 片段信息 show where the video has them. `播控样式` makes it 28. At 50 px a row and more, 11 rows don't fit on a screen of 540 px. Not drawn: settle it in `M28.2` (the group goes on in a second column, or the column scrolls) and show the user.
+  * **A video can have more entries than the drawings.** They have 22, with 6 in 播放. By the code a video can have 27, with 11 in 播放: parts or a 合集 add 上集 and 下集, and 翻译, 章节 and 空降助手 show where the video has them. `播控样式` makes it 28. At 50 px a row and more, 11 rows don't fit on a screen of 540 px. Not drawn: settle it in `M28.2` (the group goes on in a second column, or the column scrolls) and show the user.
 * **Files**: `lib/tv/tv_hud_style.dart` (the classes above), `lib/tv/tv_hud_widgets.dart` (the shared parts, moved out of `tv_player_hud.dart`; this was the second item of `M27.15`), and one file per style: `tv_hud_style_cinema.dart`, `_timeline`, `_islands`, `_dock`, `_stickers`, `_classic`. All are fork-only, and `part`s like today's, so they can use the HUD's private classes. `播控配色`'s tile can't be only a `part`: `color_select.dart` has to import it, so it is a library of its own, or a public class of the HUD's.
 * **The keys tests use stay** (`TvPlayerHud.titleKey`, `optionListKey`, `TvHudAction.keyOf` and so on), so today's 157 HUD tests run against every arrangement.
 
@@ -94,16 +94,16 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 
 | Part | Look |
 | :--- | :--- |
-| Backdrop | One fade from the bottom, 320 px high, `#04060A` at 97 % down to nothing; taller with a second title line or more rows of icons |
+| Backdrop | One fade from the bottom, `210 px` min height (`170 px` live), `48 px` top feather padding (`min(48, 0.09 × height)`), `#04060A` at 80 % → 66 % → 40 % → 0 % (`stops: [0.0, 0.45, 0.75, 1.0]`); taller with a second title line or more rows of icons. Updated in `M28.3` from the initial `320 px` / 97 % scrim so more of the picture breathes |
 | Title | 24, bold, white; the part's name under it, 15, in the accent |
 | Buttons | No box. 42 px high; name in white at 72 %, value white and bold, 15.5 |
 | Focus | One solid white pill, 42 px high, text `#0B0D12` |
 | On | A short line under the icon in the accent `#AFC6FF` |
 | Bar | 3 px, 8 px while focused, with a white 20 px knob; the curve over it |
 | Seeking | A white pill over the target: time 26.5, `+30 秒`, the chapter's name under the bar; title hidden, buttons at half strength |
-| Menu | Five columns on a fade that covers the lower 480 px (`A04`), not the scrolling list of `A03` |
+| Menu | Five columns on a fade covering the lower 480 px (`A04`, `#04060A` at 92 % → 86 % → 45 % → 0 %); resting HUD hidden behind it via `Opacity(0.0)` (`M28.3`) |
 | Choice list | At the right on a fade, rows of 44 px; 播放信息 in the same place, 12 rows on one screen |
-| 编辑按钮 | Full screen, almost black; a carried button is the white pill, 12 % larger |
+| 编辑按钮 | Full screen, almost black; a carried button is the white pill, 12 % larger; resting HUD hidden behind it via `Opacity(0.0)` (`M28.3`) |
 
 ### C 监看 (second)
 
@@ -116,7 +116,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Seeking | A yellow flag on the bar with the time, 22.5; chapter names under the bar. **No preview picture in this task**: that is its own (`M28.8`) |
 | Menu | Five columns of cells, 53 px each, 419 px high in all |
 | Choice list | Three columns of cells; a row that can't play spans all three |
-| 按钮在时间条上方 | The curve is about half as tall |
+| 按钮在进度条上方 | The curve is about half as tall |
 
 ### D 浮岛 (third)
 
@@ -152,12 +152,22 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Bar | 16 px with an outline; a round marker shows playing or paused |
 | Seeking | A pink speech bubble with the time, 42 |
 | Menu | A dark sheet `#262C40`; five columns in five colours: `#8FB0FF`, `#FFD166`, `#8FE0B4`, `#CDB4FF`, `#F3EEDF` |
-| 按钮在时间条上方 | While seeking, the buttons hide: the bubble needs the room |
+| 按钮在进度条上方 | While seeking, the buttons hide: the bubble needs the room |
 | Turned text | The title, the focused sticker and the bubble only |
 
 ### Not drawn: the bar focused, not seeking
 
 The HUD opens like this, so it is the state seen most. It is drawn for A (`A13`). The rule for the others: the bar looks as it does while seeking, but the title stays, the buttons keep full strength, and there is no big time. Draw it from the first build of each style and show the user.
+
+### 4.1 Revisit for A 无界 and before building C, B, D, J (saved 2026-12-27)
+
+* **Prerequisite**: before starting `M28.4` (`C 监看`) or any later style, render updated concept drawings first (kept outside the repository with the other concept drawings) showing the tweaks below for the user to review before coding.
+* **Proposed build order tweak (to confirm when revisiting)**: move **`B 质感`** ahead of **`D 浮岛`** (`A 无界` → `C 监看` → `B 质感` → `D 浮岛` → `J 波普`) so the three lowest-risk daily drivers ship first.
+* **`A 无界` option dialogs (design/dev deferred)**: the resting HUD and `更多` (`⋮`) stay anchored at the bottom, whereas most other pickers (`画质`, `音质`, `倍速`, `画面比例`, `字幕`, `选集`, `切换路线`, etc.) still slide in from the side as top-to-bottom lists, pulling visual focus toward the top. Give these option dialogs a bottom-anchored style matching `更多` — needs layout design work first (to handle short option sets vs. longer or two-line lists like `画质`/`音质`/`选集`/`切换路线`), with concept drawings when revisiting.
+* **`C 监看`**: keep opaque `#0D1017` deck + fixed-size cells; borrow a compact 1-line live tech readout from unchosen `H 取景器` (e.g., `HEVC · 4K · 59.9fps · DV · 192K` beside the timecode).
+* **`B 质感`**: keep glowing seek pill (`B02`) and right-docked `⋮` card (`B03`, ~68% video visible); replace 1.5× focus width expansion with fixed button widths + corner-radius (`7 px → full pill`) and color morphing (true Material 3 Expressive, zero row relayout on 32-bit MediaTek).
+* **`D 浮岛`**: give every circular icon a fixed `70 px` layout slot and animate focus via `Transform.scale` (zero horizontal reflow); evaluate moving `浮岛` to all-at-bottom (3 stacked dark capsules) so top pills don't collide with top-half scrolling danmaku.
+* **`J 波普`**: soften cream paper fill ~10–15% (e.g., `#DDD6C4` instead of `#F3EEDF`) to tame dark-room HDR/DV glare; keep multi-line titles at `0°` for crisp Chinese legibility and reserve `2°` tilt strictly for the focused sticker and pink seek speech bubble.
 
 ## 5. `播控配色`
 

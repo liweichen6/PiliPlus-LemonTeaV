@@ -1,0 +1,706 @@
+import 'dart:async';
+
+import 'package:PiliPlus/common/widgets/animated_height.dart';
+import 'package:PiliPlus/common/widgets/color_palette.dart';
+import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
+import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
+import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
+import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/theme_utils.dart';
+import 'package:collection/collection.dart';
+import 'package:flex_seed_scheme/flex_seed_scheme.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Settings-box key holding the selected TV HUD style id (`M28.2`, `M28.3`).
+const String tvHudStyleKey = 'tvHudStyle';
+
+/// Display name for a persisted HUD style [id], without importing the HUD
+/// library (keeps `color_select.dart` free of circular imports).
+String tvHudStyleNameFor(String? id) => switch (id) {
+  'classic' => '经典',
+  _ => '无界',
+};
+
+/// How the TV player HUD resolves its colours (`M28.3`, `docs/tv/HUD_STYLES.md` §5).
+enum TvHudColorMode {
+  /// Each style uses its own default colours (`无界`: `#AFC6FF` / white focus;
+  /// `经典`: the page theme's `primary`).
+  styleDefault('styleDefault', '跟随样式', '每个样式用自己的颜色'),
+
+  /// Follows the app's dark scheme (`ThemeUtils.darkTheme`), even when the app
+  /// is in `浅色` mode.
+  followAppTheme('followAppTheme', '跟随应用主题', '和应用用同一种颜色'),
+
+  /// Uses a colour picked in `选择应用主题` with the app's `调色板风格`.
+  customList('customList', '自定义颜色', '仅用于播放控制栏');
+
+  const TvHudColorMode(this.id, this.label, this.description);
+
+  final String id;
+  final String label;
+  final String description;
+
+  /// Looks up a mode by its persisted [id]. Unknown or null ids fall back to
+  /// [styleDefault].
+  static TvHudColorMode byId(String? id) => switch (id) {
+    'followAppTheme' => TvHudColorMode.followAppTheme,
+    'customList' => TvHudColorMode.customList,
+    'styleDefault' => TvHudColorMode.styleDefault,
+    _ => TvHudColorMode.styleDefault,
+  };
+
+  /// Loads the saved mode from the settings box, falling back to
+  /// [styleDefault] when the box isn't open or holds an unknown value.
+  static TvHudColorMode load() {
+    try {
+      final Object? raw = GStorage.setting.get(TvHudColorResolver.modeKey);
+      return byId(raw is String ? raw : null);
+    } catch (_) {
+      return TvHudColorMode.styleDefault;
+    }
+  }
+}
+
+/// Resolves and caches the dark [ColorScheme] for `播控配色` (`M28.3`).
+///
+/// The computed scheme for [TvHudColorMode.customList] is cached and only
+/// recomputed when the picked colour or `调色板风格` changes, never on each
+/// HUD opening (`HUD_STYLES.md` §5).
+abstract final class TvHudColorResolver {
+  /// Settings-box key holding the selected [TvHudColorMode.id].
+  static const String modeKey = 'tvHudColorMode';
+
+  /// Settings-box key holding the picked colour (either a `colorThemeTypes`
+  /// index `0..18`, or an ARGB32 integer `> 0xFFFFFF` for `自定义`).
+  static const String customColorKey = 'tvHudCustomColor';
+
+  static ColorScheme? _cachedScheme;
+  static int? _cachedCustomColor;
+  static FlexSchemeVariant? _cachedVariant;
+  static int _computeCount = 0;
+
+  /// Number of times `asColorSchemeSeed` has been invoked (for caching tests).
+  @visibleForTesting
+  static int get debugComputeCount => _computeCount;
+
+  /// Clears the cached scheme and resets [debugComputeCount].
+  @visibleForTesting
+  static void resetCacheForTesting() {
+    _cachedScheme = null;
+    _cachedCustomColor = null;
+    _cachedVariant = null;
+    _computeCount = 0;
+  }
+
+  /// Drops the cached scheme so the next lookup recomputes if needed.
+  static void invalidateCache() {
+    _cachedScheme = null;
+    _cachedCustomColor = null;
+    _cachedVariant = null;
+  }
+
+  /// Loads the saved custom colour value from the settings box, falling back
+  /// to index `0` (`默认绿`) when unset or invalid.
+  static int loadCustomColor() {
+    try {
+      final Object? raw = GStorage.setting.get(customColorKey);
+      if (raw is int && isValidColorValue(raw)) return raw;
+    } catch (_) {}
+    return 0;
+  }
+
+  /// Whether [value] is a valid `colorThemeTypes` index or opaque ARGB32 colour.
+  static bool isValidColorValue(int value) =>
+      (value >= 0 && value < colorThemeTypes.length) || value > 0xFFFFFF;
+
+  /// Whether [value] represents a custom ARGB32 colour instead of a preset index.
+  static bool isCustomArgb(int value) => value > 0xFFFFFF;
+
+  /// Returns the seed [Color] for a saved preset index or ARGB32 value.
+  static Color seedColorFor(int value) {
+    if (value >= 0 && value < colorThemeTypes.length) {
+      return colorThemeTypes[value].color;
+    }
+    if (value > 0xFFFFFF) {
+      return Color(value);
+    }
+    return colorThemeTypes[0].color;
+  }
+
+  /// Display label for a saved preset index or ARGB32 value.
+  static String colorLabelFor(int value) {
+    if (value >= 0 && value < colorThemeTypes.length) {
+      return colorThemeTypes[value].label;
+    }
+    if (value > 0xFFFFFF) {
+      return '自定义';
+    }
+    return colorThemeTypes[0].label;
+  }
+
+  static FlexSchemeVariant _safeVariant() {
+    try {
+      return Pref.schemeVariant;
+    } catch (_) {
+      return FlexSchemeVariant.material;
+    }
+  }
+
+  static ColorScheme _readAppDarkScheme(BuildContext? context) {
+    try {
+      return ThemeUtils.darkTheme.colorScheme;
+    } catch (_) {
+      if (context != null) {
+        final ColorScheme fallback = Theme.of(context).colorScheme;
+        if (fallback.brightness == Brightness.dark) return fallback;
+        return fallback.primary.asColorSchemeSeed(
+          _safeVariant(),
+          Brightness.dark,
+        );
+      }
+      return colorThemeTypes[0].color.asColorSchemeSeed(
+        _safeVariant(),
+        Brightness.dark,
+      );
+    }
+  }
+
+  /// Resolves the override [ColorScheme] for the HUD, or `null` when
+  /// [TvHudColorMode.styleDefault] is active.
+  ///
+  /// For [TvHudColorMode.followAppTheme], returns `ThemeUtils.darkTheme`'s
+  /// scheme directly (even when the app is in `浅色` mode) with zero
+  /// computation. For [TvHudColorMode.customList], caches the generated dark
+  /// scheme keyed by `(customColor, variant)`.
+  static ColorScheme? resolveScheme({
+    BuildContext? context,
+    TvHudColorMode? mode,
+    int? customColor,
+    FlexSchemeVariant? variant,
+  }) {
+    final TvHudColorMode resolvedMode = mode ?? TvHudColorMode.load();
+    switch (resolvedMode) {
+      case TvHudColorMode.styleDefault:
+        return null;
+      case TvHudColorMode.followAppTheme:
+        return _readAppDarkScheme(context);
+      case TvHudColorMode.customList:
+        final int resolvedColor = customColor ?? loadCustomColor();
+        final FlexSchemeVariant resolvedVariant = variant ?? _safeVariant();
+        if (_cachedScheme != null &&
+            _cachedCustomColor == resolvedColor &&
+            _cachedVariant == resolvedVariant) {
+          return _cachedScheme!;
+        }
+        _computeCount++;
+        final ColorScheme computed = seedColorFor(
+          resolvedColor,
+        ).asColorSchemeSeed(resolvedVariant, Brightness.dark);
+        _cachedScheme = computed;
+        _cachedCustomColor = resolvedColor;
+        _cachedVariant = resolvedVariant;
+        return computed;
+    }
+  }
+
+  /// Convenience helper for the accent colour used by mini previews.
+  static Color previewAccentFor({
+    BuildContext? context,
+    required String styleId,
+    TvHudColorMode? mode,
+    int? customColor,
+    FlexSchemeVariant? variant,
+  }) {
+    final ColorScheme? override = resolveScheme(
+      context: context,
+      mode: mode,
+      customColor: customColor,
+      variant: variant,
+    );
+    if (override != null) return override.primary;
+    if (styleId == 'classic' && context != null) {
+      return Theme.of(context).colorScheme.primary;
+    }
+    return const Color(0xFFAFC6FF);
+  }
+}
+
+/// Vector mini-drawing of a TV HUD style (`pick.html`, `setting.html`), shared
+/// between the `播控样式` live preview strip and the `播控配色` preview tile.
+/// Contains no blur shadows or repeating animations.
+class TvHudStyleMiniDrawing extends StatelessWidget {
+  const TvHudStyleMiniDrawing({
+    super.key,
+    required this.styleId,
+    required this.accent,
+    this.borderRadius = const BorderRadius.all(Radius.circular(9.0)),
+  });
+
+  final String styleId;
+  final Color accent;
+  final BorderRadius borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _TvHudMiniPainter(styleId: styleId, accent: accent),
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
+}
+
+class _TvHudMiniPainter extends CustomPainter {
+  const _TvHudMiniPainter({
+    required this.styleId,
+    required this.accent,
+  });
+
+  final String styleId;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    canvas
+      ..save()
+      ..scale(size.width / 320.0, size.height / 180.0)
+      // Neutral video-frame backdrop.
+      ..drawRect(
+        const Rect.fromLTWH(0, 0, 320, 180),
+        Paint()..color = const Color(0xFF7D8798),
+      );
+
+    if (styleId == 'classic') {
+      _paintClassic(canvas);
+    } else {
+      _paintCinema(canvas);
+    }
+
+    canvas.restore();
+  }
+
+  void _paintCinema(Canvas canvas) {
+    const Rect scrimRect = Rect.fromLTWH(0, 0, 320, 180);
+    canvas
+      ..drawRect(
+        scrimRect,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: [0.3, 0.75],
+            colors: [Color(0x0004060A), Color(0xF204060A)],
+          ).createShader(scrimRect),
+      )
+      // Title placeholder.
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(20, 92, 130, 10),
+          const Radius.circular(5),
+        ),
+        Paint()..color = Colors.white,
+      );
+
+    // Subtle energy curve over played portion.
+    final Path curve = Path()
+      ..moveTo(20, 120)
+      ..cubicTo(26, 104, 40, 106, 60, 109)
+      ..cubicTo(80, 111, 96, 115, 110, 120)
+      ..close();
+    canvas
+      ..drawPath(
+        curve,
+        Paint()..color = accent.withValues(alpha: 0.6),
+      )
+      // Progress bar track and played segment.
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(20, 122, 280, 4),
+          const Radius.circular(2),
+        ),
+        Paint()..color = const Color(0xFF777777),
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(20, 122, 90, 4),
+          const Radius.circular(2),
+        ),
+        Paint()..color = accent,
+      )
+      // Focused white pill + unfocused muted pills.
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(20, 142, 70, 18),
+          const Radius.circular(9),
+        ),
+        Paint()..color = Colors.white,
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(104, 148, 40, 6),
+          const Radius.circular(3),
+        ),
+        Paint()..color = const Color(0xFFBBBBBB),
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(158, 148, 40, 6),
+          const Radius.circular(3),
+        ),
+        Paint()..color = const Color(0xFFBBBBBB),
+      );
+  }
+
+  void _paintClassic(Canvas canvas) {
+    const Rect topScrim = Rect.fromLTWH(0, 0, 320, 56);
+    const Rect bottomScrim = Rect.fromLTWH(0, 96, 320, 84);
+    canvas
+      ..drawRect(
+        topScrim,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xCC000000), Color(0x00000000)],
+          ).createShader(topScrim),
+      )
+      ..drawRect(
+        bottomScrim,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            colors: [Color(0xE0000000), Color(0x00000000)],
+          ).createShader(bottomScrim),
+      )
+      // Top title & top-right icon pills.
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(14, 16, 130, 10),
+          const Radius.circular(5),
+        ),
+        Paint()..color = Colors.white,
+      );
+    final Paint topIconPaint = Paint()..color = const Color(0x55FFFFFF);
+    for (final double cx in const [246, 268, 290]) {
+      canvas.drawCircle(Offset(cx, 21), 7, topIconPaint);
+    }
+
+    // Bordered time bar container.
+    final RRect barBox = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(14, 114, 292, 20),
+      const Radius.circular(6),
+    );
+    canvas
+      ..drawRRect(barBox, Paint()..color = const Color(0x3DFFFFFF))
+      ..drawRRect(
+        barBox,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(26, 122, 268, 4),
+          const Radius.circular(2),
+        ),
+        Paint()..color = const Color(0x4DFFFFFF),
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(26, 122, 96, 4),
+          const Radius.circular(2),
+        ),
+        Paint()..color = accent,
+      );
+
+    // Focused pill in accent + unfocused pills.
+    final RRect focusedPill = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(14, 144, 68, 18),
+      const Radius.circular(9),
+    );
+    canvas
+      ..drawRRect(focusedPill, Paint()..color = accent)
+      ..drawRRect(
+        focusedPill,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+    final Paint idlePill = Paint()..color = const Color(0x38FFFFFF);
+    for (final double x in const [90, 152]) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, 144, 54, 18),
+          const Radius.circular(9),
+        ),
+        idlePill,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TvHudMiniPainter oldDelegate) =>
+      oldDelegate.styleId != styleId || oldDelegate.accent != accent;
+}
+
+/// TV-only `播控配色` tile placed in `选择应用主题` (`color_select.dart`).
+///
+/// Renders nothing off TV (`!TvPlatform.isTv`).
+class TvHudColorTile extends StatefulWidget {
+  const TvHudColorTile({super.key});
+
+  static const Key tileKey = ValueKey<String>('tvHudColor:tile');
+  static const Key paletteKey = ValueKey<String>('tvHudColor:palette');
+  static const Key previewKey = ValueKey<String>('tvHudColor:preview');
+  static const Key customPickerKey = ValueKey<String>('tvHudColor:custom');
+
+  static Key swatchKey(int index) => ValueKey<String>('tvHudColor:swatch:$index');
+
+  @override
+  State<TvHudColorTile> createState() => _TvHudColorTileState();
+}
+
+class _TvHudColorTileState extends State<TvHudColorTile> {
+  late TvHudColorMode _mode = TvHudColorMode.load();
+  late int _customColor = TvHudColorResolver.loadCustomColor();
+
+  String _savedStyleId() {
+    try {
+      final Object? raw = GStorage.setting.get(tvHudStyleKey);
+      return raw is String ? raw : 'cinema';
+    } catch (_) {
+      return 'cinema';
+    }
+  }
+
+  FlexSchemeVariant _schemeVariant() {
+    try {
+      return Pref.schemeVariant;
+    } catch (_) {
+      return FlexSchemeVariant.material;
+    }
+  }
+
+  Future<void> _onTapTile() async {
+    final TvHudColorMode? result = await showDialog<TvHudColorMode>(
+      context: context,
+      builder: (BuildContext context) => SelectDialog<TvHudColorMode>(
+        title: '播控配色',
+        value: _mode,
+        values: TvHudColorMode.values.map((e) => (e, e.label)).toList(),
+        subtitleBuilder: (context, index, value) => Text(
+          value.description,
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            color: Theme.of(context).colorScheme.outline,
+          ),
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _mode = result);
+    TvHudColorResolver.invalidateCache();
+    try {
+      unawaited(GStorage.setting.put(TvHudColorResolver.modeKey, result.id));
+    } catch (_) {}
+  }
+
+  void _selectColor(int value) {
+    setState(() => _customColor = value);
+    TvHudColorResolver.invalidateCache();
+    try {
+      unawaited(GStorage.setting.put(TvHudColorResolver.customColorKey, value));
+    } catch (_) {}
+  }
+
+  void _openCustomPicker(Color initialColor) {
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        clipBehavior: Clip.hardEdge,
+        contentPadding: const EdgeInsets.symmetric(vertical: 16),
+        title: const Text('选择颜色'),
+        content: SlideColorPicker(
+          color: initialColor,
+          onChanged: (Color? color) {
+            if (color != null && mounted) {
+              _selectColor(color.toARGB32());
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  String _subtitleText() {
+    if (_mode == TvHudColorMode.customList) {
+      if (TvHudColorResolver.isCustomArgb(_customColor)) {
+        return '当前：${_mode.label}';
+      }
+      return '当前：${_mode.label} · ${TvHudColorResolver.colorLabelFor(_customColor)}';
+    }
+    return '当前：${_mode.label}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!TvPlatform.isTv) return const SizedBox.shrink();
+
+    final ThemeData theme = Theme.of(context);
+    final TextStyle titleStyle = theme.textTheme.titleMedium!;
+    final TextStyle subTitleStyle = theme.textTheme.labelMedium!.copyWith(
+      color: theme.colorScheme.outline,
+    );
+    final FlexSchemeVariant variant = _schemeVariant();
+    final String styleId = _savedStyleId();
+    final String styleName = tvHudStyleNameFor(styleId);
+    final bool isCustom = TvHudColorResolver.isCustomArgb(_customColor);
+    final Color customSeed = TvHudColorResolver.seedColorFor(_customColor);
+
+    final Color previewAccent = TvHudColorResolver.previewAccentFor(
+      context: context,
+      styleId: styleId,
+      mode: TvHudColorMode.customList,
+      customColor: _customColor,
+      variant: variant,
+    );
+
+    final Widget paletteWrap = Wrap(
+      spacing: 22,
+      runSpacing: 18,
+      alignment: WrapAlignment.center,
+      children: [
+        GestureDetector(
+          key: TvHudColorTile.customPickerKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openCustomPicker(customSeed),
+          child: Column(
+            spacing: 3,
+            children: [
+              ColorPalette(
+                colorScheme: customSeed.asColorSchemeSeed(
+                  variant,
+                  Brightness.dark,
+                ),
+                selected: isCustom,
+              ),
+              Text(
+                '自定义',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isCustom
+                      ? null
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        ...colorThemeTypes.mapIndexed(
+          (int i, ({Color color, String label}) e) {
+            final bool isCurr = _customColor == i;
+            return GestureDetector(
+              key: TvHudColorTile.swatchKey(i),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _selectColor(i),
+              child: Column(
+                spacing: 3,
+                children: [
+                  ColorPalette(
+                    colorScheme: e.color.asColorSchemeSeed(
+                      variant,
+                      Brightness.dark,
+                    ),
+                    selected: isCurr,
+                  ),
+                  Text(
+                    e.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isCurr ? null : theme.colorScheme.outline,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+
+    final Widget previewBox = Column(
+      key: TvHudColorTile.previewKey,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        SizedBox(
+          width: 195,
+          height: 110,
+          child: TvHudStyleMiniDrawing(
+            styleId: styleId,
+            accent: previewAccent,
+            borderRadius: const BorderRadius.all(Radius.circular(10)),
+          ),
+        ),
+        Text(
+          '$styleName · 预览',
+          style: subTitleStyle.copyWith(fontSize: 13),
+        ),
+      ],
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          key: TvHudColorTile.tileKey,
+          onTap: _onTapTile,
+          leading: const Icon(Icons.color_lens_outlined),
+          title: Text('播控配色', style: titleStyle),
+          subtitle: Text(_subtitleText(), style: subTitleStyle),
+        ),
+        AnimatedHeightWidgetExt(
+          expand: _mode == TvHudColorMode.customList,
+          duration: const Duration(milliseconds: 200),
+          child: Padding(
+            key: TvHudColorTile.paletteKey,
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                if (constraints.maxWidth >= 680) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 24,
+                    children: [
+                      Expanded(child: paletteWrap),
+                      previewBox,
+                    ],
+                  );
+                }
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 16,
+                  children: [
+                    paletteWrap,
+                    previewBox,
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

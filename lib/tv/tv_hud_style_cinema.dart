@@ -24,21 +24,21 @@ class _TvHudCinemaStyle extends TvHudStyle {
     begin: Alignment.bottomCenter,
     end: Alignment.topCenter,
     colors: [
-      Color(0xF704060A), // 97%
-      Color(0xED04060A), // 93%
-      Color(0x9E04060A), // 62%
-      Color(0x0004060A), // 0%
+      Color(0xCC04060A), // 80% at bottom edge
+      Color(0xA804060A), // 66% behind time bar & buttons
+      Color(0x6604060A), // 40% behind title
+      Color(0x0004060A), // 0% completely clear above
     ],
-    stops: [0.0, 0.45, 0.72, 1.0],
+    stops: [0.0, 0.45, 0.75, 1.0],
   );
 
   static const LinearGradient _menuScrimGradient = LinearGradient(
     begin: Alignment.bottomCenter,
     end: Alignment.topCenter,
     colors: [
-      Color(0xFA04060A), // 98%
-      Color(0xF204060A), // 95%
-      Color(0x8004060A), // 50%
+      Color(0xEB04060A), // 92%
+      Color(0xDB04060A), // 86%
+      Color(0x7304060A), // 45%
       Color(0x0004060A), // 0%
     ],
     stops: [0.0, 0.74, 0.90, 1.0],
@@ -79,6 +79,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
 
   @override
   bool get showsOwnFocus => true;
+
+  @override
+  int get subtitleLiftPadding => 236;
 
   @override
   bool get showsSeekOnBar => true;
@@ -122,7 +125,21 @@ class _TvHudCinemaStyle extends TvHudStyle {
   bool get optionUsesCompactInfoRows => true;
 
   @override
-  TvHudColors colorsFor(BuildContext context) => _defaultColors;
+  TvHudColors colorsFor(BuildContext context) {
+    final ColorScheme? override = TvHudColorResolver.resolveScheme(
+      context: context,
+    );
+    if (override == null) return _defaultColors;
+    return TvHudColors(
+      primary: override.primary,
+      onPrimary: override.onPrimary,
+      primaryContainer: override.primaryContainer,
+      onPrimaryContainer: override.onPrimaryContainer,
+      surface: override.surface,
+      onSurface: Colors.white,
+      onSurfaceMuted: const Color(0xB8FFFFFF),
+    );
+  }
 
   @override
   TextStyle titleStyle(TvHudColors colors) => const TextStyle(
@@ -198,7 +215,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                 ),
           );
 
-    // `按钮在时间条上方` flips bar and button row while keeping head on top.
+    // `按钮在进度条上方` flips bar and button row while keeping head on top.
     final List<Widget> lowerChildren = data.buttonsAboveBar
         ? [
             bottomSection,
@@ -225,13 +242,13 @@ class _TvHudCinemaStyle extends TvHudStyle {
             bottom: 0,
             child: Container(
               constraints: BoxConstraints(
-                minHeight: data.isLive ? 260.0 : 320.0,
+                minHeight: data.isLive ? 170.0 : 210.0,
                 maxHeight: screenHeight,
               ),
               decoration: const BoxDecoration(gradient: _hudScrimGradient),
               padding: EdgeInsets.fromLTRB(
                 _sideInset,
-                math.min(84.0, screenHeight * 0.14),
+                math.min(48.0, screenHeight * 0.09),
                 _sideInset,
                 _bottomInset,
               ),

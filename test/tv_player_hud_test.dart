@@ -303,6 +303,12 @@ class FakePlPlayerController extends Fake implements PlPlayerController {
   }
 
   @override
+  int subtitlePaddingB = 30;
+
+  @override
+  void updateSubtitleStyle() {}
+
+  @override
   bool isAnim = false;
 
   @override
@@ -679,6 +685,7 @@ Widget _buildTestApp({
           onSkipSegment: onSkipSegment,
           debugUpstream: upstream,
           debugLiveRoom: liveRoom,
+          debugStyle: TvHudStyle.classic,
           child: child ?? Container(color: Colors.black),
         ),
       ),
@@ -2324,6 +2331,7 @@ class _VideoPageScene {
                     plPlayerController: pl,
                     introController: intro,
                     debugUpstream: upstream,
+                    debugStyle: TvHudStyle.classic,
                     onSendDanmaku: () {},
                     child: Container(color: Colors.black),
                   ),
@@ -2606,11 +2614,13 @@ void _recordedPaths() {
       (dpadDown, '解码格式: AVC'),
       (dpadDown, '音量均衡: 关闭'),
       (dpadDown, '定时关闭'),
-      (dpadDown, '重载视频'),
+      (dpadDown, '重新加载'),
       (dpadDown, '播放信息'),
-      (dpadDown, '完整设置'),
+      (dpadDown, '更多选项'),
+      (dpadDown, '播控样式: 经典'),
       (dpadDown, '编辑按钮'),
-      (dpadUp, '完整设置'),
+      (dpadUp, '播控样式: 经典'),
+      (dpadUp, '更多选项'),
       (dpadBack, '更多'),
       (dpadDown, '00:30'),
       (dpadBack, '全屏'),
@@ -2627,6 +2637,12 @@ void _recordedPaths() {
     useTvScreen(tester);
     final TvExoPlayer exo = await TvExoPlayer.create(isLive: () => true);
     scene.pl.exoPlayer = exo;
+    // The live `画质` button shows only the selected quality name, with no
+    // decoded `· <res/fps>` suffix even once a frame is out (2026-12-27).
+    exo.facts
+      ..setVideo({'width': 1920, 'height': 1080, 'frameRate': 60})
+      ..setFirstFrame(420)
+      ..setMeasuredFps(59.6);
     await tester.pumpAndSettle();
     await walkPath(tester, '全屏', [
       (dpadRight, '暂停'),
@@ -2656,6 +2672,7 @@ void _recordedPaths() {
       (dpadDown, '定时关闭'),
       (dpadDown, '刷新'),
       (dpadDown, '播放信息'),
+      (dpadDown, '播控样式: 经典'),
       (dpadDown, '编辑按钮'),
       (dpadBack, '更多'),
       (dpadDown, '刷新|画质: 原画|切换路线|画面: 自动'),
@@ -3055,7 +3072,7 @@ void _actionTableTests() {
     expect(_ids(source, TvHudActionId.aiTranslate), isEmpty);
   });
 
-  testWidgets('分段信息 opens upstream\'s chapter panel; hidden without '
+  testWidgets('章节 opens upstream\'s chapter panel; hidden without '
       'chapters, with the setting off, offline and in picture-in-picture', (
     tester,
   ) async {
@@ -3068,7 +3085,7 @@ void _actionTableTests() {
       ViewPointSegment(end: 1.0, title: '正片', from: 120, to: 300),
     ]);
     final TvHudAction chapters = _one(source, TvHudActionId.viewPoints);
-    expect((chapters.label, chapters.active), ('分段信息', true));
+    expect((chapters.label, chapters.active), ('章节', true));
     chapters.onPressed();
     await tester.pumpAndSettle();
     expect(scene.upstream.viewPointsCount, 1);
@@ -3088,7 +3105,7 @@ void _actionTableTests() {
     expect(_ids(source, TvHudActionId.viewPoints), isEmpty);
   });
 
-  testWidgets('片段信息 opens upstream\'s segment list; hidden with blocking '
+  testWidgets('空降助手 opens upstream\'s segment list; hidden with blocking '
       'off, without segments, offline and in picture-in-picture', (
     tester,
   ) async {
@@ -3102,7 +3119,7 @@ void _actionTableTests() {
 
     scene.pl.enableBlock = true;
     final TvHudAction segments = _one(source, TvHudActionId.segments);
-    expect(segments.label, '片段信息');
+    expect(segments.label, '空降助手');
     await _press(tester, dpadUp);
     segments.onPressed();
     await tester.pumpAndSettle();
@@ -3122,7 +3139,7 @@ void _actionTableTests() {
     expect(_ids(source, TvHudActionId.segments), isEmpty);
   });
 
-  testWidgets('片段信息 sits in the ⋮ menu under 播放, after 分段信息', (
+  testWidgets('空降助手 sits in the ⋮ menu under 播放, after 章节', (
     tester,
   ) async {
     final _ActionScene scene = _ActionScene();
@@ -3535,13 +3552,13 @@ void _actionTableTests() {
     expect(_ids(source, TvHudActionId.shutdownTimer), isEmpty);
   });
 
-  testWidgets('重载视频 reloads the video, or refreshes a live room as 刷新', (
+  testWidgets('重新加载 reloads the video, or refreshes a live room as 刷新', (
     tester,
   ) async {
     int refreshed = 0;
     final _ActionScene scene = _ActionScene()..onRefresh = () => refreshed++;
     final TvHudActionSource source = await scene.pump(tester);
-    expect(_one(source, TvHudActionId.reload).label, '重载视频');
+    expect(_one(source, TvHudActionId.reload).label, '重新加载');
     _one(source, TvHudActionId.reload).onPressed();
     expect(scene.vdc.reloadCount, 1);
 
@@ -3553,7 +3570,7 @@ void _actionTableTests() {
     expect(refreshed, 1);
   });
 
-  testWidgets('重载视频 is hidden in a live room with nothing to refresh', (
+  testWidgets('重新加载 is hidden in a live room with nothing to refresh', (
     tester,
   ) async {
     final _ActionScene scene = _ActionScene();
@@ -3573,7 +3590,7 @@ void _actionTableTests() {
     expect(_ids(source, TvHudActionId.playerInfo), isEmpty);
   });
 
-  testWidgets('完整设置 opens upstream\'s whole settings sheet; hidden '
+  testWidgets('更多选项 opens upstream\'s whole settings sheet; hidden '
       'without the header', (tester) async {
     final _ActionScene scene = _ActionScene();
     final TvHudActionSource source = await scene.pump(tester);
@@ -3724,15 +3741,15 @@ List<String> _drawn(WidgetTester tester, Key group) {
 void _layoutTests() {
   test('saved lists: unknown, unpinnable and repeated ids are skipped, the '
       'top right keeps its first 17, and an empty list stays empty', () {
-    // The 24 pinnable entries of a video, in menu order, with noise mixed in.
+    // The 25 pinnable entries of a video, in menu order, with noise mixed in.
     final List<String> all = [
       for (final TvHudActionId id in TvHudActionId.values)
         if (id.pinnable && id.scope.allows(live: false)) id.name,
     ];
-    expect(all, hasLength(24));
+    expect(all, hasLength(25));
     final TvHudGroups groups = TvHudGroups.fromSaved(
       topRight: ['gone', 'editButtons', all[0], all[0], ...all.skip(1)],
-      bottom: [all[0], all[17], 42, all[23]],
+      bottom: [all[0], all[17], 42, all[24]],
       showLabels: false,
       buttonsAboveBar: true,
     );
@@ -3741,7 +3758,7 @@ void _layoutTests() {
     expect(groups.topRight.map((e) => e.name), all.take(17));
     // all[17] fell off the top right, so the bottom can have it; all[0] is
     // already pinned.
-    expect(groups.bottom.map((e) => e.name), [all[17], all[23]]);
+    expect(groups.bottom.map((e) => e.name), [all[17], all[24]]);
     expect(groups.showLabels, isFalse);
     expect(groups.buttonsAboveBar, isTrue);
 
@@ -3850,7 +3867,7 @@ void _layoutTests() {
     );
   });
 
-  testWidgets('按钮在时间条上方: the bottom row moves above the time bar, '
+  testWidgets('按钮在进度条上方: the bottom row moves above the time bar, '
       'and the D-pad follows', (tester) async {
     _saveGroups(TvHudGroups.defaults.copyWith(buttonsAboveBar: true));
     final _ActionScene scene = _ActionScene();
@@ -3869,7 +3886,7 @@ void _layoutTests() {
     expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
   });
 
-  testWidgets('按钮在时间条上方 with 显示按钮文字 off: the focus label is '
+  testWidgets('按钮在进度条上方 with 显示按钮文字 off: the focus label is '
       'drawn above the button, clear of the time bar', (tester) async {
     _saveGroups(
       TvHudGroups.defaults.copyWith(buttonsAboveBar: true, showLabels: false),
@@ -4020,7 +4037,7 @@ void _layoutTests() {
   });
 
   testWidgets('the ⋮ menu lists every available entry by group, with 翻译 and '
-      '分段信息 in 播放; the HUD waits while it is open; a choice runs and '
+      '章节 in 播放; the HUD waits while it is open; a choice runs and '
       'focus returns to ⋮', (tester) async {
     final _ActionScene scene = _ActionScene();
     scene.vdc
@@ -4097,6 +4114,14 @@ void _layoutTests() {
 
     await _press(tester, dpadSelect);
     expect(hint(), contains('正在移动「弹幕开关」'));
+    expect(find.byIcon(Icons.arrow_left_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_right_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_drop_up_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_drop_down_rounded), findsOneWidget);
+    expect(find.textContaining('◀'), findsNothing);
+    expect(find.textContaining('▶'), findsNothing);
+    expect(find.textContaining('▲'), findsNothing);
+    expect(find.textContaining('▼'), findsNothing);
     await _press(tester, dpadRight);
     expect(_savedIds(TvHudGroups.topRightKey), [
       'danmakuSettings',
@@ -4267,7 +4292,7 @@ void _layoutTests() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('editor: a top right of 17 refuses an 18th; 按钮在时间条上方 '
+  testWidgets('editor: a top right of 17 refuses an 18th; 按钮在进度条上方 '
       'saves at once and flips the HUD when the editor closes', (
     tester,
   ) async {
@@ -4308,7 +4333,7 @@ void _layoutTests() {
     await _press(tester, dpadSelect);
     expect(GStorage.setting.get(TvHudGroups.buttonsAboveBarKey), isTrue);
     expect(
-      _textIn(TvPlayerHud.editorButtonsAboveBarKey, '按钮在时间条上方: 开'),
+      _textIn(TvPlayerHud.editorButtonsAboveBarKey, '按钮在进度条上方: 开'),
       findsOneWidget,
     );
 
@@ -4483,6 +4508,7 @@ void _liveRoomTests() {
         TvHudActionId.shutdownTimer,
         TvHudActionId.reload,
         TvHudActionId.playerInfo,
+        TvHudActionId.hudStyle,
         TvHudActionId.editButtons,
       ],
     );
@@ -4496,7 +4522,7 @@ void _liveRoomTests() {
       expect(id.pinnable, isTrue, reason: '$id');
     }
     expect(TvHudActionId.reload.titleFor(live: true), '刷新');
-    expect(TvHudActionId.reload.titleFor(live: false), '重载视频');
+    expect(TvHudActionId.reload.titleFor(live: false), '重新加载');
   });
 
   testWidgets('a video resolves no live entry, and a live room no video '
@@ -4628,6 +4654,12 @@ void _liveRoomTests() {
     final TvHudActionSource source = await scene.pump(tester);
     final TvExoPlayer exo = await TvExoPlayer.create(isLive: () => true);
     scene.pl.exoPlayer = exo;
+    // The live `画质` button shows only the selected quality name, with no
+    // decoded `· <res/fps>` suffix even once a frame is out (2026-12-27).
+    exo.facts
+      ..setVideo({'width': 1920, 'height': 1080, 'frameRate': 60})
+      ..setFirstFrame(420)
+      ..setMeasuredFps(59.6);
     await tester.pumpAndSettle();
     await _press(tester, dpadUp);
 
@@ -4753,7 +4785,7 @@ void _liveRoomTests() {
   });
 
   test('a live room\'s saved lists are its own: other kinds\' ids are '
-      'skipped, and saving leaves the video lists and 按钮在时间条上方 alone', () {
+      'skipped, and saving leaves the video lists and 按钮在进度条上方 alone', () {
     expect(TvHudGroups.liveDefaults.topRight, [
       TvHudActionId.danmakuToggle,
       TvHudActionId.danmakuSettings,
@@ -4830,7 +4862,7 @@ void _liveRoomTests() {
   });
 
   testWidgets('the editor in a live room edits the live lists: no '
-      '按钮在时间条上方, only live entries in 未固定, 刷新 by name, and '
+      '按钮在进度条上方, only live entries in 未固定, 刷新 by name, and '
       '恢复默认 resets the live lists', (tester) async {
     final _ActionScene scene = _liveScene()..onRefresh = () {};
     final TvHudActionSource source = await scene.pump(tester);
@@ -5419,14 +5451,15 @@ void _exoTests() {
     final TvHudActionSource source = await scene.pump(tester);
     final TvExoPlayer exo = await _exoOn(scene);
 
-    // The label adds the decoded size and frame rate once a frame is out.
+    // The `画质` button shows only the selected quality name, with no decoded
+    // `· <res/fps>` suffix even once a frame is out (2026-12-27).
     expect(_one(source, TvHudActionId.quality).label, '画质: 1080P60');
     exo.facts
       ..setVideo({'width': 1920, 'height': 1080, 'frameRate': 59.94})
       ..setFirstFrame(900);
     expect(_one(source, TvHudActionId.quality).label, '画质: 1080P60');
     exo.facts.setMeasuredFps(30);
-    expect(_one(source, TvHudActionId.quality).label, '画质: 1080P60 · 1080P30');
+    expect(_one(source, TvHudActionId.quality).label, '画质: 1080P60');
 
     await _press(tester, dpadUp);
     _one(source, TvHudActionId.quality).onPressed();
@@ -6603,7 +6636,7 @@ void _m1911Tests() {
     await tester.pumpAndSettle();
     expect(focusedLabel(), '全屏');
 
-    // A 完整设置 item: `Get.back()`, then its own panel.
+    // A 更多选项 item: `Get.back()`, then its own panel.
     await _press(tester, menuKey);
     _one(source, TvHudActionId.fullSettings).onPressed();
     await tester.pumpAndSettle();
@@ -7323,8 +7356,8 @@ void _m281Tests() {
     expect(TvHudLabelFormat.nameOnly.join('切换路线', null), '切换路线');
     expect(TvHudLabelFormat.nameOnly.join('切换路线', 'ignored'), '切换路线');
     expect(
-      TvHudLabelFormat.colon.join('画质', '4K · 2160P45'),
-      '画质: 4K · 2160P45',
+      TvHudLabelFormat.colon.join('画质', '4K'),
+      '画质: 4K',
     );
     expect(TvHudLabelFormat.colon.join('画面', '自动'), '画面: 自动');
     expect(TvHudLabelFormat.colon.join('解码格式', null), '解码格式');

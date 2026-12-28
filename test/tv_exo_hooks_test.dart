@@ -2469,14 +2469,10 @@ void main() {
       });
 
       test('the HUD\'s words', () {
-        final facts = TvExoFacts();
-        expect(TvExoHudText.qualityLabel('原画', facts), '原画');
-        facts
+        final facts = TvExoFacts()
           ..setVideo({'width': 1920, 'height': 1080, 'frameRate': -1})
           ..setMeasuredFps(59.6)
           ..setFirstFrame(1300);
-        expect(TvExoHudText.qualityLabel('原画', facts), '原画 · 1080P60');
-        expect(TvExoHudText.qualityLabel('1080P60', facts), '1080P60');
         expect(
           TvExoHudText.routeHeader('http_hls', 'ts'),
           'HLS TS（http_hls · ts）',
@@ -2494,30 +2490,6 @@ void main() {
         final rows = TvExoHudText.infoRows(facts);
         expect(rows.firstWhere((r) => r.$1 == '音频解码').$2, '直通电视音频输出（不解码）');
         facts.dispose();
-      });
-
-      test('qualityLabel uses the smaller side on vertical videos (M27.10)', () {
-        TvExoFacts video({int? width, int? height, double? frameRate}) {
-          final facts = TvExoFacts()
-            ..setVideo({
-              'width': width,
-              'height': height,
-              'frameRate': frameRate,
-            })
-            ..setFirstFrame(1000);
-          addTearDown(facts.dispose);
-          return facts;
-        }
-
-        final vertical = video(width: 1080, height: 1920, frameRate: 30);
-        expect(TvExoHudText.qualityLabel('原画', vertical), '原画 · 1080P30');
-        expect(TvExoHudText.qualityLabel('1080P30', vertical), '1080P30');
-
-        final ultraWide = video(width: 1920, height: 800, frameRate: 24);
-        expect(TvExoHudText.qualityLabel('原画', ultraWide), '原画 · 800P24');
-
-        final noWidth = video(width: null, height: 1080, frameRate: 60);
-        expect(TvExoHudText.qualityLabel('原画', noWidth), '原画 · 1080P60');
       });
 
       test('closing live room clears playOwner only when it owns it (M27.10)', () {

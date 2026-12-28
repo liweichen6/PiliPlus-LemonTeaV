@@ -20,8 +20,14 @@ class _TvHudClassicStyle extends TvHudStyle {
   TvHudMenuForm get menuForm => TvHudMenuForm.rightList;
 
   @override
-  TvHudColors colorsFor(BuildContext context) =>
-      TvHudColors.fromColorScheme(Theme.of(context).colorScheme);
+  TvHudColors colorsFor(BuildContext context) {
+    final ColorScheme? override = TvHudColorResolver.resolveScheme(
+      context: context,
+    );
+    return TvHudColors.fromColorScheme(
+      override ?? Theme.of(context).colorScheme,
+    );
+  }
 
   @override
   TextStyle titleStyle(TvHudColors colors) => const TextStyle(
@@ -109,7 +115,7 @@ class _TvHudClassicStyle extends TvHudStyle {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 14,
-              // `按钮在时间条上方` puts the bottom row first.
+              // `按钮在进度条上方` puts the bottom row first.
               verticalDirection: data.buttonsAboveBar
                   ? VerticalDirection.up
                   : VerticalDirection.down,

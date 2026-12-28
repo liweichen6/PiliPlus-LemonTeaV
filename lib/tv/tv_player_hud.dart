@@ -43,7 +43,9 @@ import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_exo_touch.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
+import 'package:PiliPlus/tv/tv_hud_color_tile.dart';
 import 'package:PiliPlus/tv/tv_navigation.dart' show TvOwnFocusHighlight;
+import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/tv/tv_touch_player.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
@@ -70,6 +72,7 @@ part 'tv_hud_menu.dart';
 part 'tv_hud_style.dart';
 part 'tv_hud_style_cinema.dart';
 part 'tv_hud_style_classic.dart';
+part 'tv_hud_style_picker.dart';
 part 'tv_hud_widgets.dart';
 
 /// Self-contained 10-foot Android TV player HUD & D-pad controller.
@@ -162,6 +165,19 @@ class TvPlayerHud extends StatefulWidget {
   static Key menuEntryKey(String buttonId) =>
       ValueKey<String>('tvHudMenu:$buttonId');
 
+  /// The `播控样式` live-preview picker strip and its per-style cards (`M28.3`).
+  static const Key stylePickerKey = ValueKey<String>('tvHud:stylePicker');
+  static Key stylePickerItemKey(String styleId) =>
+      ValueKey<String>('tvHudStylePicker:$styleId');
+
+  /// Tracks whether the TV HUD or a TV option/info dialog is open so
+  /// upstream's thin bottom bar hides underneath (`HUD_STYLES.md` §2).
+  static final RxBool _overlayOpen = false.obs;
+
+  /// Whether upstream's thin bottom progress bar should hide on TV.
+  /// Off TV this returns `false` without subscribing to [_overlayOpen].
+  static bool get hidesBottomBar => TvPlatform.isTv && _overlayOpen.value;
+
   /// The editor's button for [id].
   static Key editorItemKey(TvHudActionId id) =>
       ValueKey<String>('tvHudEditor:${id.name}');
@@ -210,9 +226,19 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   /// when none of its buttons reads one (a bottom row of 倍速 alone).
   final Rx<TvHudGroups> _groups = Rx<TvHudGroups>(TvHudGroups.defaults);
 
-  /// The `⋮` menu and the editor open over the HUD; while either is, the
-  /// HUD's auto-hide is paused.
+  /// The `⋮` menu, the editor, and `播控样式` open over the HUD; while any is,
+  /// the HUD's auto-hide is paused.
   int _openOverHud = 0;
+
+  /// Overlays (`⋮` menu and `编辑按钮`) that hide the resting HUD underneath
+  /// via `Opacity(0.0)` while keeping its focus nodes mounted.
+  int _hideHudForOverlay = 0;
+
+  /// Active TV dialogs opened via [_showTvDialog] (option lists, 播放信息).
+  int _tvDialogOpen = 0;
+
+  /// Saved bottom subtitle padding while the fullscreen HUD lifts subtitles.
+  int? _savedSubtitlePaddingB;
   Timer? _autoHideTimer;
   Timer? _seekPreviewTimer;
   Timer? _seekCoalesceTimer;
@@ -227,12 +253,14 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   /// (`M27.4`).
   int _seekPlayGeneration = 0;
 
-  /// Saved HUD style, reloaded when the HUD opens (`HUD_STYLES.md` §6) and
-  /// toggled via `KEYCODE_F9` for `M28.2`'s same-APK TV gate (§7).
+  /// Saved HUD style, reloaded when the HUD opens (`HUD_STYLES.md` §6).
   late TvHudStyle _savedStyle = TvHudStyle.load();
 
+  /// Temporary style previewed while `播控样式` is open (`M28.3`).
+  TvHudStyle? _previewStyle;
+
   @override
-  TvHudStyle get _style => widget.debugStyle ?? _savedStyle;
+  TvHudStyle get _style => _previewStyle ?? widget.debugStyle ?? _savedStyle;
 
   /// Virtual seek target and preview banner, held outside `setState` so each
   /// seek step rebuilds only the time bar and seek display (`M28.1`, from
@@ -417,6 +445,8 @@ class _TvPlayerHudState extends State<TvPlayerHud>
 
   @override
   void dispose() {
+    _resetSubtitleLift();
+    TvPlayerHud._overlayOpen.value = false;
     TvExoPlayer.removeHooks(_exoHooks);
     _cancelSelectHold();
     _dropPendingSeek();
@@ -447,6 +477,9 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       if (!mounted) return;
       if (isFullScreen) {
         _pl.showControls.value = false;
+        _applySubtitleLift();
+      } else {
+        _resetSubtitleLift();
       }
       setState(() {});
       if (!_hudVisible) {
@@ -487,6 +520,35 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     });
   }
 
+  void _syncOverlayOpen() {
+    TvPlayerHud._overlayOpen.value = _hudVisible || _tvDialogOpen > 0;
+  }
+
+  void _applySubtitleLift() {
+    if (!_hudVisible || !_isFullScreen || _pl.isLive) return;
+    final VideoDetailController? ctr = _videoDetailCtr;
+    if (ctr != null && ctr.vttSubtitlesIndex.value == 0) return;
+    _savedSubtitlePaddingB ??= _pl.subtitlePaddingB;
+    final int target = math.max(
+      _savedSubtitlePaddingB!,
+      _style.subtitleLiftPadding,
+    );
+    if (_pl.subtitlePaddingB != target) {
+      _pl.subtitlePaddingB = target;
+      _pl.updateSubtitleStyle();
+    }
+  }
+
+  void _resetSubtitleLift() {
+    final int? saved = _savedSubtitlePaddingB;
+    if (saved == null) return;
+    _savedSubtitlePaddingB = null;
+    if (_pl.subtitlePaddingB != saved) {
+      _pl.subtitlePaddingB = saved;
+      _pl.updateSubtitleStyle();
+    }
+  }
+
   void _showHud() {
     _pl.showControls.value = false;
     if (!_hudVisible) {
@@ -495,6 +557,8 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         _savedStyle = TvHudStyle.load();
         _groups.value = TvHudGroups.load(live: _pl.isLive);
       });
+      _syncOverlayOpen();
+      _applySubtitleLift();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _hudVisible) _focusFirstControl();
       });
@@ -571,25 +635,44 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  /// Opens a dialog over the HUD (the `⋮` menu or the editor) and pauses the
-  /// HUD's auto-hide while it's open. [onResult] runs as soon as the dialog
-  /// is popped; focus goes back to `⋮` once its route has finished closing,
-  /// since the route below restores its own last focus at that point.
+  /// Opens a dialog over the HUD (the `⋮` menu, the editor, or `播控样式`) and
+  /// pauses the HUD's auto-hide while it's open. [onResult] runs as soon as the
+  /// dialog is popped; focus goes back to `⋮` once its route has finished
+  /// closing, since the route below restores its own last focus at that point.
+  ///
+  /// When [hideHudWhileOpen] is true, the resting HUD stays mounted at
+  /// `Opacity(0.0)` so painting is skipped cleanly without replaying the
+  /// entrance animation on close or losing `_menuButtonFocusNode`.
   Future<void> _showOverHud<T>(
     WidgetBuilder builder, {
     ValueChanged<T?>? onResult,
+    Color? barrierColor = const Color(0x55000000),
+    bool hideHudWhileOpen = false,
   }) async {
     _openOverHud++;
     _autoHideTimer?.cancel();
+    if (hideHudWhileOpen) {
+      setState(() => _hideHudForOverlay++);
+    }
     final NavigatorState navigator = Navigator.of(context, rootNavigator: true);
     final DialogRoute<T> route = DialogRoute<T>(
       context: context,
       builder: builder,
-      barrierColor: const Color(0x55000000),
+      barrierColor: barrierColor,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
     );
-    final T? result = await navigator.push(route);
-    _openOverHud--;
+    final T? result;
+    try {
+      result = await navigator.push(route);
+    } finally {
+      _openOverHud--;
+      if (hideHudWhileOpen) {
+        _hideHudForOverlay--;
+        if (mounted) {
+          setState(() {});
+        }
+      }
+    }
     if (!mounted) return;
     onResult?.call(result);
     await route.completed;
@@ -610,6 +693,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         ),
       );
     },
+    hideHudWhileOpen: true,
     onResult: (TvHudAction? chosen) {
       if (chosen == null) return;
       _resetAutoHideTimer();
@@ -630,22 +714,41 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         ),
       );
     },
+    hideHudWhileOpen: true,
     onResult: (_) =>
         setState(() => _groups.value = TvHudGroups.load(live: _pl.isLive)),
   );
 
-  /// Dev-build gate switcher for `M28.2` (`HUD_STYLES.md` §7), toggling
-  /// `classic` ↔ `cinema` on `KEYCODE_F9` (never on TV remotes). Removed in
-  /// `M28.3` when `播控样式` replaces it.
-  void _toggleDevHudStyle() {
-    final TvHudStyle next = _style.id == TvHudStyle.cinema.id
-        ? TvHudStyle.classic
-        : TvHudStyle.cinema;
-    try {
-      unawaited(GStorage.setting.put(TvHudStyle.styleKey, next.id));
-    } catch (_) {}
-    setState(() => _savedStyle = next);
-    SmartDialog.showToast('样式：${next.name}');
+  @override
+  Future<void> _openStylePicker() async {
+    final TvHudStyle original = _style;
+    await _showOverHud<TvHudStyle>(
+      barrierColor: Colors.transparent,
+      hideHudWhileOpen: false,
+      (_) => _TvHudStylePicker(
+        initial: original,
+        onPreview: (TvHudStyle style) {
+          if (!mounted) return;
+          setState(() => _previewStyle = style);
+          _applySubtitleLift();
+        },
+      ),
+      onResult: (TvHudStyle? chosen) {
+        if (chosen != null) {
+          try {
+            unawaited(GStorage.setting.put(TvHudStyle.styleKey, chosen.id));
+          } catch (_) {}
+          setState(() {
+            _savedStyle = chosen;
+            _previewStyle = null;
+          });
+          _applySubtitleLift();
+        } else if (_previewStyle != null) {
+          setState(() => _previewStyle = null);
+          _applySubtitleLift();
+        }
+      },
+    );
   }
 
   @override
@@ -659,10 +762,12 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     _virtualSeekTarget = null;
     _virtualSeekOrigin = null;
     _flushPendingSeek(playAfter: true);
+    _resetSubtitleLift();
     if (_hudVisible && mounted) {
       setState(() {
         _hudVisible = false;
       });
+      _syncOverlayOpen();
       if (restoreFocus) {
         _syncFocusForMode(_isFullScreen, forceSplitScreenQuickFocus: true);
       }
@@ -1010,10 +1115,6 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         _pause();
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.f9) {
-        _toggleDevHudStyle();
-        return KeyEventResult.handled;
-      }
       if (_isMenuKey(key)) {
         if (_hudVisible) {
           _hideHud();
@@ -1234,10 +1335,18 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   @override
   Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder) async {
     _hideHud(restoreFocus: false);
-    final T? result = await showDialog<T>(
-      context: context,
-      builder: builder,
-    );
+    _tvDialogOpen++;
+    _syncOverlayOpen();
+    final T? result;
+    try {
+      result = await showDialog<T>(
+        context: context,
+        builder: builder,
+      );
+    } finally {
+      _tvDialogOpen--;
+      _syncOverlayOpen();
+    }
     if (mounted) {
       _syncFocusForMode(_isFullScreen, forceSplitScreenQuickFocus: true);
     }
@@ -1633,6 +1742,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
                 ? null
                 : _TvDmChart(
                     key: TvPlayerHud.dmChartKey,
+                    primary: colors.primary,
                     plPlayerController: _pl,
                     videoDetailController: videoDetailCtr,
                   ),
@@ -1652,27 +1762,30 @@ class _TvPlayerHudState extends State<TvPlayerHud>
                   ),
           );
     return Positioned.fill(
-      child: TvOwnFocusHighlight(
-        enabled: style.showsOwnFocus,
-        child: FocusScope(
-          autofocus: true,
-          child: Material(
-            color: Colors.transparent,
-            child: style.buildHudOverlay(
-              context,
-              colors,
-              TvHudOverlayData(
-                title: _buildTitle(style, colors),
-                subtitle: _buildSubtitle(style, colors),
-                // One Obx for the group: the actions' labels and availability
-                // read the controllers' Rx values.
-                topRightGroup: Obx(() => _buildTopRightGroup(style)),
-                timeBar: timeBar,
-                bottomRow: _buildBottomRow(style),
-                showLabels: _groups.value.showLabels,
-                buttonsAboveBar: _groups.value.buttonsAboveBar,
-                isLive: _pl.isLive,
-                seekListenable: _seekState,
+      child: Opacity(
+        opacity: _hideHudForOverlay > 0 ? 0.0 : 1.0,
+        child: TvOwnFocusHighlight(
+          enabled: style.showsOwnFocus,
+          child: FocusScope(
+            autofocus: true,
+            child: Material(
+              color: Colors.transparent,
+              child: style.buildHudOverlay(
+                context,
+                colors,
+                TvHudOverlayData(
+                  title: _buildTitle(style, colors),
+                  subtitle: _buildSubtitle(style, colors),
+                  // One Obx for the group: the actions' labels and availability
+                  // read the controllers' Rx values.
+                  topRightGroup: Obx(() => _buildTopRightGroup(style)),
+                  timeBar: timeBar,
+                  bottomRow: _buildBottomRow(style),
+                  showLabels: _groups.value.showLabels,
+                  buttonsAboveBar: _groups.value.buttonsAboveBar,
+                  isLive: _pl.isLive,
+                  seekListenable: _seekState,
+                ),
               ),
             ),
           ),
