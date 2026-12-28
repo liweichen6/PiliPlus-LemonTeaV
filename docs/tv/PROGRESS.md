@@ -11,7 +11,7 @@ This document holds the task status matrix for the **open** milestones of [`docs
 * Phases 1–4 (`M0`–`M10`, done), with their task logs, the metrics summary and the device log: [`archive/PROGRESS_M1-M10.md`](./archive/PROGRESS_M1-M10.md)
 * Phase 5 (`M11`–`M19`, done): [`archive/PROGRESS_PHASE5_MATRIX.md`](./archive/PROGRESS_PHASE5_MATRIX.md)
 
-### Phase 6: Open Milestones (`M20`, `M21`, `M22`, `M28`) and Closed `M27` (Section Kept Live for "Order of the open work") — In Progress
+### Phase 6: Open Milestones (`M20`, `M21`, `M22`, `M28`, `M29`) and Closed `M27` (Section Kept Live for "Order of the open work") — In Progress
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -36,6 +36,10 @@ This document holds the task status matrix for the **open** milestones of [`docs
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.20` | 截图 in HDR 真彩 and 杜比视界 | ✅ Done 2026-12-27 (PR #205; checked on `<phone-2>` 2026-12-25 and `<phone>` 2026-12-27 on `1328f154f`, 2 analysts agree): `Knee(0.75)` + `MOST = 4f` cap (`ratioMax = peak`), HDR `K/R` med `0.9977–0.9985`, `<= 152 nits` `g > 0` `0.60–1.66%`, SDR base lifted `+7.73–9.80%` RGB, 4K60 SDR `dropped=0`, DV P5 refused, `0` crashes/ANRs; HLG and DV P5/P8 remain as follow-up | `exo/TvExoShotHdr.kt`, `exo/TvExoShot.kt`, `exo/TvExoEngine.kt`, `lib/tv/tv_exo_shot.dart`, `tv_exo_player.dart` and their tests, five lines in `pl_player/controller.dart`, `<phone-2>`, `<phone>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.16` | 动态截图 in MP4 | ✅ Done 2026-12-27 (PR #206; decoupled from `M20.20` onto `origin/main` via `TvClipHdr.Light`; checked on `<phone-2>` 2026-12-25/26 and `<phone>` 2026-12-27, 2 analysts agree; landscape dialog clipping fixed at `height < 500`, widget test at `880×400`) | `tv/clip/TvClip*.kt`, `TvBridge.kt`, `TvExoEngine.kt`, `TvExoPlayer.kt`, `lib/tv/tv_clip*.dart`, `tv_exo_player.dart`, `pl_player/view/view.dart`, `test/tv_clip_test.dart`, `test/fixtures/clip_*.m4s`, `<phone-2>`, `<phone>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.21` | 动态照片 (Motion Photo) in 动态截图 | ✅ Done 2026-12-28 (PR #222; checked on `<phone>` on `063b70b96`, 2 analysts agree; `<phone-2>` unplugged/not run): SDR/HDR `MVIMG_*.jpg` byte-exact Motion Photo v2, `ffprobe`/`ffmpeg` `rc=0`, 4/4 MIUI Gallery & Google Photos decoded video + audio, cover vs `f0` PSNR `47.78 dB` (HDR plain SDR cover `-16.1%` vs `#205` `Knee(0.75)`), DV5 landscape dialog clean, `0` crashes/ANRs | `tv/clip/TvClipMotion.kt`, `TvClipJob.kt`, `TvClipKit.kt`, `TvClipBridge.kt`, `lib/tv/tv_clip*.dart`, `test/tv_clip_test.dart`, `TvClipMotionTest.kt`, `<phone>` (`<phone-2>` unplugged) |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.22` | 截图 in 杜比视界 (Profile 5/8) and HLG | ⏳ Planned (added 2026-12-28) | `exo/TvExoShot.kt`, `exo/TvExoShotHdr.kt`, `lib/tv/tv_exo_shot.dart`, `tool/tv_uhdr_apart.py`, `<phone>`, `<phone-2>` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.23` | Route WebP 动态截图 Through 线程撕裂者 | ⏳ Planned (added 2026-12-28) | `lib/tv/tv_clip.dart`, `pl_player/view/view.dart`, `<phone>`, `<phone-2>` |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.24` | Player UI Polish (Failure Screen Controls, 正在刷新链接… Spinner Overlap, Fullscreen 画质 Switch Stretch) | ⏳ Planned (added 2026-12-28) | `lib/tv/tv_exo_*.dart`, `pl_player/view/view.dart`, `<phone>`, `<phone-2>` (optional `<physical-tv>`) |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.25` | `<phone>` 后台播放 Return Audio Gap (`F2`) | ⏳ Planned (added 2026-12-28) | `exo/TvExoEngine.kt`, `exo/TvExoRules.kt`, `<phone>`, `<phone-2>` |
 | **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ✅ Done 2026-12-06, on paper ([`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md)) | `docs/tv/M21_PLAYER_STUDY.md`, `docs/tv/PLAN.md` |
 | **M21: Player Rules** | — | `M21.2` | Decision Gate | ⏳ Planned (M21 moved after M22 by the user, 2026-12-10; seven questions in the study's §9 and the heap's; question 4 and the heap decided 2026-12-10, built as `M21.6` and `M21.7`; the rest, with rules the user sets, in `PLAN.md`'s notes; the stable player has the user's yes since 2026-12-08, to confirm here) | `docs/tv/PLAN.md` |
 | **M21: Player Rules** | — | `M21.3` | The Swap | 🔄 In progress (`TvExoPlayer.kt` split by concern, with no change in behaviour, done 2026-12-09 with its device check on `<physical-tv>` and `<phone-2>`; the swap only after `M21.2`) | `lib/tv/`, `pl_player/controller.dart` (a hook), `TvExoPlayer.kt` and the new `TvExoEngine.kt`, `TvExoSurfaceHost.kt`, `TvExoCodecProbe.kt` |
@@ -78,6 +82,7 @@ This document holds the task status matrix for the **open** milestones of [`docs
 | **M28: New Looks for the TV Player's HUD** | — | `M28.7` | J 波普 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_stickers.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.8` | A Preview Picture While Seeking | ⏳ Planned (added 2026-12-25; measured first, then the user's yes) | `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.9` | The End | ⏳ Planned (added 2026-12-25; ask the user before `经典` goes) | `lib/tv/`, `docs/tv/`, the READMEs |
+| **M29: TV D-pad Focus & Remote Polish** | — | `M29.1` | TV D-pad Focus & Held Media-Key Polish | ⏳ Planned (added 2026-12-28) | `lib/tv/adapters/`, `lib/tv/tv_focus_scorer.dart`, `lib/tv/tv_navigation.dart`, `test/tv_*.dart`, `<physical-tv>` |
 
 Archived Phase 6 milestones (status rows moved with their logs on 2026-12-28 by `M27.14`):
 
@@ -95,6 +100,7 @@ Archived Phase 6 milestones (status rows moved with their logs on 2026-12-28 by 
 * `M22` (mpv Picture Quality): [`progress/M22.md`](./progress/M22.md)
 * `M27` (Fixes From the 2026-12-22 Review): [`progress/M27.md`](./progress/M27.md)
 * `M28` (New Looks for the TV Player's HUD): [`progress/M28.md`](./progress/M28.md)
+* `M29` (TV D-pad Focus & Remote Polish): [`progress/M29.md`](./progress/M29.md)
 * Cross-milestone Phase 6 planning, Not Scheduled (`NS-*`), copy polish & maintenance: [`progress/GENERAL.md`](./progress/GENERAL.md)
 
 ## Archived Logs
