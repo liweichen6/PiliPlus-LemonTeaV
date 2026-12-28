@@ -1606,20 +1606,23 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                           )
                         : widget.headerControl,
                   ),
-                  AppBarAni(
-                    isTop: false,
-                    toolbarAnimCtr: toolbarAnimCtr,
-                    isFullScreen: isFullScreen,
-                    removeSafeArea: plPlayerController.removeSafeArea,
-                    child:
-                        widget.bottomControl ??
-                        BottomControl(
-                          isFullScreen: isFullScreen,
-                          toolbarAnimCtr: toolbarAnimCtr,
-                          controller: plPlayerController,
-                          videoDetailController: videoDetailController,
-                          buildBottomControl: buildBottomControl,
-                        ),
+                  TvExoView.hideOnFailure(
+                    plPlayerController.videoPlayerController,
+                    AppBarAni(
+                      isTop: false,
+                      toolbarAnimCtr: toolbarAnimCtr,
+                      isFullScreen: isFullScreen,
+                      removeSafeArea: plPlayerController.removeSafeArea,
+                      child:
+                          widget.bottomControl ??
+                          BottomControl(
+                            isFullScreen: isFullScreen,
+                            toolbarAnimCtr: toolbarAnimCtr,
+                            controller: plPlayerController,
+                            videoDetailController: videoDetailController,
+                            buildBottomControl: buildBottomControl,
+                          ),
+                    ),
                   ),
                 ],
               ),
@@ -1642,10 +1645,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         //     child: const Text('scale'),
         //   ),
         // ),
-        Obx(
-          () =>
-              showRestoreScaleBtn.value && plPlayerController.showControls.value
-              ? Align(
+        TvExoView.hideOnFailure(
+          plPlayerController.videoPlayerController,
+          Obx(
+            () =>
+                showRestoreScaleBtn.value &&
+                    plPlayerController.showControls.value
+                ? Align(
                   alignment: Alignment.bottomCenter,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 95),
@@ -1688,7 +1694,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     ),
                   ),
                 )
-              : const SizedBox.shrink(),
+                : const SizedBox.shrink(),
+          ),
         ),
 
         /// 进度条 live模式下禁用
@@ -1697,7 +1704,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             bottom: -2.2,
             left: 0,
             right: 0,
-            child: Obx(
+            child: TvExoView.hideOnFailure(
+              plPlayerController.videoPlayerController,
+              Obx(
               () {
                 final showControls =
                     plPlayerController.showControls.value ||
@@ -1778,6 +1787,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 );
               },
             ),
+            ),
           ),
 
         if (!isLive && plPlayerController.showSeekPreview)
@@ -1793,34 +1803,38 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 alignment: Alignment.centerLeft,
                 child: FractionalTranslation(
                   translation: const Offset(1, -0.4),
-                  child: Obx(
-                    () => Offstage(
-                      offstage: !plPlayerController.showControls.value,
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          color: Color(0x45000000),
-                          borderRadius: BorderRadius.all(Radius.circular(8)),
+                  child: TvExoView.hideOnFailure(
+                    plPlayerController.videoPlayerController,
+                    Obx(
+                      () => Offstage(
+                        offstage: !plPlayerController.showControls.value,
+                        child: DecoratedBox(
+                          decoration: const BoxDecoration(
+                            color: Color(0x45000000),
+                            borderRadius: BorderRadius.all(Radius.circular(8)),
+                          ),
+                          child: Obx(() {
+                            final controlsLock =
+                                plPlayerController.controlsLock.value;
+                            return ComBtn(
+                              tooltip: controlsLock ? '解锁' : '锁定',
+                              icon: controlsLock
+                                  ? const Icon(
+                                      FontAwesomeIcons.lock,
+                                      size: 15,
+                                      color: Colors.white,
+                                    )
+                                  : const Icon(
+                                      FontAwesomeIcons.lockOpen,
+                                      size: 15,
+                                      color: Colors.white,
+                                    ),
+                              onTap: () => plPlayerController.onLockControl(
+                                !controlsLock,
+                              ),
+                            );
+                          }),
                         ),
-                        child: Obx(() {
-                          final controlsLock =
-                              plPlayerController.controlsLock.value;
-                          return ComBtn(
-                            tooltip: controlsLock ? '解锁' : '锁定',
-                            icon: controlsLock
-                                ? const Icon(
-                                    FontAwesomeIcons.lock,
-                                    size: 15,
-                                    color: Colors.white,
-                                  )
-                                : const Icon(
-                                    FontAwesomeIcons.lockOpen,
-                                    size: 15,
-                                    color: Colors.white,
-                                  ),
-                            onTap: () =>
-                                plPlayerController.onLockControl(!controlsLock),
-                          );
-                        }),
                       ),
                     ),
                   ),
@@ -1833,30 +1847,33 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             ViewSafeArea.only(
               left: false,
               right: !plPlayerController.removeSafeArea,
-              child: Obx(
-                () => Align(
-                  alignment: Alignment.centerRight,
-                  child: FractionalTranslation(
-                    translation: const Offset(-1, -0.4),
-                    child: Offstage(
-                      offstage: !plPlayerController.showControls.value,
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          color: Color(0x45000000),
-                          borderRadius: BorderRadius.all(Radius.circular(8)),
-                        ),
-                        child: ComBtn(
-                          tooltip: '截图',
-                          icon: const Icon(
-                            Icons.photo_camera,
-                            size: 20,
-                            color: Colors.white,
+              child: TvExoView.hideOnFailure(
+                plPlayerController.videoPlayerController,
+                Obx(
+                  () => Align(
+                    alignment: Alignment.centerRight,
+                    child: FractionalTranslation(
+                      translation: const Offset(-1, -0.4),
+                      child: Offstage(
+                        offstage: !plPlayerController.showControls.value,
+                        child: DecoratedBox(
+                          decoration: const BoxDecoration(
+                            color: Color(0x45000000),
+                            borderRadius: BorderRadius.all(Radius.circular(8)),
                           ),
-                          onLongPress:
-                              (Platform.isAndroid || kDebugMode) && !isLive
-                              ? _screenshotWebp
-                              : null,
-                          onTap: plPlayerController.takeScreenshot,
+                          child: ComBtn(
+                            tooltip: '截图',
+                            icon: const Icon(
+                              Icons.photo_camera,
+                              size: 20,
+                              color: Colors.white,
+                            ),
+                            onLongPress:
+                                (Platform.isAndroid || kDebugMode) && !isLive
+                                ? _screenshotWebp
+                                : null,
+                            onTap: plPlayerController.takeScreenshot,
+                          ),
                         ),
                       ),
                     ),
@@ -1870,7 +1887,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           if (plPlayerController.dataStatus.loading ||
               (plPlayerController.isBuffering.value &&
                   plPlayerController.playerStatus.isPlaying)) {
-            return Center(
+            final spinner = Center(
               child: GestureDetector(
                 onTap: plPlayerController.refreshPlayer,
                 child: Container(
@@ -1915,6 +1932,20 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   ),
                 ),
               ),
+            );
+            final overlay = TvExoView.overlayListenable(
+              plPlayerController.videoPlayerController,
+            );
+            if (overlay == null) return spinner;
+            return ListenableBuilder(
+              listenable: overlay,
+              builder: (context, child) =>
+                  TvExoView.hidesSpinner(
+                    plPlayerController.videoPlayerController,
+                  )
+                  ? const SizedBox.shrink()
+                  : child!,
+              child: spinner,
             );
           } else {
             return const SizedBox.shrink();

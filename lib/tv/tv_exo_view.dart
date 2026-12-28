@@ -61,6 +61,39 @@ class TvExoView extends StatelessWidget {
       ? fit
       : VideoFitType.contain;
 
+  /// Whether [player] is recovering (refreshing an expired link or waiting
+  /// for the first frame) without having failed, so upstream's loading
+  /// spinner and buffered time stay hidden behind `正在刷新链接…` (`M20.24`,
+  /// from `M27.9`).
+  static bool hidesSpinner(Player? player) =>
+      player is TvExoPlayer &&
+      player.failed.value == null &&
+      player.recovering.value != null;
+
+  /// Whether [player] is showing its failure screen, so upstream's touch
+  /// controls stay hidden and don't cover `重试` and `降低画质` (`M20.24`,
+  /// from `M27.9`).
+  static bool hidesControls(Player? player) =>
+      player is TvExoPlayer && player.failed.value != null;
+
+  /// [TvExoPlayer.viewState] for upstream's view hooks, or `null` off
+  /// ExoPlayer so mpv pays nothing (`M20.24`).
+  static Listenable? overlayListenable(Player? player) =>
+      player is TvExoPlayer ? player.viewState : null;
+
+  /// Hides [child] while [hidesControls] is true for [player]; returns
+  /// [child] unchanged off ExoPlayer (`M20.24`).
+  static Widget hideOnFailure(Player? player, Widget child) {
+    final listenable = overlayListenable(player);
+    if (listenable == null) return child;
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, c) =>
+          hidesControls(player) ? const SizedBox.shrink() : c!,
+      child: child,
+    );
+  }
+
   /// 降低画质 on the failure screen (M17.10, item 6): the next quality that
   /// can play and how to play it, from the HUD of the page on top, which
   /// also takes Down for it. `null` when there's none.

@@ -948,6 +948,12 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       ..add(media);
     state.playlist = Playlist([media]);
     playlistController.add(state.playlist);
+    // Whether it's a live room, from the page that opens it. This player's
+    // own reopens (a retry, Select, a fresh link) keep it: the flag is
+    // global, and a live room over a video page flips it (`V31`, M19.8).
+    _live = _isLive();
+    final content = _live ? 'live' : _content();
+    final other = content != _openedContent;
     if (!same) {
       _cues = TvExoCues.empty;
       _subtitleGen++;
@@ -956,17 +962,16 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
       durationController.add(Duration.zero);
       state.tracks = const Tracks();
       tracksController.add(state.tracks);
-      videoSize.value = null;
-      _pixelRatio = 1;
       facts.clear();
     }
-    // Whether it's a live room, from the page that opens it. This player's
-    // own reopens (a retry, Select, a fresh link) keep it: the flag is
-    // global, and a live room over a video page flips it (`V31`, M19.8).
-    _live = _isLive();
-    final content = _live ? 'live' : _content();
-    final other = content != _openedContent;
-    if (other) covered.value = true;
+    // Keep videoSize and _pixelRatio across same-video reopens (画质, 编码,
+    // fresh link) so the held picture isn't stretched until the new stream
+    // reports its size (`M20.24`, from `M20.20`).
+    if (other) {
+      videoSize.value = null;
+      _pixelRatio = 1;
+      covered.value = true;
+    }
     _openedContent = content;
     final at = other ? null : _refetchSeek;
     _refetchSeek = null;
