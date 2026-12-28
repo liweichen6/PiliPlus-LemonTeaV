@@ -8,7 +8,7 @@ argument-hint: "[task ID, e.g. M19.6]"
 
 Task: $ARGUMENTS
 
-> **`tv-worker` mode**: when running as a `tv-worker` subagent, skip all `adb` device steps (the coordinator dispatches `tv-device-runner`), skip `flutter pub get` and `flutter build apk --config-only` on docs-only tasks, and do not merge the pull request (the coordinator merges once CI and the device gate pass).
+> **`tv-worker` mode**: when running as a `tv-worker` subagent, skip all `adb` device steps (the coordinator dispatches `tv-device-runner`), skip `flutter pub get` and `flutter build apk --config-only` on docs-only tasks, and do not merge the pull request (the coordinator merges once local `/tv-checks`, the fast GitHub PR check, and—for app code—the device gate pass).
 
 ## Before any code
 
@@ -39,4 +39,4 @@ Task: $ARGUMENTS
    ```
 4. Re-read the diff for the privacy rule: placeholders for devices, repository-relative paths, no addresses or serials, and run `./tool/privacy_check.sh --range origin/main` plus `./tool/privacy_check.sh --text <file>` on the pull request title and body before creating the pull request.
 5. One commit with the work and both docs: `fix(tv): …` (or `feat`, `test`, `docs`, `ci`), the task ID and the why in the body.
-6. Push the branch: in `tv-worker` mode, push a draft pull request early on the first building commit (or push the single logical commit when ready), mark it ready once checks pass, and stop without merging; in a single-session run, open a pull request and merge it once **TV analyze and tests** is green and, for app code, the device check passed (`AGENTS.md` rule 3). Tell the user what landed, what to check on `<physical-tv>`, and anything left for them to decide.
+6. Push the branch: in `tv-worker` mode, push a draft pull request early on the first building commit (or push the single logical commit when ready), mark it ready once checks pass, and stop without merging; in a single-session run, open a pull request and merge it once app code passes local `/tv-checks`, the fast GitHub PR check (**TV analyze and tests**: `agents_sync` + `privacy_check`), and its device check (test-only: local `/tv-checks` + fast PR check; docs-only: fast PR check; `AGENTS.md` rule 3). Tell the user what landed, what to check on `<physical-tv>`, and anything left for them to decide.

@@ -78,10 +78,8 @@ It resolves `main`'s head as `v<pubspec version>-fork.<commit count>`, rejects n
 ### 3. CI Checks (`tv-checks.yml` & `tv-pr-privacy.yml`)
 
 - [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) is required on PRs into `main` (ruleset `main: PR and TV checks`):
-  1. `tool/agents_sync.sh --check` and `tool/privacy_check.sh` (docs-only PRs take the fast path and stop here; the privacy check is for PRs).
-  2. `lib/scripts/patch.ps1 android` applies all SDK and `material_ui` patches.
-  3. `flutter analyze --no-pub --no-fatal-infos` on all of `lib` and `test` (errors and warnings fail; infos don't).
-  4. `flutter test --no-pub` on every `*_test.dart` under `test/` but two that fail in upstream's own code, followed by Kotlin JVM unit tests (`:app:testDebugUnitTest`).
+  1. On `pull_request`, runs only fast repo hygiene checks (~10 s): `tool/agents_sync.sh --check` and `tool/privacy_check.sh`. Code and test PRs must pass local `/tv-checks` before merging (`AGENTS.md` rule 3).
+  2. On releases (`tv-release.yml`) and manual `workflow_dispatch`, runs the full clean-room Linux suite: `lib/scripts/patch.ps1 android` applies all SDK and `material_ui` patches, `flutter analyze --no-pub --no-fatal-infos` checks all of `lib` and `test` (errors and warnings fail; infos don't), `flutter test --no-pub` runs every `*_test.dart` under `test/` except two that fail in upstream's own code, and Kotlin JVM unit tests (`:app:testDebugUnitTest`) run last.
 - [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) checks PR titles and descriptions when edited.
 
 ---
