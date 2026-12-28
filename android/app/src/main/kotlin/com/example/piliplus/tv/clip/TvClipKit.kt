@@ -26,10 +26,10 @@ import java.nio.ByteBuffer
 class TvClipFiles(private val dir: File) {
     private var made = 0
 
-    fun next(): File {
+    fun next(ext: String = "mp4"): File {
         if (made == 0) dir.deleteRecursively()
         dir.mkdirs()
-        return File(dir, "clip${++made}.mp4")
+        return File(dir, "clip${++made}.$ext")
     }
 }
 

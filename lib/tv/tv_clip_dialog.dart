@@ -24,28 +24,30 @@ import 'package:saver_gallery/saver_gallery.dart';
 
 /// 格式 at the top of 动态截图, in the look of upstream's rows below it and as
 /// low as they are: in fullscreen their dialog has little room to spare.
-/// [mp4] says which dialog it's in, and [other] opens the other one once this
-/// one is gone.
+/// [kind] says which format is active, and [onSelect] handles switching.
 class TvClipFormat extends StatelessWidget {
-  const TvClipFormat({super.key, this.mp4 = false, required this.other});
+  const TvClipFormat({
+    super.key,
+    this.kind = TvClipKind.webp,
+    required this.onSelect,
+  });
 
-  final bool mp4;
-  final VoidCallback other;
+  final TvClipKind kind;
+  final ValueChanged<TvClipKind> onSelect;
 
   @override
-  Widget build(BuildContext context) => PopupMenuText<bool>(
+  Widget build(BuildContext context) => PopupMenuText<TvClipKind>(
     title: '格式',
-    value: () => mp4,
-    onSelected: (_) {
-      Navigator.of(context).pop();
-      other();
+    value: () => kind,
+    onSelected: (next) {
+      onSelect(next);
       return true;
     },
-    itemBuilder: (_) => const [
-      PopupMenuItem(value: false, child: Text('WebP')),
-      PopupMenuItem(value: true, child: Text('MP4')),
+    itemBuilder: (_) => [
+      for (final item in TvClipKind.values)
+        PopupMenuItem(value: item, child: Text(item.label)),
     ],
-    getSelectTitle: (mp4) => mp4 ? 'MP4' : 'WebP',
+    getSelectTitle: (item) => item.label,
   );
 }
 
@@ -92,9 +94,9 @@ class TvClipSource {
 }
 
 abstract final class TvClipDialog {
-  /// The hook in upstream's dialog: 格式, whose MP4 opens this one over the
-  /// page's [context]; nothing where there's no MP4. [webp] is upstream's
-  /// long press, told whether the video was playing.
+  /// The hook in upstream's dialog: 格式, whose MP4 and 动态照片 open this one
+  /// over the page's [context]; nothing where there's no MP4. [webp] is
+  /// upstream's long press, told whether the video was playing.
   static List<Widget> row(
     BuildContext context,
     VideoDetailController page, {
@@ -103,12 +105,17 @@ abstract final class TvClipDialog {
   }) => [
     if (TvExoChoice.offered)
       TvClipFormat(
-        other: () => open(
-          context,
-          TvClipSource.of(page),
-          resume: resume,
-          webp: () => webp(resume),
-        ),
+        onSelect: (next) {
+          if (next == TvClipKind.webp) return;
+          Navigator.of(context).pop();
+          open(
+            context,
+            TvClipSource.of(page),
+            initial: next,
+            resume: resume,
+            webp: () => webp(resume),
+          );
+        },
       ),
   ];
 
@@ -119,11 +126,16 @@ abstract final class TvClipDialog {
   static Future<void> open(
     BuildContext context,
     TvClipSource source, {
+    TvClipKind initial = TvClipKind.mp4,
     required bool resume,
     required VoidCallback webp,
   }) async {
     if (source.data.isDrm) {
-      toast('这个视频有版权保护，不能存为 MP4');
+      toast(
+        initial == TvClipKind.mp4
+            ? '这个视频有版权保护，不能存为 MP4'
+            : '这个视频有版权保护，不能存为${initial.label}',
+      );
       if (resume) source.play();
       return;
     }
@@ -136,6 +148,7 @@ abstract final class TvClipDialog {
       context: context,
       builder: (_) => _ClipDialog(
         source: source,
+        initial: initial,
         positionMs: positionMs,
         webp: () => toWebp = true,
       ),
@@ -172,22 +185,25 @@ abstract final class TvClipDialog {
       }),
     );
     try {
+      final motion = ask.kind == TvClipKind.motion;
       final clip = await TvClip.make(
         quality: ask.quality,
         sound: TvClip.sound(source.data),
         startMs: ask.startMs,
         endMs: ask.endMs,
         ripper: source.ripper,
+        motion: motion,
         progress: (value) => progress.value = value,
       );
       made = true;
       final file = clip.file;
       if (file == null) return TvClip.text(clip.why, clip.facts);
       progress.value = null;
+      final base = '${source.cid}-${_s(ask.startMs)}_${_s(ask.endMs)}';
       // As upstream's `ImageUtils.saveFileImg`, which doesn't say how it went.
       final saved = await SaverGallery.saveFile(
         filePath: file,
-        fileName: '${source.cid}-${_s(ask.startMs)}_${_s(ask.endMs)}.mp4',
+        fileName: motion ? 'MVIMG_$base.jpg' : '$base.mp4',
         albumPath: 'Pictures/${Constants.appName}',
         skipIfExists: false,
       );
@@ -245,7 +261,7 @@ abstract final class TvClipDialog {
   }
 }
 
-typedef _Ask = ({TvClipQuality quality, int startMs, int endMs});
+typedef _Ask = ({TvClipKind kind, TvClipQuality quality, int startMs, int endMs});
 
 /// The start and the end, which upstream's row sets by itself.
 class _Segment extends Pair<double, double> {
@@ -270,11 +286,13 @@ class _Segment extends Pair<double, double> {
 class _ClipDialog extends StatefulWidget {
   const _ClipDialog({
     required this.source,
+    required this.initial,
     required this.positionMs,
     required this.webp,
   });
 
   final TvClipSource source;
+  final TvClipKind initial;
   final int positionMs;
   final VoidCallback webp;
 
@@ -283,7 +301,12 @@ class _ClipDialog extends StatefulWidget {
 }
 
 class _ClipDialogState extends State<_ClipDialog> {
-  static const _lengths = [5, 10];
+  static const _mp4Lengths = [5, 10];
+  static const _motionLengths = [3, 5];
+
+  late TvClipKind _kind = widget.initial;
+  List<int> get _lengths =>
+      _kind == TvClipKind.motion ? _motionLengths : _mp4Lengths;
 
   late final double _position = widget.positionMs / 1000;
   late final double _duration = widget.source.durationMs / 1000;
@@ -338,9 +361,10 @@ class _ClipDialogState extends State<_ClipDialog> {
   /// Why it isn't the 画质 that's being watched.
   String? get _instead {
     final watched = _all?[widget.source.watched];
+    final label = _kind == TvClipKind.mp4 ? ' MP4' : '动态照片';
     return watched?.why == null || _quality == null
         ? null
-        : '${_name(watched!.id)}不能存为 MP4：${TvClip.brief(watched)}';
+        : '${_name(watched!.id)}不能存为$label：${TvClip.brief(watched)}';
   }
 
   @override
@@ -363,7 +387,18 @@ class _ClipDialogState extends State<_ClipDialog> {
         spacing: compact ? 6 : 12,
         mainAxisSize: MainAxisSize.min,
         children: [
-          TvClipFormat(mp4: true, other: widget.webp),
+          TvClipFormat(
+            kind: _kind,
+            onSelect: (next) {
+              if (next == TvClipKind.webp) {
+                Navigator.of(context).pop();
+                widget.webp();
+                return;
+              }
+              if (next == _kind) return;
+              setState(() => _kind = next);
+            },
+          ),
           PostPanel.segmentWidget(
             theme,
             item: _model,
@@ -414,7 +449,9 @@ class _ClipDialogState extends State<_ClipDialog> {
           if (_instead case final text?)
             Text(text, style: small, textAlign: TextAlign.center),
           Text(
-            '*按所选画质重新编码；期间视频暂停，切到后台也会继续',
+            _kind == TvClipKind.motion
+                ? '*封面取起始帧，嵌入 MP4；期间视频暂停，切到后台也会继续'
+                : '*按所选画质重新编码；期间视频暂停，切到后台也会继续',
             style: small,
           ),
         ],
@@ -431,6 +468,7 @@ class _ClipDialogState extends State<_ClipDialog> {
           onPressed: quality == null || length <= 0 || !quality.fits(length)
               ? null
               : () => Navigator.of(context).pop((
+                  kind: _kind,
                   quality: quality,
                   startMs: (_segment.first * 1000).round(),
                   endMs: (_segment.second * 1000).round(),

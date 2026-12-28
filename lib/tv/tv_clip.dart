@@ -15,6 +15,17 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:flutter/services.dart';
 
+/// Output format picked in 动态截图.
+enum TvClipKind {
+  webp('WebP'),
+  mp4('MP4'),
+  motion('动态照片');
+
+  const TvClipKind(this.label);
+
+  final String label;
+}
+
 /// What a 画质's clip is: from which stream, in which codec and about how
 /// large, or [why] there's none.
 class TvClipQuality {
@@ -147,6 +158,7 @@ abstract final class TvClip {
     required int startMs,
     required int endMs,
     required bool ripper,
+    bool motion = false,
     ValueChanged<double>? progress,
   }) async {
     final session = RipperPlayer();
@@ -183,6 +195,7 @@ abstract final class TvClip {
           'bitRate': v.bandWidth,
           'startMs': startMs,
           'endMs': endMs,
+          'motion': motion,
         });
         return (
           file: answer?['file'] as String?,

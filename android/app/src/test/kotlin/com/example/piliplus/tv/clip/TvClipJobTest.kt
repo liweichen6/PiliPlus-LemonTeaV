@@ -434,4 +434,18 @@ class TvClipJobTest {
         kit.idle = { if (watch.tick() == TvClipWatch.Says.STOP) job.stop(TvClipRules.STUCK) }
         assertEquals(TvClipRules.STUCK, refused(kit, job).why)
     }
+
+    @Test
+    fun `pulse and checkCancelled work after normal run completion`() {
+        val kit = Kit()
+        val job = job(kit)
+        assertEquals("clip.mp4", job.run())
+        job.checkCancelled()
+        val before = job.beat
+        job.pulse()
+        assertEquals(before + 1, job.beat)
+        job.stop(TvClipRules.CANCELLED)
+        val error = assertThrows(Refused::class.java) { job.checkCancelled() }
+        assertEquals(TvClipRules.CANCELLED, error.why)
+    }
 }
