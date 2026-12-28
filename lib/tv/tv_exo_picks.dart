@@ -35,7 +35,7 @@ abstract final class TvExoPicks {
       ..currentVideoQa.value = newQa
       ..updatePlayer();
     SmartDialog.showToast(
-      once ? '本次使用：${newQa.desc}' : '画质已变为：${newQa.desc}',
+      once ? '本次使用：${newQa.desc}' : '画质已切换为：${newQa.desc}',
     );
     if (!once && !pl.tempPlayerConf) {
       await GStorage.setting.put(
@@ -60,7 +60,7 @@ abstract final class TvExoPicks {
     ctr
       ..currentDecodeFormats = format
       ..updatePlayer();
-    SmartDialog.showToast('解码已变为：${format.name}');
+    SmartDialog.showToast('解码已切换为：${format.name}');
   }
 
   /// 音量均衡's choice of [value], kept for the next videos and applied to the

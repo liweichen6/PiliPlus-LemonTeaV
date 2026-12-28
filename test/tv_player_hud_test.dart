@@ -5774,7 +5774,7 @@ void _exoTests() {
     expect(scene.upstream.playerInfoCount, 0);
     expect(_rowTexts(tester, 0), ['视频编码', 'HEVC Main 10 5.1']);
     expect(_rowTexts(tester, 3), ['HDR', 'HDR10 (PQ)']);
-    expect(_rowTexts(tester, 4), ['视频解码器', 'c2.mtk.hevc.decoder']);
+    expect(_rowTexts(tester, 4), ['视频解码', 'c2.mtk.hevc.decoder']);
     expect(_rowTexts(tester, 5), ['丢帧', '3']);
     Navigator.of(tester.element(_optionList)).pop();
     await tester.pumpAndSettle();

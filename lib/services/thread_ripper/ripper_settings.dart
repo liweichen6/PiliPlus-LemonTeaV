@@ -52,7 +52,7 @@ abstract final class RipperSettings {
   static List<SettingsModel> get entries => [
     const SwitchModel(
       title: '线程撕裂者',
-      subtitle: '2026.10.8.1 下载核心，并发下载音视频；下次加载视频生效',
+      subtitle: '多节点并发下载音视频，减少缓冲卡顿；下次加载视频生效',
       leading: Icon(Icons.speed),
       setKey: SettingBoxKey.threadRipperEnabled,
       defaultVal: true,
@@ -72,8 +72,15 @@ abstract final class RipperSettings {
       setKey: SettingBoxKey.threadRipperOverseas,
       defaultVal: false,
     ),
+    const SwitchModel(
+      title: '线程撕裂者：自动并发数',
+      subtitle: '推荐开启。开播先用 16 线程，再根据卡顿和缓冲在 8–64 线程间调整；关闭时使用手动并发数，下次加载生效',
+      leading: Icon(Icons.auto_graph),
+      setKey: SettingBoxKey.threadRipperAutoConcurrency,
+      defaultVal: true,
+    ),
     NormalModel(
-      title: '线程撕裂者：并发数',
+      title: '线程撕裂者：手动并发数',
       leading: const Icon(Icons.call_split),
       getSubtitle: () => Pref.threadRipperAutoConcurrency
           ? '自动（手动设为 ${Pref.threadRipperConcurrency}，自动并发数开启时不生效）'
@@ -82,7 +89,7 @@ abstract final class RipperSettings {
         final result = await showDialog<int>(
           context: context,
           builder: (context) => SelectDialog<int>(
-            title: '线程撕裂者：并发数',
+            title: '线程撕裂者：手动并发数',
             value: Pref.threadRipperConcurrency,
             values: Pref.threadRipperConcurrencyValues
                 .map((e) => (e, '$e'))
@@ -97,13 +104,6 @@ abstract final class RipperSettings {
           if (context.mounted) setState();
         }
       },
-    ),
-    const SwitchModel(
-      title: '线程撕裂者：自动并发数（推荐）',
-      subtitle: '开播先用 16 线程，再根据卡顿和缓冲在 8–64 线程间调整；关闭时使用手动并发数，下次加载生效',
-      leading: Icon(Icons.auto_graph),
-      setKey: SettingBoxKey.threadRipperAutoConcurrency,
-      defaultVal: true,
     ),
     NormalModel(
       title: '线程撕裂者：自定义节点',
@@ -128,7 +128,7 @@ abstract final class RipperSettings {
                   onChanged: (value) => input = value,
                   decoration: const InputDecoration(
                     hintText: 'upos-sz-mirroraliov.bilivideo.com',
-                    helperText: '每行一个 B站媒体节点，最多 32 个。\n清空恢复大陆／海外模式。',
+                    helperText: '每行一个 B 站媒体节点，最多 32 个。\n清空恢复大陆／海外模式。',
                   ),
                   validator: (value) {
                     final hosts = (value ?? '')
@@ -139,7 +139,7 @@ abstract final class RipperSettings {
                     if (hosts.any(
                       (host) => normalizeHost(host) == null,
                     )) {
-                      return '请输入有效的 B站媒体服务器地址';
+                      return '请输入有效的 B 站媒体服务器地址';
                     }
                     return null;
                   },
