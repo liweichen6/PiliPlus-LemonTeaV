@@ -10,7 +10,7 @@
 
 | 层 | 文件 | 职责 |
 | :--- | :--- | :--- |
-| Dart 薄封装与设置 | `lib/services/thread_ripper/ripper_player.dart`、`ripper_settings.dart` | 会话生命周期桥接（`RipperPlayer`）、`设置 → 音视频设置` 的 7 个设置项（`RipperSettings.entries`）及内联域名校验 `normalizeHost` |
+| Dart 薄封装与设置 | `lib/services/thread_ripper/ripper_player.dart`、`ripper_settings.dart` | 会话生命周期桥接（`RipperPlayer`）、`设置 → 音视频设置` 的 7 个设置项（`RipperSettings.entries`）及内联域名校验 `normalizeHost`。动态截图存 MP4 时（`M20.16`）另开一个自己的 `RipperPlayer` 会话，按片段的准确字节范围读取，截完、取消或出错即关闭，不会顶掉播放器的会话 |
 | 点播回环代理（Kotlin） | `tv/ripper/`：`TvRipperBridge.kt`、`TvRipperProxy.kt`、`TvRipperHosts.kt`、`TvRipperAuto.kt`、`TvRipperPace.kt` | 多节点候选解析与封禁、自动并发与起播加速、OkHttp 连接池、稳态码率节流、对冲与失效链接快速 403 |
 | 直播回环加速（Kotlin） | `tv/ripper/`：`TvRipperLive.kt`、`TvLiveAccel.kt` | HLS fMP4 播放列表重写（`/live/index.m3u8`、`/live/p/<id>.m4s`、`/live/seg/<id>.m4s`）、节点竞速与分片预取（与点播共享 `TvRipperProxy` 的 OkHttp `ConnectionPool`） |
 

@@ -293,8 +293,8 @@ class _FailureScreen extends StatelessWidget {
               if (remote)
                 Text(
                   lower == null
-                      ? '按确认键重试'
-                      : '按确认键重试　·　按下键降低画质（${lower.label}）',
+                      ? '按 OK 重试'
+                      : '按 OK 重试　·　按下键降低画质（${lower.label}）',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white70, fontSize: 14),
                 )

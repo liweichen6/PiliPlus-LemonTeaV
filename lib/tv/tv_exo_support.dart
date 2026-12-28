@@ -342,7 +342,7 @@ class TvExoRefusal {
     'size' => '超出解码器分辨率',
     'rate' when maxFps != null => '解码器在此分辨率最高 $maxFps 帧',
     'rate' => '超出解码器帧率',
-    'display' => '显示器未报告$_displayName',
+    'display' => '屏幕未报告$_displayName',
     'software' => '仅有 $_codec 软件解码器',
     _ => '$_codec 解码器不支持',
   };
@@ -362,7 +362,7 @@ class TvExoRefusal {
       'size' when maxWidth != null && maxHeight != null =>
         '$decoder 最高 $maxWidth×$maxHeight',
       'rate' when maxFps != null => '$decoder 此分辨率最高 $maxFps 帧',
-      'display' => '显示器未报告$_displayName',
+      'display' => '屏幕未报告$_displayName',
       'limit' => '超出播放上限',
       'software' => '$decoder 是软件解码器',
       _ when decoder != null => '$decoder 不支持',

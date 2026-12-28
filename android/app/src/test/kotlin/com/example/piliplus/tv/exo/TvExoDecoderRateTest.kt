@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.os.Handler
 import android.view.Surface
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MediaLibraryInfo
 import androidx.media3.common.MimeTypes
@@ -242,6 +243,24 @@ class TvExoDecoderRateTest {
             play(2)
             assertEquals("open $open", true, state.drawnStill)
         }
+    }
+
+    /**
+     * `M20.15`: a change of 画质 from HDR, or to it. Until the new video's
+     * first frame is drawn the last one's is on screen, and 截图 goes by it.
+     */
+    @Test
+    fun theScreenshotGoesByTheFrameDrawn() {
+        val pq = hd.buildUpon()
+            .setColorInfo(ColorInfo.Builder().setColorTransfer(C.COLOR_TRANSFER_ST2084).build()).build()
+        open(pq)
+        assertEquals(null, engine.shown().light)
+        play()
+        assertEquals(TvExoShot.Light.PQ, engine.shown().light)
+        open(hd)
+        assertEquals(TvExoShot.Light.PQ, engine.shown().light)
+        play()
+        assertEquals(TvExoShot.Light.SDR, engine.shown().light)
     }
 
     /** What a device check greps for. */
