@@ -1,16 +1,13 @@
 # PiliPlus TV fork: analyze the app and run its tests. Fork-only file.
 # Runs on every pull request into main (require "TV analyze and tests" in the
-# branch protection of main), on main after each merge, since two green pull
-# requests can still break it together (M27.7), and is called by
+# branch protection of main), by manual dispatch, and is called by
 # tv-release.yml before every release, where a failure means no APK is
-# published and no release is created.
+# published and no release is created. (M27.7's post-merge push trigger on
+# main was dropped on 2026-12-28; its full lib/test coverage below remains.)
 name: TV checks
 
 on:
   pull_request:
-    branches:
-      - main
-  push:
     branches:
       - main
   workflow_call:
@@ -22,10 +19,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # A newer push to the same pull request cancels the older run. Each push to
-  # main has a group of its own, so merges close together are all checked.
-  # Release runs are never cancelled.
-  group: tv-checks-${{ github.event_name }}-${{ inputs.ref || (github.event_name == 'push' && github.sha) || github.ref }}
+  # A newer push to the same pull request cancels the older run. Release and
+  # manual dispatch runs are never cancelled.
+  group: tv-checks-${{ github.event_name }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -37,31 +33,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      # The whole history, to compare with the pull request's base or with main
-      # before the push.
+      # The whole history, to compare with the pull request's base.
       - name: Checkout the commit being checked
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
 
-      # A change to the docs alone skips everything from Flutter on: a pull
-      # request compared with its base, a push with main before it. Any other
-      # run, a release's included, checks everything, and so does a push whose
-      # earlier commit isn't there to compare with.
+      # A change to the docs alone skips everything from Flutter on in a pull
+      # request compared with its base. Any other run (a release via
+      # workflow_call or a manual workflow_dispatch) checks everything.
       - name: Detect a docs-only change
         id: scope
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           changed=""
           if [ "${EVENT_NAME}" = "pull_request" ]; then
             changed="$(git diff --name-only "${PR_BASE}...HEAD")"
-          elif [ "${EVENT_NAME}" = "push" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2> /dev/null; then
-            changed="$(git diff --name-only "${PUSH_BEFORE}" HEAD)"
           fi
           doc_re='^(README(\.[A-Za-z0-9_-]+)?\.md|AGENTS\.md|CLAUDE\.md|docs/.*\.md|\.agents/(skills|agents)/.*\.md|\.agents/agents/[^/]+/claude\.yml|\.claude/agents/.*\.md)$'
           # Not `printf | grep -q`: grep stops at the first match, and with

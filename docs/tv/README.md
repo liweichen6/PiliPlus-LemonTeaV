@@ -77,8 +77,8 @@ gh workflow run tv-release.yml --ref main
 
 ### 3. CI 检查（`tv-checks.yml` 与 `tv-pr-privacy.yml`）
 
-- [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 是 `main` 的必需检查（规则集 `main: PR and TV checks`），每次合入 `main` 后也会自动运行：
-  1. `tool/agents_sync.sh --check` 与 `tool/privacy_check.sh`（纯文档的 PR 与推送走快速通道在此结束；隐私检查仅针对 PR）。
+- [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 是 `main` 的必需检查（规则集 `main: PR and TV checks`）：
+  1. `tool/agents_sync.sh --check` 与 `tool/privacy_check.sh`（纯文档的 PR 走快速通道在此结束；隐私检查仅针对 PR）。
   2. `lib/scripts/patch.ps1 android` 应用全部补丁。
   3. 对整个 `lib` 与 `test` 执行 `flutter analyze --no-pub --no-fatal-infos`（error/warning 失败，info 不失败）。
   4. 对 `test/` 下所有 `*_test.dart` 执行 `flutter test --no-pub`（两个因上游自身代码而失败的测试除外），并执行 Kotlin JVM 单元测试（`:app:testDebugUnitTest`）。
