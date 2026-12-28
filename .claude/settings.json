@@ -7,7 +7,6 @@
       "Bash(flutter test *)",
       "Bash(./tool/tv_patch.sh status)",
       "Bash(./tool/tv_patch.sh apply)",
-      "Bash(./tool/tv_patch.sh revert)",
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",
@@ -78,6 +77,9 @@
       "Bash(adb shell input tap *)",
       "Bash(adb -s * shell input tap *)",
       "Bash(ANDROID_SERIAL=* adb shell input tap *)",
+      "Bash(adb -d shell input swipe *)",
+      "Bash(adb -s * shell input swipe *)",
+      "Bash(ANDROID_SERIAL=* adb shell input swipe *)",
       "Bash(adb -s * shell getprop *)",
       "Bash(ANDROID_SERIAL=* adb shell getprop *)",
       "Bash(adb -s * shell dumpsys *)",
@@ -92,7 +94,6 @@
       "Bash(ANDROID_SERIAL=* adb shell uiautomator *)",
       "Bash(./tool/agents_sync.sh *)",
       "Bash(./tool/privacy_check.sh *)",
-      "Bash(./tool/tv_upstream_hooks.sh *)",
       "Bash(python3 *)",
       "Bash(awk *)",
       "Bash(git push *)",
@@ -133,8 +134,10 @@
       "Bash(adb shell settings put *)",
       "Bash(adb -s * shell settings put *)",
       "Bash(ANDROID_SERIAL=* adb shell settings put *)",
-      "Bash(adb * input swipe *)",
-      "Bash(* adb * input swipe *)"
+      "Bash(adb -s *:* * input swipe *)",
+      "Bash(* adb -s *:* * input swipe *)",
+      "Bash(ANDROID_SERIAL=*:* * input swipe *)",
+      "Bash(* ANDROID_SERIAL=*:* * input swipe *)"
     ]
   },
   "hooks": {

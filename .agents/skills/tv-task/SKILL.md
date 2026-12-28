@@ -21,7 +21,6 @@ Task: $ARGUMENTS
 
 * Keep changes in fork-only files where possible, and hooks in upstream files to a few lines (`AGENTS.md`, "Fork-only and upstream files").
 * Device steps follow `AGENTS.md`'s "Device sessions": runs above 1080p go through `tool/tv_m17/run.sh`'s guard, ask before anything meant to stress the TV, use 无痕模式 on the user's account and read it back before a video opens, keep logs in `.scratch/`, and put the TV to sleep when the run ends.
-* A new Kotlin test under `android/app/src/test/` needs `git add -f`: upstream's `.gitignore` ignores `test*` outside `/test/`.
 
 ## Finishing
 
