@@ -1,6 +1,6 @@
 # The TV HUD's New Styles: Build Plan
 
-Written 2026-12-25 for milestone `M28`; its tasks are in [`PLAN.md`](./PLAN.md). The user picked five of ten drawn styles on 2026-12-25: "Plan all five, put into a new milestone. As you suggested, start with A and the switching first. Probably need another setting in 应用主题 for HUD's color: use style's default, use theme color, choose from the list".
+Written 2026-12-25 for milestone `M28`; its tasks are in [`PLAN.md`](./PLAN.md). The user picked five of ten drawn styles on 2026-12-25: "Plan all five, put into a new milestone. As you suggested, start with A and the switching first. Probably need another setting in 应用主题 for HUD's color: use style's default, use theme color, choose from the list". On 2026-12-26 the user adopted the final Chinese display labels (`无界`, `监看`, `浮岛`, `质感`, `波普`, keeping `经典`; `播控样式`, `播控配色`, `跟随样式`, `跟随应用主题`, `自定义颜色`, `仅用于播放控制栏`) while keeping all internal IDs (`cinema`, `timeline`, `islands`, `dock`, `stickers`, `classic`) and storage keys unchanged.
 
 Nothing here is built, and nothing was measured on the TV unless a line says so. What it says about today's code was read at `6576bcd7c`.
 
@@ -8,8 +8,8 @@ Nothing here is built, and nothing was measured on the TV unless a line says so.
 
 ## 1. In short
 
-* Five looks for the TV player's HUD: **A 影院**, **C 时间轴**, **D 小岛**, **B 底座**, **J 贴纸**, built in this order.
-* `界面样式` in the `⋮` menu switches them, with a live preview. `HUD 颜色` in 应用主题 picks the colours.
+* Five looks for the TV player's HUD: **A 无界**, **C 监看**, **D 浮岛**, **B 质感**, **J 波普**, built in this order.
+* `播控样式` in the `⋮` menu switches them, with a live preview. `播控配色` in 应用主题 picks the colours.
 * What the HUD does stays exactly as it is: buttons, keys, holds, timers, `编辑按钮`, seeking. Only how it looks changes.
 * The first task splits today's HUD into what it does and how it looks, with no visible change. Today's look becomes the first style, `经典`. It is there to compare against on the same build, and goes at the end if the user agrees.
 * Each style goes in only when it is no slower on `<physical-tv>` than `经典` in the same build (§7 says what that means).
@@ -43,7 +43,7 @@ Two rules for the new styles that today's HUD doesn't follow:
 | Part | What it is |
 | :--- | :--- |
 | `TvHudStyle` | One object per style: its name, its arrangement, its shapes and sizes, and the functions that draw a button, the time bar, the menu, a list row and a panel |
-| `TvHudColors` | The colours a style draws with, already worked out from `HUD 颜色` (§5) |
+| `TvHudColors` | The colours a style draws with, already worked out from `播控配色` (§5) |
 | `TvHudButtonLook` | What a button must show: icon, name, value, on, dimmed, focused, with or without words. It carries no callback |
 | `TvHudBarLook` | Position, length, buffer, the curve, the chapters, 空降助手's parts, focused, seeking and the target |
 
@@ -52,8 +52,8 @@ Two rules for the new styles that today's HUD doesn't follow:
   1. *All at the bottom*: title and icons, bar, buttons. Used by A, B and C.
   2. *Title and icons at the top, bar and buttons at the bottom*, as today. Used by D, J and `经典`.
 * **Two menu forms**, shared: *five columns, one per group, all entries on one screen* (A, C, J, and D as rows of round icons), and *a list at the right that scrolls* (B and `经典`). In a live room it is four: 互动 has nothing there.
-  * **A video can have more entries than the drawings.** They have 22, with 6 in 播放. By the code a video can have 27, with 11 in 播放: parts or a 合集 add 上集 and 下集, and 翻译, 分段信息 and 片段信息 show where the video has them. `界面样式` makes it 28. At 50 px a row and more, 11 rows don't fit on a screen of 540 px. Not drawn: settle it in `M28.2` (the group goes on in a second column, or the column scrolls) and show the user.
-* **Files**: `lib/tv/tv_hud_style.dart` (the classes above), `lib/tv/tv_hud_widgets.dart` (the shared parts, moved out of `tv_player_hud.dart`; this was the second item of `M27.15`), and one file per style: `tv_hud_style_cinema.dart`, `_timeline`, `_islands`, `_dock`, `_stickers`, `_classic`. All are fork-only, and `part`s like today's, so they can use the HUD's private classes. `HUD 颜色`'s tile can't be only a `part`: `color_select.dart` has to import it, so it is a library of its own, or a public class of the HUD's.
+  * **A video can have more entries than the drawings.** They have 22, with 6 in 播放. By the code a video can have 27, with 11 in 播放: parts or a 合集 add 上集 and 下集, and 翻译, 分段信息 and 片段信息 show where the video has them. `播控样式` makes it 28. At 50 px a row and more, 11 rows don't fit on a screen of 540 px. Not drawn: settle it in `M28.2` (the group goes on in a second column, or the column scrolls) and show the user.
+* **Files**: `lib/tv/tv_hud_style.dart` (the classes above), `lib/tv/tv_hud_widgets.dart` (the shared parts, moved out of `tv_player_hud.dart`; this was the second item of `M27.15`), and one file per style: `tv_hud_style_cinema.dart`, `_timeline`, `_islands`, `_dock`, `_stickers`, `_classic`. All are fork-only, and `part`s like today's, so they can use the HUD's private classes. `播控配色`'s tile can't be only a `part`: `color_select.dart` has to import it, so it is a library of its own, or a public class of the HUD's.
 * **The keys tests use stay** (`TvPlayerHud.titleKey`, `optionListKey`, `TvHudAction.keyOf` and so on), so today's 157 HUD tests run against every arrangement.
 
 ### 3.2 One highlight, not two
@@ -88,9 +88,9 @@ No shadows with a blur, no layer that fades over the whole screen on each frame,
 
 ## 4. The five styles
 
-Sizes are in logical px: half of what the drawings show. Font sizes are what goes into the code, before the TV's default text scale of 1.2. The exact numbers are in each drawing's own source, which is kept with the drawings (halve the px; divide font sizes by 2.4). The colours below are the style's own, for `样式默认`.
+Sizes are in logical px: half of what the drawings show. Font sizes are what goes into the code, before the TV's default text scale of 1.2. The exact numbers are in each drawing's own source, which is kept with the drawings (halve the px; divide font sizes by 2.4). The colours below are the style's own, for `跟随样式`.
 
-### A 影院 (first)
+### A 无界 (first)
 
 | Part | Look |
 | :--- | :--- |
@@ -105,7 +105,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Choice list | At the right on a fade, rows of 44 px; 播放信息 in the same place, 12 rows on one screen |
 | 编辑按钮 | Full screen, almost black; a carried button is the white pill, 12 % larger |
 
-### C 时间轴 (second)
+### C 监看 (second)
 
 | Part | Look |
 | :--- | :--- |
@@ -118,7 +118,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Choice list | Three columns of cells; a row that can't play spans all three |
 | 按钮在时间条上方 | The curve is about half as tall |
 
-### D 小岛 (third)
+### D 浮岛 (third)
 
 | Part | Look |
 | :--- | :--- |
@@ -130,7 +130,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Menu | Rows of round icons with names, one row per group, caption at the top |
 | Choice list | Rows with a small circle; the focused one 50 px and its text larger |
 
-### B 底座 (fourth)
+### B 质感 (fourth)
 
 | Part | Look |
 | :--- | :--- |
@@ -142,7 +142,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Menu | A card at the right, 350 px wide, that scrolls; grouped rows of 41 px |
 | Choice list | The same card, 450 px wide |
 
-### J 贴纸 (fifth)
+### J 波普 (fifth)
 
 | Part | Look |
 | :--- | :--- |
@@ -159,16 +159,16 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 
 The HUD opens like this, so it is the state seen most. It is drawn for A (`A13`). The rule for the others: the bar looks as it does while seeking, but the title stays, the buttons keep full strength, and there is no big time. Draw it from the first build of each style and show the user.
 
-## 5. `HUD 颜色`
+## 5. `播控配色`
 
 * **Where**: 选择应用主题 (the page 应用主题 opens), right under the app's own colours, on the TV only. One hook in `lib/pages/setting/pages/color_select.dart`, which the fork hasn't changed so far (an import and one line); the tile itself is in `lib/tv/` and shows nothing off the TV.
-* **How**: OK opens three choices, in the dialog that 主题模式 uses (`SelectDialog`). `从列表选择` then shows the app's colours under the tile (19 and 自定义), with a small drawing of the current style in the chosen colour. The page's own list is private to it and sets the app's colour, so the tile builds its own from the same pieces: `colorThemeTypes`, `ColorPalette`, `SlideColorPicker` and `asColorSchemeSeed`.
+* **How**: OK opens three choices, in the dialog that 主题模式 uses (`SelectDialog`). `自定义颜色` then shows the app's colours under the tile (19 and 自定义, captioned `仅用于播放控制栏`), with a small drawing of the current style in the chosen colour. The page's own list is private to it and sets the app's colour, so the tile builds its own from the same pieces: `colorThemeTypes`, `ColorPalette`, `SlideColorPicker` and `asColorSchemeSeed`.
 
 | Choice | Colours |
 | :--- | :--- |
-| `样式默认` (the default, unless the user says otherwise) | The style's own, as in §4, whatever the app's theme is. `经典`'s own is today's: the page theme's `primary` |
+| `跟随样式` (the default, unless the user says otherwise) | The style's own, as in §4, whatever the app's theme is. `经典`'s own is today's: the page theme's `primary` |
 | `跟随应用主题` | The app's dark scheme, also when the app is in 浅色 (`ThemeUtils.darkTheme`, which is always there, and has 动态取色's colours when that is on): `primary` for the accent, `onPrimary` for text on it, `primaryContainer` for "on", the surface colours for panels |
-| `从列表选择` | The same, from a scheme made from the picked colour with the app's 调色板风格 |
+| `自定义颜色` | The same, from a scheme made from the picked colour with the app's 调色板风格 |
 
 With the last two, each style keeps what makes it itself:
 
@@ -185,17 +185,17 @@ With the last two, each style keeps what makes it itself:
 
 **Cost**: the scheme is worked out when the choice changes, or 调色板风格, and kept, not on each opening. `跟随应用主题` has nothing to work out.
 
-## 6. `界面样式`
+## 6. `播控样式`
 
 * An entry in `⋮` under 其他, for videos and live rooms, which can be pinned like the others.
 * It opens a strip over the HUD with a small drawing of each style. ◀ ▶ redraws the HUD under it in that style at once; OK keeps it; Back puts the old one back. The video isn't touched. The HUD's 5 s timer waits, as it does for `⋮`. What opens over the HUD today darkens it a little (`_showOverHud`'s barrier): the strip must not, or the preview's colours are wrong.
 * The strip sits 93 px from the top, so it clears a one-line title in D and J and the panel in A, B and C. A longer title or 3 rows of icons is partly covered while it is open.
-* **Saved** in the settings box beside the button groups: the style, the colour mode and the picked colour. An unknown value falls back to 影院 and `样式默认`. Read when the HUD opens, as the groups are.
+* **Saved** in the settings box beside the button groups: the style, the colour mode and the picked colour. An unknown value falls back to 无界 and `跟随样式`. Read when the HUD opens, as the groups are.
 * One choice for videos and live rooms.
 
 ## 7. The gate on the TV
 
-Measured for each style against `经典`, in the same build, by switching `界面样式`. That entry comes only with `M28.3`, so for A's gate in `M28.2` a dev build needs another way to change the style. The runs are `M18.1`'s `F4` and `F8`: the HUD open and D-pad steps, with heavy 弹幕, at 1080p and at 4K 杜比视界, the second through `tool/tv_m17/run.sh`'s guard. The step times come from a dev build with `tool/tv_m13/logging.patch`, read with `tool/tv_m13/steps.py` (§3.2 says what it needs of the ring).
+Measured for each style against `经典`, in the same build, by switching `播控样式`. That entry comes only with `M28.3`, so for A's gate in `M28.2` a dev build needs another way to change the style. The runs are `M18.1`'s `F4` and `F8`: the HUD open and D-pad steps, with heavy 弹幕, at 1080p and at 4K 杜比视界, the second through `tool/tv_m17/run.sh`'s guard. The step times come from a dev build with `tool/tv_m13/logging.patch`, read with `tool/tv_m13/steps.py` (§3.2 says what it needs of the ring).
 
 * **What today's HUD costs** (`M18.1`, 2026-12-11, before later speedups): at 1080p the app drew 40.9 fps with it open and 43.8 with it hidden; no video frame was dropped in either. With it hidden, `M18.7` got 59.4 fps on 2026-12-21. With it open, nobody has measured since.
 * **Three runs of each, in turn** (`经典`, new, `经典`, new …): two identical 4K runs gave 29.0 and 33.6 fps that day, so one run proves nothing. (On `M18.7`'s build they gave 58.3 and 58.2.)
@@ -220,12 +220,12 @@ In shares of one week's Claude limit, from recent player tasks (about 8 % each, 
 | Task | Share |
 | :--- | :--- |
 | `M28.1` The split, no visible change | 8–10 % |
-| `M28.2` A 影院 | 16–20 % |
-| `M28.3` `界面样式` and `HUD 颜色` | 9–11 % |
-| `M28.4` C 时间轴 | 12–16 % |
-| `M28.5` D 小岛 | 16–20 % |
-| `M28.6` B 底座 | 10–14 % |
-| `M28.7` J 贴纸 | 12–16 % |
+| `M28.2` A 无界 | 16–20 % |
+| `M28.3` `播控样式` and `播控配色` | 9–11 % |
+| `M28.4` C 监看 | 12–16 % |
+| `M28.5` D 浮岛 | 16–20 % |
+| `M28.6` B 质感 | 10–14 % |
+| `M28.7` J 波普 | 12–16 % |
 | `M28.8` C's preview picture | about 8 %, only if the user wants it after its measurement |
 | `M28.9` The end: `经典` goes, one pass over all styles, docs | 5–6 % |
 | **All, without `M28.8`** | **about 90–115 %** |

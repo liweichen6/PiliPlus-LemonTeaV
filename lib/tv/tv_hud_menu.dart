@@ -52,6 +52,7 @@ class _TvHudMenuPanel extends StatelessWidget {
       return _TvTripleLikePill(
         key: key,
         style: style,
+        surface: TvHudButtonSurface.menu,
         autofocus: autofocus,
         alignment: Alignment.centerLeft,
         icon: action.icon,
@@ -70,6 +71,7 @@ class _TvHudMenuPanel extends StatelessWidget {
     return _TvHudPillButton(
       key: key,
       style: style,
+      surface: TvHudButtonSurface.menu,
       autofocus: autofocus,
       alignment: Alignment.centerLeft,
       icon: action.icon,
@@ -260,31 +262,36 @@ class _TvHudEditorState extends State<_TvHudEditor> {
     final TvHudStyle style = widget.style;
     final bool? reset = await showDialog<bool>(
       context: context,
-      builder: (BuildContext dialogContext) => style.buildResetDialog(
-        dialogContext,
-        style.colorsFor(dialogContext),
-        title: '恢复默认按钮？',
-        message: _groups.live
-            ? '直播间的右上角、底部和显示按钮文字都会恢复默认。'
-            : '右上角、底部、显示按钮文字和按钮位置都会恢复默认。',
-        actions: [
-          _TvHudPillButton(
-            key: TvPlayerHud.editorResetConfirmKey,
-            style: style,
-            compact: true,
-            label: '恢复',
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-          ),
-          // Focus starts on 取消, so a stray Select changes nothing.
-          _TvHudPillButton(
-            style: style,
-            focusNode: _cancelResetNode,
-            compact: true,
-            autofocus: true,
-            label: '取消',
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-          ),
-        ],
+      builder: (BuildContext dialogContext) => TvOwnFocusHighlight(
+        enabled: style.showsOwnFocus,
+        child: style.buildResetDialog(
+          dialogContext,
+          style.colorsFor(dialogContext),
+          title: '恢复默认按钮？',
+          message: _groups.live
+              ? '直播间的右上角、底部和显示按钮文字都会恢复默认。'
+              : '右上角、底部、显示按钮文字和按钮位置都会恢复默认。',
+          actions: [
+            _TvHudPillButton(
+              key: TvPlayerHud.editorResetConfirmKey,
+              style: style,
+              surface: TvHudButtonSurface.dialog,
+              compact: true,
+              label: '恢复',
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+            ),
+            // Focus starts on 取消, so a stray Select changes nothing.
+            _TvHudPillButton(
+              style: style,
+              surface: TvHudButtonSurface.dialog,
+              focusNode: _cancelResetNode,
+              compact: true,
+              autofocus: true,
+              label: '取消',
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+            ),
+          ],
+        ),
       ),
     );
     if (reset != true || !mounted) return;
@@ -364,6 +371,7 @@ class _TvHudEditorState extends State<_TvHudEditor> {
                 _TvHudPillButton(
                   key: TvPlayerHud.editorShowLabelsKey,
                   style: style,
+                  surface: TvHudButtonSurface.dialog,
                   compact: true,
                   autofocus: firstPinned == null,
                   active: groups.showLabels,
@@ -378,6 +386,7 @@ class _TvHudEditorState extends State<_TvHudEditor> {
                   _TvHudPillButton(
                     key: TvPlayerHud.editorButtonsAboveBarKey,
                     style: style,
+                    surface: TvHudButtonSurface.dialog,
                     compact: true,
                     active: groups.buttonsAboveBar,
                     icon: groups.buttonsAboveBar
@@ -391,6 +400,7 @@ class _TvHudEditorState extends State<_TvHudEditor> {
                 _TvHudPillButton(
                   key: TvPlayerHud.editorResetKey,
                   style: style,
+                  surface: TvHudButtonSurface.dialog,
                   compact: true,
                   icon: Icons.restore_rounded,
                   label: '恢复默认',
@@ -399,6 +409,7 @@ class _TvHudEditorState extends State<_TvHudEditor> {
                 _TvHudPillButton(
                   key: TvPlayerHud.editorDoneKey,
                   style: style,
+                  surface: TvHudButtonSurface.dialog,
                   compact: true,
                   icon: Icons.done_rounded,
                   label: '完成',

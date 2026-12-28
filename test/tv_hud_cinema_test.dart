@@ -1,0 +1,1296 @@
+import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart'
+    show Segment, SegmentProgressBar, ViewPointSegment;
+import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/models/common/video/base_quality.dart';
+import 'package:PiliPlus/models/common/video/video_decode_type.dart';
+import 'package:PiliPlus/models/user/danmaku_rule.dart';
+import 'package:PiliPlus/models/video/play/url.dart' as play_url;
+import 'package:PiliPlus/models_new/live/live_room_info_h5/anchor_info.dart';
+import 'package:PiliPlus/models_new/live/live_room_info_h5/base_info.dart';
+import 'package:PiliPlus/models_new/live/live_room_info_h5/data.dart';
+import 'package:PiliPlus/models_new/live/live_room_play_info/codec.dart';
+import 'package:PiliPlus/models_new/live/live_room_play_info/format.dart'
+    as live_format;
+import 'package:PiliPlus/models_new/live/live_room_play_info/stream.dart'
+    as live_stream;
+import 'package:PiliPlus/models_new/live/live_room_play_info/url_info.dart';
+import 'package:PiliPlus/models_new/live/live_superchat/item.dart';
+import 'package:PiliPlus/models_new/media_list/media_list.dart';
+import 'package:PiliPlus/models_new/video/video_detail/data.dart';
+import 'package:PiliPlus/models_new/video/video_detail/page.dart';
+import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
+import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
+import 'package:PiliPlus/pages/live_room/controller.dart';
+import 'package:PiliPlus/pages/video/controller.dart';
+import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
+import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
+import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
+import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
+import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
+import 'package:PiliPlus/tv/tv_exo_player.dart';
+import 'package:PiliPlus/tv/tv_navigation.dart';
+import 'package:PiliPlus/tv/tv_platform.dart';
+import 'package:PiliPlus/tv/tv_player_hud.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:canvas_danmaku/canvas_danmaku.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:hive_ce/hive.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart' hide Subtitle;
+
+// Tests for `M28.2` (**A 无界** TV player HUD style, `HUD_STYLES.md` §4 & §8)
+// and shared arrangement checks across both `classic` (`splitTopBottom`) and
+// `cinema` (`allAtBottom`).
+
+class _FakePlayerState extends Fake implements PlayerState {
+  @override
+  Duration position = const Duration(seconds: 371);
+
+  @override
+  Duration duration = const Duration(seconds: 1192);
+
+  @override
+  bool completed = false;
+}
+
+class _FakePlayer extends Fake implements Player {
+  final _FakePlayerState playerState = _FakePlayerState();
+
+  @override
+  PlayerState get state => playerState;
+}
+
+class _FakePlPlayerController extends Fake implements PlPlayerController {
+  final _FakePlayer fakePlayer = _FakePlayer();
+  Player? exoPlayer;
+
+  @override
+  Player? get videoPlayerController => exoPlayer ?? fakePlayer;
+
+  @override
+  final RxBool isFullScreen = true.obs;
+
+  @override
+  final RxBool showControls = false.obs;
+
+  @override
+  bool isLive = false;
+
+  @override
+  bool isPipMode = false;
+
+  @override
+  bool isAnim = false;
+
+  @override
+  Duration fastForBackwardDuration = const Duration(seconds: 10);
+
+  @override
+  final RxInt duration = 1192.obs;
+
+  @override
+  final RxInt position = 371.obs;
+
+  @override
+  final RxInt buffered = 490.obs;
+
+  @override
+  PlayerStatus playerStatus = PlayerStatus.playing;
+
+  @override
+  List<double> speedList = const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+  @override
+  double playbackSpeed = 1.0;
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    playbackSpeed = speed;
+  }
+
+  @override
+  final Rx<VideoFitType> videoFit = Rx<VideoFitType>(VideoFitType.contain);
+
+  @override
+  void toggleVideoFit(VideoFitType fit) => videoFit.value = fit;
+
+  @override
+  final RxBool enableShowDanmakuAdaptive = true.obs;
+
+  @override
+  final RxDouble danmakuOpacity = 1.0.obs;
+
+  @override
+  DanmakuController<DanmakuExtra>? danmakuController;
+
+  @override
+  bool tempPlayerConf = false;
+
+  @override
+  int? cid = 1001;
+
+  @override
+  bool get isFileSource => false;
+
+  @override
+  DataSource dataSource = NetworkSource(videoSource: 'v', audioSource: null);
+
+  @override
+  bool showDmChart = true;
+
+  @override
+  bool showViewPoints = true;
+
+  @override
+  bool enableBlock = true;
+
+  @override
+  bool darkVideoPage = false;
+
+  @override
+  bool tripling = false;
+
+  @override
+  final RxBool longPressStatus = false.obs;
+
+  @override
+  Future<void> setLongPressStatus(bool status) async {
+    longPressStatus.value = status;
+  }
+
+  @override
+  PlayRepeat playRepeat = PlayRepeat.pause;
+
+  @override
+  void setPlayRepeat(PlayRepeat type) => playRepeat = type;
+
+  @override
+  RuleFilter filters = RuleFilter.empty();
+
+  final Set<ValueChanged<PlayerStatus>> _statusListeners = {};
+
+  @override
+  void addStatusLister(ValueChanged<PlayerStatus> listener) {
+    _statusListeners.add(listener);
+  }
+
+  @override
+  void removeStatusLister(ValueChanged<PlayerStatus> listener) {
+    _statusListeners.remove(listener);
+  }
+
+  int doubleTapCount = 0;
+  @override
+  Future<void> onDoubleTapCenter() async => doubleTapCount++;
+
+  @override
+  Future<void> play({bool repeat = false, bool hideControls = true}) async {}
+
+  @override
+  Future<void> pause({bool notify = true, bool isInterrupt = false}) async {}
+
+  final List<Duration> seekTargets = [];
+  @override
+  Future<void> seekTo(Duration position) async => seekTargets.add(position);
+
+  @override
+  Future<void> triggerFullScreen({
+    bool status = false,
+    bool isManualFS = false,
+    bool inAppFullScreen = false,
+    DeviceOrientation? orientation,
+  }) async {
+    isFullScreen.value = status;
+  }
+}
+
+class _FakeVideoDetailController extends Fake implements VideoDetailController {
+  _FakeVideoDetailController({required this.plPlayerController});
+
+  @override
+  final PlPlayerController plPlayerController;
+
+  @override
+  final RxInt cid = 1001.obs;
+
+  @override
+  bool isFileSource = false;
+
+  @override
+  final Rxn<VideoQuality> currentVideoQa = Rxn<VideoQuality>(
+    VideoQuality.high1080,
+  );
+
+  @override
+  List<VideoDecodeFormatType> preferCodecs = const [VideoDecodeFormatType.AVC];
+
+  @override
+  VideoDecodeFormatType currentDecodeFormats = VideoDecodeFormatType.AVC;
+
+  @override
+  final RxList<Subtitle> subtitles = RxList<Subtitle>();
+
+  @override
+  final RxInt vttSubtitlesIndex = 0.obs;
+
+  @override
+  final Rx<LoadingState<List<double>>?> dmTrend =
+      Rx<LoadingState<List<double>>?>(null);
+
+  @override
+  final RxBool showDmTrendChart = true.obs;
+
+  @override
+  AudioQuality? currentAudioQa;
+
+  @override
+  final Rxn<List<play_url.LanguageItem>> languages =
+      Rxn<List<play_url.LanguageItem>>();
+
+  @override
+  final Rxn<String> currLang = Rxn<String>();
+
+  @override
+  final RxList<ViewPointSegment> viewPointList = <ViewPointSegment>[].obs;
+
+  @override
+  final RxList<Segment> segmentProgressList = <Segment>[].obs;
+
+  @override
+  final RxBool showVP = true.obs;
+
+  @override
+  final List<Object> listData = [];
+
+  @override
+  play_url.PlayUrlModel data = play_url.PlayUrlModel(
+    dash: play_url.Dash(video: const []),
+  );
+
+  @override
+  final RxBool showSteinEdgeInfo = false.obs;
+
+  @override
+  final RxList<MediaListItemModel> mediaList = <MediaListItemModel>[].obs;
+}
+
+class _FakeUgcIntroController extends Fake implements UgcIntroController {
+  _FakeUgcIntroController({
+    required this.videoDetailCtr,
+    required this.title,
+    int pageCount = 3,
+  }) : videoDetail = VideoDetailData(
+         title: title,
+         pages: [
+           for (int i = 0; i < pageCount; i++)
+             Part(cid: 1001 + i, page: i + 1, part: 'P${i + 1} 章节'),
+         ],
+       ).obs;
+
+  @override
+  final VideoDetailController videoDetailCtr;
+
+  final String title;
+
+  @override
+  String bvid = 'BV1M28CINEMA';
+
+  @override
+  final Rx<VideoDetailData> videoDetail;
+
+  @override
+  bool get isShowOnlineTotal => true;
+
+  @override
+  final RxString total = '1.2万'.obs;
+
+  @override
+  final RxBool hasLike = false.obs;
+
+  @override
+  bool get hasCoin => false;
+
+  @override
+  final RxBool hasFav = false.obs;
+
+  @override
+  final RxBool hasLater = false.obs;
+
+  @override
+  Animation<double> get tripleAnimation => kAlwaysDismissedAnimation;
+}
+
+class _FakeLiveRoomController extends Fake implements LiveRoomController {
+  @override
+  List<live_stream.Stream> get stream => [
+    live_stream.Stream(
+      protocolName: 'http_stream',
+      format: [
+        live_format.Format(
+          formatName: 'flv',
+          codec: [
+            CodecItem(
+              codecName: 'avc',
+              currentQn: LiveQuality.origin,
+              acceptQn: const [LiveQuality.origin],
+              baseUrl: '/live',
+              urlInfo: [UrlInfo(host: 'https://cn-a.bilivideo.com', extra: '')],
+            ),
+          ],
+        ),
+      ],
+    ),
+  ];
+
+  @override
+  int streamIndex = 0;
+  @override
+  int formatIndex = 0;
+  @override
+  int codecIndex = 0;
+  @override
+  int liveUrlIndex = 0;
+  @override
+  List<LiveQuality> acceptQnList = const [LiveQuality.origin];
+  @override
+  final Rxn<LiveQuality> currentQn = Rxn<LiveQuality>(LiveQuality.origin);
+  @override
+  bool isMainLogin = true;
+  @override
+  int roomId = 42;
+  @override
+  bool showSuperChat = false;
+  @override
+  PageController? pageController;
+  @override
+  final RxInt pageIndex = 0.obs;
+  @override
+  final RxList<SuperChatItem> superChatMsg = <SuperChatItem>[].obs;
+  @override
+  final Rxn<SuperChatItem> fsSC = Rxn<SuperChatItem>();
+  @override
+  final RxString title = '【4K】城市夜骑，陪你下班回家'.obs;
+  @override
+  final Rxn<RoomInfoH5Data> roomInfoH5 = Rxn<RoomInfoH5Data>(
+    RoomInfoH5Data(
+      anchorInfo: AnchorInfo(baseInfo: BaseInfo(uname: '夜骑阿明')),
+    ),
+  );
+  @override
+  final RxnString watchedShow = RxnString('1.2万人看过');
+  @override
+  final RxnString onlineCount = RxnString('356');
+}
+
+class _FakeHeaderPanels implements TvHudHeaderPanels {
+  @override
+  void showSetVideoQa() {}
+  @override
+  void showSetAudioQa() {}
+  @override
+  void showSetDecodeFormats() {}
+  @override
+  void showSetSubtitle() {}
+  @override
+  void showDanmakuPool() {}
+  @override
+  void showSettingSheet() {}
+}
+
+class _FakeUpstream implements TvHudUpstream {
+  @override
+  TvHudHeaderPanels? headerOf(VideoDetailController ctr) => _FakeHeaderPanels();
+  @override
+  void showPlayerInfo(BuildContext context, Player player) {}
+  @override
+  Future<void> showPlayerVolume(BuildContext context, Player player) async {}
+  @override
+  void showShutdownTimer(
+    BuildContext context, {
+    required bool isFullScreen,
+    required bool isLive,
+  }) {}
+  @override
+  void showViewPoints(BuildContext context, VideoDetailController ctr) {}
+  @override
+  void openLiveDmBlock(LiveRoomController ctr) {}
+}
+
+class _CinemaScene {
+  _CinemaScene({
+    this.title = '四颗旗舰芯片横评：A20 Pro、天玑 9600 Pro、玄戒 O3、骁龙 8EE6',
+    this.live = false,
+    this.style = TvHudStyle.cinema,
+    this.useSavedStyle = false,
+    bool withChaptersAndSegments = true,
+    bool withTranslate = false,
+    int pageCount = 3,
+  }) {
+    pl = _FakePlPlayerController()..isLive = live;
+    if (live) {
+      liveCtr = _FakeLiveRoomController();
+    } else {
+      vdc = _FakeVideoDetailController(plPlayerController: pl);
+      if (withChaptersAndSegments) {
+        vdc!.dmTrend.value = const Success<List<double>>([
+          0.1,
+          0.4,
+          0.8,
+          0.6,
+          0.2,
+          0.9,
+          0.5,
+          0.3,
+        ]);
+        vdc!.viewPointList.addAll(const [
+          ViewPointSegment(end: 0.25, title: '开场', from: 0, to: 298),
+          ViewPointSegment(end: 0.55, title: '能效测试', from: 298, to: 655),
+          ViewPointSegment(end: 1.0, title: '总结', from: 655, to: 1192),
+        ]);
+        vdc!.segmentProgressList.addAll(const [
+          Segment(start: 0.0, end: 0.04, color: Color(0xFF00FFFF)),
+          Segment(start: 0.42, end: 0.49, color: Color(0xFF00D400)),
+        ]);
+      }
+      if (withTranslate) {
+        vdc!.languages.value = [
+          play_url.LanguageItem(lang: 'en', title: '英语'),
+        ];
+        vdc!.currLang.value = 'zh';
+        vdc!.subtitles.add(Subtitle(id: 1, lanDoc: '中文', lan: 'zh'));
+      }
+      intro = _FakeUgcIntroController(
+        videoDetailCtr: vdc!,
+        title: title,
+        pageCount: pageCount,
+      );
+    }
+  }
+
+  final String title;
+  final bool live;
+  final TvHudStyle? style;
+  final bool useSavedStyle;
+
+  late final _FakePlPlayerController pl;
+  _FakeVideoDetailController? vdc;
+  _FakeUgcIntroController? intro;
+  _FakeLiveRoomController? liveCtr;
+
+  Future<void> pump(WidgetTester tester, {double textScale = 1.0}) async {
+    TvPlatform.setTvModeForTesting(true);
+    addTearDown(() => TvPlatform.setTvModeForTesting(false));
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(960, 540);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      GetMaterialApp(
+        theme: ThemeData.dark(),
+        navigatorObservers: [FlutterSmartDialog.observer],
+        builder: FlutterSmartDialog.init(
+          builder: (_, Widget? child) => MediaQuery(
+            data: MediaQueryData(
+              size: const Size(960, 540),
+              textScaler: TextScaler.linear(textScale),
+            ),
+            child: TvNavigation(child: child!),
+          ),
+        ),
+        home: Scaffold(
+          backgroundColor: Colors.black,
+          body: TvPlayerHud(
+            plPlayerController: pl,
+            introController: intro,
+            onSendDanmaku: () {},
+            debugUpstream: _FakeUpstream(),
+            debugLiveRoom: liveCtr,
+            debugStyle: useSavedStyle ? null : style,
+            onRefresh: () {},
+            child: const SizedBox.expand(
+              child: ColoredBox(color: Colors.black),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
+  await tester.sendKeyEvent(key);
+  await tester.pump();
+}
+
+bool _focusOn(Key key) {
+  final FocusNode? primary = FocusManager.instance.primaryFocus;
+  final BuildContext? ctx = primary?.context;
+  if (ctx == null) return false;
+  bool found = false;
+  if (ctx.widget.key == key) return true;
+  ctx.visitAncestorElements((Element el) {
+    if (el.widget.key == key) {
+      found = true;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+dynamic _ringPainter(WidgetTester tester) {
+  final Finder ring = find
+      .descendant(
+        of: find.byType(TvNavigation),
+        matching: find.byType(CustomPaint),
+      )
+      .last;
+  return tester.widget<CustomPaint>(ring).painter!;
+}
+
+/// Checks every rendered text inside [root] stays outside the outer 5% safe
+/// margin (`48 px` sides, `27 px` top/bottom) of a `960×540` TV screen.
+void _expectInsideSafeZone(WidgetTester tester, Finder root, String label) {
+  const double side = 48.0;
+  const double vert = 27.0;
+  const double w = 960.0;
+  const double h = 540.0;
+  final Finder texts = find.descendant(
+    of: root,
+    matching: find.byType(RichText),
+  );
+  for (final Element el in texts.evaluate()) {
+    final RenderObject? ro = el.renderObject;
+    if (ro is! RenderBox || !ro.hasSize || ro.size.isEmpty) continue;
+    final Rect r = ro.localToGlobal(Offset.zero) & ro.size;
+    // Ignore widgets scrolled wholly out of view inside a scroll container, and
+    // clip partially scrolled children to their enclosing vertical Scrollable.
+    Rect visibleRect = r;
+    bool insideHorizScroll = false;
+    el.visitAncestorElements((Element anc) {
+      if (anc.widget is SingleChildScrollView) {
+        final scroll = anc.widget as SingleChildScrollView;
+        final RenderObject? sro = anc.renderObject;
+        if (sro is RenderBox && sro.hasSize) {
+          final Rect clip = sro.localToGlobal(Offset.zero) & sro.size;
+          visibleRect = visibleRect.intersect(clip);
+        }
+        if (scroll.scrollDirection == Axis.horizontal) {
+          insideHorizScroll = true;
+        }
+      }
+      return true;
+    });
+    if (visibleRect.isEmpty ||
+        visibleRect.bottom <= 0 ||
+        visibleRect.top >= h ||
+        visibleRect.right <= 0 ||
+        visibleRect.left >= w) {
+      continue;
+    }
+    if (!insideHorizScroll) {
+      expect(
+        visibleRect.left,
+        greaterThanOrEqualTo(side - 0.5),
+        reason:
+            '$label text left=${visibleRect.left} inside 48px safe zone: '
+            '${el.widget}',
+      );
+      expect(
+        visibleRect.right,
+        lessThanOrEqualTo(w - side + 0.5),
+        reason:
+            '$label text right=${visibleRect.right} inside 48px safe zone: '
+            '${el.widget}',
+      );
+    }
+    expect(
+      visibleRect.top,
+      greaterThanOrEqualTo(vert - 0.5),
+      reason:
+          '$label text top=${visibleRect.top} inside 27px safe zone: '
+          '${el.widget}',
+    );
+    expect(
+      visibleRect.bottom,
+      lessThanOrEqualTo(h - vert + 0.5),
+      reason:
+          '$label text bottom=${visibleRect.bottom} inside 27px safe zone: '
+          '${el.widget}',
+    );
+  }
+}
+
+void main() {
+  setUpAll(() async {
+    GStorage.setting = await Hive.openBox<dynamic>(
+      'setting',
+      bytes: Uint8List(0),
+    );
+  });
+
+  setUp(() async {
+    await GStorage.setting.clear();
+  });
+
+  group('TvHudStyle persistence and lookup (M28.2)', () {
+    test('byId falls back to classic for null and unknown values', () {
+      expect(TvHudStyle.byId('cinema'), TvHudStyle.cinema);
+      expect(TvHudStyle.byId('classic'), TvHudStyle.classic);
+      expect(TvHudStyle.byId(null), TvHudStyle.classic);
+      expect(TvHudStyle.byId('unknown_style'), TvHudStyle.classic);
+    });
+
+    test('load reads tvHudStyle from settings box', () async {
+      expect(TvHudStyle.load(), TvHudStyle.classic);
+      await GStorage.setting.put(TvHudStyle.styleKey, 'cinema');
+      expect(TvHudStyle.load(), TvHudStyle.cinema);
+      await GStorage.setting.put(TvHudStyle.styleKey, 'bogus');
+      expect(TvHudStyle.load(), TvHudStyle.classic);
+    });
+  });
+
+  for (final TvHudStyle style in [TvHudStyle.classic, TvHudStyle.cinema]) {
+    group('shared behavior (${style.id} / ${style.arrangement.name})', () {
+      testWidgets('first focus is time bar; menu opens/closes; Back hides HUD', (
+        tester,
+      ) async {
+        final scene = _CinemaScene(style: style);
+        await scene.pump(tester);
+
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(TvPlayerHud.timeBarKey), findsOneWidget);
+        expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+
+        // Ring visibility tracks `style.showsOwnFocus`.
+        expect(_ringPainter(tester).visible, equals(!style.showsOwnFocus));
+        expect(_ringPainter(tester).rect, isNotNull);
+
+        // Open `⋮` menu and close with Back.
+        await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(TvPlayerHud.menuPanelKey), findsOneWidget);
+        expect(_ringPainter(tester).visible, equals(!style.showsOwnFocus));
+
+        await _press(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await tester.pump();
+        expect(find.byKey(TvPlayerHud.menuPanelKey), findsNothing);
+        // Back from `⋮` closes the menu and keeps the HUD open.
+        expect(find.byKey(TvPlayerHud.timeBarKey), findsOneWidget);
+        expect(_focusOn(TvPlayerHud.menuButtonKey), isTrue);
+
+        // Back hides HUD without leaving page.
+        await _press(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(TvPlayerHud.timeBarKey), findsNothing);
+      });
+
+      testWidgets('live room focuses first bottom button, or ⋮ when empty', (
+        tester,
+      ) async {
+        final scene = _CinemaScene(live: true, style: style);
+        await scene.pump(tester);
+
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(find.byKey(TvPlayerHud.timeBarKey), findsNothing);
+        expect(_focusOn(TvHudAction.keyOf('reload')), isTrue);
+
+        // Empty bottom row -> focus falls on ⋮.
+        await _press(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await const TvHudGroups(
+          topRight: [],
+          bottom: [],
+          showLabels: true,
+          live: true,
+        ).save(GStorage.setting);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(_focusOn(TvPlayerHud.menuButtonKey), isTrue);
+      });
+    });
+  }
+
+  group('A 无界 layout and behavior (M28.2)', () {
+    testWidgets('allAtBottom places title above time bar and buttons below', (
+      tester,
+    ) async {
+      final scene = _CinemaScene();
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+
+      final Rect titleRect = tester.getRect(find.byKey(TvPlayerHud.titleKey));
+      final Rect barRect = tester.getRect(find.byKey(TvPlayerHud.timeBarKey));
+      final Rect bottomRect = tester.getRect(
+        find.byKey(TvPlayerHud.bottomGroupKey),
+      );
+      expect(titleRect.top, greaterThan(200));
+      expect(titleRect.bottom, lessThanOrEqualTo(barRect.top));
+      expect(barRect.bottom, lessThanOrEqualTo(bottomRect.top));
+    });
+
+    testWidgets('A13 resting-focused vs actively-seeking states', (
+      tester,
+    ) async {
+      final scene = _CinemaScene();
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+
+      // Resting focused: title visible, buttons full opacity, no seek pill.
+      expect(_focusOn(TvPlayerHud.timeBarKey), isTrue);
+      expect(find.byKey(TvPlayerHud.seekPreviewKey), findsNothing);
+      final titleOpacityBefore = tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: find.byKey(TvPlayerHud.titleKey),
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity;
+      expect(titleOpacityBefore, 1.0);
+      final bottomOpacityBefore = tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: find.byKey(TvPlayerHud.bottomGroupKey),
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity;
+      expect(bottomOpacityBefore, 1.0);
+
+      // Seek +10s: title hides, buttons dim to 0.5, single white seek pill
+      // appears with delta +10 秒 and active chapter name (`能效测试`).
+      final Widget titleWidgetBefore = tester.widget(
+        find.byKey(TvPlayerHud.titleKey),
+      );
+      final Widget bottomWidgetBefore = tester.widget(
+        find.byKey(TvPlayerHud.bottomGroupKey),
+      );
+
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 150));
+
+      expect(find.byKey(TvPlayerHud.seekPreviewKey), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(TvPlayerHud.seekPreviewKey),
+          matching: find.text('+10 秒'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('能效测试'), findsOneWidget);
+
+      // Second step updates delta cumulatively without rebuilding head/buttons.
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byKey(TvPlayerHud.seekPreviewKey),
+          matching: find.text('+20 秒'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        identical(
+          tester.widget(find.byKey(TvPlayerHud.titleKey)),
+          titleWidgetBefore,
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          tester.widget(find.byKey(TvPlayerHud.bottomGroupKey)),
+          bottomWidgetBefore,
+        ),
+        isTrue,
+      );
+
+      final titleOpacitySeeking = tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: find.byKey(TvPlayerHud.titleKey),
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity;
+      expect(titleOpacitySeeking, 0.0);
+      final bottomOpacitySeeking = tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: find.byKey(TvPlayerHud.bottomGroupKey),
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity;
+      expect(bottomOpacitySeeking, 0.5);
+
+      // Seek pill stays inside 48 px horizontal safe margins.
+      final Rect pillRect = tester.getRect(
+        find.byKey(TvPlayerHud.seekPreviewKey),
+      );
+      expect(pillRect.left, greaterThanOrEqualTo(48.0));
+      expect(pillRect.right, lessThanOrEqualTo(960.0 - 48.0));
+
+      // Clear seek timeout before teardown.
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('seek pill clamps inside 48px safe margins at 0:00 and end', (
+      tester,
+    ) async {
+      final scene = _CinemaScene();
+      scene.pl.fakePlayer.playerState.position = Duration.zero;
+      scene.pl.position.value = 0;
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      final Rect startPill = tester.getRect(
+        find.byKey(TvPlayerHud.seekPreviewKey),
+      );
+      expect(startPill.left, greaterThanOrEqualTo(48.0 - 0.5));
+
+      scene.pl.fakePlayer.playerState.position = const Duration(seconds: 1192);
+      await tester.pump(const Duration(seconds: 2));
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      final Rect endPill = tester.getRect(
+        find.byKey(TvPlayerHud.seekPreviewKey),
+      );
+      expect(endPill.right, lessThanOrEqualTo(960.0 - 48.0 + 0.5));
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('SponsorBlock segments sit on the time bar track itself', (
+      tester,
+    ) async {
+      final scene = _CinemaScene();
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+
+      final Finder segFinder = find.descendant(
+        of: find.byKey(TvPlayerHud.segmentMarksKey),
+        matching: find.byType(SegmentProgressBar),
+      );
+      expect(segFinder, findsOneWidget);
+      final Rect barRect = tester.getRect(find.byKey(TvPlayerHud.timeBarKey));
+      final Rect segRect = tester.getRect(segFinder);
+      expect(segRect.top, greaterThanOrEqualTo(barRect.top));
+      expect(segRect.bottom, lessThanOrEqualTo(barRect.bottom));
+      expect(segRect.height, lessThanOrEqualTo(10.0));
+    });
+
+    testWidgets('HUD hidden seek shows centered cinema seek banner', (
+      tester,
+    ) async {
+      final scene = _CinemaScene();
+      await scene.pump(tester);
+
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      final Finder preview = find.byKey(TvPlayerHud.seekPreviewKey);
+      expect(preview, findsOneWidget);
+      final BoxDecoration dec =
+          tester.widget<Container>(preview).decoration! as BoxDecoration;
+      expect(dec.color, Colors.white);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('D-pad reaches every button with 2, 5, and 24 buttons', (
+      tester,
+    ) async {
+      for (final List<TvHudActionId> bottom in [
+        [TvHudActionId.quality, TvHudActionId.speed],
+        TvHudGroups.defaults.bottom,
+        [
+          TvHudActionId.episodes,
+          TvHudActionId.quality,
+          TvHudActionId.speed,
+          TvHudActionId.videoFit,
+          TvHudActionId.subtitle,
+          TvHudActionId.aiTranslate,
+          TvHudActionId.viewPoints,
+          TvHudActionId.segments,
+          TvHudActionId.playOrder,
+          TvHudActionId.danmakuToggle,
+          TvHudActionId.danmakuSettings,
+          TvHudActionId.dmChart,
+          TvHudActionId.danmakuPool,
+          TvHudActionId.like,
+          TvHudActionId.coin,
+          TvHudActionId.favorite,
+          TvHudActionId.watchLater,
+          TvHudActionId.audioQuality,
+          TvHudActionId.decodeFormat,
+          TvHudActionId.audioNormalization,
+          TvHudActionId.shutdownTimer,
+          TvHudActionId.reload,
+          TvHudActionId.playerInfo,
+          TvHudActionId.fullSettings,
+        ],
+      ]) {
+        await TvHudGroups(
+          topRight: const [],
+          bottom: bottom,
+          showLabels: true,
+        ).save(GStorage.setting);
+        final scene = _CinemaScene(withTranslate: true);
+        await scene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+
+        // Move down from time bar to the bottom row, sweep left to the first
+        // button, then sweep right across every rendered button.
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        final int renderedCount = tester
+            .widget<Row>(find.byKey(TvPlayerHud.bottomGroupKey))
+            .children
+            .length;
+        expect(renderedCount, greaterThan(0));
+        for (int i = 0; i < renderedCount + 2; i++) {
+          await _press(tester, LogicalKeyboardKey.arrowLeft);
+          await tester.pump();
+        }
+        final Set<String> reached = {};
+        for (int i = 0; i < renderedCount + 4; i++) {
+          final FocusNode? primary = FocusManager.instance.primaryFocus;
+          if (primary?.debugLabel != null &&
+              primary!.debugLabel!.startsWith('TvHud:')) {
+            reached.add(primary.debugLabel!.substring('TvHud:'.length));
+          }
+          await _press(tester, LogicalKeyboardKey.arrowRight);
+          await tester.pump();
+        }
+        expect(
+          reached.length,
+          renderedCount,
+          reason:
+              'Expected to reach all $renderedCount rendered buttons, got '
+              '$reached',
+        );
+        await _press(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets(
+      'five-column menu in video reaches 11 播放 entries; live room shows 4 '
+      'columns',
+      (tester) async {
+        // Video with parts, translate, chapters, segments -> 11 entries in 播放
+        // (画质, 倍速, 画面比例, 字幕, 翻译, 上集, 下集, 选集, 分段信息, 片段信息, 播放顺序).
+        final videoScene = _CinemaScene(
+          withChaptersAndSegments: true,
+          withTranslate: true,
+          pageCount: 3,
+        );
+        await videoScene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(TvPlayerHud.menuPanelKey), findsOneWidget);
+        for (final TvHudMenuGroup g in TvHudMenuGroup.values) {
+          expect(
+            find.descendant(
+              of: find.byKey(TvPlayerHud.menuPanelKey),
+              matching: find.text(g.label),
+            ),
+            findsAtLeastNWidgets(1),
+          );
+        }
+        _expectInsideSafeZone(
+          tester,
+          find.byKey(TvPlayerHud.menuPanelKey),
+          'cinema video menu',
+        );
+
+        // Scroll down the 播放 column to verify all 11 entries are reachable.
+        final List<String> playIds = [
+          'quality',
+          'speed',
+          'videoFit',
+          'subtitle',
+          'aiTranslate',
+          'episodes.prev',
+          'episodes.next',
+          'episodes.list',
+          'viewPoints',
+          'segments',
+          'playOrder',
+        ];
+        final Set<String> seen = {};
+        for (int i = 0; i < 14; i++) {
+          for (final String id in playIds) {
+            if (_focusOn(TvPlayerHud.menuEntryKey(id))) seen.add(id);
+          }
+          await _press(tester, LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+        }
+        expect(seen, containsAll(playIds));
+
+        await _press(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        // Live room menu has 4 columns (no `互动`).
+        final liveScene = _CinemaScene(live: true);
+        await liveScene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(
+            of: find.byKey(TvPlayerHud.menuPanelKey),
+            matching: find.text('互动'),
+          ),
+          findsNothing,
+        );
+        for (final String label in ['播放', '弹幕', '画面与声音', '其他']) {
+          expect(
+            find.descendant(
+              of: find.byKey(TvPlayerHud.menuPanelKey),
+              matching: find.text(label),
+            ),
+            findsAtLeastNWidgets(1),
+          );
+        }
+      },
+    );
+
+    testWidgets('greyed 音量均衡 row still takes focus and explains on Select', (
+      tester,
+    ) async {
+      final scene = _CinemaScene();
+      final exo = _FakeExoPassthroughPlayer();
+      scene.pl.exoPlayer = exo;
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+      await tester.pumpAndSettle();
+
+      final Finder normEntry = find.byKey(
+        TvPlayerHud.menuEntryKey('audioNormalization'),
+      );
+      expect(normEntry, findsOneWidget);
+      await tester.ensureVisible(normEntry);
+      final Element focusEl = find
+          .descendant(of: normEntry, matching: find.byType(ExcludeFocus))
+          .evaluate()
+          .first;
+      Focus.of(focusEl).requestFocus();
+      await tester.pump();
+      expect(_focusOn(TvPlayerHud.menuEntryKey('audioNormalization')), isTrue);
+      // Select on the greyed row pops the menu and explains why via toast.
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.byKey(TvPlayerHud.menuPanelKey), findsNothing);
+    });
+
+    testWidgets(
+      'zero overflow and safe margins across text scales 1.0–1.6 with 3-line '
+      'title and 17 top-right icons',
+      (tester) async {
+        const List<TvHudActionId> fullTop = [
+          TvHudActionId.danmakuToggle,
+          TvHudActionId.danmakuSettings,
+          TvHudActionId.dmChart,
+          TvHudActionId.danmakuPool,
+          TvHudActionId.like,
+          TvHudActionId.coin,
+          TvHudActionId.favorite,
+          TvHudActionId.watchLater,
+          TvHudActionId.audioQuality,
+          TvHudActionId.decodeFormat,
+          TvHudActionId.shutdownTimer,
+          TvHudActionId.reload,
+          TvHudActionId.playerInfo,
+          TvHudActionId.fullSettings,
+          TvHudActionId.playOrder,
+          TvHudActionId.viewPoints,
+          TvHudActionId.segments,
+        ];
+        await TvHudGroups(
+          topRight: fullTop,
+          bottom: TvHudGroups.defaults.bottom,
+          showLabels: true,
+        ).save(GStorage.setting);
+
+        for (final double scale in [1.0, 1.2, 1.4, 1.6]) {
+          final scene = _CinemaScene(
+            title:
+                '超长三行标题测试：这是一个用来检验在超大字体缩放下以及右上角塞满十七个图标时无界样式是否依然稳稳留出百分之五安全边距的标题',
+            withChaptersAndSegments: true,
+          );
+          await scene.pump(tester, textScale: scale);
+          await _press(tester, LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'Overflow at textScale=$scale',
+          );
+          _expectInsideSafeZone(
+            tester,
+            find.byType(TvPlayerHud),
+            'cinema HUD scale=$scale',
+          );
+        }
+      },
+    );
+
+    testWidgets('编辑按钮 renders full-screen near-black and scales carried pill', (
+      tester,
+    ) async {
+      final scene = _CinemaScene();
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvPlayerHud.menuEntryKey('editButtons')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(TvPlayerHud.editorKey), findsOneWidget);
+      expect(_ringPainter(tester).visible, isFalse);
+      _expectInsideSafeZone(
+        tester,
+        find.byKey(TvPlayerHud.editorKey),
+        'cinema editor',
+      );
+
+      // Select picks up the focused chip and scales it 1.12x with no shadow.
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      final Finder scales = find.descendant(
+        of: find.byKey(TvPlayerHud.editorKey),
+        matching: find.byType(Transform),
+      );
+      expect(
+        scales.evaluate().any((el) {
+          final Matrix4 m = (el.widget as Transform).transform;
+          return (m.entry(0, 0) - 1.12).abs() < 0.01;
+        }),
+        isTrue,
+      );
+    });
+
+    testWidgets('播放信息 in cinema fits 12 compact rows on one screen', (
+      tester,
+    ) async {
+      final scene = _CinemaScene();
+      final exo = _FakeExoPassthroughPlayer();
+      scene.pl.exoPlayer = exo;
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvPlayerHud.menuEntryKey('playerInfo')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(TvPlayerHud.optionListKey), findsOneWidget);
+      expect(_ringPainter(tester).visible, isFalse);
+      _expectInsideSafeZone(
+        tester,
+        find.byKey(TvPlayerHud.optionListKey),
+        'cinema player info',
+      );
+      // Verify the 12th row (`服务器`) is already laid out without scrolling.
+      expect(find.text('服务器'), findsOneWidget);
+      expect(find.text('视频编码'), findsOneWidget);
+    });
+
+    testWidgets('KEYCODE_F9 toggles classic ↔ cinema and persists choice', (
+      tester,
+    ) async {
+      final scene = _CinemaScene(useSavedStyle: true);
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+
+      // Starts on classic (ring visible).
+      expect(TvHudStyle.load(), TvHudStyle.classic);
+      expect(_ringPainter(tester).visible, isTrue);
+
+      // Press F9 -> cinema (ring hidden, persisted).
+      await _press(tester, LogicalKeyboardKey.f9);
+      await tester.pump();
+      await tester.pump();
+      expect(TvHudStyle.load(), TvHudStyle.cinema);
+      expect(_ringPainter(tester).visible, isFalse);
+
+      // Press F9 again -> back to classic.
+      await _press(tester, LogicalKeyboardKey.f9);
+      await tester.pump();
+      await tester.pump();
+      expect(TvHudStyle.load(), TvHudStyle.classic);
+      expect(_ringPainter(tester).visible, isTrue);
+      // Let both queued SmartDialog toast timers + close animations expire.
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await SmartDialog.dismiss(status: SmartStatus.allToast);
+      await tester.pump();
+    });
+  });
+}
+
+class _FakeExoPassthroughPlayer extends Fake implements TvExoPlayer {
+  final _FakePlayerState _state = _FakePlayerState();
+
+  @override
+  PlayerState get state => _state;
+
+  @override
+  final TvExoFacts facts = TvExoFacts()
+    ..setVideo(<String, Object?>{
+      'mime': 'video/hevc',
+      'codecs': 'hvc1.2.4.L153.B0',
+      'decoder': 'c2.mtk.hevc.decoder',
+      'width': 3840,
+      'height': 2160,
+      'frameRate': 45.0,
+      'hdr': 'sdr',
+    })
+    ..setAudio(<String, Object?>{
+      'mime': 'audio/eac3',
+      'codecs': 'ec-3',
+      'decoder': null,
+      'sampleRate': 48000,
+      'channels': 6,
+    })
+    ..firstFrameMs = 612
+    ..measuredFps = 45.0
+    ..setSource('https://example.bilivideo.com/v.m4s', live: false, hls: false);
+}

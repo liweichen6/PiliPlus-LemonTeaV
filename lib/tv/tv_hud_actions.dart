@@ -498,6 +498,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   VideoDetailController? get _videoDetailCtr;
   LiveRoomController? get _liveRoomCtr;
   TvExoRecovery get _recovery;
+  TvHudStyle get _style;
   List<({String label, BaseEpisodeItem item, bool isCurrent})>
   _collectEpisodes();
   Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder);
@@ -685,6 +686,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     final LiveQuality? currentQn = liveCtr.currentQn.value;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '选择直播画质',
         items: [
           for (final LiveQuality qn in liveCtr.acceptQnList)
@@ -781,6 +783,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     if (groups == null) return;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '切换路线',
         items: [
           for (final group in groups) ...[
@@ -834,6 +837,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     final double currentSpeed = _pl.playbackSpeed;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '选择播放倍速',
         items: [
           for (final s in speeds)
@@ -874,6 +878,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     final VideoFitType currentFit = _shownFit;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '选择画面比例',
         items: [
           for (final fit in _fits)
@@ -923,6 +928,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     final TvHudHeaderPanels? panels = _headerPanels;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '字幕',
         items: [
           _TvDialogOptionItem(
@@ -986,6 +992,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   ) async {
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '翻译',
         items: [
           _TvDialogOptionItem(
@@ -1133,6 +1140,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     final bool list = episodes.first.item is MediaListItemModel;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '${list ? '播放列表' : '选集'} (${episodes.length})',
         items: [
           for (final ep in episodes)
@@ -1174,6 +1182,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     final PlayRepeat current = _pl.playRepeat;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '播放顺序',
         items: [
           for (final PlayRepeat type in PlayRepeat.values)
@@ -1494,6 +1503,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     final SuperResolutionType current = _pl.superResolutionType.value;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '超分辨率',
         items: [
           for (final SuperResolutionType type in SuperResolutionType.values)

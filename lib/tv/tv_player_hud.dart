@@ -43,6 +43,7 @@ import 'package:PiliPlus/tv/tv_exo_settings.dart';
 import 'package:PiliPlus/tv/tv_exo_support.dart';
 import 'package:PiliPlus/tv/tv_exo_touch.dart';
 import 'package:PiliPlus/tv/tv_exo_view.dart';
+import 'package:PiliPlus/tv/tv_navigation.dart' show TvOwnFocusHighlight;
 import 'package:PiliPlus/tv/tv_touch_player.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
@@ -67,6 +68,7 @@ part 'tv_hud_exo.dart';
 part 'tv_hud_groups.dart';
 part 'tv_hud_menu.dart';
 part 'tv_hud_style.dart';
+part 'tv_hud_style_cinema.dart';
 part 'tv_hud_style_classic.dart';
 part 'tv_hud_widgets.dart';
 
@@ -99,6 +101,7 @@ class TvPlayerHud extends StatefulWidget {
     this.onRefresh,
     @visibleForTesting this.debugUpstream,
     @visibleForTesting this.debugLiveRoom,
+    @visibleForTesting this.debugStyle,
   });
 
   final Widget child;
@@ -116,6 +119,10 @@ class TvPlayerHud extends StatefulWidget {
   /// Replaces the live room's controller in tests.
   @visibleForTesting
   final LiveRoomController? debugLiveRoom;
+
+  /// Overrides the persisted HUD style in tests.
+  @visibleForTesting
+  final TvHudStyle? debugStyle;
 
   // Widget keys, for tests.
   static const Key timeBarKey = ValueKey<String>('tvHud:timeBar');
@@ -219,9 +226,13 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   /// seek's `.whenComplete` cannot call `_pl.play()` and undo a pause
   /// (`M27.4`).
   int _seekPlayGeneration = 0;
-  /// The active look for the HUD. `经典` until `M28.2` / `M28.3` add 影院
-  /// and `界面样式` switching.
-  TvHudStyle get _style => TvHudStyle.classic;
+
+  /// Saved HUD style, reloaded when the HUD opens (`HUD_STYLES.md` §6) and
+  /// toggled via `KEYCODE_F9` for `M28.2`'s same-APK TV gate (§7).
+  late TvHudStyle _savedStyle = TvHudStyle.load();
+
+  @override
+  TvHudStyle get _style => widget.debugStyle ?? _savedStyle;
 
   /// Virtual seek target and preview banner, held outside `setState` so each
   /// seek step rebuilds only the time bar and seek display (`M28.1`, from
@@ -229,6 +240,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   final ValueNotifier<TvHudSeekState?> _seekState =
       ValueNotifier<TvHudSeekState?>(null);
   Duration? _virtualSeekTarget;
+  Duration? _virtualSeekOrigin;
 
   /// The media [_virtualSeekTarget] is a place in. A held Right that reaches
   /// the end starts the next episode (播放顺序), and the old episode's end
@@ -394,6 +406,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       _dropPendingSeek();
       _seekPlayGeneration++;
       _virtualSeekTarget = null;
+      _virtualSeekOrigin = null;
       _virtualSeekSource = null;
       _fullScreenSub?.cancel();
       _bindFullScreenListener();
@@ -413,6 +426,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     _autoHideTimer?.cancel();
     _seekPreviewTimer?.cancel();
     _virtualSeekTarget = null;
+    _virtualSeekOrigin = null;
     _virtualSeekSource = null;
     _seekState.dispose();
     _surfaceFocusNode.dispose();
@@ -478,6 +492,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     if (!_hudVisible) {
       setState(() {
         _hudVisible = true;
+        _savedStyle = TvHudStyle.load();
         _groups.value = TvHudGroups.load(live: _pl.isLive);
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -551,6 +566,9 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         _menuButtonFocusNode.requestFocus();
       }
     });
+    // Ensure a frame is scheduled so the callback runs even on a still screen
+    // (or when `route.completed` resolves after the last transition frame).
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   /// Opens a dialog over the HUD (the `⋮` menu or the editor) and pauses the
@@ -579,12 +597,19 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   }
 
   Future<void> _openMenu() => _showOverHud<TvHudAction>(
-    (_) => _TvHudMenuPanel(
-      style: _style,
-      source: this,
-      tripleAnimation:
-          widget.introController?.tripleAnimation ?? kAlwaysDismissedAnimation,
-    ),
+    (_) {
+      final TvHudStyle style = _style;
+      return TvOwnFocusHighlight(
+        enabled: style.showsOwnFocus,
+        child: _TvHudMenuPanel(
+          style: style,
+          source: this,
+          tripleAnimation:
+              widget.introController?.tripleAnimation ??
+              kAlwaysDismissedAnimation,
+        ),
+      );
+    },
     onResult: (TvHudAction? chosen) {
       if (chosen == null) return;
       _resetAutoHideTimer();
@@ -594,14 +619,34 @@ class _TvPlayerHudState extends State<TvPlayerHud>
 
   @override
   Future<void> _openEditor() => _showOverHud<void>(
-    (_) => _TvHudEditor(
-      style: _style,
-      initial: TvHudGroups.load(live: _pl.isLive),
-      onChanged: (TvHudGroups groups) => groups.store(),
-    ),
+    (_) {
+      final TvHudStyle style = _style;
+      return TvOwnFocusHighlight(
+        enabled: style.showsOwnFocus,
+        child: _TvHudEditor(
+          style: style,
+          initial: TvHudGroups.load(live: _pl.isLive),
+          onChanged: (TvHudGroups groups) => groups.store(),
+        ),
+      );
+    },
     onResult: (_) =>
         setState(() => _groups.value = TvHudGroups.load(live: _pl.isLive)),
   );
+
+  /// Dev-build gate switcher for `M28.2` (`HUD_STYLES.md` §7), toggling
+  /// `classic` ↔ `cinema` on `KEYCODE_F9` (never on TV remotes). Removed in
+  /// `M28.3` when `播控样式` replaces it.
+  void _toggleDevHudStyle() {
+    final TvHudStyle next = _style.id == TvHudStyle.cinema.id
+        ? TvHudStyle.classic
+        : TvHudStyle.cinema;
+    try {
+      unawaited(GStorage.setting.put(TvHudStyle.styleKey, next.id));
+    } catch (_) {}
+    setState(() => _savedStyle = next);
+    SmartDialog.showToast('样式：${next.name}');
+  }
 
   @override
   void _hideHud({bool restoreFocus = true}) {
@@ -612,6 +657,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     // After the holds: the end of one starts the timer again.
     _autoHideTimer?.cancel();
     _virtualSeekTarget = null;
+    _virtualSeekOrigin = null;
     _flushPendingSeek(playAfter: true);
     if (_hudVisible && mounted) {
       setState(() {
@@ -784,6 +830,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     } else {
       _consecutiveSeekSteps = 1;
       _virtualSeekTarget = null;
+      _virtualSeekOrigin = null;
     }
     _lastSeekKeyTime = now;
     _lastSeekForward = forward;
@@ -802,9 +849,12 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     final totalDuration = state.duration.inSeconds > 0
         ? state.duration
         : Duration(seconds: _pl.duration.value);
-    final startPos =
-        (identical(_virtualSeekSource, source) ? _virtualSeekTarget : null) ??
-        state.position;
+    final Duration? activeVirtual =
+        identical(_virtualSeekSource, source) ? _virtualSeekTarget : null;
+    if (activeVirtual == null) {
+      _virtualSeekOrigin = state.position;
+    }
+    final startPos = activeVirtual ?? state.position;
     // With no length known yet (a video still opening), only 0 bounds it:
     // the player keeps a seek past the end for when it knows (`F7`).
     final int endMs = totalDuration.inMilliseconds;
@@ -829,16 +879,19 @@ class _TvPlayerHudState extends State<TvPlayerHud>
 
     final posStr = DurationUtils.formatDuration(target.inSeconds);
     final durStr = DurationUtils.formatDuration(totalDuration.inSeconds);
+    final Duration? origin = _virtualSeekOrigin;
     _seekState.value = TvHudSeekState(
       target: target,
       duration: totalDuration,
       forward: forward,
       text: '$posStr / $durStr',
+      delta: origin == null ? null : target - origin,
     );
     _seekPreviewTimer?.cancel();
     _seekPreviewTimer = Timer(const Duration(milliseconds: 1400), () {
       if (mounted) {
         _virtualSeekTarget = null;
+        _virtualSeekOrigin = null;
         _seekState.value = null;
       }
     });
@@ -955,6 +1008,10 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       }
       if (key == LogicalKeyboardKey.mediaPause) {
         _pause();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.f9) {
+        _toggleDevHudStyle();
         return KeyEventResult.handled;
       }
       if (_isMenuKey(key)) {
@@ -1224,12 +1281,15 @@ class _TvPlayerHudState extends State<TvPlayerHud>
               _buildSplitScreenQuickStrip(style, colors),
             // Centered OSD seek preview banner, driven by `_seekState` so seek
             // steps never rebuild the rest of the HUD (`M28.1`, from `M27.4`).
-            ValueListenableBuilder<TvHudSeekState?>(
-              valueListenable: _seekState,
-              builder: (context, TvHudSeekState? seek, _) => seek == null
-                  ? const SizedBox.shrink()
-                  : style.buildSeekDisplay(context, colors, seek),
-            ),
+            // Styles that draw the seek pill on the time bar hide the center
+            // banner while the bar is visible (`HUD_STYLES.md` §3.3).
+            if (!(_hudVisible && !_pl.isLive && style.showsSeekOnBar))
+              ValueListenableBuilder<TvHudSeekState?>(
+                valueListenable: _seekState,
+                builder: (context, TvHudSeekState? seek, _) => seek == null
+                    ? const SizedBox.shrink()
+                    : style.buildSeekDisplay(context, colors, seek),
+              ),
             // Full 10-foot TV HUD overlay
             if (_hudVisible) _buildFullHudOverlay(style, colors),
           ],
@@ -1250,44 +1310,47 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   Widget _buildSplitScreenQuickStrip(TvHudStyle style, TvHudColors colors) {
     final topPadding = MediaQuery.paddingOf(context).top;
     final bool playing = _isPlaying;
-    return style.buildQuickStrip(
-      context,
-      colors,
-      topPadding: topPadding,
-      children: [
-        _TvHudPillButton(
-          key: TvPlayerHud.quickFullscreenKey,
-          style: style,
-          focusNode: _quickFullscreenFocusNode,
-          autofocus: true,
-          compact: true,
-          iconOnly: true,
-          icon: Icons.fullscreen_rounded,
-          label: '全屏',
-          onKeyEvent: (_, event) => _handleSelectKeyWithLongPressSpeed(
-            event,
-            onShortPress: _enterFullScreen,
+    return TvOwnFocusHighlight(
+      enabled: style.showsOwnFocus,
+      child: style.buildQuickStrip(
+        context,
+        colors,
+        topPadding: topPadding,
+        children: [
+          _TvHudPillButton(
+            key: TvPlayerHud.quickFullscreenKey,
+            style: style,
+            focusNode: _quickFullscreenFocusNode,
+            autofocus: true,
+            compact: true,
+            iconOnly: true,
+            icon: Icons.fullscreen_rounded,
+            label: '全屏',
+            onKeyEvent: (_, event) => _handleSelectKeyWithLongPressSpeed(
+              event,
+              onShortPress: _enterFullScreen,
+            ),
+            onFocusLost: _cancelSelectHold,
+            onPressed: _enterFullScreen,
           ),
-          onFocusLost: _cancelSelectHold,
-          onPressed: _enterFullScreen,
-        ),
-        _TvHudPillButton(
-          key: TvPlayerHud.quickPlayPauseKey,
-          style: style,
-          compact: true,
-          iconOnly: true,
-          icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-          label: playing ? '暂停' : '播放',
-          onKeyEvent: (_, event) => _handleSelectKeyWithLongPressSpeed(
-            event,
-            onShortPress: _togglePlayPause,
+          _TvHudPillButton(
+            key: TvPlayerHud.quickPlayPauseKey,
+            style: style,
+            compact: true,
+            iconOnly: true,
+            icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            label: playing ? '暂停' : '播放',
+            onKeyEvent: (_, event) => _handleSelectKeyWithLongPressSpeed(
+              event,
+              onShortPress: _togglePlayPause,
+            ),
+            onFocusLost: _cancelSelectHold,
+            onPressed: _togglePlayPause,
           ),
-          onFocusLost: _cancelSelectHold,
-          onPressed: _togglePlayPause,
-        ),
-        if (_liveRoomCtr case final LiveRoomController liveCtr?)
-          _buildQuickSuperChat(liveCtr, style),
-      ],
+          if (_liveRoomCtr case final LiveRoomController liveCtr?)
+            _buildQuickSuperChat(liveCtr, style),
+        ],
+      ),
     );
   }
 
@@ -1499,10 +1562,14 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       key: TvPlayerHud.topRightGroupKey,
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
-      spacing: 8,
+      spacing: style.topRightSpacing,
       children: [
         for (final List<Widget> row in rows)
-          Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: row),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: style.topRightSpacing,
+            children: row,
+          ),
       ],
     );
   }
@@ -1525,7 +1592,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         _firstBottomNode = nodes[actions.firstOrNull?.buttonId];
         return Row(
           key: TvPlayerHud.bottomGroupKey,
-          spacing: 10,
+          spacing: style.bottomRowSpacing(showLabels: !iconOnly),
           children: [
             for (final TvHudAction action in actions)
               _buildActionButton(
@@ -1533,8 +1600,11 @@ class _TvPlayerHudState extends State<TvPlayerHud>
                 style: style,
                 iconOnly: iconOnly,
                 // Above the time bar, a label under the button would cover
-                // the bar's position.
-                labelAbove: _groups.value.buttonsAboveBar,
+                // the bar's position; styles whose bottom row sits near the
+                // screen edge also place it above (`HUD_STYLES.md` §2).
+                labelAbove:
+                    _groups.value.buttonsAboveBar ||
+                    style.bottomFocusLabelAbove,
                 focusNode: nodes[action.buttonId],
               ),
           ],
@@ -1554,6 +1624,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
             style: style,
             focusNode: _timeBarFocusNode,
             plPlayerController: _pl,
+            videoDetailController: videoDetailCtr,
             seekListenable: _seekState,
             isPlaying: _isPlaying,
             onKeyEvent: _handleTimeBarKey,
@@ -1581,24 +1652,28 @@ class _TvPlayerHudState extends State<TvPlayerHud>
                   ),
           );
     return Positioned.fill(
-      child: FocusScope(
-        autofocus: true,
-        child: Material(
-          color: Colors.transparent,
-          child: style.buildHudOverlay(
-            context,
-            colors,
-            TvHudOverlayData(
-              title: _buildTitle(style, colors),
-              subtitle: _buildSubtitle(style, colors),
-              // One Obx for the group: the actions' labels and availability
-              // read the controllers' Rx values.
-              topRightGroup: Obx(() => _buildTopRightGroup(style)),
-              timeBar: timeBar,
-              bottomRow: _buildBottomRow(style),
-              showLabels: _groups.value.showLabels,
-              buttonsAboveBar: _groups.value.buttonsAboveBar,
-              isLive: _pl.isLive,
+      child: TvOwnFocusHighlight(
+        enabled: style.showsOwnFocus,
+        child: FocusScope(
+          autofocus: true,
+          child: Material(
+            color: Colors.transparent,
+            child: style.buildHudOverlay(
+              context,
+              colors,
+              TvHudOverlayData(
+                title: _buildTitle(style, colors),
+                subtitle: _buildSubtitle(style, colors),
+                // One Obx for the group: the actions' labels and availability
+                // read the controllers' Rx values.
+                topRightGroup: Obx(() => _buildTopRightGroup(style)),
+                timeBar: timeBar,
+                bottomRow: _buildBottomRow(style),
+                showLabels: _groups.value.showLabels,
+                buttonsAboveBar: _groups.value.buttonsAboveBar,
+                isLive: _pl.isLive,
+                seekListenable: _seekState,
+              ),
             ),
           ),
         ),

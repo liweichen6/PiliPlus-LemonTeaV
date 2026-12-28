@@ -38,6 +38,7 @@ extension _TvHudExo on _TvHudActionTable {
     final TvExoQualityReport? report = TvExoQualities.reportOf(data);
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '选择画质',
         items: [
           for (final FormatItem f in formats)
@@ -117,6 +118,7 @@ extension _TvHudExo on _TvHudActionTable {
     final TvExoRefusal refusal = stream.refusal!;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: TvExoPicks.tryAnywayTitle(refusal),
         items: [
           _TvDialogOptionItem(
@@ -175,6 +177,7 @@ extension _TvHudExo on _TvHudActionTable {
     final String? playing = first.codecs;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '选择解码格式',
         items: [
           for (final row in rows)
@@ -214,6 +217,7 @@ extension _TvHudExo on _TvHudActionTable {
     if (!mounted) return;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '选择音质',
         items: [
           for (final (int i, AudioItem a) in audio.indexed)
@@ -286,6 +290,7 @@ extension _TvHudExo on _TvHudActionTable {
     final String stored = Pref.audioNormalization;
     final String? picked = await _showTvDialog<String>((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
         title: '音量均衡',
         items: [
           for (final row in TvExoSettings.normalizationRows(stored))
@@ -325,6 +330,8 @@ extension _TvHudExo on _TvHudActionTable {
     );
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
+        style: _style,
+        isInfoList: true,
         title: '播放信息 · ExoPlayer',
         items: [
           for (final (String name, String value) in rows)

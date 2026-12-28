@@ -1611,6 +1611,7 @@ class _TvNavigationState extends State<TvNavigation>
     _TvArrowFocusIntent: _TvArrowFocusAction(_policy),
   };
   final ValueNotifier<Rect?> _rectNotifier = ValueNotifier<Rect?>(null);
+  final ValueNotifier<bool> _ringVisibleNotifier = ValueNotifier<bool>(true);
   final FocusNode _layerAnchor = FocusNode(
     debugLabel: 'TvFocusLayerAnchor',
     canRequestFocus: false,
@@ -1625,7 +1626,10 @@ class _TvNavigationState extends State<TvNavigation>
         ),
     ],
     policy: _policy,
-    showRing: (FocusNode node) => _updateRect(_computeFocusedRect(node)),
+    showRing: (FocusNode node) {
+      _updateRingVisibility(node);
+      _updateRect(_computeFocusedRect(node));
+    },
     currentRing: () => _rectNotifier.value,
     hideRing: () => _updateRect(null),
     focusMoved: () {
@@ -1701,6 +1705,7 @@ class _TvNavigationState extends State<TvNavigation>
     _lastTargetBox = null;
     _layerAnchor.dispose();
     _rectNotifier.dispose();
+    _ringVisibleNotifier.dispose();
     super.dispose();
   }
 
@@ -1770,11 +1775,13 @@ class _TvNavigationState extends State<TvNavigation>
   void _reconcile(_TvPass pass) {
     final _TvReconcileReason reason = pass.reason;
     if (reason == _TvReconcileReason.ring) {
-      _updateRect(
-        pass.clearRing
-            ? null
-            : _computeFocusedRect(FocusManager.instance.primaryFocus),
-      );
+      if (pass.clearRing) {
+        _updateRect(null);
+      } else {
+        final FocusNode? primary = FocusManager.instance.primaryFocus;
+        _updateRingVisibility(primary);
+        _updateRect(_computeFocusedRect(primary));
+      }
       return;
     }
     if (reason == _TvReconcileReason.scroll) {
@@ -1839,6 +1846,7 @@ class _TvNavigationState extends State<TvNavigation>
           first
             ..requestFocus()
             ..consumeKeyboardToken();
+          _updateRingVisibility(first);
           _updateRect(_computeFocusedRect(first));
           return;
         }
@@ -1863,6 +1871,7 @@ class _TvNavigationState extends State<TvNavigation>
     }
     // 5. Ring.
     if (!mounted || node != FocusManager.instance.primaryFocus) return;
+    _updateRingVisibility(node);
     _updateRect(_computeFocusedRect(node));
   }
 
@@ -1895,6 +1904,7 @@ class _TvNavigationState extends State<TvNavigation>
       first
         ..requestFocus()
         ..consumeKeyboardToken();
+      _updateRingVisibility(first);
       _updateRect(_computeFocusedRect(first));
     } else {
       targetScope.nextFocus();
@@ -1928,6 +1938,7 @@ class _TvNavigationState extends State<TvNavigation>
         fallback
           ..requestFocus()
           ..consumeKeyboardToken();
+        _updateRingVisibility(fallback);
         _updateRect(_computeFocusedRect(fallback));
         return;
       }
@@ -1966,6 +1977,7 @@ class _TvNavigationState extends State<TvNavigation>
       resolvedFirst
         ..requestFocus()
         ..consumeKeyboardToken();
+      _updateRingVisibility(resolvedFirst);
       _updateRect(_computeFocusedRect(resolvedFirst));
     }
   }
@@ -1988,6 +2000,7 @@ class _TvNavigationState extends State<TvNavigation>
       resolvedFirst
         ..requestFocus()
         ..consumeKeyboardToken();
+      _updateRingVisibility(resolvedFirst);
       _updateRect(_computeFocusedRect(resolvedFirst));
     }
   }
@@ -2009,6 +2022,7 @@ class _TvNavigationState extends State<TvNavigation>
       recovered
         ..requestFocus()
         ..consumeKeyboardToken();
+      _updateRingVisibility(recovered);
       _updateRect(_computeFocusedRect(recovered));
     }
   }
@@ -2105,6 +2119,16 @@ class _TvNavigationState extends State<TvNavigation>
   void _updateRect(Rect? next) {
     if (!_sameRect(next, _rectNotifier.value)) {
       _rectNotifier.value = next;
+    }
+  }
+
+  void _updateRingVisibility(FocusNode? node) {
+    final BuildContext? ctx = node?.context;
+    final bool visible = (ctx != null && ctx.mounted)
+        ? !TvOwnFocusHighlight.isEnabledFor(ctx)
+        : true;
+    if (_ringVisibleNotifier.value != visible) {
+      _ringVisibleNotifier.value = visible;
     }
   }
 
@@ -2266,6 +2290,11 @@ class _TvNavigationState extends State<TvNavigation>
         ? scrollable!.position.pixels
         : null;
 
+    // O(1) lookup without dependency so toggling TvOwnFocusHighlight (e.g.
+    // via F9 in M28.2) updates ring painting even while the same node stays
+    // stationary.
+    _updateRingVisibility(node);
+
     // A node with no ring is checked in full every frame, since what hid the
     // ring may pass. One that fills the screen has none for its size alone, so
     // it's as settled as one with a ring. Either way the signals here are all
@@ -2361,6 +2390,7 @@ class _TvNavigationState extends State<TvNavigation>
           immediateNode is! FocusScopeNode &&
           immediateScope != null &&
           !tvIsScopeInactive(immediateScope)) {
+        _updateRingVisibility(immediateNode);
         _updateRect(_computeFocusedRect(immediateNode));
       }
     }
@@ -2504,7 +2534,10 @@ class _TvNavigationState extends State<TvNavigation>
                     child: IgnorePointer(
                       child: RepaintBoundary(
                         child: CustomPaint(
-                          painter: _TvFocusRingPainter(_rectNotifier),
+                          painter: _TvFocusRingPainter(
+                            _rectNotifier,
+                            _ringVisibleNotifier,
+                          ),
                         ),
                       ),
                     ),
@@ -2519,13 +2552,45 @@ class _TvNavigationState extends State<TvNavigation>
   }
 }
 
-/// Paints the ring around [rect], again each time it moves: nothing rebuilds.
+/// Marks a subtree whose controls draw their own focus highlight instead of
+/// relying on `_TvFocusRingPainter` (`HUD_STYLES.md` §3.2).
+///
+/// The focus engine keeps updating `_rectNotifier` identically so `_onFrame`'s
+/// stationary fast path, focus recovery near a removed control, and step-timing
+/// probes all keep working unchanged; only painting the ring is skipped.
+class TvOwnFocusHighlight extends InheritedWidget {
+  const TvOwnFocusHighlight({
+    super.key,
+    required this.enabled,
+    required super.child,
+  });
+
+  final bool enabled;
+
+  /// O(1) lookup without registering a dependency, so callers do not rebuild
+  /// when the marker changes.
+  static bool isEnabledFor(BuildContext context) {
+    final TvOwnFocusHighlight? widget =
+        context.getInheritedWidgetOfExactType<TvOwnFocusHighlight>();
+    return widget?.enabled ?? false;
+  }
+
+  @override
+  bool updateShouldNotify(TvOwnFocusHighlight oldWidget) =>
+      enabled != oldWidget.enabled;
+}
+
+/// Paints the ring around [rect], again each time it moves or its visibility
+/// changes: nothing rebuilds.
 class _TvFocusRingPainter extends CustomPainter {
-  const _TvFocusRingPainter(this._ring) : super(repaint: _ring);
+  _TvFocusRingPainter(this._ring, this._visible)
+    : super(repaint: Listenable.merge(<Listenable>[_ring, _visible]));
 
   final ValueListenable<Rect?> _ring;
+  final ValueListenable<bool> _visible;
 
   Rect? get rect => _ring.value;
+  bool get visible => _visible.value;
 
   static final Paint _borderPaint = Paint()
     ..color = const Color(0xFFFFD166)
@@ -2534,6 +2599,7 @@ class _TvFocusRingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!_visible.value) return;
     final Rect? r = rect;
     if (r == null || r.isEmpty) return;
     final RRect rrect = RRect.fromRectAndRadius(
@@ -2545,7 +2611,8 @@ class _TvFocusRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TvFocusRingPainter oldDelegate) =>
-      !identical(_ring, oldDelegate._ring);
+      !identical(_ring, oldDelegate._ring) ||
+      !identical(_visible, oldDelegate._visible);
 }
 
 /// Route observer that:
