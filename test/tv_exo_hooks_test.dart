@@ -968,7 +968,7 @@ void main() {
       }
       expect(subtitle(video, '开启硬解'), '以较低功耗播放视频，若异常卡死请关闭（仅 mpv 内核生效）');
       expect(subtitle(play, '超分辨率'), endsWith(TvExoSettings.mpvNote));
-      // Its long press makes a 动态截图 under ExoPlayer too.
+      // Its tap and long press work under ExoPlayer too (M20.15, M20.7).
       expect(
         subtitle(play, '全屏显示截图按钮'),
         isNot(contains(TvExoSettings.mpvNote)),

@@ -105,7 +105,7 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.18` | Leaving a 4K Video Can Close Its Page | ✅ Done 2026-12-24 (PR #192; the user: "Fix it next"; found in `M20.12`'s run on the TV: 11 of 31 leaves at 4K closed the page, with the app's Java heap over 3/4 of its limit. The app now asks for Android's large heap, and the buffer's defaults stay as they were. On `<physical-tv>` 35 of 35 leaves at 4K kept the page, 14 of them as full as the ones that closed it before; `<phone-2>` plays as before) | `AndroidManifest.xml`, `TvExoHeapLog.kt`, `TvExoPlayer.kt`, `lib/tv/tv_exo_settings.dart`, `<physical-tv>`, `<phone-2>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.5 | `M20.19` | A Shorter Sound Gap When 杜比全景声 直通 and 倍速 Change Places | ✅ Done 2026-12-24 (PR #194, checked on `<physical-tv>`): about 0.2 s less silence when 1.5x or 2x is picked (0.38 s against 0.57, 0.42 against 0.67; a thin "before" of 3 switches), 0 underruns up to 2x. 3x and the way back to 直通 as before. An ear at the TV is left to the user | `TvExoOutputs.kt`, `TvExoAudio.kt`, `<physical-tv>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.14` | What the TV's HUD Has and the Phone's Player Lacks | ✅ Done 2026-12-26 (all 5 of 5 picks complete, checked on `<phone-2>`: picks 1, 3, 4 and 5 done 2026-12-24, PR #193; pick 2, the live room's 画质, done 2026-12-26, PR #214; 下个视频 left out; added 2026-12-24, the user's "Add it" of 2026-12-23) | `lib/tv/tv_touch_player.dart`, `tv_exo_touch.dart`, `tv_exo_picks.dart`, hooks in both `header_control.dart`, `live_room/widgets/bottom_control.dart`, `introduction/local/controller.dart` and `pl_player/view/view.dart`, `<phone-2>` |
-| **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.15` | 截图 in ExoPlayer | ⏳ Planned (added 2026-12-24, the user's "Add it"; normal videos first, then HDR 真彩 and 杜比视界; takes back decision 5 of 2026-12-05 for the screenshot only; after `M20.14`) | `lib/tv/`, `exo/`, `pl_player/controller.dart` (`takeScreenshot`) |
+| **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.15` | 截图 in ExoPlayer | ✅ Done 2026-12-27 (PR #200; checked on `<phone-2>` 2026-12-25 and `<phone>` 2026-12-27, 2 analysts agree): SDR `1080P60` matches mpv (`Δ=[-0.022,-0.042,-0.038]`, `PSNR 35.88 dB`, `MAD 1.002`), 4K60 SDR 5/5 shots `dropped = 0`, DV Profile 8 & Profile 5 refused with `杜比视界画面的颜色会截不准…` and `0` files saved, `0` crashes/FATAL/ANRs | `exo/TvExoShot.kt`, `exo/TvExoEngine.kt`, `lib/tv/tv_exo_shot.dart`, `tv_exo_player.dart` and their tests, `<phone-2>`, `<phone>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.20` | 截图 in HDR 真彩 and 杜比视界 | ⏳ Planned (added 2026-12-25, the user: "It likely needs tone mapping, or use a format that supports brightness info"; our own tone mapping, and an Ultra HDR JPEG from Android 14 on; first whether 杜比视界 comes out right; after `M20.15`) | `exo/TvExoShot.kt` (`M20.15`'s), `<phone-2>`, `<phone>` |
 | **M20: ExoPlayer on Phones and Tablets** | Epic M20.6 | `M20.16` | 动态截图 in MP4 | ⏳ Planned (added 2026-12-24, the user: "Mp4 is a must"; explored 2026-12-25, and the user's pick: "Do the re-encode way for now"; after `M20.20`) | `lib/tv/`, small hooks in `mpv_convert_webp.dart` and `pl_player/view/view.dart` |
 | **M21: Player Rules** | — | `M21.1` | Where Upstream Assumes One Player | ✅ Done 2026-12-06, on paper ([`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md)) | `docs/tv/M21_PLAYER_STUDY.md`, `docs/tv/PLAN.md` |
@@ -3190,6 +3190,38 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
 * **Verification**: 784 of 784 Dart tests; 261 of 261 Kotlin tests, 4 of them new. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0.
 * **Next**: the merges of PRs #196 to #198, and one device check of this build for all of them.
 
+### [2026-12-25] Milestone M20 (Task `M20.15`): 截图 in ExoPlayer — in Code
+
+* **Status**: 🔄 In progress (`claude/tv-m20-15-screenshot`, on top of PRs #197 to #199, which land first). No device was used before the check on `<phone-2>` below.
+* **Files Changed**: the new `exo/TvExoShot.kt` and `lib/tv/tv_exo_shot.dart`; `exo/TvExoEngine.kt` (`shown`), `exo/TvExoPlayer.kt` (one line on the channel), `lib/tv/tv_exo_player.dart` (`screenshot`), `lib/tv/tv_exo_settings.dart`; `lib/plugin/pl_player/controller.dart` (upstream's: `M20.7`'s two lines are gone); the new `TvExoShotTest.kt` and `test/tv_exo_shot_test.dart`, with `TvExoDecoderRateTest.kt`, `test/tv_exo_player_test.dart` and `test/tv_exo_hooks_test.dart`; the READMEs' line on what ExoPlayer can't do; `docs/tv/PLAN.md` (`M20.15`), `ARCHITECTURE.md`, both `docs/tv/README` files and this file.
+* **What changes for the user**, on a phone or tablet under ExoPlayer:
+  * A tap on 截图 shows the video's picture and saves it, as under mpv, in a normal video and in a live room. So does 视频截图 in the comment box, which did nothing.
+  * In HDR 真彩, HDR Vivid and 杜比视界 the tap says the colors wouldn't be right, and that 1080P or another SDR 画质 can be captured. It named the long press before; that works as it did.
+  * With no picture to take it says which: 画面还没出来, 听视频时没有画面, 正在刷新链接, 播放已停止, 截图超时 and so on. The next tap works.
+  * 播放器内核 no longer names 截图 as mpv's.
+* **Design notes**:
+  * **`PixelCopy` reads the decoder's frame, not the screen** (Android's own source: the buffer last queued in the surface). So the pinch zoom, 画面比例 and the small player don't matter, and danmaku, subtitles and the controls can't be in it. The bitmap has the size Media3 gives for the last frame drawn, the rotation in it, and the pixel ratio stretches one side as mpv's screenshot does.
+  * **HDR counts in the stream being read or in the last frame drawn**: for a moment after a 画质 change they differ.
+  * **The PNG goes through a file, not over the channel.** Flutter's codec copies the bytes more than once in the Java heap. An 8K picture may be 40 to 70 MB as a PNG (an estimate), and the heap is 256 MB. The bitmap itself is outside the Java heap, and it's freed before Dart reads the file.
+  * **One at a time.** Android can't be told to drop a copy, so after 3 s the user gets 截图超时, and the bitmap is freed when the copy does end. A shot meanwhile is refused.
+  * **Upstream's file has no hook now.** Its own 截图失败 comes right after ours would, so the toast waits for the next frame and has the last word. The wait is needed anyway: a toast that takes the place of one not yet drawn is lost (`flutter_smart_dialog`'s `onlyRefresh`), and an answer can come before 截图中 is drawn.
+* **What only a device can tell** (cases are written for `<phone-2>`, then `<phone>`): HDR's colors; whether dark tones of a normal video match mpv's; how long a 4K and an 8K picture take; whether a copy drops frames.
+* **Each test fails without its code**: 21 parts of the Kotlin and 14 of the Dart were taken out one at a time, and a test failed for each.
+* **An independent reading** (2026-12-25) found one thing, and it isn't so; no code changed for it:
+  * **The finding**: on the TV, a keyboard's S key in fullscreen shows 截图中 and then nothing, where `M20.7` said at once why there's no picture.
+  * **Why it isn't so**: S asks for 截图 only in upstream's own key handler, and on the TV `PlayerFocus` puts the HUD there instead (since 2026-10-21). The HUD doesn't take S. So the key did nothing on the TV before this task, and does nothing now.
+  * **Run, not only read**, in a widget test through the real `PlayerFocus`, not kept: on a phone S asks the bridge for the picture, once, and shows its answer. On the TV, with the HUD hidden and shown, no toast comes and the bridge isn't asked. The reader had called `takeScreenshot` itself, which shows a lone 截图中 on the TV, but no key gets there.
+  * **What does get there on the TV** is upstream's touch button. By the code it needs a mouse or a touchscreen, and 全屏显示截图按钮 on, which the TV starts with off and doesn't list: an imported backup could turn it on. A click there would show the lone 截图中. Left as it is.
+* **Verification**: 792 of 792 Dart tests, 9 of them new, and `M20.7`'s one gone; 275 of 275 Kotlin tests, 14 of them new. `flutter analyze` on `lib` and `test`: 0 errors, 0 warnings, 66 infos. `tv_patch.sh status` 39 of 39; `agents_sync.sh --check` and `privacy_check.sh` exit 0. All of it was run again after the reading, with the same counts.
+* **The check on `<phone-2>`** (2026-12-25, Android 16) found one fault, fixed in code the same day:
+  * **The fault**: a normal video's 截图 was too light in its dark tones, against mpv's file of the same frame. The channel means were 6 to 14 of 255 higher at 4 of 4 places. The darkest tenth was 9 and 14 higher at the two places where it isn't pure black. The whites were equal.
+  * **Why**: `PixelCopy` converts from the video's BT.709 curve into the bitmap's color space, which was sRGB. Players and the screen show the video's numbers as they are.
+  * **The fix**: the bitmap is in BT.709's color space, so the numbers stay, and it's marked sRGB before the PNG is written, which changes the label only. A copy made that way had mpv's numbers at 3 of 3 places: the mean within 0.02 of 255, the darkest tenth equal. Before Android 10 a bitmap can't be marked anew, so it stays as it was there.
+  * **Cases 2 to 8 passed.** No danmaku, subtitles or controls are in the file, and vertical and 4:3 videos come out right. Five shots at 4K60 while playing dropped 1 frame under AVC and 2 under AV1, against 0 and 1 without. The copy took 21 to 60 ms and the PNG 0.6 to 2.2 s.
+  * **HDR 真彩 keeps its message**: the copy is too dark, by 45 to 68%.
+  * **Tests**: no new one. The JVM tests have no real `Bitmap` or `ColorSpace`, so only a device shows the colors. The exo Kotlin tests pass, 159 of 159, and `test/tv_exo_shot_test.dart`, 9 of 9.
+* **Next**: a second check of the dark tones on `<phone-2>`, with the fix in the app; then `<phone>` for 杜比视界.
+
 ### [2026-12-25] Milestone M27 (Task `M27.5`): 线程撕裂者 Passes On What It Already Has — In Code
 
 * **Status**: 🔄 In code, on `claude/tv-m27-5-ripper-passes-on`. No device was used: the check on `<physical-tv>` is still to come.
@@ -3681,3 +3713,14 @@ This document tracks the task-by-task execution progress of [`docs/tv/PLAN.md`](
   * `./tool/agents_sync.sh --check` and `./tool/privacy_check.sh --worktree` passed.
   * Dart/Kotlin build and tests skipped (no Dart or Kotlin changes).
 * **Next**: the user reviews and merges this PR manually.
+
+### [2026-12-27] Milestone M20 (Task `M20.15`): 截图 in ExoPlayer Check Passed on `<phone>` — Done
+
+* **Status**: ✅ Done 2026-12-27, on `claude/tv-m20-15-screenshot` (PR #200). Merged `origin/main` (including PRs #207–#221 and #210) and recorded `<phone>`'s independently audited pass (2 analysts agree).
+* **Files Changed**: docs only in this merge commit (`docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/ARCHITECTURE.md`, `docs/tv/README.md`, `docs/tv/README.en.md`); `M20.15`'s code is unchanged.
+* **Device check (`2026-12-27`, `<phone>`, `android-arm64`, 2 independent analysts agree)**:
+  * **Dolby Vision refusal**: Profile 8 (`BV1NGZtBwELa`) and Profile 5 (`BV1kX4y197P4`) both showed the refusal toast (`杜比视界画面的颜色会截不准…`), `0` files saved.
+  * **SDR `1080P60` (`BV1kMxM6FECM`) Exo vs mpv**: both `1920x1080` `rgba`/`sRGB`/`bt709`; mean RGB `54.764/64.573/63.934` vs `54.786/64.615/63.972` (`Δ=[-0.022,-0.042,-0.038]`), darkest 10% luma `3.871` vs `3.723` (`+0.148` on mpv mask; `3.712` vs `3.723`, `-0.011` independent), `PSNR 35.88 dB`, `MAD 1.002`.
+  * **4K60 SDR playing (5/5 shots)**: `copy` median `26 ms` (`24–36`), `png` median `679 ms` (`555–1346`), `dropped = 0`, PSS `407.2 → peak 526.8 → 10 s after 474.2 MB` (`+66.9 MB`: Java `+42.6`, Graphics `+31.6`).
+  * **Stability**: `0` `AndroidRuntime` crashes / FATAL / ANRs.
+* **Next**: merge PR #200 once CI is green. Group 2 continues with `M20.20` and `M20.16`.
