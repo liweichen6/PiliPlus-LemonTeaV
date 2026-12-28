@@ -170,6 +170,10 @@ class TvExoEngine(
     @Volatile
     private var drawnHdr: String? = null
 
+    /** Its time in the video, for a clip that starts with it (`M20.16`), or -1. */
+    @Volatile
+    private var drawnUs = -1L
+
     private val ticker = object : Runnable {
         override fun run() {
             sendPosition()
@@ -340,6 +344,7 @@ class TvExoEngine(
         dropped = 0
         lastPosition = longArrayOf(-1, -1, -1)
         rateFrames = -1
+        drawnUs = -1
         frameWatch.reset()
         // 听视频's switch lasts until the page's next open, which Dart tells
         // from a retry of what was open.
@@ -991,6 +996,13 @@ class TvExoEngine(
         )
     }
 
+    /**
+     * The time of the frame on the screen, in whole milliseconds, for
+     * `TvClip` (`M20.16`): the position runs on between two frames, and past
+     * the last one. Null when nothing was drawn.
+     */
+    fun shownMs(): Long? = drawnUs.takeIf { player != null && it >= 0 }?.div(1000)
+
     /** For 播放信息 and the device runs. */
     fun stats(): Map<String, Any?> {
         val p = player ?: return mapOf("player" to false)
@@ -1055,6 +1067,7 @@ class TvExoEngine(
             super.renderOutputBufferV21(codec, index, presentationTimeUs, releaseTimeNs)
             if (state != Renderer.STATE_STARTED) surfaceState.drawnStill = true
             drawnHdr = hdr
+            drawnUs = presentationTimeUs
             val after = pictureAfter ?: return
             pictureAfter = null
             notes.note(TvExoNotes.SEEKS) { "picture=${presentationTimeUs / 1000} after=$after" }
