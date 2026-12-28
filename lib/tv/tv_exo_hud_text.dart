@@ -8,15 +8,18 @@ import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 
 abstract final class TvExoHudText {
-  /// "原画 · 1080P60": the server's quality name, then the decoded size and
-  /// frame rate once the first frame is out (M17.7, decided).
+  /// "原画 · 1080P60": the server's quality name, then the decoded size
+  /// (smaller side, so vertical 1080×1920 reads 1080P, M27.10) and frame
+  /// rate once the first frame is out (M17.7, decided).
   static String qualityLabel(String name, TvExoFacts? facts) {
     if (facts == null || facts.firstFrameMs == null) return name;
     final h = facts.height;
     if (h == null || h <= 0) return name;
+    final w = facts.width;
+    final p = (w != null && w > 0 && w < h) ? w : h;
     final fps = facts.measuredFps ?? facts.frameRate;
     final rate = fps == null || fps <= 0 ? '' : '${fps.round()}';
-    final decoded = '${h}P$rate';
+    final decoded = '${p}P$rate';
     // A video's short name is often the same ("1080P60"): say it once.
     return decoded == name ? name : '$name · $decoded';
   }
@@ -114,7 +117,7 @@ abstract final class TvExoHudText {
       ('分辨率', size),
       ('帧率', or(rate)),
       ('HDR', hdr),
-      ('视频解码器', or(facts.videoDecoder)),
+      ('视频解码', or(facts.videoDecoder)),
       ('丢帧', '${facts.dropped}'),
       (
         '音频',

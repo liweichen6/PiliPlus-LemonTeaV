@@ -68,6 +68,10 @@ case "${1:-}" in
     )" ;;
   --range)
     base="${2:?base commit}"
+    if ! git rev-parse --verify "${base}^{commit}" >/dev/null 2>&1; then
+      echo "privacy_check.sh: invalid or missing base commit '${base}'" >&2
+      exit 1
+    fi
     hits="$(
       git diff "${base}...HEAD" -U0 --no-color | added_lines
       git log --format='%B' "${base}..HEAD" | scan | sed 's/^/commit message: /'

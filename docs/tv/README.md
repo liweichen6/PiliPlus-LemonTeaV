@@ -13,7 +13,7 @@
   - **Android 手机与平板**：保持上游触控 UI；视频与直播由 `TvExoChoice` 选择内核，默认使用 Media3 ExoPlayer，可在 `设置 → 音视频设置 → 播放器内核` 切回 mpv。iOS 与桌面端使用 mpv。
 - **渲染后端**：Android 启用 Impeller on Vulkan（`AndroidManifest.xml` 中 `EnableImpeller=true`，上游默认为 `false`，合并时务必保留）。
 - **Media3 ExoPlayer 与原生线程撕裂者**：
-  - ExoPlayer 通过 `SurfaceView` 绘制在透明 Flutter 界面之下的视频层；Kotlin 桥接位于 `android/app/src/main/kotlin/com/example/piliplus/tv/exo/`，已按职责拆分为 `TvExoPlayer.kt`、`TvExoEngine.kt`、`TvExoSurfaceHost.kt`、`TvExoSurfaceState.kt`、`TvExoShot.kt` 与 `TvExoCodecProbe.kt`。
+  - ExoPlayer 通过 `SurfaceView` 绘制在透明 Flutter 界面之下的视频层；Kotlin 桥接位于 `android/app/src/main/kotlin/com/example/piliplus/tv/exo/`，已按职责拆分为 14 个文件：`TvExoPlayer.kt`、`TvExoEngine.kt`、`TvExoSurfaceHost.kt`、`TvExoSurfaceState.kt`、`TvExoCodecProbe.kt`、`TvExoAudio.kt`、`TvExoFrameWatch.kt`、`TvExoHeapLog.kt`、`TvExoLoadControl.kt`、`TvExoNotes.kt`、`TvExoOutputs.kt`、`TvExoRules.kt`、`TvExoSeekRetry.kt` 与 `TvExoShot.kt`。
   - 线程撕裂者（BTR）在 Android 上统一为共享 Kotlin 回环服务（`tv/ripper/TvRipper*.kt`、`TvRipperLive.kt`、`TvLiveAccel.kt`），同时服务 ExoPlayer 与 mpv 的点播与 HLS fMP4 直播间；非 Android 平台直连播放。
 - **框架补丁层**：通过构建期脚本维护 **39 个** Flutter SDK 与 `material_ui` 补丁（含 4 个 TV 焦点/按键补丁：`tv_gesture_detector.patch`、`tv_radio_group.patch`、`tv_ink_well.patch`、`material/tv_ink_well.patch`）。
 - **唯一真源链接**：
@@ -82,7 +82,7 @@ gh workflow run tv-release.yml --ref main
   2. `lib/scripts/patch.ps1 android` 应用全部补丁。
   3. 对整个 `lib` 与 `test` 执行 `flutter analyze --no-pub --no-fatal-infos`（error/warning 失败，info 不失败）。
   4. 对 `test/` 下所有 `*_test.dart` 执行 `flutter test --no-pub`（两个因上游自身代码而失败的测试除外），并执行 Kotlin JVM 单元测试（`:app:testDebugUnitTest`）。
-- [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) 在 PR 创建、更新与编辑时对标题和正文执行隐私检查。
+- [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) 在 PR 标题或正文被编辑时执行隐私检查。
 
 ---
 
@@ -153,7 +153,7 @@ cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug
 | :--- | :--- |
 | `tool/tv_codecs.sh` | 通过 adb 列出设备 `MediaCodecList` 报告的视频（或 `all` 音视频）解码器能力 |
 | `tool/tv_m17/` | ExoPlayer 守护与测量脚本（`run.sh`、`report.sh`、`health.sh`、`layer.py`、`cadence.py`） |
-| `tool/tv_m18/` | 起播/拖动/CPU 跟踪与基准补丁（`start_trace.patch`、`no_opener.patch`、`bench.patch`、`bench.py`；切勿提交已应用补丁） |
+| `tool/tv_m18/` | 起播/拖动跟踪补丁（`start_trace.patch`、`no_opener.patch`；切勿提交已应用补丁） |
 | `tool/tv_m20/phone_facts.sh` | 采集 Android 手机/平板的显示、HDR 与解码器特征 |
 | `tool/tv_m13/` | D-pad 每步耗时探针（`logging.patch`、`run.sh`、`steps.py`；详见 [`archive/M13_BASELINE.md`](./archive/M13_BASELINE.md)） |
 | `tool/tv_m12/` | M12 崩溃调试取证工具（内核日志采样与独立探测应用；详见 [`archive/M12_CRASH_DEBUG.md`](./archive/M12_CRASH_DEBUG.md)） |

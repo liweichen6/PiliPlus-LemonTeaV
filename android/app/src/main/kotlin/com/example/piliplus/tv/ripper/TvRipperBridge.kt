@@ -1,11 +1,16 @@
 package com.example.piliplus.tv.ripper
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +40,11 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
 
     // On the ripper's loop thread.
     private val players = HashMap<Int, Player>()
+    private val nodeTimings = TvRipperNodeTimings()
     @Volatile private var latestLive: TvRipperLive? = null
+    @Volatile private var activeNetwork: Network? = null
+    @Volatile private var hadNetwork = false
+    private val networkCallbackRegistered = AtomicBoolean(false)
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(
         SupervisorJob() + TvRipperThreads.loop + CoroutineExceptionHandler { _, error ->
@@ -43,8 +52,45 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
         },
     )
 
-    fun register(engine: FlutterEngine) {
+    fun register(engine: FlutterEngine, context: Context? = null) {
         MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler(this)
+        context?.let(::registerNetworkCallback)
+    }
+
+    private fun registerNetworkCallback(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        if (!networkCallbackRegistered.compareAndSet(false, true)) return
+        val appContext = context.applicationContext ?: context
+        val manager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        try {
+            manager.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        val changed = hadNetwork && activeNetwork != network
+                        hadNetwork = true
+                        activeNetwork = network
+                        if (changed) onNetworkChanged()
+                    }
+
+                    override fun onLost(network: Network) {
+                        if (activeNetwork == network) {
+                            activeNetwork = null
+                            onNetworkChanged()
+                        }
+                    }
+                },
+            )
+        } catch (error: Throwable) {
+            networkCallbackRegistered.set(false)
+            Log.w(TAG, "could not watch network changes", error)
+        }
+    }
+
+    /** Clears cross-open node timings and cached DNS failures after a network change (M27.11). */
+    internal fun onNetworkChanged() {
+        TvRipperProxy.clearDnsCache()
+        TvRipperThreads.post { nodeTimings.clear() }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -70,6 +116,7 @@ object TvRipperBridge : MethodChannel.MethodCallHandler {
                         customHosts,
                         if (auto) player.auto else null,
                         userAgent,
+                        nodeTimings = nodeTimings,
                     )
                     // The old session serves the player until it asks the
                     // new one: at a switch of quality it reads the old media

@@ -13,7 +13,7 @@ This guide is for builders and contributors working on **PiliPlus-LemonTeaV** (`
   - **Android Phones & Tablets**: Keep upstream's touch UI. `TvExoChoice` selects the playback engine for videos and live rooms — Media3 ExoPlayer by default, or mpv via `设置 → 音视频设置 → 播放器内核`. iOS and desktop use mpv.
 - **Renderer**: Impeller on Vulkan (`EnableImpeller=true` in `AndroidManifest.xml`; upstream ships `false`, so preserve `true` across merges).
 - **Media3 ExoPlayer & Shared Kotlin BTR Service**:
-  - ExoPlayer renders to a `SurfaceView` beneath a transparent Flutter surface. The Kotlin bridge lives in `android/app/src/main/kotlin/com/example/piliplus/tv/exo/` and is split by concern into `TvExoPlayer.kt`, `TvExoEngine.kt`, `TvExoSurfaceHost.kt`, `TvExoSurfaceState.kt`, `TvExoShot.kt`, and `TvExoCodecProbe.kt`.
+  - ExoPlayer renders to a `SurfaceView` beneath a transparent Flutter surface. The Kotlin bridge lives in `android/app/src/main/kotlin/com/example/piliplus/tv/exo/` and is split by concern into 14 files: `TvExoPlayer.kt`, `TvExoEngine.kt`, `TvExoSurfaceHost.kt`, `TvExoSurfaceState.kt`, `TvExoCodecProbe.kt`, `TvExoAudio.kt`, `TvExoFrameWatch.kt`, `TvExoHeapLog.kt`, `TvExoLoadControl.kt`, `TvExoNotes.kt`, `TvExoOutputs.kt`, `TvExoRules.kt`, `TvExoSeekRetry.kt`, and `TvExoShot.kt`.
   - On Android, the thread ripper runs as one shared Kotlin loopback service (`tv/ripper/TvRipper*.kt`, `TvRipperLive.kt`, `TvLiveAccel.kt`) serving both ExoPlayer and mpv for VOD and HLS fMP4 live rooms; non-Android platforms play direct.
 - **Build-Time Patches**: **39** Flutter SDK and `material_ui` patches (including 4 fork TV patches: `tv_gesture_detector.patch`, `tv_radio_group.patch`, `tv_ink_well.patch`, and `material/tv_ink_well.patch`).
 - **Single Sources of Truth**:
@@ -82,7 +82,7 @@ It resolves `main`'s head as `v<pubspec version>-fork.<commit count>`, rejects n
   2. `lib/scripts/patch.ps1 android` applies all SDK and `material_ui` patches.
   3. `flutter analyze --no-pub --no-fatal-infos` on all of `lib` and `test` (errors and warnings fail; infos don't).
   4. `flutter test --no-pub` on every `*_test.dart` under `test/` but two that fail in upstream's own code, followed by Kotlin JVM unit tests (`:app:testDebugUnitTest`).
-- [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) checks PR titles and descriptions on open, synchronize, and edit.
+- [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) checks PR titles and descriptions when edited.
 
 ---
 
@@ -153,7 +153,7 @@ cd android && ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug
 | :--- | :--- |
 | `tool/tv_codecs.sh` | Print device `MediaCodecList` video decoders over adb (pass `all` for audio too) |
 | `tool/tv_m17/` | ExoPlayer guard & measurement scripts (`run.sh`, `report.sh`, `health.sh`, `layer.py`, `cadence.py`) |
-| `tool/tv_m18/` | Trace & bench patches (`start_trace.patch`, `no_opener.patch`, `bench.patch`, `bench.py`; never commit applied) |
+| `tool/tv_m18/` | Trace patches (`start_trace.patch`, `no_opener.patch`; never commit applied) |
 | `tool/tv_m20/phone_facts.sh` | Collect display, HDR, and decoder capabilities on Android phones/tablets |
 | `tool/tv_m13/` | D-pad per-step timing probe (`logging.patch`, `run.sh`, `steps.py`; see [`archive/M13_BASELINE.md`](./archive/M13_BASELINE.md)) |
 | `tool/tv_m12/` | M12 crash-debug capture tools (see [`archive/M12_CRASH_DEBUG.md`](./archive/M12_CRASH_DEBUG.md)) |

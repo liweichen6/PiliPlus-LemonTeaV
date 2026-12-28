@@ -2162,7 +2162,7 @@ class TvExoNormalization {
         config != '2' &&
         !_has(config, 'loudnorm') &&
         !_has(config, 'dynaudnorm')) {
-      return '此播放器只支持 loudnorm 和 dynaudnorm，不调整';
+      return 'ExoPlayer 仅支持 loudnorm 和 dynaudnorm，不调整';
     }
     final m = _measured(null, measured);
     if (m != null && m < undersizedLufs) {
