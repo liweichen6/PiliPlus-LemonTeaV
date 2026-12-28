@@ -1462,9 +1462,125 @@ class TvNavigation extends StatefulWidget {
       key == LogicalKeyboardKey.gameButtonA ||
       key == LogicalKeyboardKey.space;
 
+  /// The once-per-press media keys whose held repeats must never reach
+  /// Android's media session (`M27.3`, `M29.1`).
+  static bool _isOncePerPressMediaKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.mediaPlayPause ||
+      key == LogicalKeyboardKey.mediaPlay ||
+      key == LogicalKeyboardKey.mediaPause ||
+      key == LogicalKeyboardKey.mediaTrackNext ||
+      key == LogicalKeyboardKey.mediaTrackPrevious;
+
+  /// Once-per-press media keys (`M27.3`, `M29.1`): held repeats are swallowed
+  /// globally while `TvNavigation` is mounted on TV so Android's media session
+  /// never toggles playback or skips episodes repeatedly even when a `⋮` menu,
+  /// `showDialog`, or `SmartDialog` overlay sits above the player HUD.
+  static KeyEventResult _swallowMediaKeyRepeat(KeyEvent event) {
+    if (event is! KeyRepeatEvent ||
+        !TvPlatform.isTv ||
+        _TvNavigationState._mounted == null ||
+        !_isOncePerPressMediaKey(event.logicalKey)) {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
   /// The key of a press that [_swallowPressUnderLoading] took, until it comes
   /// up or another one goes down.
   static LogicalKeyboardKey? _swallowedPress;
+
+  /// Held Select on a `GestureDetector(onTap: null, onLongPress: ...)` nested
+  /// inside an ancestor `GestureDetector(onTap: ...)` (`M29.1`).
+  static _TvHeldAncestorTap? _heldAncestorTap;
+
+  /// When [primary] is the focus node added by the patched `GestureDetector`
+  /// for a widget with `onTap == null` and `onLongPress != null` (such as
+  /// `UgcIntroPanel`'s title), returns the nearest enclosing
+  /// `GestureDetector.onTap` within the same scroll/route boundary and the
+  /// child's `onLongPress`. Returns `null` for any other widget.
+  static ({VoidCallback onTap, VoidCallback onLongPress})?
+  _nestedGestureAncestorTap(FocusNode primary) {
+    final BuildContext? context = primary.context;
+    if (context is! Element || !context.mounted) return null;
+    GestureDetector? own;
+    context.visitAncestorElements((Element parent) {
+      final Widget w = parent.widget;
+      if (w is GestureDetector) own = w;
+      return false;
+    });
+    if (own == null || own!.onTap != null || own!.onLongPress == null) {
+      return null;
+    }
+    VoidCallback? ancestorTap;
+    bool pastOwn = false;
+    context.visitAncestorElements((Element element) {
+      final Widget w = element.widget;
+      if (!pastOwn) {
+        if (identical(w, own)) pastOwn = true;
+        return true;
+      }
+      if (w is Scrollable ||
+          w is InkResponse ||
+          w is Scaffold ||
+          w is Navigator ||
+          w is Overlay ||
+          w is ButtonStyleButton ||
+          w is IconButton) {
+        return false;
+      }
+      if (w is GestureDetector && w.onTap != null) {
+        ancestorTap = w.onTap;
+        return false;
+      }
+      return true;
+    });
+    if (ancestorTap == null) return null;
+    return (onTap: ancestorTap!, onLongPress: own!.onLongPress!);
+  }
+
+  /// Select on a focused `GestureDetector` that has `onTap == null` and
+  /// `onLongPress != null` inside an ancestor `GestureDetector(onTap != null)`
+  /// (such as `UgcIntroPanel`'s title inside the `简介` expand body; `M29.1`).
+  ///
+  /// The patched `GestureDetector` consumes Select before ancestors see it and
+  /// runs `null?.call()` on short release, so this intercepts before the focus
+  /// tree: a short press calls the ancestor's `onTap` while keeping focus on
+  /// the child, and a hold still fires the child's `onLongPress` once.
+  static KeyEventResult _handleNestedGestureSelect(KeyEvent event) {
+    if (!TvPlatform.isTv || _TvNavigationState._mounted == null) {
+      return KeyEventResult.ignored;
+    }
+    final LogicalKeyboardKey key = event.logicalKey;
+    final _TvHeldAncestorTap? held = _heldAncestorTap;
+    if (event is KeyDownEvent) {
+      if (held != null) {
+        held.cancel();
+        _heldAncestorTap = null;
+      }
+      if (!_isPressKey(key) || TvPlatform.isFocusedOnEditableText()) {
+        return KeyEventResult.ignored;
+      }
+      final FocusNode? primary = FocusManager.instance.primaryFocus;
+      if (primary == null || primary is FocusScopeNode) {
+        return KeyEventResult.ignored;
+      }
+      final target = _nestedGestureAncestorTap(primary);
+      if (target == null) return KeyEventResult.ignored;
+      _heldAncestorTap = _TvHeldAncestorTap(
+        primary,
+        key,
+        target.onTap,
+        target.onLongPress,
+      );
+      return KeyEventResult.handled;
+    }
+    if (held == null || held.key != key) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) {
+      _heldAncestorTap = null;
+      held.release();
+    }
+    return KeyEventResult.handled;
+  }
 
   /// Select under a loading dialog (`M27.2`). The dialog's mask stops touches
   /// and not keys, so a second Select under 资源获取中 opened the video page
@@ -1589,6 +1705,49 @@ class _TvHeldSelect {
   }
 }
 
+/// Held Select on a `GestureDetector(onTap: null, onLongPress: ...)` nested
+/// inside an ancestor `GestureDetector(onTap: ...)` (`M29.1`). Held for
+/// [kLongPressTimeout], it fires `onLongPress` once and drops the tap;
+/// released sooner, it invokes the ancestor's `onTap`.
+class _TvHeldAncestorTap {
+  _TvHeldAncestorTap(
+    this.node,
+    this.key,
+    this.onTap,
+    VoidCallback onLongPress,
+  ) {
+    _timer = Timer(kLongPressTimeout, () {
+      _timer = null;
+      if (!node.hasPrimaryFocus) {
+        cancel();
+        return;
+      }
+      _longPressed = true;
+      TvPlatform.noteKeyDown(select: false);
+      onLongPress();
+    });
+  }
+
+  final FocusNode node;
+  final LogicalKeyboardKey key;
+  final VoidCallback onTap;
+  Timer? _timer;
+  bool _longPressed = false;
+
+  void cancel() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  void release() {
+    final bool tap = !_longPressed && node.hasPrimaryFocus;
+    cancel();
+    if (tap) {
+      onTap();
+    }
+  }
+}
+
 class _TvNavigationState extends State<TvNavigation>
     with WidgetsBindingObserver {
   static const int _kDirectionalRepeatMinIntervalMs = 45;
@@ -1683,6 +1842,8 @@ class _TvNavigationState extends State<TvNavigation>
       _keyHandlerOwner = FocusManager.instance;
       FocusManager.instance
         ..addEarlyKeyEventHandler(TvNavigation._swallowPressUnderLoading)
+        ..addEarlyKeyEventHandler(TvNavigation._swallowMediaKeyRepeat)
+        ..addEarlyKeyEventHandler(TvNavigation._handleNestedGestureSelect)
         ..addLateKeyEventHandler(TvNavigation._escapeAsBack);
     }
   }
@@ -1697,7 +1858,11 @@ class _TvNavigationState extends State<TvNavigation>
     }
     // A replacement state mounts (initState) before this one is disposed, so
     // only clear the slot if it still points here.
-    if (identical(_mounted, this)) _mounted = null;
+    if (identical(_mounted, this)) {
+      _mounted = null;
+      TvNavigation._heldAncestorTap?.cancel();
+      TvNavigation._heldAncestorTap = null;
+    }
     _heldSelect?.cancel();
     _layers.dispose();
     _lastFocusedNode = null;

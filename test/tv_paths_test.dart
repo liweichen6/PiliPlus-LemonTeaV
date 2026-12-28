@@ -797,80 +797,93 @@ class _CommentsScene {
     ),
   );
 
-  Widget build() => Scaffold(
-    body: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 560,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                height: 315,
-                child: Align(
-                  alignment: Alignment.bottomLeft,
-                  child: ElevatedButton(
-                    focusNode: fullscreen,
-                    onPressed: () {},
-                    child: const Text('全屏'),
-                  ),
+  Widget build({double? listWidth}) {
+    final Widget commentList = CustomScrollView(
+      slivers: [
+        SliverFloatingHeaderWidget(
+          backgroundColor: Colors.black,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2.5, 6, 2.5),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('热门评论'),
+                TextButton.icon(
+                  focusNode: sort,
+                  onPressed: () {},
+                  icon: const Icon(Icons.sort, size: 16),
+                  label: const Text('按热度'),
                 ),
-              ),
-              ElevatedButton(
-                focusNode: follow,
-                onPressed: () {},
-                child: const Text('关注'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-        Expanded(
-          child: ScaffoldLayout(
-            body: CustomScrollView(
-              slivers: [
-                SliverFloatingHeaderWidget(
-                  backgroundColor: Colors.black,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 2.5, 6, 2.5),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('热门评论'),
-                        TextButton.icon(
-                          focusNode: sort,
-                          onPressed: () {},
-                          icon: const Icon(Icons.sort, size: 16),
-                          label: const Text('按热度'),
-                        ),
-                      ],
+        SliverList.builder(itemBuilder: (_, int i) => _comment(i)),
+      ],
+    );
+    final Widget fab = SlideTransition(
+      position: const AlwaysStoppedAnimation(Offset.zero),
+      child: Padding(
+        padding: const EdgeInsets.only(
+          right: kFloatingActionButtonMargin,
+          bottom: kFloatingActionButtonMargin,
+        ),
+        child: FloatingActionButton(
+          focusNode: reply,
+          heroTag: null,
+          onPressed: () => replies++,
+          tooltip: '发表评论',
+          child: const Icon(Icons.reply),
+        ),
+      ),
+    );
+    if (listWidth != null) {
+      return SimpleScaffold(
+        appBar: AppBar(title: const Text('查看评论')),
+        body: Center(
+          child: SizedBox(width: listWidth, child: commentList),
+        ),
+        fab: fab,
+      );
+    }
+    return Scaffold(
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 560,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: 315,
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: ElevatedButton(
+                      focusNode: fullscreen,
+                      onPressed: () {},
+                      child: const Text('全屏'),
                     ),
                   ),
                 ),
-                SliverList.builder(itemBuilder: (_, int i) => _comment(i)),
+                ElevatedButton(
+                  focusNode: follow,
+                  onPressed: () {},
+                  child: const Text('关注'),
+                ),
               ],
             ),
-            fab: SlideTransition(
-              position: const AlwaysStoppedAnimation(Offset.zero),
-              child: Padding(
-                padding: const EdgeInsets.only(
-                  right: kFloatingActionButtonMargin,
-                  bottom: kFloatingActionButtonMargin,
-                ),
-                child: FloatingActionButton(
-                  focusNode: reply,
-                  heroTag: null,
-                  onPressed: () => replies++,
-                  tooltip: '发表评论',
-                  child: const Icon(Icons.reply),
-                ),
-              ),
+          ),
+          Expanded(
+            child: ScaffoldLayout(
+              body: commentList,
+              fab: fab,
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1327,6 +1340,42 @@ void main() {
         (dpadDown, '评论 4'),
       ]);
       expect(s.replies, 1);
+    });
+
+    // 动态, 专栏, 音乐, 比赛详情 and 查看评论 center a narrower list so 发表评论
+    // sits past the list's right edge at the TV's width (M29.1).
+    testWidgets('on a narrower centered list (动态/专栏/查看评论), Right enters a '
+        'comment\'s buttons before 发表评论, and Left returns beside the list', (
+      tester,
+    ) async {
+      final _CommentsScene s = _CommentsScene();
+      await _pump(tester, s.build(listWidth: 624));
+      await focusForPath(tester, s.at(1));
+      await walkPath(tester, '评论 1', [
+        (dpadRight, '回复 1'),
+        (dpadRight, '点踩 1'),
+        (dpadRight, '点赞 1'),
+        (dpadRight, '发表评论'),
+        (dpadSelect, '发表评论'),
+        (dpadLeft, '点赞 1'),
+      ]);
+      expect(s.replies, 1);
+
+      await focusForPath(tester, s.sort);
+      await walkPath(tester, '按热度', [
+        (dpadRight, '发表评论'),
+        (dpadLeft, '按热度'),
+      ]);
+    });
+
+    testWidgets('on a narrower centered list, Left from 发表评论 goes to the '
+        'comment level with it when nothing is remembered', (tester) async {
+      final _CommentsScene s = _CommentsScene();
+      await _pump(tester, s.build(listWidth: 624));
+      await focusForPath(tester, s.reply);
+      await walkPath(tester, '发表评论', [
+        (dpadLeft, '评论 4|评论 5'),
+      ]);
     });
 
     testWidgets('Right from the sort button reaches 发表评论 too', (

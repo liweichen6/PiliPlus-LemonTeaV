@@ -244,6 +244,59 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
     return Rect.fromLTRB(left, top, right, bottom);
   }
 
+  /// Whether [listRect] covers [replyCenter] (overlapping, as on the video
+  /// page) or sits immediately to its left on the same vertical span (as on
+  /// 动态, 专栏, 音乐, 比赛详情 and 查看评论 at the TV's width; `M29.1`).
+  static bool _listMatchesReply(Rect listRect, Offset replyCenter) =>
+      listRect.contains(replyCenter) ||
+      (replyCenter.dx >= listRect.right - 1.0 &&
+          replyCenter.dy >= listRect.top &&
+          replyCenter.dy <= listRect.bottom);
+
+  /// The nearest enclosing non-primary `GestureDetector(onTap != null)` for
+  /// [node] within the same scroll/route boundary (such as `UgcIntroPanel`'s
+  /// `body`), or `null` if none exists. When [skipOwn] is true, ignores the
+  /// `GestureDetector` immediately wrapping [node]'s own patched `Focus`.
+  static Element? _enclosingBodyGesture(
+    FocusNode node, {
+    bool skipOwn = false,
+  }) {
+    final BuildContext? context = node.context;
+    if (context is! Element || !context.mounted) return null;
+    Element? found;
+    bool isFirst = true;
+    context.visitAncestorElements((Element element) {
+      final Widget w = element.widget;
+      if (isFirst) {
+        isFirst = false;
+        if (skipOwn && w is GestureDetector) return true;
+      }
+      if (w is Scrollable ||
+          w is InkResponse ||
+          w is Scaffold ||
+          w is Navigator ||
+          w is Overlay) {
+        return false;
+      }
+      if (w is GestureDetector && w.onTap != null && !tvCards.isGroup(w)) {
+        found = element;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
+  /// Whether [c] is a standalone micro-action inside the same non-primary
+  /// `GestureDetector` body as [focusedChild] (such as `UgcIntroPanel`'s
+  /// `AI总结` icon below the video title; `M29.1`).
+  static bool _isSameBodyMicroAction(FocusNode focusedChild, _TvCandidate c) {
+    if (c.owner != null || !tvCards.isMicroAction(c.raw)) return false;
+    final Element? body = _enclosingBodyGesture(c.node, skipOwn: true);
+    return body != null &&
+        identical(body, _enclosingBodyGesture(focusedChild, skipOwn: true));
+  }
+
   /// Whether [c] lies past [f] in [direction], and isn't level with it.
   static bool _inDirection(Rect c, Rect f, TraversalDirection direction) {
     final bool vertical =
@@ -462,7 +515,8 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
       for (final _TvCandidate c in kept) c.node: c,
     };
     bool isContainer(FocusNode node) =>
-        node == focusedChild || node == treeOwner || byNode.containsKey(node);
+        (node == focusedChild || node == treeOwner || byNode.containsKey(node)) &&
+        TvFocusTraversalPolicy._isPrimaryContainer(node, cache);
     // The cards a small action can be laid over, with what shows of each: a
     // card cut off by its list can only own the actions over its visible
     // part. Built once, on the first small action without an owner.
@@ -483,8 +537,11 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
       }
       if (c.owner != null || !tvCards.isMicroAction(c.raw)) continue;
       containers ??= <(FocusNode, Rect)>[
-        (focusedChild, f),
-        for (final _TvCandidate k in kept) (k.node, k.rect),
+        if (TvFocusTraversalPolicy._isPrimaryContainer(focusedChild, cache))
+          (focusedChild, f),
+        for (final _TvCandidate k in kept)
+          if (TvFocusTraversalPolicy._isPrimaryContainer(k.node, cache))
+            (k.node, k.rect),
       ];
       for (final (FocusNode container, Rect cr) in containers) {
         if (container == c.node) continue;
@@ -622,16 +679,37 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
     bool listAhead = false;
     final List<_TvCandidate> own = <_TvCandidate>[];
     final List<_TvCandidate> floating = <_TvCandidate>[];
+    final Rect? replyListRect = isRight && focusedOwner == null && fV != null
+        ? cache.scrollableRect(fV)
+        : null;
+    final List<_TvCandidate> deferredReplies = <_TvCandidate>[];
 
     void consider(_TvCandidate c, Rect at, Rect from) {
-      final double score = _score(
-        c,
-        at,
-        from,
-        direction,
-        costGroups,
-        groupRects,
-      );
+      final double score;
+      if (direction == TraversalDirection.down &&
+          _isSameBodyMicroAction(focusedChild, c)) {
+        // A standalone micro-action inside the same non-primary body
+        // `GestureDetector` (such as `AI总结` directly under a video's title)
+        // is measured by its vertical gap alone so a short title or wide
+        // column never skips past it (`M29.1`).
+        int left = 0;
+        for (int i = 0; i < costGroups.length; i++) {
+          if (!_inGroup(c, costGroups[i], groupRects[i])) left++;
+        }
+        score =
+            math.max(0.0, at.top - from.bottom) +
+            _TvScoreWeights.leaveGroup * left +
+            0.001 * at.left;
+      } else {
+        score = _score(
+          c,
+          at,
+          from,
+          direction,
+          costGroups,
+          groupRects,
+        );
+      }
       c.considered = true;
       scores?.add(TvFocusScore(node: c.node, rect: c.rect, score: score));
       if (score < bestScore) {
@@ -675,8 +753,24 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
         scores?.add(TvFocusScore(node: c.node, rect: c.rect, dropped: 'dir'));
         continue;
       }
+      // Defer 发表评论 until we know whether the focused comment card has
+      // embedded buttons (`own`). On narrow centered lists (动态/专栏/音乐/
+      // 比赛详情/查看评论), the FAB sits right of `listRect` and would otherwise
+      // beat `own` directly (`M29.1`).
+      if (replyListRect != null &&
+          tvReplies.isReplyButton(c.node) &&
+          _listMatchesReply(replyListRect, c.rect.center) &&
+          !_isInsideList(c.node, fV!)) {
+        deferredReplies.add(c);
+        continue;
+      }
       if (alongList != null && cList == alongList) listAhead = true;
       consider(c, c.rect, from);
+    }
+    if (own.isEmpty) {
+      for (final _TvCandidate c in deferredReplies) {
+        consider(c, c.rect, f);
+      }
     }
     for (final _TvCandidate c in floating) {
       final Rect r = c.rect;
@@ -720,11 +814,12 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
           ], cache),
         );
       }
-      // With nothing left on the right in a list of comments: 发表评论 over it.
+      // With nothing left on the right in a list of comments: 发表评论 over it
+      // or beside it (`M27.12`, `M29.1`).
       final Rect? listRect = cache.scrollableRect(fV);
       if (isRight && fV != null && listRect != null) {
         for (final _TvCandidate c in kept) {
-          if (listRect.contains(c.rect.center) &&
+          if (_listMatchesReply(listRect, c.rect.center) &&
               tvReplies.isReplyButton(c.node) &&
               !_isInsideList(c.node, fV)) {
             _memory.remember(focusedGroups, focusedChild);
@@ -776,8 +871,8 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
   }
 
   /// Where Left goes from [reply], a 发表评论 button at [f]: the control that
-  /// focus left the comments under it from, if it still shows, or else the
-  /// comment level with the button.
+  /// focus left the comments under or beside it from, if it still shows, or
+  /// else the comment level with the button.
   FocusNode? _commentUnder(
     FocusNode reply,
     Rect f,
@@ -786,30 +881,45 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
     Rect? screen,
     _TvTraversalCache cache,
   ) {
+    // Prefer a vertical list that contains [reply]'s centre; otherwise pick
+    // the nearest vertical list immediately to its left on the same vertical
+    // span so split-view pages never jump past the comments into a left column.
+    ScrollableState? targetList;
+    double bestGap = double.infinity;
+    for (final _TvCandidate c in kept) {
+      final ScrollableState? list = c.vertical;
+      if (list == null || _isInsideList(reply, list)) continue;
+      final Rect? listRect = cache.scrollableRect(list);
+      if (listRect == null || !_listMatchesReply(listRect, f.center)) continue;
+      final double gap = listRect.contains(f.center)
+          ? 0.0
+          : math.max(0.0, f.center.dx - listRect.right);
+      if (gap < bestGap) {
+        targetList = list;
+        bestGap = gap;
+      }
+    }
+    if (targetList == null) return null;
+
+    final FocusNode? remembered = _memory[targetList];
+    final _TvCandidate? left = remembered == null ? null : byNode[remembered];
+    if (left != null &&
+        _hasArea(
+          _visibleRect(
+            left.raw,
+            left.vertical,
+            left.horizontal,
+            screen,
+            cache,
+          ),
+        )) {
+      return remembered;
+    }
+
     _TvCandidate? level;
     double levelDistance = double.infinity;
     for (final _TvCandidate c in kept) {
-      final ScrollableState? list = c.vertical;
-      if (list == null ||
-          !(cache.scrollableRect(list)?.contains(f.center) ?? false) ||
-          _isInsideList(reply, list)) {
-        continue;
-      }
-      final FocusNode? remembered = _memory[list];
-      final _TvCandidate? left = remembered == null ? null : byNode[remembered];
-      if (left != null &&
-          _hasArea(
-            _visibleRect(
-              left.raw,
-              left.vertical,
-              left.horizontal,
-              screen,
-              cache,
-            ),
-          )) {
-        return remembered;
-      }
-      if (c.owner != null) continue;
+      if (c.vertical != targetList || c.owner != null) continue;
       final double distance = (c.rect.center.dy - f.center.dy).abs();
       if (distance < levelDistance) {
         level = c;
