@@ -460,3 +460,10 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
   * **Docs & `AGENTS.md`**: removed stale `git add -f` guidance, documented parallel `tv-kotlin-tests`, SHA-pinning, and `adb shell input swipe` deny parity, and conservatively trimmed historical milestone parentheticals and duplicate archive lists in `AGENTS.md` without altering any rule, standing rule, decision date, active file path, or hook instruction.
 * **Verification**: `git check-ignore`, Ruby and Python YAML parsing, `python3 -m json.tool`, `python3 -m py_compile`, `bash -n`, synthetic JSON payload tests for `.agents/hooks/pre_tool_use.sh`, `./tool/agents_sync.sh --check`, and `./tool/privacy_check.sh`.
 * **Next**: user review of the oversight file changes before merging.
+
+### [2026-12-28] Plan Update: Promoted `M20.22`–`M20.25` and `M29.1`
+
+* **Status**: ⏳ Planned. Docs only: no app code changed and no device was used.
+* **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/progress/M29.md` (new), `docs/tv/INDEX.md`, and this file.
+* **What changed**: at the user's request, promoted `M20.22` (DV Profile 5/8 and HLG `截图`), `M20.23` (route WebP `动态截图` through `线程撕裂者`), `M20.24` (failure-screen controls, `正在刷新链接…` spinner overlap, and fullscreen `画质` switch stretch), `M20.25` (`<phone>` `后台播放` return audio gap, `F2`), and new Milestone `M29` (`M29.1`, four TV D-pad focus and held media-key polish items) from "Not Scheduled" / follow-ups into `PLAN.md`.
+* **Next**: both `<phone>` and `<phone-2>` are currently unplugged, so phone-gated PRs (`M20.22`–`M20.25`) will hold after local `/tv-checks` and fast CI until plugged in; `M29.1` checks on `<physical-tv>`.
