@@ -381,6 +381,7 @@ void main() {
         'bitRate': 1160000,
         'startMs': 12000,
         'endMs': 17000,
+        'motion': false,
       });
       // Its own session is gone for good, and the player's is as it was.
       expect(ripped, hasLength(3));
@@ -500,6 +501,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Future<void> motion(WidgetTester tester) async {
+      await tester.tap(format('WebP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('动态照片'));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('WebP first, MP4 beside it, and back', (tester) async {
       await show(tester);
       expect(find.text('webp预设'), findsOneWidget);
@@ -514,6 +522,108 @@ void main() {
       expect(webp, 2);
       expect(page.plPlayerController.played, 0);
     });
+
+    testWidgets(
+      '3-way format switches WebP -> 动态照片 -> MP4 -> WebP without re-query',
+      (tester) async {
+        await show(tester);
+        await motion(tester);
+        expect(find.text('3 秒'), findsOneWidget);
+        expect(find.text('5 秒'), findsOneWidget);
+        expect(find.text('10 秒'), findsNothing);
+        expect(
+          find.text('*封面取起始帧，嵌入 MP4；期间视频暂停，切到后台也会继续'),
+          findsOneWidget,
+        );
+        expect(calls.where((c) => c.method == 'supports'), hasLength(1));
+
+        // Toggling 动态照片 -> MP4 keeps the queried qualities and segment.
+        await tester.tap(format('动态照片'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('MP4'));
+        await tester.pumpAndSettle();
+        expect(find.text('5 秒'), findsOneWidget);
+        expect(find.text('10 秒'), findsOneWidget);
+        expect(find.text('3 秒'), findsNothing);
+        expect(find.textContaining('3.0 秒 · '), findsOneWidget);
+        expect(
+          find.text('*按所选画质重新编码；期间视频暂停，切到后台也会继续'),
+          findsOneWidget,
+        );
+        expect(calls.where((c) => c.method == 'supports'), hasLength(1));
+
+        // Back to WebP closes the dialog and re-opens upstream's.
+        await tester.tap(format('MP4'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('WebP'));
+        await tester.pumpAndSettle();
+        expect(find.text('webp预设'), findsOneWidget);
+        expect(webp, 2);
+        expect(page.plPlayerController.played, 0);
+      },
+    );
+
+    testWidgets('动态照片 opens at shownMs for 3 s, saves MVIMG, deletes temp', (
+      tester,
+    ) async {
+      shown = 12333;
+      final file = File('${dir.path}/made.jpg')..writeAsBytesSync([1]);
+      start = (_) => {'file': file.path};
+      await show(tester);
+      await motion(tester);
+      expect(find.text('开始: 00:12.333'), findsOneWidget);
+      expect(find.text('结束: 00:15.333'), findsOneWidget);
+      expect(find.text('3 秒'), findsOneWidget);
+      expect(find.text('5 秒'), findsOneWidget);
+      expect(find.textContaining('3.0 秒 · '), findsOneWidget);
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(args('start')['startMs'], 12333);
+      expect(args('start')['endMs'], 15333);
+      expect(args('start')['motion'], isTrue);
+      expect(
+        saved.single,
+        (path: file.path, name: 'MVIMG_42-12.333_15.333.jpg'),
+      );
+      expect(toasts, ['已保存']);
+      expect(page.plPlayerController.played, 1);
+      await tester.runAsync(() async {
+        for (var i = 0; i < 500 && file.existsSync(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(file.existsSync(), isFalse);
+    });
+
+    testWidgets(
+      '动态照片 on its side with a refused watched quality, nothing clips',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(880, 400)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await show(tester);
+        page.currentVideoQa.value = VideoQuality.fromCode(126);
+        await motion(tester);
+        final fold = tester.getRect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(SingleChildScrollView),
+          ),
+        );
+        for (final text in [
+          '杜比视界不能存为动态照片：颜色会转错',
+          '*封面取起始帧，嵌入 MP4；期间视频暂停，切到后台也会继续',
+        ]) {
+          final rect = tester.getRect(find.textContaining(text));
+          expect(rect.bottom, lessThanOrEqualTo(fold.bottom), reason: text);
+        }
+        for (final button in ['取消', '确定']) {
+          final rect = tester.getRect(find.widgetWithText(TextButton, button));
+          expect(rect.bottom, lessThanOrEqualTo(400), reason: button);
+        }
+      },
+    );
 
     testWidgets('no row on a TV, nor off Android', (tester) async {
       TvPlatform.setTvModeForTesting(true);

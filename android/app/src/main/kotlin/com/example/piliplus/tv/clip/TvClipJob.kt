@@ -154,6 +154,14 @@ class TvClipJob<F : Any>(
         if (over == null) over = why
     }
 
+    /** Bumps the watchdog counter from post-[run] work such as Motion Photo packing. */
+    fun pulse() {
+        beat++
+    }
+
+    /** Throws [Refused] once [stop] has been called. */
+    fun checkCancelled() = check()
+
     private fun check() {
         over?.let { throw Refused(it) }
     }
@@ -165,6 +173,7 @@ class TvClipJob<F : Any>(
         var encoder: Encoder<F>? = null
         var file: Muxer<F>? = null
         var opening: FutureTask<Format>? = null
+        var finished = false
         try {
             val reader = kit.video(::check).also { video = it }
             val listening = kit.sound(::check).also { sound = it }
@@ -200,11 +209,12 @@ class TvClipJob<F : Any>(
             val heard = opening?.let { read { opened(it) } }
             make(reader, listening, heard, decoder, encoder, file)
             check()
-            return write { file.finish() }
+            return write { file.finish() }.also { finished = true }
         } catch (_: OutOfMemoryError) {
             throw Refused(TvClipRules.MEMORY)
         } finally {
-            stop(TvClipRules.FAILED)
+            // Leave `over` clear after a normal return so post-run packing can still cancel or stall.
+            if (!finished) stop(TvClipRules.FAILED)
             facts += mapOf(
                 "ms" to since(began),
                 "readBytes" to (video?.bytes ?: 0) + (sound?.bytes ?: 0),
