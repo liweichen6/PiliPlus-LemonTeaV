@@ -1378,6 +1378,126 @@ void main() {
       ]);
     });
 
+    // Regression from `<physical-tv>` check of M29.1 on 动态详情:
+    // list sits at [564..900] (physical [1128..1800] at 2x), 评论 FAB at
+    // [888,420][944,476] (physical [1776,840][1888,952]), and top-right
+    // 页面比例调节 at [896,4][944,52] (physical [1792,8][1888,104]).
+    testWidgets('on 动态详情 with top-right 页面比例调节 beside a narrow comment list, '
+        'Right walks card -> 回复 -> 点踩 -> 点赞 -> 评论 FAB and Left returns', (
+      tester,
+    ) async {
+      final _CommentsScene s = _CommentsScene();
+      final FocusNode ratioBtn = pathNode('页面比例调节');
+      final FocusNode dynBody = pathNode('动态正文');
+
+      await _pump(
+        tester,
+        Scaffold(
+          body: Stack(
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 564,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: InkWell(
+                        focusNode: dynBody,
+                        onTap: () {},
+                        child: const SizedBox(
+                          width: 400,
+                          height: 120,
+                          child: Text('动态正文'),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 336,
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverFloatingHeaderWidget(
+                          backgroundColor: Colors.black,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 2.5, 6, 2.5),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text('热门评论'),
+                                TextButton.icon(
+                                  focusNode: s.sort,
+                                  onPressed: () {},
+                                  icon: const Icon(Icons.sort, size: 16),
+                                  label: const Text('按热度'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SliverList.builder(
+                          itemBuilder: (_, int i) => s._comment(i),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                ],
+              ),
+              Positioned(
+                left: 896,
+                top: 4,
+                width: 48,
+                height: 48,
+                child: IconButton(
+                  focusNode: ratioBtn,
+                  tooltip: '页面比例调节',
+                  padding: EdgeInsets.zero,
+                  onPressed: () {},
+                  icon: const Icon(Icons.aspect_ratio),
+                ),
+              ),
+              Positioned(
+                left: 888,
+                top: 420,
+                width: 56,
+                height: 56,
+                child: FloatingActionButton(
+                  focusNode: s.reply,
+                  heroTag: null,
+                  onPressed: () => s.replies++,
+                  tooltip: '评论',
+                  child: const Icon(Icons.reply),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      await focusForPath(tester, s.at(1));
+      await walkPath(tester, '评论 1', [
+        (dpadRight, '回复 1'),
+        (dpadRight, '点踩 1'),
+        (dpadRight, '点赞 1'),
+        (dpadRight, '发表评论'),
+        (dpadSelect, '发表评论'),
+        (dpadLeft, '点赞 1'),
+      ]);
+      expect(s.replies, 1);
+
+      // Up from the FAB still reaches the comment above it, and Right from
+      // the sort button still reaches 页面比例调节.
+      await focusForPath(tester, s.reply);
+      await walkPath(tester, '发表评论', [
+        (dpadUp, '评论 3'),
+      ]);
+      await focusForPath(tester, s.sort);
+      await walkPath(tester, '按热度', [
+        (dpadRight, '页面比例调节'),
+        (dpadDown, '评论 0'),
+      ]);
+    });
+
     testWidgets('Right from the sort button reaches 发表评论 too', (
       tester,
     ) async {

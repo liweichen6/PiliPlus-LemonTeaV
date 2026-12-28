@@ -805,28 +805,38 @@ extension _TvScorerPolicy on TvFocusTraversalPolicy {
     }
 
     final _TvCandidate? winner = best;
-    if (winner == null) {
-      // Right from a card with nothing past it: its own actions.
-      if (isRight && focusedOwner == null && own.isNotEmpty) {
-        return finish(
-          TvFocusTraversalPolicy._findFirstReadingOrderNode(<FocusNode>[
-            for (final _TvCandidate c in own) c.node,
-          ], cache),
-        );
-      }
-      // With nothing left on the right in a list of comments: 发表评论 over it
-      // or beside it (`M27.12`, `M29.1`).
-      final Rect? listRect = cache.scrollableRect(fV);
-      if (isRight && fV != null && listRect != null) {
-        for (final _TvCandidate c in kept) {
-          if (_listMatchesReply(listRect, c.rect.center) &&
-              tvReplies.isReplyButton(c.node) &&
-              !_isInsideList(c.node, fV)) {
-            _memory.remember(focusedGroups, focusedChild);
-            return finish(c.node);
-          }
+    final bool leavingVerticalList =
+        winner == null ||
+        (fV != null && winner.vertical != fV && !_isInsideList(winner.node, fV));
+    // Right from a card with embedded buttons enters its own buttons before
+    // leaving the vertical list to an unrelated external control (such as
+    // 页面比例调节 beside 动态详情's narrow comment list; `M29.1`).
+    if (isRight && focusedOwner == null && own.isNotEmpty && leavingVerticalList) {
+      return finish(
+        TvFocusTraversalPolicy._findFirstReadingOrderNode(<FocusNode>[
+          for (final _TvCandidate c in own) c.node,
+        ], cache),
+      );
+    }
+    // Past the last embedded button of a comment card (or with nothing else on
+    // the right in a list of comments), prefer 发表评论/评论 over or beside the
+    // list before jumping up to an unrelated button like 页面比例调节
+    // (`M27.12`, `M29.1`).
+    final Rect? listRect = cache.scrollableRect(fV);
+    if (isRight &&
+        fV != null &&
+        listRect != null &&
+        (winner == null || (focusedOwner != null && leavingVerticalList))) {
+      for (final _TvCandidate c in kept) {
+        if (_listMatchesReply(listRect, c.rect.center) &&
+            tvReplies.isReplyButton(c.node) &&
+            !_isInsideList(c.node, fV)) {
+          _memory.remember(focusedGroups, focusedChild);
+          return finish(c.node);
         }
       }
+    }
+    if (winner == null) {
       return finish(null);
     }
 
