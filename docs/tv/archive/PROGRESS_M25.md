@@ -2,6 +2,18 @@
 
 Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-22 by `M24.3`: the Phase 6 task log's entries for M25 (`M25.1`–`M25.5`), in their original order.
 
+## Task Status Matrix
+
+| Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.1` | The Gate for Flutter 3.50 (on Paper) | ✅ Done 2026-12-21 (user approved Option 1 against Flutter `3.50.3` and upstream `72422c23d`) | `docs/tv/PLAN.md` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.2` | The Merge and the Patches on 3.50 | ✅ Done 2026-12-21 (PR #162) | `pubspec.yaml`, `.fvmrc`, upstream hooks, `lib/scripts/patch.ps1`, `tool/tv_patch.sh`, `.github/workflows/tv-*.yml`, `lib/tv/` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.3` | Device Pass on the TV and the Phones | ✅ Done 2026-12-21 (PR #162; `关于` `SliverList` fix `2ae35939a`) | `<physical-tv>`, `<phone>`, `lib/pages/about/view.dart`, `test/tv_exo_hooks_test.dart` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.4` | Docs | ✅ Done (2026-12-21) | `AGENTS.md`, `docs/tv/ARCHITECTURE.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README.en.md`, `docs/tv/README.md` |
+| **M25: Upstream's New `main` and Flutter 3.50** | — | `M25.5` | The Workflows Made Manual | ✅ Done (2026-12-21, Option (a)) | `.github/workflows/tv-*.yml`, `AGENTS.md`, `README.md`, `README.en.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/README*.md` |
+
+*(Status rows archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`.)*
+
 ### [2026-12-17] Task `M25.5`: The Workflows Made Manual — Added
 
 * **Status**: ⏳ Planned. Docs only: no workflow changed, no app code changed, no device was used.

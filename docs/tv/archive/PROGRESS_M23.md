@@ -2,6 +2,15 @@
 
 Archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-17 by `M24.2`: the Phase 6 task log's entries for M23, in their original order.
 
+## Task Status Matrix
+
+| Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.1` | A Dead Link Answered at Once | ✅ Done 2026-12-09 (in code with tests; on `<physical-tv>` a dead link through the ripper stops the picture 6–7 s when the buffer runs out, from about 2 min 10 s; on `<phone-2>` 5.7 s under ExoPlayer, and under mpv the picture freezes for good, as upstream leaves it) | `lib/services/thread_ripper/range_proxy.dart`, `test/thread_ripper*_test.dart`, `<physical-tv>` |
+| **M23: Dead Links Answered at Once, and the Impeller Check** | — | `M23.2` | The App Under Impeller (Spike and Decision Gate) | ✅ Done 2026-12-09 (Impeller on Vulkan on `<physical-tv>`, `<phone-2>` and `<phone>`, nothing broken; HDR 真彩 and 杜比视界 unchanged on `<phone>`; on the TV faster and at about half the memory, up to 4K 杜比视界; the user chose Impeller, `EnableImpeller=true` since 2026-12-09) | `AndroidManifest.xml`, `CLAUDE.md`, `<physical-tv>`, `<phone>`, `<phone-2>` |
+
+*(Status rows archived from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`.)*
+
 ### [2026-12-09] Task `M23.1`: A Dead Link Answered at Once — In Code
 
 * **Status**: 🔄 In code with tests, on `claude/project-thread-cudlpi`. The user started M23 on 2026-12-09 ("Start M23"). No device was used yet; the check on `<physical-tv>` and a phone is next.

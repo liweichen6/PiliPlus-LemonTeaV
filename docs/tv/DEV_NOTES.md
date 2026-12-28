@@ -28,7 +28,8 @@ The traps of building, testing and releasing the fork, and the state of its work
 
 ## 4. Git and Patched Builds
 
-* **Fresh clone merge driver**: set `git config merge.ours.driver true` once per clone so `.gitattributes`'s `merge=ours` on `README.md` and `README.en.md` works during manual upstream merges (`M25.2`).
+* **Fresh clone merge driver**: set `git config merge.ours.driver true` once per clone so `.gitattributes`'s `merge=ours` on `/README.md` and `/README.en.md` works during manual upstream merges (`M25.2`).
+* **`.gitattributes` `merge=ours` scope**: fixed on 2026-12-23 (`c719d0f71`) with leading slashes (`/README.md`, `/README.en.md`). Earlier branches without those slashes applied `merge=ours` to `docs/tv/README.md` and `docs/tv/README.en.md` too and silently dropped `main`'s edits during local merges (seen on PR `#176`); when merging across pre-`c719d0f71` branches, compare both files with `main` or use `git merge-file`.
 
 * **Never `git checkout <file>`** to undo a test-only edit while the file has other uncommitted work: it throws that work away too.
 * **Trace builds** for device runs come from patches in `tool/tv_m18/`, never shipped: `start_trace.patch` (Media3's loads and the ripper's requests, probe, heads and pieces) and `no_opener.patch`. Apply one in the device worktree for a run, and regenerate a patch in a scratch copy of the tree, never with `git checkout` on a file that has uncommitted work. The workloads `W1`–`W5` are `M18.1`'s (`PLAN.md`).

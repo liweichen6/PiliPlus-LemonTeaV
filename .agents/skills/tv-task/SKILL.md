@@ -1,6 +1,6 @@
 ---
 name: tv-task
-description: Work one task of docs/tv/PLAN.md (an ID such as M19.6) by the plan's Execution Rules - find it, branch, build, check, then update PLAN.md and PROGRESS.md and commit. Use when the user names a task ID or asks for the next task.
+description: Work one task of docs/tv/PLAN.md (an ID such as M19.6) by the plan's Execution Rules - find it, branch, build, check, then update PLAN.md, PROGRESS.md, and docs/tv/progress/M<n>.md and commit. Use when the user names a task ID or asks for the next task.
 argument-hint: "[task ID, e.g. M19.6]"
 ---
 
@@ -12,7 +12,7 @@ Task: $ARGUMENTS
 
 ## Before any code
 
-1. **Read the task, not the whole plan.** `grep -rn 'Task <ID>' docs/tv/` and read that task's block, plus its milestone's **Goal** and **Status** lines: an open milestone is in `docs/tv/PLAN.md`, a finished one in `docs/tv/archive/PLAN_*.md`. Grep `docs/tv/PROGRESS.md` and `docs/tv/archive/PROGRESS_*.md` for the ID: its row in the status table and any dated entries. Grep `docs/tv/REVIEW.md` for `R…` findings, and `docs/tv/archive/PLAN_M19.md` for review IDs (`F…`, `V…`, `N…`) it cites.
+1. **Read the task, not the whole plan.** `grep -rn 'Task <ID>' docs/tv/` and read that task's block, plus its milestone's **Goal** and **Status** lines: an open milestone is in `docs/tv/PLAN.md`, a finished one in `docs/tv/archive/PLAN_*.md`. Grep `docs/tv/PROGRESS.md`, `docs/tv/progress/` (`M<n>.md` or `GENERAL.md`), and `docs/tv/archive/PROGRESS_*.md` for the ID: its row in the status table and any dated entries. Grep `docs/tv/REVIEW.md` for `R…` findings, and `docs/tv/archive/PLAN_M19.md` for review IDs (`F…`, `V…`, `N…`) it cites.
 2. **Check that it's this task's turn.** The order inside a milestone is the user's. Up to three tasks may run at once when they touch different files (the user, 2026-12-17). If the user or the coordinator didn't name this task, ask.
 3. **Decisions first.** If the task lists options (A, B, C), says it starts with a discussion, or its **Done when** says "the user has picked", lay out the options with a recommendation and wait for the user's choice before building.
 4. **Branch** from an up-to-date `main`: `git fetch origin main && git switch -c claude/tv-<milestone>-<topic> origin/main`. A session that was given a branch (a cloud thread's `claude/project-thread-<id>`) uses that one, started from `origin/main`.
@@ -27,7 +27,7 @@ Task: $ARGUMENTS
 
 1. Run `/tv-checks`.
 2. `docs/tv/PLAN.md`: set the task's marker (`⏳ Planned` → `✅ Done`, with the date) and add a short **Result** line. Update the milestone's **Status** line, and its row in the Roadmap table if the milestone's status changed.
-3. `docs/tv/PROGRESS.md`: update the task's status row, and add a dated entry after the latest one in the same form as the others:
+3. `docs/tv/PROGRESS.md` and `docs/tv/progress/M<n>.md` (or `docs/tv/progress/GENERAL.md` for Not Scheduled work): update the task's status row in `docs/tv/PROGRESS.md`, and append a dated entry to that milestone's log file in the same form as the others:
 
    ```
    ### [YYYY-MM-DD] Milestone M19 (Task `M19.6`): <title> — Done
