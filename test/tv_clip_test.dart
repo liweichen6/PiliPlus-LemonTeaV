@@ -1218,6 +1218,13 @@ void main() {
         ..close();
       expect(fake.closes, 1);
     });
+
+    test('webpEnableHa disables hardware decode on Android only', () {
+      expect(TvClip.webpEnableHa(true, isAndroid: true), isFalse);
+      expect(TvClip.webpEnableHa(false, isAndroid: true), isFalse);
+      expect(TvClip.webpEnableHa(true, isAndroid: false), isTrue);
+      expect(TvClip.webpEnableHa(false, isAndroid: false), isFalse);
+    });
   });
 
   test('upstream\'s long press has the row, and WebP as it was', () {

@@ -3,6 +3,7 @@
 // makes. `TvClipBridge.kt` is the Kotlin side, `tv_clip_dialog.dart` the
 // dialog. It reads the video by itself, so it's the same under both players.
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
@@ -167,6 +168,14 @@ abstract final class TvClip {
       (a, b) => (b.bandWidth ?? 0) > (a.bandWidth ?? 0) ? b : a,
     );
   }
+
+  /// Whether WebP `动态截图` (`mpv -o`) may enable hardware decoding. Android's
+  /// headless `mpv -o` has no surface, causing `h264_mediacodec: Both surface
+  /// and native_window are NULL`, so Android always decodes in software.
+  static bool webpEnableHa(
+    bool enableHa, {
+    @visibleForTesting bool? isAndroid,
+  }) => !(isAndroid ?? Platform.isAndroid) && enableHa;
 
   /// Opens an isolated thread-ripper session for WebP 动态截图 when [ripper]
   /// and [Pref.threadRipperEnabled] are on, mirroring [make]. Falls back to
