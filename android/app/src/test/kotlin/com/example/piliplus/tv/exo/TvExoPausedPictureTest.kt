@@ -81,6 +81,85 @@ class TvExoPausedPictureTest {
     }
 
     /**
+     * `M20.25`: a phone whose decoder stays alive on `PlaceholderSurface`
+     * skips the rebind seek while playing (so audio never stops), and keeps
+     * `M20.10`'s exact paused-return seek behavior.
+     */
+    @Test
+    fun aPhoneOnPlaceholderSurfaceSkipsPlayingSeekAndKeepsPausedRules() {
+        play = true
+        val engine = engine(phone = true)
+        val surfaces = field(engine, "surfaceState") as TvExoSurfaceState<*>
+        surfaces.detached = false
+        surfaces.placeholder = true
+        assertEquals(listOf("surface"), returned(engine))
+
+        // Paused with no frame drawn yet: next frame is the paused one.
+        play = false
+        surfaces.drawnStill = false
+        assertEquals(listOf("surface"), returned(engine))
+
+        // Paused after a frame was drawn: exact M20.10 rebind seek.
+        surfaces.drawnStill = true
+        assertEquals(listOf("seek 4588", "seek 4587", "surface"), returned(engine))
+
+        // Fallback when both detached and placeholder are false: playing seeks on phone.
+        play = true
+        surfaces.placeholder = false
+        state = Player.STATE_READY
+        assertEquals(listOf("seek 4588", "seek 4587", "surface"), returned(engine))
+    }
+
+    /**
+     * `M17.6` decision 3: on the TV (`keepDecoder == false`), both
+     * `shouldUsePlaceholderSurface` and `shouldUseDetachedSurface` stay false.
+     */
+    @Test
+    fun tvNeverUsesPlaceholderOrDetachedSurface() {
+        val engine = engine(phone = false)
+        val surfaces = field(engine, "surfaceState") as TvExoSurfaceState<*>
+        surfaces.placeholder = true
+        surfaces.detached = true
+        val rendererClass = engine.javaClass.declaredClasses.first { it.simpleName == "PlaneVideoRenderer" }
+        val builder = androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder(
+            object : ContextWrapper(null) {
+                override fun getPackageName() = "test"
+                override fun getApplicationContext(): Context = this
+            },
+        )
+            // Its forecaster needs a `Range`, which does nothing here (same as TvExoDecoderRateTest).
+            .experimentalSetLateThresholdToDropDecoderInputUs(C.TIME_UNSET)
+        val renderer = rendererClass.getDeclaredConstructor(
+            TvExoEngine::class.java,
+            androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder::class.java,
+        ).apply { isAccessible = true }.newInstance(engine, builder)
+        val codecInfo = androidx.media3.exoplayer.mediacodec.MediaCodecInfo.newInstance(
+            "c2.android.avc.decoder",
+            MimeTypes.VIDEO_H264,
+            MimeTypes.VIDEO_H264,
+            null,
+            false,
+            false,
+            false,
+            false,
+            false,
+        )
+        val usePlaceholder = rendererClass.getDeclaredMethod(
+            "shouldUsePlaceholderSurface",
+            androidx.media3.exoplayer.mediacodec.MediaCodecInfo::class.java,
+        ).apply { isAccessible = true }
+        val useDetached = rendererClass.getDeclaredMethod(
+            "shouldUseDetachedSurface",
+            androidx.media3.exoplayer.mediacodec.MediaCodecInfo::class.java,
+        ).apply { isAccessible = true }
+
+        assertFalse(usePlaceholder.invoke(renderer, codecInfo) as Boolean)
+        assertFalse(surfaces.placeholder)
+        assertFalse(useDetached.invoke(renderer, codecInfo) as Boolean)
+        assertFalse(surfaces.detached)
+    }
+
+    /**
      * The player moves on between the app's reading and the seek, by a step of
      * 10 ms, or more just after a play, which the app's reading waits for.
      */

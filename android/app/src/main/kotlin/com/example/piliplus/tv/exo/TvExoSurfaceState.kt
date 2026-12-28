@@ -6,7 +6,7 @@ package com.example.piliplus.tv.exo
  * flags only; the engine makes the player's calls and hands in the player's
  * state as it reads it after them. [S] is `Surface`, or anything in a test.
  *
- * All of it is the main thread's but [detached] and [drawnStill].
+ * All of it is the main thread's but [detached], [placeholder], and [drawnStill].
  */
 class TvExoSurfaceState<S : Any> {
     /** What a new surface finds: see [onBound]. */
@@ -28,11 +28,24 @@ class TvExoSurfaceState<S : Any> {
      * Whether the video renderer's codec keeps running on a detached surface,
      * as it answered at the codec's start. Many phones' decoders can't
      * (`feature-detached-surface` 0 on `<phone>`, `M20.8`), and then the
-     * decoder goes with the surface as on the TV. Written on the playback
-     * thread.
+     * decoder falls back to [placeholder] where allowed (`M20.25`) or goes
+     * with the surface as on the TV. Written on the playback thread.
      */
     @Volatile
     var detached = false
+
+    /**
+     * Whether the video renderer's codec keeps running on Media3's
+     * `PlaceholderSurface` when [detached] isn't used (`M20.25`, phones and
+     * tablets only). Always false on the TV (`M17.6` decision 3). Written on
+     * the playback thread.
+     */
+    @Volatile
+    var placeholder = false
+
+    /** Whether the decoder stayed alive across a lost surface. */
+    val keptSurface: Boolean
+        get() = detached || placeholder
 
     /**
      * Whether the decoder has drawn a frame since the video last played,
@@ -73,6 +86,8 @@ class TvExoSurfaceState<S : Any> {
     /** The open ended: a stop or a release. */
     fun onClosed() {
         lostWhileOpen = false
+        detached = false
+        placeholder = false
     }
 
     /**
@@ -86,7 +101,7 @@ class TvExoSurfaceState<S : Any> {
         lostWhileOpen = false
         val still = paused && !playsOnReturn
         val seek = hadSurface && (surfaceLost || still) &&
-            TvExoRules.seekOnRebind(keepDecoder, detached, picture, playerState, still, drawnStill)
+            TvExoRules.seekOnRebind(keepDecoder, keptSurface, picture, playerState, still, drawnStill)
         surfaceLost = false
         hadSurface = true
         return Return(afterLoss, seek)

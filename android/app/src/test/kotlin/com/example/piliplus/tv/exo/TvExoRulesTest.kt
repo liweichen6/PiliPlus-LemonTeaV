@@ -481,7 +481,7 @@ class TvExoRulesTest {
         assertTrue(seekOnRebind(state = Player.STATE_BUFFERING))
         // The TV keeps its wait (M17.6 decision 3).
         assertFalse(seekOnRebind(phone = false))
-        // The decoder stayed on a detached surface.
+        // The decoder stayed on a detached or placeholder surface (`M20.5`, `M20.25`).
         assertFalse(seekOnRebind(detached = true))
         assertFalse(seekOnRebind(detached = true, drawnStill = true))
     }
@@ -492,9 +492,45 @@ class TvExoRulesTest {
         assertTrue(seekOnRebind(paused = true))
         assertTrue(seekOnRebind(paused = true, phone = false))
         assertTrue(seekOnRebind(paused = true, phone = false, state = Player.STATE_BUFFERING))
-        // It stayed: only once it has drawn a frame since the pause.
+        // It stayed (detached or placeholder): only once it has drawn a frame since the pause.
         assertFalse(seekOnRebind(paused = true, detached = true))
         assertTrue(seekOnRebind(paused = true, detached = true, drawnStill = true))
+    }
+
+    @Test
+    fun placeholderAndDetachedSurfaceFlagsCombineIntoKeptSurface() {
+        val state = TvExoSurfaceState<Any>()
+        val surface = Any()
+        state.bound = surface
+        state.onOpen()
+        assertFalse(state.keptSurface)
+
+        // Fallback when both detached and placeholder are false.
+        state.onLost(others = false, playerState = Player.STATE_READY)
+        assertTrue(state.onBound(keepDecoder = true, picture = true, playerState = Player.STATE_READY, paused = false).seek)
+        state.onLost(others = false, playerState = Player.STATE_READY)
+        assertFalse(state.onBound(keepDecoder = false, picture = true, playerState = Player.STATE_READY, paused = false).seek)
+
+        // Phone playing return with placeholder=true and detached=false skips the seek (`M20.25`).
+        state.placeholder = true
+        assertTrue(state.keptSurface)
+        state.onLost(others = false, playerState = Player.STATE_READY)
+        assertFalse(state.onBound(keepDecoder = true, picture = true, playerState = Player.STATE_READY, paused = false).seek)
+
+        // Phone paused return with placeholder=true keeps exact M20.10 rules.
+        state.drawnStill = false
+        state.onLost(others = false, playerState = Player.STATE_READY)
+        assertFalse(state.onBound(keepDecoder = true, picture = true, playerState = Player.STATE_READY, paused = true).seek)
+        state.drawnStill = true
+        state.onLost(others = false, playerState = Player.STATE_READY)
+        assertTrue(state.onBound(keepDecoder = true, picture = true, playerState = Player.STATE_READY, paused = true).seek)
+
+        // Stop/release clears both flags so stale state never leaks to the next player.
+        state.detached = true
+        state.onClosed()
+        assertFalse(state.detached)
+        assertFalse(state.placeholder)
+        assertFalse(state.keptSurface)
     }
 
     @Test
