@@ -146,10 +146,10 @@ object TvExoRules {
      * and only a loaded video seeks. [picture] is false for a live room and
      * for 听视频, which have none to put right.
      *
-     * - A decoder that stayed on a [detached] surface goes on from its next
-     *   frame. That's the right one, unless the video is [paused] and a frame
-     *   was already [drawnStill] there: then each return showed one frame
-     *   more.
+     * - A decoder that stayed on a detached or placeholder surface
+     *   ([keptSurface]) goes on from its next frame. That's the right one,
+     *   unless the video is [paused] and a frame was already [drawnStill]
+     *   there: then each return showed one frame more.
      * - A decoder that went with the surface starts again at the next
      *   keyframe, up to 5 s on. A [paused] picture then stood still from
      *   Play until the sound caught up, on every device.
@@ -158,14 +158,14 @@ object TvExoRules {
      */
     fun seekOnRebind(
         keepDecoder: Boolean,
-        detached: Boolean,
+        keptSurface: Boolean,
         picture: Boolean,
         state: Int?,
         paused: Boolean,
         drawnStill: Boolean,
     ): Boolean = picture && (state == STATE_BUFFERING || state == STATE_READY) &&
         when {
-            detached -> paused && drawnStill
+            keptSurface -> paused && drawnStill
             paused -> true
             else -> keepDecoder
         }

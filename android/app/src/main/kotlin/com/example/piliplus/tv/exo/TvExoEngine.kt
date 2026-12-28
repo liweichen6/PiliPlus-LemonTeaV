@@ -64,8 +64,9 @@ import com.example.piliplus.tv.ripper.TvRipperBridge
  * and asks [probe] what the decoders declare.
  *
  * The settings are M17.2's (docs/tv/archive/M17_MEDIA3_STUDY.md): Media3's default
- * codec selector; no decoder fallback; no placeholder surface, so the decoder
- * is released with the surface and never runs on an EGL surface; audio focus
+ * codec selector; no decoder fallback; no placeholder or detached surface on
+ * the TV, so the decoder is released with the surface (`M17.6` decision 3),
+ * while phones and tablets may keep it alive (`M20.5`, `M20.25`); audio focus
  * and the wake lock left with Dart; no frame-rate request; no tunneling.
  */
 @OptIn(UnstableApi::class)
@@ -149,11 +150,13 @@ class TvExoEngine(
     private var tryAnyway = false
 
     /**
-     * Phones and tablets (`M20.5`, the review's `S7`): a lost surface keeps
-     * the decoder on Media3's detached surface where the codec can (API 35
-     * and up), so the picture is back at once after Home or split screen.
-     * Off on the TV, where a lost surface releases the decoder (`M17.6`
-     * decision 3). Set by Dart with each `create`.
+     * Phones and tablets (`M20.5`, `M20.25`, the review's `S7`): a lost
+     * surface keeps the decoder on Media3's detached surface where the codec
+     * can (API 35 and up), or else on Media3's `PlaceholderSurface` where
+     * allowed, so playing returns keep audio continuous and the picture is
+     * back at once after Home or split screen. Off on the TV, where a lost
+     * surface releases the decoder (`M17.6` decision 3). Set by Dart with
+     * each `create`.
      */
     @Volatile
     private var keepDecoder = false
@@ -1049,13 +1052,17 @@ class TvExoEngine(
     }
 
     /**
-     * The video renderer: no placeholder surface (M17.2, decision 3), and
-     * [TvExoRules.videoFormatSupport] decides during track selection.
+     * The video renderer: no placeholder or detached surface on the TV
+     * (`M17.6` decision 3), phones and tablets may keep the decoder alive
+     * (`M20.5`, `M20.25`), and [TvExoRules.videoFormatSupport] decides during
+     * track selection.
      */
     private inner class PlaneVideoRenderer(
         builder: MediaCodecVideoRenderer.Builder,
     ) : MediaCodecVideoRenderer(builder) {
-        override fun shouldUsePlaceholderSurface(codecInfo: MediaCodecInfo): Boolean = false
+        override fun shouldUsePlaceholderSurface(codecInfo: MediaCodecInfo): Boolean =
+            (keepDecoder && super.shouldUsePlaceholderSurface(codecInfo))
+                .also { surfaceState.placeholder = it }
 
         // On the playback thread, as the rest here.
         override fun onStarted() {
@@ -1215,6 +1222,7 @@ class TvExoEngine(
         override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean =
             (keepDecoder && super.shouldUseDetachedSurface(codecInfo))
                 .also { surfaceState.detached = it }
+                .also { if (it) surfaceState.placeholder = false }
 
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int {
             val support = super.supportsFormat(mediaCodecSelector, format)
@@ -1261,12 +1269,17 @@ class TvExoEngine(
         if (p != null) {
             notes.note(TvExoNotes.SEEKS) {
                 "surface ${if (afterLoss) "rebound" else "bound"} seek=$seek detached=${surfaceState.detached} " +
-                    "drawnStill=${surfaceState.drawnStill} playsOn=${surfaceState.playsOnReturn} " +
-                    "skippedIn=${skippedIn(p)} ${where(p)}"
+                    "placeholder=${surfaceState.placeholder} drawnStill=${surfaceState.drawnStill} " +
+                    "playsOn=${surfaceState.playsOnReturn} skippedIn=${skippedIn(p)} ${where(p)}"
             }
         }
         if (p != null && seek) seekToPicture(p) { p.setVideoSurface(surface) } else p?.setVideoSurface(surface)
-        Log.i(TAG, "surfaceBound player=${p != null} seek=$seek afterLoss=$afterLoss surface=${TvExoRules.surfaceId(surface)}")
+        Log.i(
+            TAG,
+            "surfaceBound player=${p != null} seek=$seek afterLoss=$afterLoss " +
+                "detached=${surfaceState.detached} placeholder=${surfaceState.placeholder} " +
+                "surface=${TvExoRules.surfaceId(surface)}",
+        )
         if (p != null) send("surfaceBound", mapOf("afterLoss" to afterLoss))
     }
 
@@ -1296,7 +1309,10 @@ class TvExoEngine(
         player?.clearVideoSurface(surface)
         surfaceState.onLost(others, player?.playbackState)
         player?.let { p ->
-            notes.note(TvExoNotes.SEEKS) { "surface lost others=$others detached=${surfaceState.detached} ${where(p)}" }
+            notes.note(TvExoNotes.SEEKS) {
+                "surface lost others=$others detached=${surfaceState.detached} " +
+                    "placeholder=${surfaceState.placeholder} ${where(p)}"
+            }
         }
         return true
     }
