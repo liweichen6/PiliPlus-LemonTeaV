@@ -51,6 +51,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/forward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/simple_video_texture.dart';
+import 'package:PiliPlus/tv/tv_clip_dialog.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_touch.dart';
@@ -2053,7 +2054,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     );
   }
 
-  Future<void> _screenshotWebp() async {
+  // [played]: back from MP4's dialog (docs/tv/PLAN.md, M20.16).
+  Future<void> _screenshotWebp([bool? played]) async {
     final videoInfo = videoDetailController.data;
     final ids = videoInfo.dash!.video!.availableVideoQualities;
     final video = videoDetailController.findVideoByQa(ids.min);
@@ -2072,7 +2074,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       category: SegmentType.sponsor,
       actionType: ActionType.skip,
     );
-    final isPlay = ctr.playerStatus.isPlaying;
+    final isPlay = played ?? ctr.playerStatus.isPlaying;
     if (isPlay) ctr.pause();
 
     WebpPreset preset = WebpPreset.def;
@@ -2082,10 +2084,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('动态截图'),
+            scrollable: true,
             content: Column(
               spacing: 12,
               mainAxisSize: MainAxisSize.min,
               children: [
+                ...TvClipDialog.row(
+                  this.context,
+                  videoDetailController,
+                  resume: isPlay,
+                  webp: _screenshotWebp,
+                ),
                 PostPanel.segmentWidget(
                   theme,
                   item: model,
