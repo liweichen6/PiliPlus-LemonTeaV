@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -226,7 +227,9 @@ class TvBridge private constructor(
                 }
                 result.success(true)
                 // The player's decoders go before the process (M19.6).
+                val startedAt = SystemClock.elapsedRealtime()
                 TvExoPlayer.releaseAll()
+                Log.i("TvExoPlayer", "exitApp releaseAll in ${SystemClock.elapsedRealtime() - startedAt}ms")
                 act.finishAndRemoveTask()
                 endProcessSoon()
             }
@@ -248,7 +251,9 @@ class TvBridge private constructor(
                 // the process ends right after the start is handed to
                 // Android, which then launches it in a fresh process.
                 Handler(Looper.getMainLooper()).post {
+                    val startedAt = SystemClock.elapsedRealtime()
                     TvExoPlayer.releaseAll()
+                    Log.i("TvExoPlayer", "restartApp releaseAll in ${SystemClock.elapsedRealtime() - startedAt}ms")
                     act.startActivity(Intent.makeRestartActivityTask(component))
                     Process.killProcess(Process.myPid())
                 }

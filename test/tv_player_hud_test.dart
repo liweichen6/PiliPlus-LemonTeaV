@@ -5707,6 +5707,52 @@ void _exoTests() {
     await exo.dispose();
   });
 
+  testWidgets('音质 on ExoPlayer asks audioSupport afresh on each open (R33c)', (
+    tester,
+  ) async {
+    TvExoPlayer.clearAudioSupportForTesting();
+    addTearDown(TvExoPlayer.clearAudioSupportForTesting);
+    var eac3 = 'passthrough';
+    var audioQueries = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_exoChannel, (call) async {
+          if (call.method == 'audioSupport') {
+            audioQueries++;
+            return [
+              for (final c in call.arguments as List)
+                c.toString().startsWith('ec-3') ? eac3 : 'decode',
+            ];
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_exoChannel, null),
+    );
+    final _ActionScene scene = _ActionScene();
+    scene.vdc
+      ..data = _exoData()
+      ..currentAudioQa = AudioQuality.k192;
+    final TvHudActionSource source = await scene.pump(tester);
+    final TvExoPlayer exo = await _exoOn(scene);
+    _one(source, TvHudActionId.audioQuality).onPressed();
+    await tester.pumpAndSettle();
+    expect(audioQueries, 1);
+    expect(_rowTexts(tester, 1)[1], 'ec-3 · 直通电视音频输出，不解码，不做音量均衡');
+    Navigator.of(tester.element(_optionList)).pop();
+    await tester.pumpAndSettle();
+
+    // Output switches from passthrough to decode mid-video.
+    eac3 = 'decode';
+    _one(source, TvHudActionId.audioQuality).onPressed();
+    await tester.pumpAndSettle();
+    expect(audioQueries, 2);
+    expect(_rowTexts(tester, 1)[1], 'ec-3 · 电视解码，做音量均衡');
+    Navigator.of(tester.element(_optionList)).pop();
+    await tester.pumpAndSettle();
+    await exo.dispose();
+  });
+
   testWidgets('音量均衡 in the HUD stores the choice and applies it at once; '
       'greyed on a passthrough track', (tester) async {
     final List<MethodCall> calls = _mockExoBridge();

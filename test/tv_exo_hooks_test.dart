@@ -1301,6 +1301,150 @@ void main() {
       );
     });
 
+    test('FLV with HEVC falls back to playable AVC when no HLS fMP4 HEVC is '
+        'offered (R33b)', () {
+      RipperPlayer.kotlinForTesting = true;
+      addTearDown(() => RipperPlayer.kotlinForTesting = null);
+      addTearDown(
+        () => GStorage.setting.deleteAll([
+          RipperSettings.liveAccelKey,
+          SettingBoxKey.threadRipperEnabled,
+        ]),
+      );
+
+      // Same-quality FLV AVC in the same protocol/format beats another FLV
+      // format or HLS fMP4 AVC when live accel is not preferred.
+      final withFlvAndHlsAvc = [
+        Stream(
+          protocolName: 'http_stream',
+          format: [
+            Format(
+              formatName: 'flv',
+              codec: [
+                _codec('hevc', 10000),
+                _codec('avc', 400),
+                _codec('avc', 10000),
+              ],
+            ),
+          ],
+        ),
+        Stream(
+          protocolName: 'http_hls',
+          format: [
+            Format(formatName: 'fmp4', codec: [_codec('avc', 10000)]),
+          ],
+        ),
+      ];
+      expect(
+        TvExoLiveSource.onTv(
+          withFlvAndHlsAvc,
+          (stream: 0, format: 0, codec: 0),
+        ),
+        (stream: 0, format: 0, codec: 2),
+      );
+
+      // With liveAccelActive + preferLiveAccel, prefers HLS fMP4 AVC over
+      // FLV AVC when no HLS fMP4 HEVC is offered.
+      expect(
+        TvExoLiveSource.onTv(
+          withFlvAndHlsAvc,
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        (stream: 1, format: 0, codec: 0),
+      );
+
+      // Another FLV format's AVC is chosen before HLS fMP4 AVC when live
+      // accel is not preferred.
+      final otherFlvAvc = [
+        Stream(
+          protocolName: 'http_stream',
+          format: [
+            Format(formatName: 'flv', codec: [_codec('hevc', 10000)]),
+          ],
+        ),
+        Stream(
+          protocolName: 'http_stream_backup',
+          format: [
+            Format(formatName: 'flv', codec: [_codec('avc', 10000)]),
+          ],
+        ),
+        Stream(
+          protocolName: 'http_hls',
+          format: [
+            Format(formatName: 'fmp4', codec: [_codec('avc', 10000)]),
+          ],
+        ),
+      ];
+      expect(
+        TvExoLiveSource.onTv(otherFlvAvc, (stream: 0, format: 0, codec: 0)),
+        (stream: 1, format: 0, codec: 0),
+      );
+
+      // Without FLV AVC, falls back to HLS fMP4 AVC.
+      final hlsFmp4Avc = [
+        Stream(
+          protocolName: 'http_stream',
+          format: [
+            Format(formatName: 'flv', codec: [_codec('hevc', 10000)]),
+          ],
+        ),
+        Stream(
+          protocolName: 'http_hls',
+          format: [
+            Format(formatName: 'fmp4', codec: [_codec('avc', 10000)]),
+            Format(formatName: 'ts', codec: [_codec('avc', 10000)]),
+          ],
+        ),
+      ];
+      expect(
+        TvExoLiveSource.onTv(hlsFmp4Avc, (stream: 0, format: 0, codec: 0)),
+        (stream: 1, format: 0, codec: 0),
+      );
+
+      // Without FLV AVC or HLS fMP4 AVC, falls back to HLS TS AVC.
+      final hlsTsAvc = [
+        Stream(
+          protocolName: 'http_stream',
+          format: [
+            Format(formatName: 'flv', codec: [_codec('hevc', 10000)]),
+          ],
+        ),
+        Stream(
+          protocolName: 'http_hls',
+          format: [
+            Format(formatName: 'ts', codec: [_codec('avc', 10000)]),
+          ],
+        ),
+      ];
+      expect(
+        TvExoLiveSource.onTv(hlsTsAvc, (stream: 0, format: 0, codec: 0)),
+        (stream: 1, format: 0, codec: 0),
+      );
+
+      // When only FLV HEVC is offered, still returns null (fail-closed).
+      final flvHevcOnly = [
+        Stream(
+          protocolName: 'http_stream',
+          format: [
+            Format(formatName: 'flv', codec: [_codec('hevc', 10000)]),
+          ],
+        ),
+      ];
+      expect(
+        TvExoLiveSource.onTv(flvHevcOnly, (stream: 0, format: 0, codec: 0)),
+        isNull,
+      );
+      expect(
+        TvExoLiveSource.onTv(
+          flvHevcOnly,
+          (stream: 0, format: 0, codec: 0),
+          preferLiveAccel: true,
+        ),
+        isNull,
+      );
+    });
+
     test('ExoPlayer also prefers HLS fMP4 when live accel is active and no '
         'manual pick is saved (M18.6)', () async {
       RipperPlayer.kotlinForTesting = true;
@@ -1986,6 +2130,39 @@ void main() {
         await TvExoQualities.onTv(model);
         expect(calls, contains('supports'));
         expect(model.dash!.video, hasLength(6));
+      });
+
+      test('the hook reads displayHdr afresh on each call (R33c)', () async {
+        var displayHdr = [1, 2, 3, 4];
+        var hdrCalls = 0;
+        _mockBridge((call) async {
+          return switch (call.method) {
+            'supports' => [
+              for (final s in call.arguments as List)
+                (s as Map)['codecs'].toString().startsWith('dvh1.')
+                    ? 'dolbyVision'
+                    : 'yes',
+            ],
+            'displayHdr' => () {
+              hdrCalls++;
+              return displayHdr;
+            }(),
+            _ => null,
+          };
+        });
+        final first = _model();
+        await TvExoQualities.onTv(first);
+        expect(hdrCalls, 1);
+        expect(first.dash!.video, hasLength(7));
+
+        // Display loses HDR capability before the next open.
+        displayHdr = const [];
+        final second = _model();
+        await TvExoQualities.onTv(second);
+        expect(hdrCalls, 2);
+        // Both Dolby Vision (126) and HDR10 (125) are dropped.
+        expect(second.dash!.video!.map((v) => v.id), isNot(contains(126)));
+        expect(second.dash!.video!.map((v) => v.id), isNot(contains(125)));
       });
     });
 

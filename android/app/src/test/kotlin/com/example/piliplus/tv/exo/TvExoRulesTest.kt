@@ -546,4 +546,13 @@ class TvExoRulesTest {
         assertFalse(aborts(0L, 10_000L, tracksKnown = false))
         assertFalse(aborts(60_000L, 50_000L, tracksKnown = false))
     }
+
+    @Test
+    fun releaseLogLineFlagsTimeoutsAndSlowReleases() {
+        assertEquals(false to "released in 0ms", TvExoRules.releaseLogLine(0L, timedOut = false))
+        assertEquals(false to "released in 499ms", TvExoRules.releaseLogLine(499L, timedOut = false))
+        assertEquals(true to "release timed out after 500ms", TvExoRules.releaseLogLine(500L, timedOut = false))
+        assertEquals(true to "release timed out after 512ms", TvExoRules.releaseLogLine(512L, timedOut = false))
+        assertEquals(true to "release timed out after 12ms", TvExoRules.releaseLogLine(12L, timedOut = true))
+    }
 }

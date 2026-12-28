@@ -449,8 +449,20 @@ class TvExoEngine(
         player?.let {
             it.removeListener(listener)
             it.removeAnalyticsListener(analytics)
+            var timedOut = false
+            it.addListener(
+                object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) {
+                            timedOut = true
+                        }
+                    }
+                },
+            )
+            val startedAt = SystemClock.elapsedRealtime()
             it.release()
-            Log.i(TAG, "released")
+            val (warn, message) = TvExoRules.releaseLogLine(SystemClock.elapsedRealtime() - startedAt, timedOut)
+            if (warn) Log.w(TAG, message) else Log.i(TAG, message)
         }
         player = null
         loadControl = null
