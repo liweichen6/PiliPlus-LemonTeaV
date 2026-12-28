@@ -79,7 +79,7 @@ gh workflow run tv-release.yml --ref main
 
 - [`.github/workflows/tv-checks.yml`](../../.github/workflows/tv-checks.yml) 是 `main` 的必需检查（规则集 `main: PR and TV checks`）：
   1. PR 上仅运行快速仓库卫生检查（约 10 秒）：`tool/agents_sync.sh --check` 与 `tool/privacy_check.sh`。代码与测试 PR 合并前须在本地通过 `/tv-checks`（`AGENTS.md` 规则 3）。
-  2. 发布（`tv-release.yml`）与手动触发（`workflow_dispatch`）运行完整的 Linux 洁净室检查：先由 `lib/scripts/patch.ps1 android` 应用全部补丁，再对整个 `lib` 与 `test` 执行 `flutter analyze --no-pub --no-fatal-infos`（error/warning 失败，info 不失败），随后对 `test/` 下所有 `*_test.dart` 执行 `flutter test --no-pub`（两个因上游自身代码而失败的测试除外），并执行 Kotlin JVM 单元测试（`:app:testDebugUnitTest`）。
+  2. 发布（`tv-release.yml`）与手动触发（`workflow_dispatch`）并行运行两个完整的 Linux 洁净室检查任务：`tv-checks`（先由 `lib/scripts/patch.ps1 android` 应用全部补丁，再对整个 `lib` 与 `test` 执行 `flutter analyze --no-pub --no-fatal-infos`，其中 error/warning 失败、info 不失败，随后对 `test/` 下所有 `*_test.dart` 执行 `flutter test --no-pub`，两个因上游自身代码而失败的测试除外）与 `tv-kotlin-tests`（Kotlin JVM 单元测试 `:app:testDebugUnitTest`）。
 - [`.github/workflows/tv-pr-privacy.yml`](../../.github/workflows/tv-pr-privacy.yml) 在 PR 标题或正文被编辑时执行隐私检查。
 
 ---

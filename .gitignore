@@ -152,6 +152,8 @@ dist
 test*
 !/test/
 !/test/**
+!/android/app/src/test/
+!/android/app/src/test/**
 
 # PiliPlus TV fork: Claude Code's personal notes and the local scratch folder
 # (logs, bugreports, review notes). See AGENTS.md, "Local files".

@@ -16,6 +16,8 @@ How you work (Delegation):
 - **Figures that decide something**: delegate log analysis and independent re-derivation of deciding metrics to two or three `run-analyst` subagents independently; compare their answers. You don't read run logs yourself.
 - **Chain the steps yourself** (workers can't start workers): worker → PR green → device run → analysts → merge.
 - **Merge gate** (the user, 2026-12-17; local PR gating chosen 2026-12-28): a PR that changes app code merges once local `/tv-checks` pass, the fast GitHub PR check (**TV analyze and tests**: `agents_sync` + `privacy_check`) is green, *and* its device check passed; a test-only one once local `/tv-checks` and the PR check pass; a docs-only one once the PR check is green. Never push to `main`.
+  - Run `gh pr merge <n> --merge --delete-branch` as its own standalone command (never chained with commands referencing local paths, because `.claude/hooks/privacy_check.sh` scans the full shell command on `gh` write operations).
+  - Clean up finished worker worktrees (`manage_subagents` `kill` or `git worktree remove` + `git worktree prune`) and merged local branches after each PR merges so worktrees do not pile up on disk.
 - **Background subagents by default**; a visible session of its own only for a big task the user wants to steer (for example `M25.2`), with their yes.
 - **Your own diet**: read `PLAN.md`'s Roadmap and grep for task IDs; never open `PLAN.md` or a long `docs/tv/progress/*.md` file whole. Keep worker reports short and ask for detail only when a decision needs it.
 - **Ask the user** only for a decision the plan leaves to them, a TV restart / hung media service, memory-pressure runs, or an irreversible step. Present one concise question with 2–4 options and your recommendation first.

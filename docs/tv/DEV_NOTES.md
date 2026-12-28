@@ -23,7 +23,7 @@ The traps of building, testing and releasing the fork, and the state of its work
 ## 3. Kotlin
 
 * **The parser**: `a < (if (x > 0) 1 else 3)` parses as type arguments. Assign the `if` to a local `val` first.
-* **New tests** under `android/app/src/test/` need `git add -f`: upstream's `.gitignore` ignores `test*` outside `/test/`.
+* **New tests** under `android/app/src/test/` add normally without `git add -f`: `.gitignore` un-ignores `android/app/src/test/**`.
 * The Kotlin tests need the Gradle wrapper that `flutter build apk --config-only` writes, and a JDK no newer than 25 (`AGENTS.md`, "Checks"). On macOS, Homebrew's default OpenJDK 27 fails Gradle 9.5.0, so set `JAVA_HOME` to a JDK <= 25 (recorded in `CLAUDE.local.md`).
 
 ## 4. Git and Patched Builds
@@ -38,9 +38,9 @@ The traps of building, testing and releasing the fork, and the state of its work
 
 ## 5. Pull Requests and Releases
 
-* **`tv-checks.yml`** keeps job ID `tv-checks` and name **TV analyze and tests** so the existing `main: PR and TV checks` ruleset stays active unchanged. Since 2026-12-28, every `pull_request` into `main` runs only the fast repo hygiene checks (`agents_sync` and `privacy_check`, ~10 s), while code/test PRs run `/tv-checks` locally before merging (`AGENTS.md` rule 3). Full clean-room Linux analyze on all of `lib` and `test`, Dart tests, and Kotlin tests run in every release (`tv-release.yml`) and on manual `workflow_dispatch` (post-merge `push` on `main` from `M27.7` was dropped on 2026-12-28 at the user's request).
+* **`tv-checks.yml`** keeps job ID `tv-checks` and name **TV analyze and tests** so the existing `main: PR and TV checks` ruleset stays active unchanged. Since 2026-12-28, every `pull_request` into `main` runs only the fast repo hygiene checks (`agents_sync` and `privacy_check`, ~10 s) and skips `tv-kotlin-tests`, while code/test PRs run `/tv-checks` locally before merging (`AGENTS.md` rule 3). On `workflow_call` (`tv-release.yml`) and manual `workflow_dispatch`, Dart (`tv-checks`: full clean-room Linux analyze on all of `lib` and `test` plus Dart tests) and Kotlin (`tv-kotlin-tests`: `:app:testDebugUnitTest`) run in parallel (post-merge `push` on `main` from `M27.7` was dropped on 2026-12-28 at the user's request).
 * **Local PR gate**: code/test PRs run `/tv-checks` locally (with Kotlin `testDebugUnitTest` without `--no-daemon` whenever `android/` or `pubspec.yaml` changes); docs-only PRs skip Flutter setup locally and rely on the ~10 s GitHub hygiene check.
-* **The Flutter action is pinned** to a full commit in `tv-checks.yml` and `tv-release.yml`, with its version in a comment (`M27.7`): a tag can be moved, and the release job holds the signing key. To update it, take the commit the new version's tag points at (`git ls-remote https://github.com/subosito/flutter-action 'refs/tags/v*'`; for an annotated tag, the `^{}` line), and change both files.
+* **Actions are pinned** to full commits across `tv-checks.yml`, `tv-pr-privacy.yml`, and `tv-release.yml` (`actions/checkout`, `actions/setup-java`, and `subosito/flutter-action`), each with its version in a comment: a tag can be moved, and the release job holds the signing key. To update one, take the commit the new version's tag points at (`git ls-remote <repo-url> 'refs/tags/v*'`; for an annotated tag, the `^{}` line), and update every workflow that uses it.
 * **Merging**: `main` had no branch protection on 2026-11-01, so GitHub lets a pull request merge with its check pending or failing, and `gh pr merge --auto` doesn't wait (on 2026-11-04 GitHub refused it: "Pull request is in unstable status"). Read the check, then merge by hand. A ruleset on `main` (`main: PR and TV checks`) requiring a pull request and the **TV analyze and tests** check is active since 2026-12-17.
 * **Releases are by hand.** The user runs `tv-release.yml` ("Release PiliPlus TV", `workflow_dispatch` on `main` only: `gh workflow run tv-release.yml --ref main`). It resolves `main`'s head as `v<pubspec version>-fork.<commit count>`, runs the TV checks and the signed build in parallel, and creates the tag and publishes only after both pass; an `untag` safety net deletes the tag if publishing fails or is cancelled. The in-app updater offers each release. The first from it was `v2.2.1-fork.6134` (2026-11-19).
 * **No automated upstream sync.** `tv-sync-build.yml` and `tv-variant-build.yml` were deleted in `M25.5` (Option (a), 2026-12-21). No workflow pushes to `main`; upstream updates are merged by hand through pull requests (2.2.1 in PR #44, `72422c23d` in `M25` / PR #162; see `docs/tv/README.en.md` §3).
@@ -57,7 +57,7 @@ The traps of building, testing and releasing the fork, and the state of its work
 
 * An `ask` rule in the shared `.claude/settings.json` wins over every `allow` rule, in any settings file, and over auto mode: change the shared file, not a local one.
 * A harness doesn't loosen its own permission settings. It drafts the change, and the user applies it (merges the pull request or copies the file).
-* `.claude/settings.json` denies pushes to `main`, reading the signing key, and `adb shell settings put`. The auto-mode check has also refused pushing downloaded binaries to the TV and `setprop`; those are its call, not the settings'.
+* `.claude/settings.json` denies pushes to `main`, reading the signing key, `adb shell settings put`, and `adb shell input swipe` on network/TV `ip:port` targets (allowed on USB phones, subject to `AGENTS.md`'s mute + open-menu checks); `.agents/hooks/pre_tool_use.sh` enforces the same denies for Antigravity. The auto-mode check has also refused pushing downloaded binaries to the TV and `setprop`; those are its call, not the settings'.
 
 ## 8. Housekeeping
 

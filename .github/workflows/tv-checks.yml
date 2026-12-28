@@ -3,11 +3,12 @@
 # privacy_check, ~10 s) while code/test PRs run /tv-checks locally before
 # merging (AGENTS.md rule 3). Keeping job ID `tv-checks` and name
 # "TV analyze and tests" satisfies the `main: PR and TV checks` ruleset.
-# On workflow_call (tv-release.yml) and workflow_dispatch, runs the full
-# clean-room Linux analyze, Dart tests, and Kotlin tests; a failure in a
-# release blocks APK publication and release creation. (M27.7's post-merge
-# push trigger on main was dropped on 2026-12-28; its full lib/test coverage
-# below remains.)
+# On workflow_call (tv-release.yml) and workflow_dispatch, Dart (`tv-checks`)
+# and Kotlin (`tv-kotlin-tests`) run in parallel for full clean-room Linux
+# analyze, Dart tests, and Kotlin tests; a failure in a release blocks APK
+# publication and release creation. `tv-kotlin-tests` is skipped on
+# `pull_request`. (M27.7's post-merge push trigger on main was dropped on
+# 2026-12-28; its full lib/test coverage below remains.)
 name: TV checks
 
 on:
@@ -39,7 +40,7 @@ jobs:
     steps:
       # The whole history, to compare with the pull request's base.
       - name: Checkout the commit being checked
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
@@ -110,15 +111,32 @@ jobs:
             ! -path test/utils/accounts/deleted_account_test.dart \
             ! -path test/utils/dlna_utils_test.dart | sort)
 
+  tv-kotlin-tests:
+    name: TV Kotlin tests
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout the commit being checked
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+          cache: true
+
       # The app's JVM unit tests under android/app/src/test/ (the Media3 bridge,
-      # ripper, live acceleration and IME rules; M17.11, M18.5). The build
-      # compiles all of the app's Kotlin against Media3, which nothing else
-      # here does. `--config-only` writes the Gradle wrapper and
-      # local.properties, which the repository ignores; the Dart build is
-      # skipped, since the unit tests don't need it (M19.15, R34).
+      # ripper, live acceleration and IME rules; M17.11, M18.5). Runs in parallel
+      # with Dart analyze/tests on workflow_call (releases) and workflow_dispatch.
+      # `--config-only` writes the Gradle wrapper and local.properties without
+      # needing the Dart SDK patches; the Dart build is skipped (M19.15, R34).
       - name: Setup Java
-        if: github.event_name != 'pull_request'
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: zulu
           java-version: "21"
@@ -128,9 +146,9 @@ jobs:
             android/**/gradle-wrapper.properties
 
       - name: Run TV Kotlin tests
-        if: github.event_name != 'pull_request'
         shell: bash
         run: |
+          flutter pub get
           flutter build apk --config-only --no-pub
           cd android
           ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug --no-daemon

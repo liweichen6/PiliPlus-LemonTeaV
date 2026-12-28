@@ -33,6 +33,14 @@ GIT_VALUE_FLAGS = {
 PUSH_VALUE_FLAGS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 ADB_VALUE_FLAGS = {"-s", "-t", "-H", "-P", "-L"}
 SETTINGS_PUT_RE = re.compile(r"(?:^|[;&|]\s*|\b)settings\s+put(?:\s|$)")
+INPUT_SOURCES = {
+    "touchscreen", "trackball", "joystick", "dpad", "mouse",
+    "keyboard", "gamepad", "touchpad", "stylus", "touchnavigation",
+    "rotaryencoder",
+}
+INPUT_SWIPE_RE = re.compile(
+    r"(?:^|[;&|]\s*|\b)input(?:\s+(?:touchscreen|trackball|joystick|dpad|mouse|keyboard|gamepad|touchpad|stylus|touchnavigation|rotaryencoder))?\s+swipe(?:\s|$)"
+)
 PM_DESTRUCTIVE_RE = re.compile(r"(?:^|[;&|]\s*|\b)pm\s+(?:uninstall|clear)(?:\s|$)")
 REBOOT_CMD_RE = re.compile(r"(?:^|[;&|]\s*)reboot(?:\s|$)")
 
@@ -197,7 +205,7 @@ def check_git_push(tokens, base_dir):
     return None
 
 
-def check_adb_shell(shell_cmd):
+def check_adb_shell(shell_cmd, is_network_target=False):
     for subseg in split_segments(shell_cmd):
         subtoks = skip_env_prefix(tokenize(subseg))
         if not subtoks or subtoks[0].startswith("#"):
@@ -205,6 +213,11 @@ def check_adb_shell(shell_cmd):
         subname = os.path.basename(subtoks[0])
         if subname == "settings" and len(subtoks) >= 2 and subtoks[1] == "put":
             return ("deny", "Changing device settings via adb shell settings put is blocked.")
+        if is_network_target and subname == "input" and (
+            (len(subtoks) >= 2 and subtoks[1] == "swipe")
+            or (len(subtoks) >= 3 and subtoks[1] in INPUT_SOURCES and subtoks[2] == "swipe")
+        ):
+            return ("deny", "Swiping on a network/TV device (ip:port) via adb shell input swipe is blocked (changes TV volume).")
         if subname == "pm" and len(subtoks) >= 2 and subtoks[1] in ("uninstall", "clear"):
             return ("force_ask", f"adb shell pm {subtoks[1]} requires confirmation.")
         if subname == "reboot":
@@ -212,6 +225,8 @@ def check_adb_shell(shell_cmd):
     # Catch quoted wrappers such as su -c "settings put ...".
     if SETTINGS_PUT_RE.search(shell_cmd):
         return ("deny", "Changing device settings via adb shell settings put is blocked.")
+    if is_network_target and INPUT_SWIPE_RE.search(shell_cmd):
+        return ("deny", "Swiping on a network/TV device (ip:port) via adb shell input swipe is blocked (changes TV volume).")
     if PM_DESTRUCTIVE_RE.search(shell_cmd):
         return ("force_ask", "adb shell pm uninstall/clear requires confirmation.")
     if REBOOT_CMD_RE.search(shell_cmd):
@@ -219,10 +234,27 @@ def check_adb_shell(shell_cmd):
     return None
 
 
-def check_adb(tokens):
+def check_adb(tokens, effective_serial=""):
+    explicit_usb = False
+    target_serial = effective_serial
     i = 1
     while i < len(tokens):
         tok = tokens[i]
+        if tok == "-d":
+            explicit_usb = True
+            target_serial = ""
+            i += 1
+            continue
+        if tok == "-s" and i + 1 < len(tokens):
+            target_serial = tokens[i + 1]
+            explicit_usb = False
+            i += 2
+            continue
+        if tok.startswith("-s") and len(tok) > 2:
+            target_serial = tok[2:]
+            explicit_usb = False
+            i += 1
+            continue
         if tok in ADB_VALUE_FLAGS:
             i += 2
             continue
@@ -239,7 +271,8 @@ def check_adb(tokens):
     if sub == "reboot":
         return ("force_ask", "adb reboot requires confirmation.")
     if sub == "shell":
-        return check_adb_shell(" ".join(rest[1:]))
+        is_network_target = bool(not explicit_usb and target_serial and ":" in target_serial)
+        return check_adb_shell(" ".join(rest[1:]), is_network_target=is_network_target)
     return None
 
 
@@ -330,12 +363,33 @@ def main():
 
     ask_reason = None
     track_dir = effective_cwd
+    tracked_serial = os.environ.get("ANDROID_SERIAL", "")
 
     for seg in split_segments(cmd):
-        tokens = skip_env_prefix(tokenize(seg))
-        if not tokens or tokens[0].startswith("#"):
+        raw_tokens = tokenize(seg)
+        seg_env = {}
+        i = 0
+        while i < len(raw_tokens) and ENV_ASSIGN_RE.match(raw_tokens[i]):
+            k, v = raw_tokens[i].split("=", 1)
+            seg_env[k] = v
+            i += 1
+        tokens = raw_tokens[i:]
+        if not tokens:
+            if "ANDROID_SERIAL" in seg_env:
+                tracked_serial = seg_env["ANDROID_SERIAL"]
+            continue
+        if tokens[0].startswith("#"):
             continue
         prog = os.path.basename(tokens[0])
+
+        if prog == "export":
+            for tok in tokens[1:]:
+                if tok.startswith("ANDROID_SERIAL="):
+                    tracked_serial = tok.split("=", 1)[1]
+            continue
+        if prog == "unset" and "ANDROID_SERIAL" in tokens[1:]:
+            tracked_serial = ""
+            continue
 
         if prog == "cd" and len(tokens) == 2 and tokens[1] != "-":
             track_dir = resolve_dir(track_dir, tokens[1])
@@ -347,7 +401,8 @@ def main():
                 emit({"decision": "deny", "reason": deny_reason})
                 return
         elif prog == "adb":
-            res = check_adb(tokens)
+            effective_serial = seg_env.get("ANDROID_SERIAL", tracked_serial)
+            res = check_adb(tokens, effective_serial)
             if res:
                 dec, reason = res
                 if dec == "deny":
