@@ -29,9 +29,9 @@ import kotlin.concurrent.thread
  * danmaku, subtitles or controls, which are Flutter's. [take] scales it to
  * [size], the video's size as shown, as mpv's screenshot is.
  *
- * A normal video's picture is a PNG, and an HDR one's in PQ an Ultra HDR JPEG
- * (`M20.20`): Android would make it far too dark an SDR picture, so the copy
- * keeps the frame's own numbers and [TvExoShotHdr] makes the picture.
+ * A normal video's picture is a PNG, and HDR / 杜比视界's an Ultra HDR JPEG
+ * (`M20.20`, `M20.22`): Android would make it far too dark an SDR picture, so
+ * the copy keeps the frame's own numbers and [TvExoShotHdr] makes the picture.
  *
  * It holds the order of things and what is refused; [Device] is Android's
  * side, which the JVM tests stand in for. All of it is the main thread's but
@@ -51,7 +51,11 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
     )
 
     /** How a frame's numbers stand for light. */
-    enum class Light { SDR, PQ, HLG, DOLBY_VISION }
+    enum class Light {
+        SDR, PQ, HLG, DOLBY_VISION_PQ, DOLBY_VISION_HLG;
+
+        val isHlg: Boolean get() = this == HLG || this == DOLBY_VISION_HLG
+    }
 
     interface Device<S : Any, P : Any> {
         /** Android's version. */
@@ -188,46 +192,40 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
         }
 
         /**
-         * A stream's light, by its type or by the first of its [transfers]
-         * that is HDR's: its decoder's word, which Android goes by too, then
-         * the stream's own.
+         * A stream's light, by the first of its [transfers] that is PQ or HLG:
+         * its decoder's word, which Android goes by too, then the stream's own.
+         * 杜比视界 Profile 5/8.1 output PQ (or omit transfer for Profile 5);
+         * Profile 8.4 outputs HLG.
          */
-        fun lightOf(dolbyVision: Boolean, vararg transfers: Int?): Light = when {
-            dolbyVision -> Light.DOLBY_VISION
-            else -> when (transfers.firstOrNull { it == TRANSFER_PQ || it == TRANSFER_HLG }) {
-                TRANSFER_PQ -> Light.PQ
-                TRANSFER_HLG -> Light.HLG
-                else -> Light.SDR
+        fun lightOf(dolbyVision: Boolean, vararg transfers: Int?): Light =
+            when (transfers.firstOrNull { it == TRANSFER_PQ || it == TRANSFER_HLG }) {
+                TRANSFER_HLG -> if (dolbyVision) Light.DOLBY_VISION_HLG else Light.HLG
+                TRANSFER_PQ -> if (dolbyVision) Light.DOLBY_VISION_PQ else Light.PQ
+                else -> if (dolbyVision) Light.DOLBY_VISION_PQ else Light.SDR
             }
-        }
 
         /**
          * The light of the frame on the layer, while a change of 画质 has two
          * streams under way: the one [read], and the one last [drawn]. Null
-         * when an HDR frame is due over an SDR one, or over none: a copy made
-         * for the one could get the other. 杜比视界 counts in either.
+         * when an HDR or 杜比视界 frame is due over an SDR one, or over none:
+         * a copy made for the one could get the other.
          */
         fun shownLight(read: Light?, drawn: Light?): Light? = when {
-            read == Light.DOLBY_VISION || drawn == Light.DOLBY_VISION -> Light.DOLBY_VISION
-            drawn == Light.PQ || drawn == Light.HLG -> drawn
-            read == Light.PQ || read == Light.HLG -> null
+            drawn != null && drawn != Light.SDR -> drawn
+            read != null && read != Light.SDR -> null
             else -> drawn ?: read
         }
 
         /**
          * Why a frame of [light] can't be a picture on Android's [sdk], or
-         * null. PQ needs a bitmap that keeps its numbers, and Android has
-         * none before 14: made SDR by Android itself, an Android 16 phone's
-         * picture was 45 to 68% too dark (2026-12-25). HLG's, by its standard's
-         * curve for a screen of 1000 nits, was 33 to 55% darker than the same
-         * phone showed the video, and the curve that phone uses isn't known
-         * (`PLAN.md`, `M20.20`). Nobody has seen what a copy of 杜比视界 holds.
+         * null. HDR and 杜比视界 need a 10-bit PQ or HLG bitmap and `Gainmap`,
+         * which Android added in 14 (`M20.20`, `M20.22`).
          */
         fun refusal(light: Light, sdk: Int): String? = when (light) {
             Light.SDR -> null
-            Light.PQ -> HDR.takeIf { sdk < TvExoShotHdr.SDK }
-            Light.HLG -> HDR
-            Light.DOLBY_VISION -> DOLBY_VISION
+            Light.PQ, Light.HLG -> HDR.takeIf { sdk < TvExoShotHdr.SDK }
+            Light.DOLBY_VISION_PQ, Light.DOLBY_VISION_HLG ->
+                DOLBY_VISION.takeIf { sdk < TvExoShotHdr.SDK }
         }
 
         /** What `PixelCopy`'s [result] means here; null for a picture. */
@@ -256,11 +254,11 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
          * screen and mpv show the video's numbers as they are: a BT.709
          * bitmap keeps them, and [write] marks it sRGB for an ordinary PNG.
          *
-         * PQ's numbers stay in the same way, in a bitmap of its own: 10 bits a
-         * color in the same 4 bytes a pixel.
+         * PQ's and HLG's numbers stay in the same way, in a bitmap of their
+         * own: 10 bits a color in the same 4 bytes a pixel.
          */
         override fun picture(width: Int, height: Int, light: Light): Bitmap = when {
-            sdk >= TvExoShotHdr.SDK && light != Light.SDR -> numbers(width, height)
+            sdk >= TvExoShotHdr.SDK && light != Light.SDR -> numbers(width, height, light.isHlg)
             KEEPS_NUMBERS -> Bitmap.createBitmap(
                 width, height, Bitmap.Config.ARGB_8888, true,
                 ColorSpace.get(ColorSpace.Named.BT709),
@@ -268,11 +266,11 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
             else -> Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         }
 
-        /** A bitmap for PQ's own numbers. */
+        /** A bitmap for PQ's or HLG's own numbers. */
         @RequiresApi(TvExoShotHdr.SDK)
-        private fun numbers(width: Int, height: Int) = Bitmap.createBitmap(
+        private fun numbers(width: Int, height: Int, hlg: Boolean) = Bitmap.createBitmap(
             width, height, Bitmap.Config.RGBA_1010102, false,
-            ColorSpace.get(ColorSpace.Named.BT2020_PQ),
+            ColorSpace.get(if (hlg) ColorSpace.Named.BT2020_HLG else ColorSpace.Named.BT2020_PQ),
         )
 
         // On the main thread, where the surface can't go meanwhile. Android
@@ -300,7 +298,7 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
             val file = File.createTempFile("shot", if (hdr) ".jpg" else ".png", folder)
             try {
                 val written = file.outputStream().buffered().use {
-                    if (hdr) jpeg(picture, it) else png(picture, it)
+                    if (hdr) jpeg(picture, light, it) else png(picture, it)
                 }
                 if (!written) throw IOException("no picture")
             } catch (e: Throwable) {
@@ -330,15 +328,16 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
          * for the memory.
          */
         @RequiresApi(TvExoShotHdr.SDK)
-        private fun jpeg(frame: Bitmap, to: OutputStream): Boolean {
+        private fun jpeg(frame: Bitmap, light: Light, to: OutputStream): Boolean {
             val since = System.nanoTime()
             val bitmaps = ArrayList<Bitmap>()
             try {
-                val strip = numbers(frame.width, TvExoShotHdr.STRIP).also(bitmaps::add)
+                val hlg = light.isHlg
+                val strip = numbers(frame.width, TvExoShotHdr.STRIP, hlg).also(bitmaps::add)
                 val sdr = Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888, false)
                     .also(bitmaps::add)
                 val part = if (frame.width * frame.height > PIXELS_4K) 2 else 1
-                val hdr = TvExoShotHdr(part)
+                val hdr = TvExoShotHdr(part, hlg = hlg)
                 val map = Bitmap.createBitmap(
                     hdr.parts(frame.width), hdr.parts(frame.height), Bitmap.Config.ARGB_8888, false,
                 ).also(bitmaps::add)
@@ -369,9 +368,16 @@ class TvExoShot<S : Any, P : Any>(private val device: Device<S, P>) {
                         displayRatioForFullHdr = hdr.full
                     }
                 }
+                val kind = when (light) {
+                    Light.PQ -> "PQ"
+                    Light.HLG -> "HLG"
+                    Light.DOLBY_VISION_PQ -> "DV-PQ"
+                    Light.DOLBY_VISION_HLG -> "DV-HLG"
+                    Light.SDR -> "SDR"
+                }
                 Log.i(
                     TAG,
-                    "shot PQ peak=${(peak * 203).toInt()}nits full=${(hdr.full * 203).toInt()}nits " +
+                    "shot $kind peak=${(peak * 203).toInt()}nits full=${(hdr.full * 203).toInt()}nits " +
                         "mapped in ${ms(since)}ms",
                 )
                 return sdr.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, to)

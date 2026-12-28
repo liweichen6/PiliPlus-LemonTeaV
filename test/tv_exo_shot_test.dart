@@ -177,10 +177,8 @@ void main() {
     await refused(_noPicture);
     await firstFrame();
     await taken();
-    await format('dolbyVision');
-    await refused(_dolbyVision);
-    // The bridge knows which HDR it can take, and on which Android.
-    for (final hdr in ['hdr10', 'hlg']) {
+    // The bridge knows which HDR/DV it can take, and on which Android.
+    for (final hdr in ['hdr10', 'hlg', 'dolbyVision']) {
       await format(hdr);
       await taken();
     }
@@ -458,11 +456,12 @@ void main() {
       }
       expect(find.byType(RawImage), findsNothing);
 
-      // 杜比视界: without the bridge.
+      // 杜比视界 refusal from the bridge (e.g. before Android 14).
       await tester.pump(const Duration(seconds: 5));
+      shot = () => {'why': 'dolbyVision'};
       await format('dolbyVision');
-      await tap(tester, () => shown(_dolbyVision));
-      expect(shots, 2);
+      await tap(tester, () => shots == 3 && shown(_dolbyVision));
+      expect(shots, 3);
       expect(find.text(_dolbyVision), findsOneWidget);
       expect(find.text('截图失败'), findsNothing);
       await close(tester);

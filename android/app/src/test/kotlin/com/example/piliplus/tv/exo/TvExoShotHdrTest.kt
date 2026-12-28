@@ -29,10 +29,11 @@ class TvExoShotHdrTest {
         frame: IntArray,
         width: Int = frame.size,
         part: Int = 1,
+        hlg: Boolean = false,
         strip: Int = TvExoShotHdr.STRIP,
     ): Made {
         val height = frame.size / width
-        val hdr = TvExoShotHdr(part)
+        val hdr = TvExoShotHdr(part, hlg = hlg)
         val sdr = IntArray(frame.size)
         val wide = hdr.parts(width)
         val gain = IntArray(wide * hdr.parts(height))
@@ -58,9 +59,22 @@ class TvExoShotHdrTest {
     /** The 10-bit PQ code nearest [nits]. */
     private fun code(nits: Double) = (0..1023).minBy { abs(TvExoShotHdr.pq(it / 1023.0) * 203 - nits) }
 
+    /** The 10-bit HLG code nearest [nits] at BT.2100's 1000-nit system gamma 1.2. */
+    private fun hlgCode(nits: Double) = (0..1023).minBy {
+        val scene = TvExoShotHdr.hlg(it / 1023.0)
+        abs(scene * TvExoShotHdr.system(scene) * 203 - nits)
+    }
+
     /** [pixel]'s light in Display P3's colors, some under 0, with 203 nits as 1. */
-    private fun light(pixel: Int): List<Double> {
-        val bt2020 = List(3) { TvExoShotHdr.pq((pixel shr (10 * it) and 1023) / 1023.0) }
+    private fun light(pixel: Int, hlg: Boolean = false): List<Double> {
+        val signal = List(3) { (pixel shr (10 * it) and 1023) / 1023.0 }
+        val bt2020 = if (hlg) {
+            val scene = signal.map(TvExoShotHdr::hlg)
+            val system = TvExoShotHdr.system(0.2627 * scene[0] + 0.6780 * scene[1] + 0.0593 * scene[2])
+            scene.map { it * system }
+        } else {
+            signal.map(TvExoShotHdr::pq)
+        }
         return P3.map { row -> row.zip(bt2020) { a, b -> a * b }.sum() }
     }
 
@@ -68,29 +82,37 @@ class TvExoShotHdrTest {
         assertEquals(what, expected, actual, abs(expected) * share)
 
     @Test
-    fun pqSignalsAreTheLightTheStandardSays() {
+    fun pqAndHlgSignalsAreTheLightTheirStandardsSay() {
         // BT.2100 and BT.2408's table 1.
         for ((signal, nits) in listOf(0.0 to 0.0, 0.5081 to 100.0, 0.5807 to 203.0, 0.7518 to 1000.0, 0.9026 to 4000.0, 1.0 to 10000.0)) {
             near(nits, TvExoShotHdr.pq(signal) * 203, 0.002, "PQ $signal")
         }
+        for ((signal, nits) in listOf(0.0 to 0.0, 0.38 to 26.0, 0.75 to 203.0, 1.0 to 1000.0)) {
+            val scene = TvExoShotHdr.hlg(signal)
+            near(nits, scene * TvExoShotHdr.system(scene) * 203, 0.02, "HLG $signal")
+        }
+        // Both halves of HLG's curve meet.
+        near(TvExoShotHdr.hlg(0.5), TvExoShotHdr.hlg(0.500001), 1e-4)
     }
 
     @Test
     fun greyStaysGreyAndTheBrightestIsWhite() {
-        val made = make(IntArray(1024, ::grey))
-        near(10000 / 203.0, made.peak, 0.001)
-        var last = 0
-        for (pixel in made.sdr) {
-            val (red, green, blue) = List(3) { pixel shr (8 * it) and 255 }
-            assertEquals(255, pixel ushr 24)
-            assertTrue("$red $green $blue", red == green && green == blue && red >= last)
-            last = red
+        for ((hlg, nits) in listOf(false to 10000.0, true to 1000.0)) {
+            val made = make(IntArray(1024, ::grey), hlg = hlg)
+            near(nits / 203.0, made.peak, 0.002, "hlg=$hlg")
+            var last = 0
+            for (pixel in made.sdr) {
+                val (red, green, blue) = List(3) { pixel shr (8 * it) and 255 }
+                assertEquals(255, pixel ushr 24)
+                assertTrue("$red $green $blue", red == green && green == blue && red >= last)
+                last = red
+            }
+            assertEquals(0, made.sdr[0] and 255)
+            assertEquals(255, last)
+            // The gain too, from none to the most.
+            for (point in made.gain) assertEquals((0xFF shl 24) or ((point and 255) * 0x010101), point)
+            assertEquals(listOf(0, 255), listOf(made.gain.first() and 255, made.gain.last() and 255))
         }
-        assertEquals(0, made.sdr[0] and 255)
-        assertEquals(255, last)
-        // The gain too, from none to the most.
-        for (point in made.gain) assertEquals((0xFF shl 24) or ((point and 255) * 0x010101), point)
-        assertEquals(listOf(0, 255), listOf(made.gain.first() and 255, made.gain.last() and 255))
     }
 
     /**
@@ -138,6 +160,89 @@ class TvExoShotHdrTest {
             (TvExoShotHdr.pq(right / 1023.0) - TvExoShotHdr.pq(kneeCode / 1023.0))
         assertEquals("left slope", 1.0, leftSlope, 0.08)
         assertEquals("right slope", leftSlope, rightSlope, 0.05)
+    }
+
+    /** HLG uses the same `Knee(0.75)` curve on BT.2100 1000-nit display light. */
+    @Test
+    fun hlgFollowsKneeWithZeroGainBelowKneeAndCapsFullAtFour() {
+        val ramp = IntArray(1024, ::grey)
+        val made = make(ramp, hlg = true)
+        val peak = 1000.0 / 203.0
+        near(peak, made.peak, 0.002)
+        // <= 152 nits stays 1:1 with exact zero gain.
+        for (nits in listOf(1.5, 14.0, 26.0, 62.0, 100.0, 150.0)) {
+            val i = hlgCode(nits)
+            val scene = TvExoShotHdr.hlg(i / 1023.0)
+            val expected = scene * TvExoShotHdr.system(scene)
+            assertTrue("$nits nits hlg=${expected * 203}", expected <= 0.75)
+            assertEquals("$nits nits", expected, made.light(i)[0], 0.0045)
+            assertEquals("$nits nits gain", 0, made.gain[i] and 255)
+        }
+        // Above 152 nits rolls off smoothly to 1.0 at peak.
+        val p = made.peak - 0.75
+        val white = 0.25 / (p * p)
+        for (nits in listOf(203.0, 406.0, 700.0, 1000.0)) {
+            val i = hlgCode(nits)
+            val scene = TvExoShotHdr.hlg(i / 1023.0)
+            val x = scene * TvExoShotHdr.system(scene)
+            val t = x - 0.75
+            val expected = 0.75 + 0.25 * t * (1.0 + t * white) / (0.25 + t)
+            assertEquals("$nits nits", expected, made.light(i)[0], 0.006)
+        }
+        // Over 3% at 1000 nits (4.926x) caps full at MOST = 4.0 while keeping peak.
+        val bright = IntArray(1000) { grey(if (it < 40) 1023 else hlgCode(200.0)) }
+        val capped = make(bright, 40, hlg = true)
+        near(peak, capped.peak, 0.002)
+        assertEquals(4.0, capped.full, 0.0)
+    }
+
+    /** HLG's SDR picture times its gain matches BT.2100 display light, and strips leave no seam. */
+    @Test
+    fun hlgSdrPictureTimesTheGainIsTheLightAgain() {
+        val random = Random(22)
+        val frame = IntArray(40_000) {
+            val base = random.nextInt(300, 1024)
+            pixel(base, (base - random.nextInt(120)), (base - random.nextInt(160)))
+        }
+        val made = make(frame, 200, hlg = true)
+        var checked = 0
+        for (i in frame.indices) {
+            val own = light(frame[i], hlg = true)
+            if (own.max() < 10 / 203.0 || own.min() < 0) continue
+            checked++
+            for ((a, b) in own.zip(made.lit(i))) assertEquals("$own ${made.lit(i)}", a, b, 0.03 * own.max())
+            near(own.max(), made.lit(i).max(), 0.045)
+        }
+        assertTrue("$checked", checked > 20_000)
+        // Smallest non-zero blue code stays inside SYSTEM table bounds, and strips have no seam.
+        val small = IntArray(37 * 65) { if (it == 0) pixel(0, 0, 1) else random.nextInt() }
+        val whole = make(small, 37, hlg = true, strip = 128)
+        val striped = make(small, 37, hlg = true, strip = 32)
+        assertArrayEquals(whole.sdr, striped.sdr)
+        assertArrayEquals(whole.gain, striped.gain)
+        assertEquals(whole.full, striped.full, 0.0)
+    }
+
+    /** Default `TvExoShotHdr(part)` and explicit `hlg = false` produce bit-for-bit identical PQ output. */
+    @Test
+    fun pqDefaultAndExplicitHlgFalseAreIdentical() {
+        val random = Random(2020)
+        val frame = IntArray(64 * 32) {
+            when {
+                it == 0 -> grey(code(100.0))
+                it == 1 -> grey(code(150.0))
+                it == 2 -> grey(code(203.0))
+                it == 3 -> grey(code(1000.0))
+                it == 4 -> grey(1023)
+                else -> pixel(random.nextInt(1024), random.nextInt(1024), random.nextInt(1024))
+            }
+        }
+        val a = make(frame, 64)
+        val b = make(frame, 64, hlg = false)
+        assertArrayEquals(a.sdr, b.sdr)
+        assertArrayEquals(a.gain, b.gain)
+        assertEquals(a.peak, b.peak, 0.0)
+        assertEquals(a.full, b.full, 0.0)
     }
 
     /** Nothing over SDR's white: the light as it is, and no gain. */

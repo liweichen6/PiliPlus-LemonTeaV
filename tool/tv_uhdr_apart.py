@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """tool/tv_uhdr_apart.py SAVED.jpg [--pq COPY.png | --hlg COPY.png] [--screen SHOT.png] [--mpv PICTURE.png] [--out FOLDER]
 
-Takes an Ultra HDR JPEG of M20.20 apart on the Mac: the SDR picture, the gain map and its numbers, and the light
-the two give together. numpy and ffmpeg only. With
+Takes an Ultra HDR JPEG of M20.20 / M20.22 apart on the Mac: the SDR picture, the gain map and its numbers, and the light
+the two give together (Knee(0.75) + MOST = 4). numpy and ffmpeg only. With
   --pq / --hlg  the frame's own copy (the patch keeps one as a PNG): how near SDR times gain is to its light
   --screen      a screencap of the same paused frame, fullscreen and bare: the SDR picture against the screen's
   --mpv         mpv's 截图 of the same frame: the same against mpv's
@@ -11,7 +11,10 @@ Prints PASS or FAIL for the marks of CASES.md. Pictures of videos stay in .scrat
 import argparse,os,re,struct,subprocess,sys,warnings
 import numpy as np
 warnings.filterwarnings('ignore')
-WHITE=203.
+WHITE=203.; KNEE=0.75; SPAN=1.-KNEE; MOST=4.
+def knee(x,peak):
+    if x<=KNEE or peak<=1: return x
+    p=peak-KNEE; t=x-KNEE; return KNEE+SPAN*t*(1+t*SPAN/(p*p))/(SPAN+t)
 def size(p):
     r=subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=width,height','-of','csv=p=0',p],capture_output=True,text=True).stdout.strip().rstrip(','); return tuple(map(int,r.split(',')[:2]))
 def load(p,bits=8,data=None):
@@ -132,9 +135,9 @@ else:
     m=light.max(2)*WHITE; peak=2**hi; p97=np.percentile(m,97)/WHITE; full=2**c1
     print('  on a screen of H times SDR white a gallery takes the gain to the power W; what 203, 500 and 1000 nits show as, and how much it cuts off:')
     for H in(2,3,5,8):
-        W=min(1,max(0,(np.log2(H)-c0)/(c1-c0))) if c1>c0 else 1.; f=lambda n:min(H,(n/WHITE)*((1+n/WHITE/peak**2)/(1+n/WHITE))**(1-W))*WHITE; W0=min(1,np.log2(H)/hi) if hi>0 else 1.
+        W=min(1,max(0,(np.log2(H)-c0)/(c1-c0))) if c1>c0 else 1.; f=lambda n:min(H,(n/WHITE)*(knee(n/WHITE,peak)/(n/WHITE))**(1-W))*WHITE; W0=min(1,np.log2(H)/hi) if hi>0 else 1.
         d=m/WHITE*(lin.max(2)/np.maximum(m/WHITE,1e-9))**(1-W); print('    H=%d: W %.2f (by the peak it would be %.2f), %3.0f %3.0f %4.0f nits, %.2f%% of the picture cut off'%(H,W,W0,f(203),f(500),f(1000),100*(d>=H).mean()))
-    want=min(peak,max(2,p97)); mark(1<full<=peak*1.001,'displayRatioForFullHdr is over 1 and not over ratioMax'); mark(abs(full/want-1)<.1,'it is the 97th percentile of the light, %.2f, or 2 if that is less, or the peak: %.2f against %.2f'%(p97,full,want))
+    want=min(peak,MOST,max(2,p97)); mark(1<full<=min(peak,MOST)*1.001,'displayRatioForFullHdr is over 1 and not over min(ratioMax, %.0f)'%MOST); mark(abs(full/want-1)<.1,'it is the 97th percentile of the light, %.2f, clamped to [2, %.0f] and not over the peak: %.2f against %.2f'%(p97,MOST,full,want))
     print('  light of the two together: median %.2f, 95%% %.0f, 99.9%% %.0f, most %.0f nits; %.1f%% of the picture over 203'%(np.median(m),np.percentile(m,95),np.percentile(m,99.9),m.max(),100*(m>WHITE).mean()))
 c=A.pq or A.hlg
 if c and light is not None:
