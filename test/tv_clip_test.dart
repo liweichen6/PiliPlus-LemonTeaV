@@ -112,6 +112,49 @@ class _Page extends Fake implements VideoDetailController {
   VideoType get videoType => VideoType.ugc;
 }
 
+class _FakeRipper extends Fake implements RipperPlayer {
+  _FakeRipper(this._onOpen);
+
+  final FutureOr<({String video, String? audio})?> Function({
+    required bool enabled,
+    required String video,
+    List<String>? videoCandidates,
+  })
+  _onOpen;
+
+  int opens = 0;
+  int closes = 0;
+  bool? lastEnabled;
+  String? lastVideo;
+  List<String>? lastCandidates;
+
+  @override
+  Future<({String video, String? audio})?> open({
+    required bool enabled,
+    required String video,
+    String? audio,
+    List<String>? videoCandidates,
+    List<String>? audioCandidates,
+    bool live = false,
+    bool? liveAccel,
+  }) async {
+    opens++;
+    lastEnabled = enabled;
+    lastVideo = video;
+    lastCandidates = videoCandidates;
+    return await _onOpen(
+      enabled: enabled,
+      video: video,
+      videoCandidates: videoCandidates,
+    );
+  }
+
+  @override
+  void close() {
+    closes++;
+  }
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   final messenger = binding.defaultBinaryMessenger;
@@ -1024,6 +1067,163 @@ void main() {
       expect(toasts, ['这个视频有版权保护，不能存为 MP4']);
       expect(find.text('动态截图'), findsNothing);
       expect(page.plPlayerController.played, 1);
+    });
+  });
+
+  group('openWebpSession', () {
+    test('opens an isolated session with video.playUrls candidates', () async {
+      final player = RipperPlayer();
+      await player.open(
+        enabled: true,
+        video: 'https://cdn/p.m4s',
+        videoCandidates: ['https://cdn/p.m4s'],
+      );
+      final theirs = (ripped.single.arguments as Map)['id'];
+
+      final video = _data().dash!.video!.firstWhere((v) => v.id == 116);
+      final session = await TvClip.openWebpSession(video, ripper: true);
+      expect(session.viaRipper, isTrue);
+      expect(session.url, 'http://127.0.0.1:1/t/0');
+      expect(session.fallbackUrl, 'https://spare/116-avc1.640032.m4s');
+
+      final open = ripped[1].arguments as Map;
+      expect(open['id'], isNot(theirs));
+      expect(open['video'], [
+        'https://cdn/116-avc1.640032.m4s',
+        'https://spare/116-avc1.640032.m4s',
+      ]);
+      expect(open['audio'], isNull);
+
+      session
+        ..close()
+        ..close();
+      expect(ripped, hasLength(3));
+      expect(ripped.last.method, 'close');
+      expect(ripped.last.arguments, {'id': open['id'], 'dispose': true});
+      player.close();
+    });
+
+    test('returns direct URL when ripper is disabled', () async {
+      final video = _data().dash!.video!.firstWhere((v) => v.id == 116);
+      var created = 0;
+      _FakeRipper factory() {
+        created++;
+        return _FakeRipper(
+          ({required enabled, required video, videoCandidates}) => (
+            video: 'http://127.0.0.1:1/t/0',
+            audio: null,
+          ),
+        );
+      }
+
+      await GStorage.setting.put(SettingBoxKey.threadRipperEnabled, false);
+      final off = await TvClip.openWebpSession(
+        video,
+        ripper: true,
+        ripperFactory: factory,
+      );
+      expect(off.viaRipper, isFalse);
+      expect(off.url, 'https://spare/116-avc1.640032.m4s');
+      expect(off.fallbackUrl, off.url);
+      expect(created, 0);
+      expect(ripped, isEmpty);
+      off.close();
+
+      await GStorage.setting.put(SettingBoxKey.threadRipperEnabled, true);
+      final callerOff = await TvClip.openWebpSession(
+        video,
+        ripper: false,
+        ripperFactory: factory,
+      );
+      expect(callerOff.viaRipper, isFalse);
+      expect(callerOff.url, 'https://spare/116-avc1.640032.m4s');
+      expect(callerOff.fallbackUrl, callerOff.url);
+      expect(created, 0);
+      expect(ripped, isEmpty);
+    });
+
+    test('falls back and closes unused session on null, same URL, or error', () async {
+      final video = _data().dash!.video!.firstWhere((v) => v.id == 116);
+      const direct = 'https://spare/116-avc1.640032.m4s';
+
+      final nullFake = _FakeRipper(
+        ({required enabled, required video, videoCandidates}) => null,
+      );
+      final nullSession = await TvClip.openWebpSession(
+        video,
+        ripper: true,
+        ripperFactory: () => nullFake,
+      );
+      expect(nullSession.viaRipper, isFalse);
+      expect(nullSession.url, direct);
+      expect(nullSession.fallbackUrl, direct);
+      expect(nullFake.lastEnabled, isTrue);
+      expect(nullFake.lastVideo, direct);
+      expect(nullFake.lastCandidates, [
+        'https://cdn/116-avc1.640032.m4s',
+        direct,
+      ]);
+      expect(nullFake.closes, 1);
+      nullSession.close();
+      expect(nullFake.closes, 1);
+
+      final sameFake = _FakeRipper(
+        ({required enabled, required video, videoCandidates}) => (
+          video: video,
+          audio: null,
+        ),
+      );
+      final sameSession = await TvClip.openWebpSession(
+        video,
+        ripper: true,
+        ripperFactory: () => sameFake,
+      );
+      expect(sameSession.viaRipper, isFalse);
+      expect(sameSession.url, direct);
+      expect(sameFake.closes, 1);
+
+      final errorFake = _FakeRipper(
+        ({required enabled, required video, videoCandidates}) =>
+            throw StateError('boom'),
+      );
+      final errorSession = await TvClip.openWebpSession(
+        video,
+        ripper: true,
+        ripperFactory: () => errorFake,
+      );
+      expect(errorSession.viaRipper, isFalse);
+      expect(errorSession.url, direct);
+      expect(errorFake.closes, 1);
+    });
+
+    test('close() delegates once when viaRipper is true', () async {
+      final video = _data().dash!.video!.firstWhere((v) => v.id == 116);
+      final fake = _FakeRipper(
+        ({required enabled, required video, videoCandidates}) => (
+          video: 'http://127.0.0.1:9/t/0',
+          audio: null,
+        ),
+      );
+      final session = await TvClip.openWebpSession(
+        video,
+        ripper: true,
+        ripperFactory: () => fake,
+      );
+      expect(session.viaRipper, isTrue);
+      expect(session.url, 'http://127.0.0.1:9/t/0');
+      expect(session.fallbackUrl, 'https://spare/116-avc1.640032.m4s');
+      expect(fake.closes, 0);
+      session
+        ..close()
+        ..close();
+      expect(fake.closes, 1);
+    });
+
+    test('webpEnableHa disables hardware decode on Android only', () {
+      expect(TvClip.webpEnableHa(true, isAndroid: true), isFalse);
+      expect(TvClip.webpEnableHa(false, isAndroid: true), isFalse);
+      expect(TvClip.webpEnableHa(true, isAndroid: false), isTrue);
+      expect(TvClip.webpEnableHa(false, isAndroid: false), isFalse);
     });
   });
 

@@ -71,6 +71,7 @@ Against upstream's `72422c23d`, 32 upstream Dart files, +571 / −74 on 2026-12-
 | Android start-up | `main.dart` (`_setupAndroidServices`, `_observeAndroidActivity`: AudioService off the start-up path, orientation and system bars once per activity) | lemonteaau's, kept as they wrote it; their later changes come in only when the user picks them | On every Android device |
 | Fullscreen and audio session | `fullscreen.dart` (the orientation is remembered only once it's set), `service_locator.dart` (the audio session before AudioService) | lemonteaau's, as above; both match lemonteaau's `main` | On every Android device |
 | PGC metadata (`M27.20`) | `utils/page_utils.dart` (one line in `viewPgc`: passes `pgcType: response.type`, which upstream's `628290b5c` dropped, so `isAnim` works under mpv for 超分辨率) | The fork | On every device |
+| WebP 动态截图 (`M20.23`) | `pl_player/widgets/mpv_convert_webp.dart` (one line: `TvClip.webpEnableHa(Pref.enableHA)` forces software decode on Android headless `mpv -o`) | The fork | On every Android device |
 | Identity | `constants.dart`, `api.dart` | The fork | On every device |
 | The manifest | `AndroidManifest.xml` (the TV launcher, loopback-only cleartext, `EnableImpeller`; `largeHeap` since `M20.18`, so that leaving a 4K video on the TV doesn't close its page) | The fork | On every Android device |
 

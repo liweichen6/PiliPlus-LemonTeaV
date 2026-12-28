@@ -3,6 +3,7 @@
 // makes. `TvClipBridge.kt` is the Kotlin side, `tv_clip_dialog.dart` the
 // dialog. It reads the video by itself, so it's the same under both players.
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
@@ -13,6 +14,7 @@ import 'package:PiliPlus/tv/tv_exo_player.dart';
 import 'package:PiliPlus/tv/tv_exo_qualities.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Output format picked in 动态截图.
@@ -63,6 +65,28 @@ class TvClipQuality {
 
 /// A clip that's made: its [file] in the cache, or [why] there's none.
 typedef TvClipResult = ({String? file, String? why, Map facts});
+
+/// A thread-ripper loopback session (or direct fallback) for WebP 动态截图
+/// (docs/tv/PLAN.md, M20.23).
+class TvClipWebpSession {
+  TvClipWebpSession({
+    required this.url,
+    required this.fallbackUrl,
+    required this.viaRipper,
+    this._session,
+  });
+
+  final String url;
+  final String fallbackUrl;
+  final bool viaRipper;
+  RipperPlayer? _session;
+
+  /// Ends the underlying thread-ripper session, if any. Safe to call twice.
+  void close() {
+    _session?.close();
+    _session = null;
+  }
+}
 
 abstract final class TvClip {
   static const channel = MethodChannel('com.example.piliplus/tv_clip');
@@ -143,6 +167,63 @@ abstract final class TvClip {
     return aac.reduce(
       (a, b) => (b.bandWidth ?? 0) > (a.bandWidth ?? 0) ? b : a,
     );
+  }
+
+  /// Whether WebP `动态截图` (`mpv -o`) may enable hardware decoding. Android's
+  /// headless `mpv -o` has no surface, causing `h264_mediacodec: Both surface
+  /// and native_window are NULL`, so Android always decodes in software.
+  static bool webpEnableHa(
+    bool enableHa, {
+    @visibleForTesting bool? isAndroid,
+  }) => !(isAndroid ?? Platform.isAndroid) && enableHa;
+
+  /// Opens an isolated thread-ripper session for WebP 动态截图 when [ripper]
+  /// and [Pref.threadRipperEnabled] are on, mirroring [make]. Falls back to
+  /// the direct CDN URL (and closes the unused session) when disabled or when
+  /// the ripper returns null or the same URL.
+  static Future<TvClipWebpSession> openWebpSession(
+    VideoItem video, {
+    required bool ripper,
+    @visibleForTesting RipperPlayer Function()? ripperFactory,
+  }) async {
+    final candidates = video.playUrls.toList();
+    final directUrl = VideoUtils.getCdnUrl(candidates);
+    if (!ripper || !Pref.threadRipperEnabled) {
+      return TvClipWebpSession(
+        url: directUrl,
+        fallbackUrl: directUrl,
+        viaRipper: false,
+      );
+    }
+    final session = (ripperFactory ?? RipperPlayer.new)();
+    try {
+      final links = await session.open(
+        enabled: true,
+        video: directUrl,
+        videoCandidates: candidates,
+      );
+      if (links != null && links.video != directUrl) {
+        return TvClipWebpSession(
+          url: links.video,
+          fallbackUrl: directUrl,
+          viaRipper: true,
+          session: session,
+        );
+      }
+      session.close();
+      return TvClipWebpSession(
+        url: directUrl,
+        fallbackUrl: directUrl,
+        viaRipper: false,
+      );
+    } catch (_) {
+      session.close();
+      return TvClipWebpSession(
+        url: directUrl,
+        fallbackUrl: directUrl,
+        viaRipper: false,
+      );
+    }
   }
 
   /// Makes a clip of [quality] from [startMs] to [endMs], and gives its file,

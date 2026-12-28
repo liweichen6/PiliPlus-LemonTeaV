@@ -5,6 +5,7 @@ import 'dart:ffi';
 
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
+import 'package:PiliPlus/tv/tv_clip.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:get/get_rx/get_rx.dart';
@@ -39,7 +40,7 @@ class MpvConvertWebp {
   }) : duration = end - start;
 
   Future<void> _init() async {
-    final enableHA = Pref.enableHA;
+    final enableHA = TvClip.webpEnableHa(Pref.enableHA);
     _ctx = await Initializer.create(
       _mpv,
       _onEvent,

@@ -51,6 +51,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/forward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/simple_video_texture.dart';
+import 'package:PiliPlus/tv/tv_clip.dart';
 import 'package:PiliPlus/tv/tv_clip_dialog.dart';
 import 'package:PiliPlus/tv/tv_exo_choice.dart';
 import 'package:PiliPlus/tv/tv_exo_player.dart';
@@ -2092,11 +2093,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   Future<void> _screenshotWebp([bool? played]) async {
     final videoInfo = videoDetailController.data;
     final ids = videoInfo.dash!.video!.availableVideoQualities;
-    final video = videoDetailController.findVideoByQa(ids.min);
+    var selectedVideo = videoDetailController.findVideoByQa(ids.min);
 
-    String? url = video.baseUrl;
-    if (url == null) return;
-    VideoQuality qa = video.quality;
+    if (selectedVideo.baseUrl == null) return;
+    VideoQuality qa = selectedVideo.quality;
 
     final ctr = plPlayerController;
     final theme = Theme.of(context);
@@ -2139,9 +2139,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   title: '选择画质',
                   value: () => qa.code,
                   onSelected: (value) {
-                    final video = videoDetailController.findVideoByQa(value);
-                    url = video.baseUrl;
-                    qa = video.quality;
+                    selectedVideo = videoDetailController.findVideoByQa(value);
+                    qa = selectedVideo.quality;
                     return false;
                   },
                   itemBuilder: (context) => videoInfo.supportFormats!
@@ -2195,22 +2194,52 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           ),
         ) ??
         false;
-    if (!success) return;
+    if (!success || selectedVideo.playUrls.isEmpty) return;
 
     final progress = 0.0.obs;
     final name =
         '${ctr.cid}-${segment.first.toStringAsFixed(3)}_${segment.second.toStringAsFixed(3)}.webp';
     final file = '$tmpDirPath/$name';
 
-    final mpv = MpvConvertWebp(
-      url!,
-      file,
-      segment.first,
-      segment.second,
-      progress: progress,
-      preset: preset,
-    );
-    final future = mpv.convert().whenComplete(
+    final ripper = TvClipSource.of(videoDetailController).ripper;
+    var cancelled = false;
+    var done = false;
+    var activeDone = false;
+    MpvConvertWebp? active;
+    TvClipWebpSession? session;
+
+    Future<bool> run() async {
+      try {
+        session = await TvClip.openWebpSession(selectedVideo, ripper: ripper);
+        if (cancelled) return false;
+
+        Future<bool> convert(String target) {
+          final mpv = MpvConvertWebp(
+            target,
+            file,
+            segment.first,
+            segment.second,
+            progress: progress,
+            preset: preset,
+          );
+          active = mpv;
+          activeDone = false;
+          return mpv.convert().whenComplete(() => activeDone = true);
+        }
+
+        final ok = await convert(session!.url);
+        if (ok || cancelled || !session!.viaRipper) return ok;
+        session!.close();
+        progress.value = 0.0;
+        return await convert(session!.fallbackUrl);
+      } finally {
+        done = true;
+        session?.close();
+        session = null;
+      }
+    }
+
+    final future = run().whenComplete(
       () => SmartDialog.dismiss(status: SmartStatus.loading),
     );
 
@@ -2218,8 +2247,14 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       backType: SmartBackType.normal,
       builder: (_) => LoadingWidget(progress: progress, msg: '正在保存，可能需要较长时间'),
       onDismiss: () async {
-        if (progress.value < 1.0) {
-          mpv.dispose();
+        if (!done) {
+          cancelled = true;
+          if (progress.value < 1.0 && !activeDone) {
+            active?.dispose();
+            activeDone = true;
+          }
+          session?.close();
+          session = null;
         }
         if (await future) {
           await ImageUtils.saveFileImg(
