@@ -15,12 +15,17 @@ import kotlin.math.roundToInt
  * figure). A frame's pixel has 10 bits each of red, green and blue from the
  * lowest bit up, by PQ, in BT.2020's colors.
  *
- * The curve is Reinhard's with a white point, on the strongest of a pixel's
- * three colors: `x (1 + x / peak²) / (1 + x)`. An Android 16 phone's screen
- * makes its own SDR picture so (measured 2026-12-25), and BT.2390's was
- * further from it. All three colors get the same factor, so the hue stays,
- * and that factor is all the gain has to hold. The frame's [peak] becomes
- * white, and a frame with nothing over SDR's white stays as it is.
+ * The curve is a C¹-smooth knee on the strongest of a pixel's three colors:
+ * 1:1 up to [KNEE] (152 nits), then a rational roll-off
+ * `KNEE + SPAN * t * (1 + t * white) / (SPAN + t)` (where `t = x - KNEE`,
+ * `SPAN = 1 - KNEE`, `white = SPAN / (peak - KNEE)²`) to `1.0` at [peak].
+ * Replaced Reinhard (`x (1 + x / peak²) / (1 + x)`) on 2026-12-27 after
+ * `<phone>` and `<phone-2>` gallery measurements: Reinhard darkened every
+ * SDR midtone (up to ~48% at 175 nits on a 10,000-nit frame), while the knee
+ * keeps SDR tones at 1:1 with exact zero gain below [KNEE]. All three colors
+ * get the same factor, so the hue stays, and that factor is all the gain has
+ * to hold. The frame's [peak] becomes white, and a frame with nothing over
+ * SDR's white stays as it is.
  *
  * One frame each, on one thread: [draw] looks at the whole frame first. The
  * gain has one point for [part] by [part] pixels.
@@ -53,13 +58,15 @@ class TvExoShotHdr(private val part: Int = 1) {
      * halved the light of the rest. It's the light that only [CUT] in a hundred
      * pixels are over: those a weaker screen cuts off. It's no less than
      * [LEAST], as Android raises a screen's light from 1 up and the picture's
-     * should come with it, and never over the [peak].
+     * should come with it, capped at [MOST] so galleries show the full
+     * midtone boost within typical phone headroom (replaced uncapped 97th
+     * percentile on 2026-12-27), and never over the [peak].
      */
     val full by lazy(LazyThreadSafetyMode.NONE) {
         var step = counts.size
         var over = 0
         while (step > 0 && over <= cut) over += counts[--step]
-        min(peak, max(LEAST, value(step).toFloat()))
+        min(peak, min(MOST, max(LEAST, value(step).toFloat())))
     }
 
     private val gains by lazy(LazyThreadSafetyMode.NONE) { gainCodes(peak) }
@@ -108,14 +115,20 @@ class TvExoShotHdr(private val part: Int = 1) {
         val wide = parts(width)
         val lit = FloatArray(wide)
         val shown = FloatArray(wide)
-        val white = 1 / (peak * peak)
+        val p = peak - KNEE
+        val white = SPAN / (p * p)
         val gains = gains
         for (y in 0 until rows) {
             for (x in 0 until width) {
                 val i = y * width + x
                 light(pixels[i]) { red, green, blue ->
                     val strongest = max(red, max(green, blue))
-                    val factor = (1 + strongest * white) / (1 + strongest)
+                    val factor = if (strongest <= KNEE || peak <= 1f) {
+                        1f
+                    } else {
+                        val t = strongest - KNEE
+                        (KNEE + SPAN * t * (1f + t * white) / (SPAN + t)) / strongest
+                    }
                     pixels[i] = OPAQUE or (srgb(red * factor) shl 16) or
                         (srgb(green * factor) shl 8) or srgb(blue * factor)
                     lit[x / part] += strongest
@@ -125,7 +138,7 @@ class TvExoShotHdr(private val part: Int = 1) {
             if ((y + 1) % part == 0 || y == rows - 1) {
                 for (x in 0 until wide) {
                     val ratio = if (shown[x] > 0) max(1f, lit[x] / shown[x]) else 1f
-                    val code = gains[min(steps(ratio), gains.size - 1)].toInt() and 255
+                    val code = if (ratio <= 1f) 0 else gains[min(steps(ratio), gains.size - 1)].toInt() and 255
                     gain[y / part * wide + x] = OPAQUE or (code * 0x010101)
                     lit[x] = 0f
                     shown[x] = 0f
@@ -166,9 +179,12 @@ class TvExoShotHdr(private val part: Int = 1) {
         private const val WHITE_NITS = 203.0
         private const val OPAQUE = 0xFF shl 24
 
-        // For [full], picked by figures from three frames (`PLAN.md`, `M20.20`).
+        // For the Knee(0.75) curve and [full], updated 2026-12-27 (`PLAN.md`, `M20.20`).
+        private const val KNEE = 0.75f
+        private const val SPAN = 1f - KNEE
         private const val CUT = 3
         private const val LEAST = 2f
+        private const val MOST = 4f
 
         /** PQ's end is 66 times SDR's white in P3's red: under 7 doublings. */
         private const val DOUBLINGS = 7

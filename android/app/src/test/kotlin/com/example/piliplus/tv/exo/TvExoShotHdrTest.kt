@@ -93,15 +93,51 @@ class TvExoShotHdrTest {
         assertEquals(listOf(0, 255), listOf(made.gain.first() and 255, made.gain.last() and 255))
     }
 
-    /** An Android 16 phone's own SDR picture of a frame up to 10,000 nits: the shares it kept of the light. */
+    /**
+     * `Knee(0.75)` on a 10,000-nit ramp: 1:1 with zero gain up to 152 nits,
+     * then a C¹-smooth strictly monotonic rational roll-off to white at peak.
+     */
     @Test
     fun theCurveIsTheScreens() {
-        val measured = mapOf(1.5 to 1.0, 3.0 to 0.985, 14.0 to 0.925, 27.0 to 0.88, 42.0 to 0.82, 62.0 to 0.76, 87.0 to 0.69, 125.0 to 0.61, 175.0 to 0.52)
         val made = make(IntArray(1024, ::grey))
-        for ((nits, share) in measured) {
+        // <= 152 nits stays 1:1 (within 8-bit sRGB quantization) with exact 0 gain.
+        for (nits in listOf(1.5, 3.0, 14.0, 27.0, 42.0, 62.0, 87.0, 125.0, 150.0)) {
             val i = code(nits)
-            near(share, made.light(i)[0] / (TvExoShotHdr.pq(i / 1023.0)), 0.05, "$nits nits")
+            val expected = TvExoShotHdr.pq(i / 1023.0)
+            assertTrue("$nits nits pq=${expected * 203}", expected <= 0.75)
+            assertEquals("$nits nits", expected, made.light(i)[0], 0.0045)
+            assertEquals("$nits nits gain", 0, made.gain[i] and 255)
         }
+        // Above 152 nits, follows Knee(0.75) to 1.0 at peak.
+        val above = listOf(203.0 to 0.875, 406.0 to 0.958, 1000.0 to 0.986, 10000.0 to 1.0)
+        val peak = 10000.0 / 203.0
+        val p = peak - 0.75
+        val white = 0.25 / (p * p)
+        for ((nits, approx) in above) {
+            val i = code(nits)
+            val x = TvExoShotHdr.pq(i / 1023.0)
+            val t = x - 0.75
+            val expected = 0.75 + 0.25 * t * (1.0 + t * white) / (0.25 + t)
+            near(approx, expected, 0.005, "$nits nits formula")
+            assertEquals("$nits nits", expected, made.light(i)[0], 0.006)
+        }
+        // Strictly monotonic in linear output above the knee (up to 8-bit quantization)
+        // and non-decreasing everywhere.
+        val kneeCode = code(152.25)
+        for (i in 1..1023) assertTrue("$i", made.light(i)[0] >= made.light(i - 1)[0])
+        assertTrue(made.light(code(203.0))[0] > made.light(kneeCode)[0])
+        assertTrue(made.light(code(406.0))[0] > made.light(code(203.0))[0])
+        assertTrue(made.light(code(1000.0))[0] > made.light(code(406.0))[0])
+        assertTrue(made.light(1023)[0] > made.light(code(1000.0))[0])
+        // C¹ continuity across the knee (0.75): left and right slopes at ±3 PQ codes both ~1.0.
+        val below = kneeCode - 3
+        val right = kneeCode + 3
+        val leftSlope = (made.light(kneeCode)[0] - made.light(below)[0]) /
+            (TvExoShotHdr.pq(kneeCode / 1023.0) - TvExoShotHdr.pq(below / 1023.0))
+        val rightSlope = (made.light(right)[0] - made.light(kneeCode)[0]) /
+            (TvExoShotHdr.pq(right / 1023.0) - TvExoShotHdr.pq(kneeCode / 1023.0))
+        assertEquals("left slope", 1.0, leftSlope, 0.08)
+        assertEquals("right slope", leftSlope, rightSlope, 0.05)
     }
 
     /** Nothing over SDR's white: the light as it is, and no gain. */
@@ -182,40 +218,52 @@ class TvExoShotHdrTest {
     /** In a gallery, by [Made.full]: a few points at PQ's end don't make the rest dim. */
     @Test
     fun aFewVeryBrightPointsChangeLittleOfTheRest() {
-        // Up to 1000 nits, a third of it over 700.
-        val frame = IntArray(100 * 100) { grey(code(if (it % 3 == 0) 700 + it * 0.03 else 5 + it * 0.05)) }
+        // Up to 600 nits (below MOST = 4x), a third of it over 500.
+        val frame = IntArray(100 * 100) { grey(code(if (it % 3 == 0) 500 + it * 0.01 else 5 + it * 0.04)) }
         val without = make(frame, 100)
-        for (i in 0 until 50) frame[i * 173] = grey(1023)
+        for (i in 0 until 10) frame[i * 997] = grey(1023)
         val with = make(frame, 100)
-        near(1000 / 203.0, without.peak, 0.01)
+        near(600 / 203.0, without.peak, 0.01)
         near(10000 / 203.0, with.peak, 0.001)
+        assertTrue("${without.full}", without.full < 4.0)
+        assertTrue("${with.full}", with.full <= 4.0)
         near(without.full, with.full, 0.01)
-        assertTrue("${with.full}", with.full in 4.5..without.peak)
+        assertTrue("${with.full}", with.full in 2.4..without.peak)
     }
 
-    /** Three in a hundred pixels may be brighter than [Made.full], wherever they are, the dark ones counted too. */
+    /** Three in a hundred pixels may be brighter than [Made.full], capped at 4x, the dark ones counted too. */
     @Test
     fun theWholeGainGoesByTheLightThatThreeInAHundredAreOver() {
-        for (dark in listOf(0, 500)) for ((over, nits) in listOf(29 to 800.0, 30 to 800.0, 31 to 4000.0, 1000 to 4000.0)) {
-            // As many of 800 nits as makes 500 bright ones, or none.
+        for (dark in listOf(0, 500)) for ((over, nits) in listOf(29 to 500.0, 30 to 500.0, 31 to 750.0, 1000 to 750.0)) {
+            // As many of 500 nits as makes 500 bright ones, or none.
             val frame = IntArray(1000) {
                 val i = it * 7 % 1000
-                grey(code(if (i < over) 4000.0 else if (i >= 1000 - dark) 1.0 else 800.0))
+                grey(code(if (i < over) 750.0 else if (i >= 1000 - dark) 1.0 else 500.0))
             }
             near(nits / 203, make(frame, 40).full, 0.01, "$over over, $dark dark")
         }
-        // Colors, by the strongest of the three in P3.
+        // Over 3% at 4000 nits caps full at MOST (4.0).
+        for (dark in listOf(0, 500)) {
+            val capped = IntArray(1000) {
+                val i = it * 7 % 1000
+                grey(code(if (i < 31) 4000.0 else if (i >= 1000 - dark) 1.0 else 500.0))
+            }
+            assertEquals("capped $dark dark", 4.0, make(capped, 40).full, 0.0)
+        }
+        // Colors below MOST (peak < 4.0 * 203 nits), by the strongest of the three in P3.
+        // Keep base below 580 nits so even pure BT.2020 red (1.344× in P3) stays under 4.0.
         val random = Random(3)
+        val upper = code(580.0)
         val frame = IntArray(20_000) {
-            val base = random.nextInt(500, 1024)
+            val base = random.nextInt(500, upper)
             pixel(base - random.nextInt(60), base - random.nextInt(60), base)
         }
         val lights = frame.map(::light)
-        assertTrue(lights.all { it.min() >= 0 })
+        assertTrue(lights.all { it.min() >= 0 && it.max() < 4.0 })
         near(lights.map { it.max() }.sorted()[20_000 * 97 / 100 - 1], make(frame, 200).full, 0.004)
     }
 
-    /** `Gainmap` takes nothing under 1, and over the peak there's no light to wait for. */
+    /** `Gainmap` takes nothing under 1, and over [min(peak, 4.0)] there's no need to wait. */
     @Test
     fun theWholeGainStaysWithinItsBounds() {
         // Flat ones, dark to PQ's end, one for each color and grey.
@@ -224,8 +272,12 @@ class TvExoShotHdrTest {
                 val made = make(IntArray(4) { flat }, 2)
                 assertTrue("$code ${made.full}", made.full >= 1 && made.full <= made.peak)
                 assertEquals("$code", made.peak > 1, made.full > 1)
-                // All of it is the brightest.
-                if (made.peak > 1) near(made.peak, made.full, 0.003)
+                // All of it is the brightest, capped at MOST = 4.0.
+                if (made.peak > 4.0) {
+                    assertEquals("$code", 4.0, made.full, 0.0)
+                } else if (made.peak > 1) {
+                    near(made.peak, made.full, 0.003)
+                }
             }
         }
         // Dark all over, and dark with a few lights: the least that isn't a jump.
