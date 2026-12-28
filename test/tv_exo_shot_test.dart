@@ -275,17 +275,15 @@ void main() {
     shot = () => {'file': jpg.path};
     final image = (await player.screenshot())!;
     expect((image.width, image.height), (2, 1));
-    await pumpEventQueue();
     // Gone at once, saved or not.
-    expect(jpg.existsSync(), isFalse);
+    await expectGone(jpg);
     expect(TvExoShot.save(image, 7, 61000), isTrue);
     await done.future;
     expect(saved.single.$1, 'screenshot_7_01-01.000.jpg');
     expect(saved.single.$2, bytes);
     // The gallery plugin tells the kind by this name.
     expect(path, endsWith('.jpg'));
-    await pumpEventQueue();
-    expect(File(path).existsSync(), isFalse);
+    await expectGone(File(path));
     image.dispose();
 
     await format('sdr');
