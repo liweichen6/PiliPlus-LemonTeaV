@@ -61,8 +61,6 @@ abstract final class TvExoQualities {
     defaultValue: true,
   );
 
-  static Set<int>? _displayHdr;
-
   /// A DASH frame rate, sent as a decimal (`29.970`) or a ratio
   /// (`16000/672`); `null` when it is neither, which the bridge reads as
   /// unknown (`N3`, M19.14).
@@ -108,7 +106,7 @@ abstract final class TvExoQualities {
               },
           ]) ??
           const [];
-      _displayHdr ??= {
+      final displayHdr = <int>{
         ...?(await TvExoPlayer.channel.invokeMethod<List>(
           'displayHdr',
         ))?.whereType<int>(),
@@ -121,7 +119,7 @@ abstract final class TvExoQualities {
       final removed = apply(
         data,
         support,
-        _displayHdr!,
+        displayHdr,
         preferCodecs: preferCodecs,
       );
       if (removed.isNotEmpty) {

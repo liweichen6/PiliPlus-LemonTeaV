@@ -428,6 +428,19 @@ object TvExoRules {
     }
 
     /**
+     * Release log level (`true` for warning) and message for
+     * `TvExoEngine.release()` (`M27.13`). Flags an explicit
+     * `ERROR_CODE_TIMEOUT` or a release that took at least Media3's default
+     * 500 ms timeout.
+     */
+    fun releaseLogLine(dtMs: Long, timedOut: Boolean): Pair<Boolean, String> =
+        if (timedOut || dtMs >= RELEASE_TIMEOUT_WARN_MS) {
+            true to "release timed out after ${dtMs}ms"
+        } else {
+            false to "released in ${dtMs}ms"
+        }
+
+    /**
      * Whether Android closes the app's stopped pages at the next garbage
      * collection: its own check in every app (`ActivityThread`), at more than
      * 3/4 of the Java heap's [limit] in use. The page of a 4K video went that
@@ -454,6 +467,7 @@ object TvExoRules {
     private const val ANDROID_MAX_FPS = 960.0
 
     const val LOOPBACK = "127.0.0.1"
+    const val RELEASE_TIMEOUT_WARN_MS = 500L
 
     // PlaybackException's codes, as plain numbers so the JVM tests need no
     // Android classes.

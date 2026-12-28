@@ -208,7 +208,7 @@ extension _TvHudExo on _TvHudActionTable {
     if (audio == null || audio.isEmpty || current == null) return;
     final List<String?> support = await TvExoPlayer.audioSupport([
       for (final a in audio) a.codecs,
-    ]);
+    ], fresh: true);
     if (!mounted) return;
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
