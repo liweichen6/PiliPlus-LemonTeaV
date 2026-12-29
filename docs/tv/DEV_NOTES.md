@@ -135,3 +135,29 @@ test "$ancestor" = "$reviewed_ancestor"
 ```
 
 Stop on any error. Refresh missing evidence and repeat independent review on changed revisions, including after a rebase. Only the coordinator merges, one PR at a time. Use the verified head with `--match-head-commit` to guard against a concurrent push. This option checks only the head. Recheck the base if the merge is delayed.
+
+## Device locking
+
+All providers use the same local clone. Run the helper from the persistent device worktree before any adb command. Use a new private folder for each chain and keep its path for release. In this example replace the harness, task and run folder with the actual labels.
+
+```bash
+mkdir -p .scratch &&
+owner=$(mktemp -d .scratch/owner.XXXXXXXX) &&
+printf '%s\n' "$owner" &&
+python3 tool/tv_device_lock.py acquire codex M30.5 .scratch/example > "$owner/token"
+```
+
+Proceed only on success. Keep the token private, outside run logs, reports and handoffs. For a later shell, set `owner` to the same private folder. After the entire chain's cleanup and required TV sleep, run
+
+```bash
+python3 tool/tv_device_lock.py release < "$owner/token" &&
+rm "$owner/token" && rmdir "$owner"
+```
+
+The helper finds the main checkout through Git's common directory. It publishes the completed owner record at `.agents/state/DEVICE_LOCK` with an exclusive hard link. Only the token's fingerprint appears there. A short advisory lock on the persistent `DEVICE_LOCK.guard` serializes publication and owner checks through removal. Separate clones do not share this lock. This coordinates cooperating runners on one machine. Anyone with direct access to the same account could change the files. On any failure, including a lost token, stop and notify the coordinator. Never reclaim a stale lock automatically.
+
+## Blind analysis
+
+The runner sends the coordinator the list of local raw files separately from the report. Give each fresh analyst only those file paths, the metric definitions, time windows, pairing rules and requested calculations. Keep private data local. Exclude summaries, prior answers, expected values and the runner's interpretation. If a file mixes raw data and conclusions, have the runner supply a raw extract before dispatch.
+
+Collect all independent answers before disclosing any results. Keep each answer privately. Compare counts, windows, exclusions and figures with each other and the runner's report. Ask for a separate reconciliation if needed. Hold the decision while material differences remain unexplained or if fresh independent analysis is unavailable.

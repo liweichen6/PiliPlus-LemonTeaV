@@ -94,7 +94,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.2` | Independent code review | ✅ Done 2026-12-29 | [Required review scope and revision checks](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.3` | Role discovery and generation | ✅ Done 2026-12-29 | [CLI discovery and sync tests](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.4` | Model selection and quota-aware delegation | Routing corrected 2026-12-29 | [File and shell denials confirmed. Delegation remains open.](progress/M30.md) |
-| **M30: Agent Quality, Review and Repository Automation** | — | `M30.5` | Device locking and blind analysis | ⏳ Planned | Device runner and analysts |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.5` | Device locking and blind analysis | ✅ Done 2026-12-29 | [Owner-only release and independent raw log analysis](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.6` | Local verification records | ⏳ Planned | `tv-checks` |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.7` | Checkpoint updates | ⏳ Planned | Task board and handoff |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.8` | Milestone files and generated status | ⏳ Planned | TV docs |
