@@ -84,6 +84,10 @@
 | **M28: New Looks for the TV Player's HUD** | Five styles the user picked from ten drawings (无界, 监看, 浮岛, 质感, 波普), switched in the HUD by `播控样式`, with `播控配色` in 应用主题; what the HUD does stays the same, and each style must be no slower on the TV than today's look | `lib/tv/tv_player_hud.dart`, `lib/tv/tv_hud_*.dart`, `lib/tv/tv_navigation.dart` (one highlight), one hook in `color_select.dart`, `docs/tv/HUD_STYLES.md` (`M28.1`–`M28.9`) | None of `M27.4`, `M27.10`, `M27.15` open beside it | 🔄 In progress (`M28.1` done 2026-12-26, PR #207; `M28.2` done 2026-12-26, PR #215, approved as base 2026-12-28; `M28.3` done 2026-12-28, PR #216; `M28.4+` and `HUD_STYLES.md` §4.1 deferred) |
 | **M29: TV D-pad Focus & Remote Polish** | Four small TV D-pad focus and remote-key polish items promoted from Not Scheduled: expand `简介` with Select on title, reach `AI总结` icon by D-pad, step into comment card buttons before `发表评论` on non-video pages, and suppress held media-key repeats over `⋮` or dialogs | `lib/tv/tv_navigation.dart`, `lib/tv/tv_focus_scorer.dart`, `test/tv_*.dart` (`M29.1`) | None | ✅ Done 2026-12-28 (`M29.1` verified on `<physical-tv>`, PR #232) |
 
+### Repository maintenance
+
+* `Codex port` ✅ Done 2026-12-28. Share role generation, command checks and session recovery across providers. See [Agent setup](DEV_NOTES.md#agent-setup).
+
 ### Not Scheduled: Ideas and When to Revisit Them
 
 Ideas weighed and left out of the milestones, each with what would bring it back. Added on 2026-12-08 from two studies of how the fork would be built if it started again from upstream (Phase 6's notes). The user took seven of their points into the plan and left these here. Moving one into a milestone is the user's call.

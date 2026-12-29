@@ -11,6 +11,12 @@ This document holds the task status matrix for the **open** milestones of [`docs
 * Phases 1–4 (`M0`–`M10`, done), with their task logs, the metrics summary and the device log: [`archive/PROGRESS_M1-M10.md`](./archive/PROGRESS_M1-M10.md)
 * Phase 5 (`M11`–`M19`, done): [`archive/PROGRESS_PHASE5_MATRIX.md`](./archive/PROGRESS_PHASE5_MATRIX.md)
 
+### Repository maintenance
+
+| Task | Status | Log |
+| :--- | :--- | :--- |
+| `Codex port` | ✅ Done 2026-12-28. Review the hooks locally to activate them. | [General](progress/GENERAL.md) |
+
 ### Phase 6: Open Milestones (`M20`, `M21`, `M22`, `M28`, `M29`) and Closed `M27` (Section Kept Live for "Order of the open work") — In Progress
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |

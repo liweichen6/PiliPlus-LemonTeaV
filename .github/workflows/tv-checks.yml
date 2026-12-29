@@ -1,6 +1,6 @@
 # PiliPlus TV fork: analyze the app and run its tests. Fork-only file.
-# On pull_request into main, runs fast repo hygiene checks (agents_sync and
-# privacy_check, ~10 s) while code/test PRs run /tv-checks locally before
+# On pull_request into main, runs fast repo hygiene checks (role sync, hook tests
+# and privacy) while code/test PRs run /tv-checks locally before
 # merging (AGENTS.md rule 3). Keeping job ID `tv-checks` and name
 # "TV analyze and tests" satisfies the `main: PR and TV checks` ruleset.
 # On workflow_call (tv-release.yml) and workflow_dispatch, Dart (`tv-checks`)
@@ -45,11 +45,13 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
 
-      # Claude Code's agent files are written from .agents/agents/ by
+      # Claude Code and Codex agent files are written from .agents/agents/ by
       # tool/agents_sync.sh, so the harnesses can't drift apart.
       - name: Check the agent files are in step
         shell: bash
-        run: ./tool/agents_sync.sh --check
+        run: |
+          ./tool/agents_sync.sh --check
+          python3 -B -m unittest discover -s tool -p 'test_agent_*.py'
 
       # The privacy rule (AGENTS.md rule 1) for every harness: no private
       # addresses, local paths or file URLs in the lines and commit messages a
