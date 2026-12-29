@@ -1,0 +1,49 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && exec \"$root/.agents/hooks/codex_guard.sh\"",
+            "timeout": 20
+          }
+        ],
+        "matcher": "^(Bash|apply_patch|mcp__.*github.*)$"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && exec \"$root/.agents/hooks/codex_session.sh\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && exec \"$root/.agents/hooks/codex_session.sh\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && exec \"$root/.agents/hooks/codex_session.sh\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

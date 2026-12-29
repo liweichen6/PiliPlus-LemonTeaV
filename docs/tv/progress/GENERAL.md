@@ -467,3 +467,9 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * **Files Changed**: `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/progress/M29.md` (new), `docs/tv/INDEX.md`, and this file.
 * **What changed**: at the user's request, promoted `M20.22` (DV Profile 5/8 and HLG `截图`), `M20.23` (route WebP `动态截图` through `线程撕裂者`), `M20.24` (failure-screen controls, `正在刷新链接…` spinner overlap, and fullscreen `画质` switch stretch), `M20.25` (`<phone>` `后台播放` return audio gap, `F2`), and new Milestone `M29` (`M29.1`, four TV D-pad focus and held media-key polish items) from "Not Scheduled" / follow-ups into `PLAN.md`.
 * **Next**: both `<phone>` and `<phone-2>` are currently unplugged, so phone-gated PRs (`M20.22`–`M20.25`) will hold after local `/tv-checks` and fast CI until plugged in; `M29.1` checks on `<physical-tv>`.
+
+### [2026-12-28] Repository maintenance (`Codex port`) — Done
+
+* The user asked for Codex support with as much shared across providers as possible. The same four role sources now produce Claude and Codex files. Codex workers verify an explicitly assigned worktree and branch.
+* Shared the session logic across all three providers and the command policy between Antigravity and Codex. Kept Claude permissions intact. Added Codex GitHub payload checks, an interruption snapshot and [setup instructions](../DEV_NOTES.md#agent-setup). The user reviews the project hooks in Codex before activation.
+* The sync and privacy checks passed. All 10 agent tests passed, including simulated blocked operations, drift, startup and recovery. All 39 patches were applied. Flutter analysis found 73 infos, no warnings or errors. All 906 Dart tests passed. No app or Android changes. No device was used.
