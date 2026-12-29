@@ -20,6 +20,15 @@ class ReviewPacket(unittest.TestCase):
         self.assertEqual(instructions, body)
         self.assertTrue((ROOT / ".codex/agents/tv-reviewer.toml").is_file())
 
+    def test_required_review_scope(self):
+        rules = (ROOT / "AGENTS.md").read_text().split("3. **Push,", 1)[1].split("\n4. ", 1)[0]
+        coordinator = (ROOT / ".agents/agents/coordinator/agent.md").read_text()
+        for text in (rules, coordinator):
+            self.assertIn("playback, concurrency, privacy, hooks, CI or releases", text)
+            self.assertIn("advisory elsewhere", text)
+            self.assertIn("Missing, incomplete or stale required review", text)
+        self.assertIn("--match-head-commit <verified-head-sha>", coordinator)
+
     def test_packet_after_target_moves(self):
         notes = (ROOT / "docs/tv/DEV_NOTES.md").read_text()
         script = notes.split("# Review packet revisions and diff\n", 1)[1].split("```", 1)[0]
@@ -55,3 +64,20 @@ class ReviewPacket(unittest.TestCase):
             self.assertNotIn("unrelated", result.stdout)
             self.assertNotIn("dirty", result.stdout)
             self.assertNotEqual(packet(base, "0" * 40).returncode, 0)
+
+            check = notes.split("# Check reviewed revisions\n", 1)[1].split("```", 1)[0]
+            ids = dict(base=base, head=head, reviewed_base=base,
+                       reviewed_ancestor=ancestor, reviewed_head=head)
+
+            def verify(values):
+                return subprocess.run(["bash", "-c", check], cwd=folder,
+                                      env=values, capture_output=True).returncode
+
+            self.assertEqual(verify(ids), 0)
+            for key in ids:
+                with self.subTest(key=key):
+                    missing = ids.copy()
+                    del missing[key]
+                    self.assertNotEqual(verify(missing), 0)
+                    stale = dict(ids, **{key: head if ids[key] != head else base})
+                    self.assertNotEqual(verify(stale), 0)

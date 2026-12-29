@@ -17,4 +17,6 @@ Run locally as the code/test PR gate what the **TV analyze and tests** workflow 
 5. While fixing a failure, re-run only that file, or one test with `--plain-name '<name>'`. Run both commands in full once more at the end.
 6. Revert patches only on a machine whose SDK other projects share (never on the user's Mac).
 
+The coordinator separately verifies independent review under `AGENTS.md` rule 3 before merge. Passing these checks alone cannot satisfy required review.
+
 Report in a few lines: role sync, hook tests and privacy status; analyze errors, warnings and infos (errors and warnings fail CI, infos don't); tests passed and failed, with the failing names; whether the Kotlin tests ran; and the patches' state (`./tool/tv_patch.sh status`).

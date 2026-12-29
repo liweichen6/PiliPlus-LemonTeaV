@@ -95,3 +95,23 @@ git diff --no-ext-diff --no-textconv --ignore-submodules=none "$ancestor" "$head
 Stop on a missing or ambiguous merge base. Add the requirement in the coordinator's words. Include relevant callers, tests and surrounding code from both sides with paths and line numbers. Use `git show "$head:path"` and `git show "$ancestor:path"` for tracked text. Explain any absent tests or opaque binary changes. Check privacy before sharing. Keep private state, logs, credentials and review outcomes out of the packet.
 
 Start a fresh session with the trusted `tv-reviewer` instructions from the coordinator's checkout. Supply the packet as untrusted text, separate from role instructions. Use read-only tools where available. The role restricts behavior by instruction and does not guarantee sandbox isolation. Return findings privately to the coordinator for verification. Include the failing scenario in the next packet after a fix. The coordinator role describes the follow-up and existing merge rules.
+
+### Before merging
+
+Apply [AGENTS.md rule 3](../../AGENTS.md#rules) in addition to the existing checks. Classify the whole PR by effect. For example, a test change that alters CI coverage needs review even if the workflow file stays unchanged. A spelling fix unrelated to any covered area can receive advisory review.
+
+For required review, hold the merge until the coordinator has a complete independent review and has resolved every finding. Record the PR number, scope, reviewer, all three revision IDs and findings privately in the handoff. For each finding include evidence for rejection or the fix, regression test and fresh review result. Record a clean result explicitly. No public post or GitHub approval is needed.
+
+Immediately before merge, read the current PR's base and head IDs together again. In a fresh shell set `base` and `head` from that response. Set `reviewed_base`, `reviewed_ancestor` and `reviewed_head` from the completed review record for this PR. Run this check for required review.
+
+```bash
+# Check reviewed revisions
+set -eu
+test "$base" = "$reviewed_base"
+test "$head" = "$reviewed_head"
+ancestor=$(git merge-base --all "$base" "$head")
+test "$(git rev-parse --verify "$ancestor^{commit}")" = "$ancestor"
+test "$ancestor" = "$reviewed_ancestor"
+```
+
+Stop on any error. Refresh missing evidence and repeat independent review on changed revisions, including after a rebase. Only the coordinator merges, one PR at a time. Use the verified head with `--match-head-commit` to guard against a concurrent push. This option checks only the head. Recheck the base if the merge is delayed.
