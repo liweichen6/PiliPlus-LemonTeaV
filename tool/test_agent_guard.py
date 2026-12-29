@@ -61,6 +61,26 @@ class AgentGuard(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.command(cmd, None)
 
+    def test_gh_options(self):
+        for cmd in (
+            "gh -R example/project workflow run tv-release.yml --ref main",
+            "gh workflow --repo=example/project run tv-checks.yml",
+            "gh workflow --ref main run sample",
+            "gh -Rexample/project release create sample",
+            "gh release --repo example/project edit sample",
+            "gh release -R=example/project delete sample",
+            "gh --repo example/project release delete-asset sample asset",
+            "gh release -R example/project upload sample asset",
+            "gh release -p create sample",
+            "gh release -p '*.apk' download sample",
+            "gh release --pattern '*.apk' download sample",
+        ):
+            with self.subTest(cmd=cmd):
+                self.command(cmd, "force_ask")
+        for cmd in ("gh -R example/project workflow list", "gh release --repo example/project view run"):
+            with self.subTest(cmd=cmd):
+                self.command(cmd, None)
+
     def test_codex_dispatch(self):
         spec = importlib.util.spec_from_file_location("guard", HOOKS / "guard.py")
         guard = importlib.util.module_from_spec(spec)
@@ -78,6 +98,8 @@ class AgentGuard(unittest.TestCase):
             self.assertIsNone(decision(release))
             self.assertIsNone(decision(release.replace("tv-release", "tv-checks")))
             for cmd in (
+                release.replace("workflow run", "--repo " + slug + " workflow run"),
+                "gh workflow --repo github.com/" + slug + " run tv-checks.yml --ref main",
                 release.replace("main", "topic"), release.replace("example/", "other/"),
                 release.replace("tv-release", "other"), release.split(" --repo")[0],
                 release + " -f input=value", "env " + release, "true && " + release,

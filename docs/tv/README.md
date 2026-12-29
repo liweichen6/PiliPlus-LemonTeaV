@@ -73,7 +73,7 @@ git push -u origin claude/tv-sync-upstream
 gh workflow run tv-release.yml --ref main
 ```
 
-工作流解析 `main` 头提交并计算 `v<pubspec 版本>-fork.<提交计数>`，拒绝非 `main` 分支或重复标签；并行执行 TV 检查与签名分架构 APK 构建，**两者全部通过后**才创建标签并发布 Release（失败或取消时由 `untag` 步骤清理未发布标签）。
+工作流锁定触发时 `main` 的提交，即便排队期间又有合并，也会使用原提交计算 `v<pubspec 版本>-fork.<提交计数>`，拒绝非 `main` 分支或重复标签；并行执行 TV 检查与签名分架构 APK 构建，**两者全部通过后**才创建标签并发布 Release（失败或取消时由 `untag` 步骤清理未发布标签）。
 
 ### 3. CI 检查（`tv-checks.yml` 与 `tv-pr-privacy.yml`）
 
