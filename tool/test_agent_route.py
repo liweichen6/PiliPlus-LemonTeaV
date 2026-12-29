@@ -65,6 +65,43 @@ class Routing(unittest.TestCase):
         self.assertIsNone(self.check_route()["candidate"])
         self.assertEqual(self.check_route(claude=True)["candidate"], "rare")
 
+    def test_reordered_models_preserve_preference(self):
+        rows = ["z9\tGemini Neon (XHigh)", "b2\tGemini Helium (XHigh)",
+                "a1\tGemini Other (XHigh)", "d8\tGemini Neon (High)",
+                "c7\tGemini Helium (High)", "a0\tGemini Other (High)",
+                "aa\tClaude Sonnet (High)", "zz\tClaude Opus (High)"]
+        for listing in (rows, reversed(rows)):
+            self.models = "\n".join(listing)
+            self.assertEqual(self.check_route(difficult=True)["candidate"], "b2")
+            self.assertEqual(self.check_route()["candidate"], "c7")
+            self.assertEqual(self.check_route(difficult=True, claude=True)["candidate"], "zz")
+
+    def test_reset_optional_only_for_full_buckets(self):
+        for bucket in self.groups[0]["buckets"]:
+            with patch.dict(bucket, remaining_fraction=1):
+                del bucket["reset_time"]
+                self.assertEqual(self.check_route()["candidate"], "later")
+                for value in (True, 0.999999, "1", None):
+                    with patch.dict(bucket, remaining_fraction=value):
+                        self.assertIsNone(self.check_route()["candidate"])
+                for reset in (None, "", "2027-01-01T00:00:00Z", "2027-01-01T01:00:00"):
+                    with patch.dict(bucket, reset_time=reset):
+                        self.assertIsNone(self.check_route()["candidate"])
+
+    def test_clock_skew_only_at_far_end_of_window(self):
+        bucket = self.groups[0]["buckets"][0]
+        for reset in ("2027-01-01T00:00:00Z", "2027-01-01T05:00:06Z"):
+            bucket["reset_time"] = reset
+            self.assertIsNone(self.check_route()["candidate"])
+        bucket["reset_time"] = "2027-01-01T05:00:05Z"
+        self.assertEqual(self.check_route()["candidate"], "later")
+        now = self.clock.return_value
+        for reset in (now, now + 18006):
+            self.windows["primary"]["resetsAt"] = reset
+            self.assertEqual(self.check_route()["native"], "hold")
+        self.windows["primary"]["resetsAt"] = now + 18005
+        self.assertIn("fresh", self.check_route()["native"])
+
     def test_routine_review_requires_recognized_effort(self):
         for family in ("Gemini", "Claude"):
             for suffix in ("", " (Low)", " (Unknown)"):

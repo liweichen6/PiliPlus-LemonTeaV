@@ -9,6 +9,7 @@ import tempfile
 import time
 
 WINDOWS = {300: "5h", 10080: "weekly"}
+CLOCK_SKEW_SECONDS = 5
 BAD_DATA = (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError)
 
 
@@ -23,6 +24,11 @@ def number(value, limit=100):
     if type(value) not in (float, int) or not 0 <= value <= limit:
         raise ValueError("invalid percentage")
     return value
+
+
+def check_reset(reset, now, minutes):
+    if not now < reset <= now + minutes * 60 + CLOCK_SKEW_SECONDS:
+        raise ValueError("invalid reset time")
 
 
 def codex_usage(snapshot, now):
@@ -41,8 +47,7 @@ def codex_usage(snapshot, now):
         bucket = limits[key]
         minutes = bucket["windowDurationMins"]
         window = WINDOWS[minutes]
-        if not now < bucket["resetsAt"] <= now + minutes * 60:
-            raise ValueError("expired window")
+        check_reset(bucket["resetsAt"], now, minutes)
         used[window] = number(bucket["usedPercent"])
     if used.keys() != set(WINDOWS.values()):
         raise ValueError("missing window")
@@ -60,16 +65,20 @@ def agy_usage(response, family, now):
     ids = set()
     for bucket in group["buckets"]:
         window = bucket["window"]
-        reset = datetime.fromisoformat(bucket["reset_time"].replace("Z", "+00:00"))
         minutes, = [m for m, w in WINDOWS.items() if w == window]
-        if not reset.tzinfo or not now < reset.timestamp() <= now + minutes * 60:
-            raise ValueError("expired window")
+        remaining = number(bucket["remaining_fraction"], 1)
+        # An unused bucket may have no running reset clock.
+        if remaining != 1 or "reset_time" in bucket:
+            reset = datetime.fromisoformat(bucket["reset_time"].replace("Z", "+00:00"))
+            if not reset.tzinfo:
+                raise ValueError("missing reset timezone")
+            check_reset(reset.timestamp(), now, minutes)
         if not isinstance(bucket["id"], str) or not bucket["id"].strip():
             raise ValueError("missing bucket ID")
         if bucket["id"] in ids or window in used:
             raise ValueError("ambiguous window")
         ids.add(bucket["id"])
-        used[window] = 100 * (1 - number(bucket["remaining_fraction"], 1))
+        used[window] = 100 * (1 - remaining)
     if used.keys() != set(WINDOWS.values()):
         raise ValueError("unexpected windows")
     return used
@@ -94,13 +103,14 @@ def candidate(listing, family, difficult):
             continue
         if difficult and family == "gemini" and not xhigh:
             continue
-        if difficult:
-            preferred = xhigh and label.split()[1] in ("neon", "helium")
+        model = label.split()[1]
+        if family == "gemini":
+            preferred = model in ("neon", "helium")
         else:
-            preferred = high
-        rank = 2 if preferred else int(xhigh)
-        ranked.append((rank, slug))
-    return max(ranked, key=lambda item: item[0], default=(0, None))[1]
+            preferred = difficult and model == "opus"
+        # Sort by effort, then model preference, then stable live identifier.
+        ranked.append((xhigh != difficult, not preferred, slug))
+    return min(ranked)[2] if ranked else None
 
 
 def metadata(*args):
