@@ -114,7 +114,7 @@ Archived Phase 6 milestones (status rows moved with their logs on 2026-12-28 by 
 
 | Task | Status | Log |
 | :--- | :--- | :--- |
-| `NS-6` | Open. Fix dim HDR 真彩 and 杜比视界 saves in 动态截图 → 动态照片. | [General](progress/GENERAL.md) |
+| `NS-6` | Open. Default 动态截图 to MP4. Offer 3, 5 and 10 seconds for MP4 and 动态照片. Fix dim HDR 真彩 and 杜比视界 saves in 动态照片. | [General](progress/GENERAL.md) |
 
 ## Milestone Logs
 
