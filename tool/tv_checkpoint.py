@@ -1,0 +1,186 @@
+"""Update the coordinator's private board and handoff from one checkpoint."""
+import argparse
+from contextlib import contextmanager
+from datetime import datetime
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile
+from zoneinfo import ZoneInfo
+
+
+MARKER = "<!-- auto-cutoff-snapshot -->"
+END = "<!-- end-cutoff-snapshot -->"
+FILES = ("TASKS.md", "HANDOFF.md")
+RECORD = "checkpoint.json"
+
+
+def without_snapshot(text):
+    # Older snapshots ended at the last contiguous board row. Private
+    # evidence may have been appended below one before this helper shipped.
+    before, found, after = text.partition(MARKER)
+    if not found:
+        return text
+    if "\n" + END + "\n" in after:
+        tail = after.split("\n" + END + "\n", 1)[1]
+    else:
+        legacy = re.match(r"\n## Auto Cutoff Snapshot [^\n]*\n(?:- [^\n]*\n)+\n(?:\|[^\n]*\n)*", after)
+        if not legacy:
+            raise ValueError("Check the unrecognized cutoff snapshot manually")
+        tail = after[legacy.end():]
+    return before.rstrip() + "\n" + tail
+
+
+def atomic(path, text):
+    with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(text)
+            tmp.close()
+            Path(tmp.name).replace(path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def current(state):
+    return [(state / name).read_text(encoding="utf-8") if (state / name).exists() else None
+            for name in FILES]
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest() if text is not None else None
+
+
+def publish(state, record):
+    rows = "".join(record["rows"])
+    views = [prefix + rows + suffix for prefix, suffix in record["views"]]
+    old = current(state)
+    for i, text in enumerate(old):
+        if text != views[i] and digest(text) != record["previous"][i]:
+            raise ValueError("Manual edits during recovery. Compare both files with checkpoint.json")
+    for name, text in zip(FILES, views):
+        atomic(state / name, text)
+    del record["previous"]
+    atomic(state / RECORD, json.dumps(record, ensure_ascii=False))
+
+
+@contextmanager
+def checkpoint(state):
+    if state.resolve() != state or any((state / name).is_symlink()
+                                       for name in (*FILES, RECORD, "checkpoint.guard")):
+        raise ValueError("Refusing linked checkpoint state")
+    with (state / "checkpoint.guard").open("a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        path = state / RECORD
+        if path.exists():
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if "previous" in record:
+                publish(state, record)
+        yield
+
+
+def key(value):
+    return value.strip().strip("`")
+
+
+def board(text):
+    lines = text.splitlines(keepends=True)
+    headers = [i for i, line in enumerate(lines) if re.match(r"\|\s*Task\s*\|", line)]
+    if len(headers) != 1:
+        raise ValueError("Expected one Task table")
+    start = headers[0] + 2
+    if start > len(lines) or not re.match(r"\|\s*:?-+", lines[start-1]):
+        raise ValueError("Missing Task table separator")
+    rows = {}
+    end = start
+    while end < len(lines) and lines[end].startswith("|"):
+        line = lines[end]
+        task = key(line.split("|")[1])
+        if not task or task in rows:
+            raise ValueError("Empty or duplicate task ID")
+        rows[task] = line.rstrip("\n") + "\n"
+        end += 1
+    return ("".join(lines[:start]).rstrip("\n") + "\n", "".join(lines[end:])), rows
+
+
+def handoff(text, now, args):
+    lines = without_snapshot(text).splitlines(keepends=True)
+    stamps = [i for i, line in enumerate(lines) if line.startswith("Updated ")]
+    if len(stamps) != 1:
+        raise ValueError("Expected one Updated line")
+    start = stamps[0] + 1
+    prefix = "".join(lines[:start-1]) + f"Updated {now}\n\n"
+    while start < len(lines) and not lines[start].strip():
+        start += 1
+    while start < len(lines) and lines[start].startswith("|") and lines[start].count("|") >= 9:
+        start += 1
+    suffix = "\n" + "".join(lines[start:]).lstrip("\n")
+    for label, value in (("Next step", args.next), ("Devices", args.devices)):
+        if not value:
+            continue
+        pattern = rf"(?m)^- \*\*{label}\*\*.*$"
+        if len(re.findall(pattern, suffix)) > 1:
+            raise ValueError(f"Multiple {label} lines")
+        line = f"- **{label}**: {value}"
+        suffix, count = re.subn(pattern, lambda _: line, suffix)
+        if not count:
+            suffix = suffix.rstrip() + "\n" + line + "\n"
+    if args.note:
+        suffix = suffix.rstrip() + "\n- " + args.note + "\n"
+    return prefix, suffix
+
+
+def update(state, args):
+    now = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M %Z")
+    old = current(state)
+    tasks, summary = old
+    if tasks is None or summary is None:
+        raise ValueError("Expected an existing board and handoff")
+    table, rows = board(tasks)
+    if args.row:
+        task = key(args.row[0])
+        if not task or any("|" in cell or not cell.strip() for cell in args.row):
+            raise ValueError("Provide seven nonempty cells without pipes")
+        rows[task] = "| " + " | ".join([*args.row, now]) + " |\n"
+    if args.remove:
+        del rows[key(args.remove)]
+    record = dict(rows=list(rows.values()), views=[table, handoff(summary, now, args)],
+                  previous=list(map(digest, old)))
+    atomic(state / RECORD, json.dumps(record, ensure_ascii=False))
+    publish(state, record)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    modes.add_parser("recover")
+    edit = modes.add_parser("update")
+    action = edit.add_mutually_exclusive_group()
+    action.add_argument("--row", nargs=7, metavar=("TASK", "AGENT", "HARNESS", "BRANCH",
+                                                  "WORKTREE", "PR", "STATE"))
+    action.add_argument("--remove")
+    edit.add_argument("--devices")
+    edit.add_argument("--next")
+    edit.add_argument("--note")
+    args = parser.parse_args()
+    root = Path.cwd()
+    if not (root / ".git").is_dir() or subprocess.check_output(
+            ["git", "branch", "--show-current"], text=True).strip() != "main":
+        parser.error("Run from the coordinator checkout on main")
+    if any(len(x.splitlines()) != 1 or x != x.strip() or MARKER in x or END in x
+           for x in sys.argv[2:]):
+        parser.error("Use single-line values without whitespace at either end or snapshot markers")
+    state = root / ".agents" / "state"
+    with checkpoint(state):
+        if args.mode == "update":
+            update(state, args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (IndexError, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"Checkpoint failed: {exc}")

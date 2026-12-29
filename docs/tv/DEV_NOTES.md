@@ -79,6 +79,19 @@ All three providers use the same rules, role text, skills and private task board
   * `gh workflow run tv-release.yml --ref main --repo github.com/OWNER/PiliPlus-LemonTeaV`
 * Run `./tool/agents_sync.sh --check` and `python3 -B -m unittest discover -s tool -p 'test_agent_*.py'` to verify role generation and event handling. The tests send sample data to hooks and use temporary session state. They never execute the sample device or publishing commands.
 
+### Checkpoint updates
+
+The coordinator runs the helper from the main checkout on `main`. Start with the existing eight-column Task table in `TASKS.md` and the `Updated` line followed by active rows in `HANDOFF.md`. Keep the files and record private in `.agents/state/`. For example, record a dispatch and later remove the completed task.
+
+```bash
+python3 -B tool/tv_checkpoint.py update --row M30.7 worker Codex claude/tv-m30-7-state .scratch/m30-7-state pending dispatched --next 'Check the worker report'
+python3 -B tool/tv_checkpoint.py update --remove M30.7 --devices 'TV asleep' --note 'M30.7 merged' --next 'Read M30.8'
+```
+
+Use the exact task ID in the first cell. Backticks around it are optional. Supply agent, harness, branch, worktree, PR and state after it. The helper adds the Eastern time. Keep values on one line and omit pipes in cells. Use `--note` alone to append review evidence or blockers. `--devices` and `--next` replace the corresponding handoff bullets. Keep any detailed device history separately in the surrounding prose. The helper leaves the device lock alone.
+
+Each update reads the latest board and prose under a shared lock. It records the rows once in `checkpoint.json` with each file's surrounding text, then replaces the board and handoff in order. Session hooks on main take the same lock and finish interrupted updates before reading state or writing a cutoff snapshot. Without hooks, run `python3 -B tool/tv_checkpoint.py recover` before reading on resume. Readers outside the lock can see a split update. Avoid manual edits during publication. If recovery detects conflicting edits, preserve copies privately and reconcile the edits with the pending record before retrying. Restore each affected view to the pending version, run recovery and reapply the saved edits. Run `update` to import completed manual edits. A new checkpoint removes the old cutoff snapshot and keeps later notes.
+
 ### Review routing
 
 ChatGPT coordinates the review. Check the [coordinator's limits](../../.agents/agents/coordinator/agent.md) first. Checkpoint and stop when required. Discover the available native models and reasoning efforts at dispatch with `list_agent_models` where available. Start a fresh `tv-reviewer` with no conversation history. Inherit the model and effort unless an authorized override is both needed and listed.

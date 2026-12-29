@@ -1,0 +1,116 @@
+"""Exercise checkpoint publication with disposable coordinator state."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import tv_checkpoint as cp
+
+
+ROOT = Path(__file__).resolve().parents[1]
+COMMAND = [sys.executable, "-B", ROOT / "tool/tv_checkpoint.py"]
+HEADER = "| Task | Agent / session | Harness | Branch | Worktree | PR | State | Updated (ET) |\n"
+ROW = "| `A` | owner | harness | branch | tree | PR | ready | yesterday |\n"
+
+
+class CheckpointTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.state = self.root / ".agents/state"
+        self.state.mkdir(parents=True)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=self.root, env=self.env, check=True)
+        self.board = self.state / "TASKS.md"
+        self.board.write_text("# Board\nKeep prose\n" + HEADER + "|---" * 8 + "|\n" + ROW +
+                              "\n## Devices\nKeep device evidence\n")
+        self.summary = self.state / "HANDOFF.md"
+        self.summary.write_text("# Live\n\nUpdated yesterday\n\n" + ROW +
+                                "\n- **Devices**: asleep\n- **Next step**: old\n" +
+                                cp.MARKER + "\n## Auto Cutoff Snapshot (yesterday)\n- Info\n\n" +
+                                ROW + "\n- Review findings\n")
+        (self.state / "DEVICE_LOCK").write_text("Busy")
+
+    def cli(self, *args, ok=True):
+        result = subprocess.run([*COMMAND, *args], cwd=self.root, env=self.env, capture_output=True)
+        self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+    def hook(self, event):
+        payload = dict(cwd=str(self.root), hook_event_name=event)
+        result = subprocess.run([ROOT / ".agents/hooks/codex_session.sh"], cwd=self.root,
+                                env=self.env, input=json.dumps(payload), text=True,
+                                capture_output=True, check=True)
+        return json.loads(result.stdout)
+
+    def test_concurrent_updates_and_completion(self):
+        processes = [subprocess.Popen([*COMMAND, "update", "--row", task, "worker", "Codex",
+                                       "branch", "tree", "#1", "ready", "--note", "review " + task],
+                                      cwd=self.root, env=self.env) for task in ("B", "C")]
+        self.assertEqual([p.wait() for p in processes], [0, 0])
+        self.cli("update", "--row", "A", "owner", "Codex", "branch", "tree", "#2", "merged",
+                 "--next", "Check results")
+        for text in cp.current(self.state):
+            for task in "ABC":
+                self.assertEqual(text.count("| " + task + " |"), 1)
+            self.assertNotIn(ROW, text)
+        for value in ("review B", "review C", "Review findings", "asleep", "Check results"):
+            self.assertIn(value, self.summary.read_text())
+        self.assertNotIn(cp.MARKER, self.summary.read_text())
+        for task in "ABC":
+            self.cli("update", "--remove", task, "--devices", "idle")
+        self.assertIn("**Devices**: idle", self.summary.read_text())
+        self.assertIn(HEADER, self.board.read_text())
+        self.assertIn("Keep prose", self.board.read_text())
+        self.assertIn("Keep device evidence", self.board.read_text())
+        self.assertNotIn("|", self.summary.read_text())
+        self.assertEqual((self.state / "DEVICE_LOCK").read_text(), "Busy")
+
+    def interrupt(self):
+        args = type("Edit", (), dict(row=None, remove="A", next="Recovered", note=None, devices=None))
+        def fail(path, text):
+            if path == self.summary:
+                raise OSError("interrupted")
+            atomic(path, text)
+        atomic = cp.atomic
+        with cp.checkpoint(self.state), patch.object(cp, "atomic", fail), self.assertRaises(OSError):
+            cp.update(self.state, args)
+        self.assertNotIn(ROW, self.board.read_text())
+        self.assertIn(ROW, self.summary.read_text())
+
+    def test_start_recovers_before_reading(self):
+        self.interrupt()
+        context = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Recovered", context)
+        self.assertNotIn(ROW, context)
+        self.cli("recover")
+        self.assertIn("Review findings", self.summary.read_text())
+
+    def test_cutoff_recovers_then_preserves_later_evidence(self):
+        self.interrupt()
+        self.hook("Interrupt")
+        self.assertIn("Recovered", self.summary.read_text())
+        with self.summary.open("a") as out:
+            out.write("- Later evidence\n")
+        self.hook("Interrupt")
+        self.assertEqual(self.summary.read_text().count(cp.MARKER), 1)
+        self.cli("update", "--note", "Done")
+        for value in ("Review findings", "Later evidence", "Done"):
+            self.assertIn(value, self.summary.read_text())
+
+    def test_recovery_refuses_conflicting_edit(self):
+        self.interrupt()
+        self.summary.write_text("New manual evidence")
+        self.cli("recover", ok=False)
+        self.assertEqual(self.summary.read_text(), "New manual evidence")
+
+    def test_invalid_update_leaves_files_alone(self):
+        before = cp.current(self.state)
+        self.cli("update", "--note", "bad\ntext", ok=False)
+        self.cli("update", "--remove", "missing", ok=False)
+        self.assertEqual(cp.current(self.state), before)
+        self.assertFalse((self.state / cp.RECORD).exists())
