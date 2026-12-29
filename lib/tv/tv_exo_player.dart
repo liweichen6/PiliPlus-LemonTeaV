@@ -1575,7 +1575,6 @@ class TvExoPlayer extends PlatformPlayer implements NativePlayer {
     _ when _soundOnly => 'soundOnly',
     // Until the first frame, the layer still has the last video's.
     _ when covered.value => 'noPicture',
-    'dolbyVision' => 'dolbyVision',
     _ => null,
   };
 

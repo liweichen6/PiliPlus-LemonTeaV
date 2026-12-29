@@ -2,7 +2,8 @@
 // the bridge for the video's picture, and has the words for when there is
 // none. `TvExoShot.kt` is the Kotlin side; `TvExoPlayer.screenshot` calls
 // this, and upstream's own 截图 does the rest: the preview and the save. An
-// HDR picture (M20.20) is saved here instead, as the bridge's own JPEG.
+// HDR or 杜比视界 picture (M20.20, M20.22) is saved here instead, as the
+// bridge's own JPEG.
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data' show Uint8List;

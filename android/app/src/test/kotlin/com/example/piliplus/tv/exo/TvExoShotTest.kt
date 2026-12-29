@@ -130,46 +130,40 @@ class TvExoShotTest : TvExoShot.Device<String, String> {
         take(sdr.copy(surface = null))
         take(sdr.copy(width = 0, height = 0))
         take(sdr.copy(light = null))
-        take(sdr.copy(light = Light.DOLBY_VISION))
-        assertEquals(listOf("noPicture", "noPicture", "noPicture", "dolbyVision"), why())
+        assertEquals(listOf("noPicture", "noPicture", "noPicture"), why())
         assertEquals(emptyList<String>(), asked)
         thenOneWorks()
     }
 
-    /** Android 14 is the first with a bitmap that keeps PQ's numbers. */
+    /** Android 14 is the first with 10-bit PQ/HLG bitmaps and `Gainmap`. */
     @Test
-    fun pqIsCopiedAndWrittenByItsOwnLightFromAndroid14() {
+    fun pqHlgAndDolbyVisionAreRefusedBeforeAndroid14AndAllowedFrom14() {
+        val hdrLights = listOf(
+            Light.PQ to "hdr",
+            Light.HLG to "hdr",
+            Light.DOLBY_VISION_PQ to "dolbyVision",
+            Light.DOLBY_VISION_HLG to "dolbyVision",
+        )
         for (version in listOf(29, 33)) {
-            sdk = version
-            take(sdr.copy(light = Light.PQ))
-        }
-        assertEquals(listOf("hdr", "hdr"), why())
-        assertEquals(emptyList<String>(), asked)
-        for (version in listOf(34, 37)) {
             answers.clear()
             asked.clear()
             sdk = version
-            take(sdr.copy(light = Light.PQ))
-            copied!!(PixelCopy.SUCCESS)
-            work()
-            assertEquals(listOf(saved), answers)
-            assertEquals(listOf("picture 1920x1080 PQ", "copy layer", "write PQ", "free"), asked)
-            thenOneWorks()
-        }
-    }
-
-    /** HLG came out too dark on a phone, and 杜比视界 hasn't been tried. */
-    @Test
-    fun hlgAndDolbyVisionAreRefusedOnEveryAndroid() {
-        for (version in listOf(29, 33, 34, 37)) {
-            sdk = version
-            take(sdr.copy(light = Light.HLG))
-            take(sdr.copy(light = Light.DOLBY_VISION))
-            assertEquals(listOf("hdr", "dolbyVision"), why())
+            for ((light, _) in hdrLights) take(sdr.copy(light = light))
+            assertEquals(hdrLights.map { it.second }, why())
             assertEquals(emptyList<String>(), asked)
-            thenOneWorks()
-            answers.clear()
-            asked.clear()
+        }
+        for (version in listOf(34, 37)) {
+            sdk = version
+            for ((light, _) in hdrLights) {
+                answers.clear()
+                asked.clear()
+                take(sdr.copy(light = light))
+                copied!!(PixelCopy.SUCCESS)
+                work()
+                assertEquals(listOf(saved), answers)
+                assertEquals(listOf("picture 1920x1080 $light", "copy layer", "write $light", "free"), asked)
+                thenOneWorks()
+            }
         }
     }
 
@@ -275,24 +269,35 @@ class TvExoShotTest : TvExoShot.Device<String, String> {
         assertEquals(Light.SDR, TvExoShot.lightOf(false, null, C.COLOR_TRANSFER_SDR))
         assertEquals(Light.SDR, TvExoShot.lightOf(false, null, Format.NO_VALUE))
         assertEquals(Light.PQ, TvExoShot.lightOf(false, null, C.COLOR_TRANSFER_ST2084))
+        assertEquals(Light.PQ, TvExoShot.lightOf(false, C.COLOR_TRANSFER_ST2084, C.COLOR_TRANSFER_HLG))
         assertEquals(Light.HLG, TvExoShot.lightOf(false, C.COLOR_TRANSFER_HLG, null))
         assertEquals(Light.HLG, TvExoShot.lightOf(false, C.COLOR_TRANSFER_HLG, C.COLOR_TRANSFER_ST2084))
-        assertEquals(Light.DOLBY_VISION, TvExoShot.lightOf(true, C.COLOR_TRANSFER_HLG, null))
+        // DV Profile 5 / 8.1 -> PQ, DV Profile 8.4 -> HLG.
+        assertEquals(Light.DOLBY_VISION_PQ, TvExoShot.lightOf(true, C.COLOR_TRANSFER_ST2084, null))
+        assertEquals(Light.DOLBY_VISION_PQ, TvExoShot.lightOf(true, null, C.COLOR_TRANSFER_ST2084))
+        assertEquals(Light.DOLBY_VISION_PQ, TvExoShot.lightOf(true, null, null))
+        assertEquals(Light.DOLBY_VISION_PQ, TvExoShot.lightOf(true, null, C.COLOR_TRANSFER_SDR))
+        assertEquals(Light.DOLBY_VISION_PQ, TvExoShot.lightOf(true, C.COLOR_TRANSFER_ST2084, C.COLOR_TRANSFER_HLG))
+        assertEquals(Light.DOLBY_VISION_HLG, TvExoShot.lightOf(true, C.COLOR_TRANSFER_HLG, null))
+        assertEquals(Light.DOLBY_VISION_HLG, TvExoShot.lightOf(true, null, C.COLOR_TRANSFER_HLG))
+        assertEquals(Light.DOLBY_VISION_HLG, TvExoShot.lightOf(true, C.COLOR_TRANSFER_HLG, C.COLOR_TRANSFER_ST2084))
     }
 
     /** By the stream read now, down, and the frame drawn last, across. */
     @Test
     fun betweenTwoStreamsTheFrameOnTheLayerCounts() {
         val none = null
-        val all = listOf(null, Light.SDR, Light.PQ, Light.HLG, Light.DOLBY_VISION)
-        val dv = Light.DOLBY_VISION
+        val dvPq = Light.DOLBY_VISION_PQ
+        val dvHlg = Light.DOLBY_VISION_HLG
+        val all = listOf(null, Light.SDR, Light.PQ, Light.HLG, dvPq, dvHlg)
         val told = mapOf(
-            null to listOf(none, Light.SDR, Light.PQ, Light.HLG, dv),
-            Light.SDR to listOf(Light.SDR, Light.SDR, Light.PQ, Light.HLG, dv),
-            // Due, and not on the layer yet.
-            Light.PQ to listOf(none, none, Light.PQ, Light.HLG, dv),
-            Light.HLG to listOf(none, none, Light.PQ, Light.HLG, dv),
-            dv to listOf(dv, dv, dv, dv, dv),
+            null to listOf(none, Light.SDR, Light.PQ, Light.HLG, dvPq, dvHlg),
+            Light.SDR to listOf(Light.SDR, Light.SDR, Light.PQ, Light.HLG, dvPq, dvHlg),
+            // Due, and not on the layer yet: don't mix SDR/empty layer with HDR/DV metadata.
+            Light.PQ to listOf(none, none, Light.PQ, Light.HLG, dvPq, dvHlg),
+            Light.HLG to listOf(none, none, Light.PQ, Light.HLG, dvPq, dvHlg),
+            dvPq to listOf(none, none, Light.PQ, Light.HLG, dvPq, dvHlg),
+            dvHlg to listOf(none, none, Light.PQ, Light.HLG, dvPq, dvHlg),
         )
         for ((read, lights) in told) assertEquals("$read", lights, all.map { TvExoShot.shownLight(read, it) })
     }
@@ -310,14 +315,26 @@ class TvExoShotTest : TvExoShot.Device<String, String> {
     @Test
     fun theEngineHandsOverTheLayerAndTheVideosSize() {
         val engine = engine()
+        val drawn = TvExoEngine::class.java.getDeclaredField("drawnLight").apply { isAccessible = true }
         assertEquals(TvExoShot.Shown(surface, 1440, 1080, 4f / 3, Light.SDR), engine.shown())
         // Not drawn yet, then drawn.
         format = format(MimeTypes.VIDEO_H265, C.COLOR_TRANSFER_ST2084)
         assertNull(engine.shown().light)
-        TvExoEngine::class.java.getDeclaredField("drawnLight").apply { isAccessible = true }.set(engine, Light.PQ)
+        drawn.set(engine, Light.PQ)
         assertEquals(Light.PQ, engine.shown().light)
+        // Switching to DV keeps the last drawn frame's light until the DV frame renders.
         format = format(MimeTypes.VIDEO_DOLBY_VISION, C.COLOR_TRANSFER_HLG)
-        assertEquals(Light.DOLBY_VISION, engine.shown().light)
+        assertEquals(Light.PQ, engine.shown().light)
+        drawn.set(engine, Light.DOLBY_VISION_HLG)
+        assertEquals(Light.DOLBY_VISION_HLG, engine.shown().light)
+        // DV P8.4 whose container omits transfer still uses decoder's drawn HLG light.
+        format = format(MimeTypes.VIDEO_DOLBY_VISION, Format.NO_VALUE)
+        assertEquals(Light.DOLBY_VISION_HLG, engine.shown().light)
+        // Switching from SDR to DV P5 waits until the DV frame draws.
+        drawn.set(engine, Light.SDR)
+        assertNull(engine.shown().light)
+        drawn.set(engine, Light.DOLBY_VISION_PQ)
+        assertEquals(Light.DOLBY_VISION_PQ, engine.shown().light)
     }
 
     @Test
