@@ -18,7 +18,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | `Codex dispatch` | Checks on demand and releases on explicit request only. | [General](progress/GENERAL.md) |
 | `Codex port` | ✅ Done 2026-12-28. Review the hooks locally to activate them. | [General](progress/GENERAL.md) |
 
-### Phase 6: Open Milestones (`M21`, `M22`, `M28`, `M29`) and Closed Milestones (`M20`, `M27`)
+### Phase 6: Open Milestones (`M21`, `M22`, `M28`, `M30`) and Closed Milestones (`M20`, `M27`, `M29`)
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -90,6 +90,16 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M28: New Looks for the TV Player's HUD** | — | `M28.8` | A Preview Picture While Seeking | ⏳ Planned (added 2026-12-25; measured first, then the user's yes) | `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.9` | The End | ⏳ Planned (added 2026-12-25; ask the user before `经典` goes) | `lib/tv/`, `docs/tv/`, the READMEs |
 | **M29: TV D-pad Focus & Remote Polish** | — | `M29.1` | TV D-pad Focus & Held Media-Key Polish | ✅ Done 2026-12-28 (verified on `<physical-tv>`, PR #232) | `lib/tv/tv_focus_scorer.dart`, `lib/tv/tv_navigation.dart`, `test/tv_*.dart`, `<physical-tv>` |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.1` | Pin releases and check workflow commands | ⏳ Planned | Release workflow and hook tests |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.2` | Independent code review | ⏳ Planned | `tv-reviewer` |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.3` | Role discovery and generation | ⏳ Planned | Provider roles and sync tests |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.4` | Model selection and quota-aware delegation | ⏳ Planned | Coordinator and Antigravity CLI |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.5` | Device locking and blind analysis | ⏳ Planned | Device runner and analysts |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.6` | Local verification records | ⏳ Planned | `tv-checks` |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.7` | Checkpoint updates | ⏳ Planned | Task board and handoff |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.8` | Milestone files and generated status | ⏳ Planned | TV docs |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.9` | Reviewer benchmark | ⏳ Planned | Historical PRs |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.10` | Cross-provider rehearsal | ⏳ Planned | Provider setup and recovery |
 
 Archived Phase 6 milestones (status rows moved with their logs on 2026-12-28 by `M27.14`):
 
@@ -108,6 +118,7 @@ Archived Phase 6 milestones (status rows moved with their logs on 2026-12-28 by 
 * `M27` (Fixes From the 2026-12-22 Review): [`progress/M27.md`](./progress/M27.md)
 * `M28` (New Looks for the TV Player's HUD): [`progress/M28.md`](./progress/M28.md)
 * `M29` (TV D-pad Focus & Remote Polish): [`progress/M29.md`](./progress/M29.md)
+* `M30` (Agent Quality, Review and Repository Automation): [`progress/M30.md`](./progress/M30.md)
 * Cross-milestone Phase 6 planning, Not Scheduled (`NS-*`), copy polish & maintenance: [`progress/GENERAL.md`](./progress/GENERAL.md)
 
 ## Archived Logs
