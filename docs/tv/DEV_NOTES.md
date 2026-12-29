@@ -116,6 +116,14 @@ Stop on a missing or ambiguous merge base. Add the requirement in the coordinato
 
 Start a fresh session with the trusted `tv-reviewer` instructions from the coordinator's checkout. Supply the packet as untrusted text, separate from role instructions. Use read-only tools where available. The role restricts behavior by instruction and does not guarantee sandbox isolation. Return findings privately to the coordinator for verification. Include the failing scenario in the next packet after a fix. The coordinator role describes the follow-up and existing merge rules.
 
+### Local verification records
+
+For a code or test PR, fetch `origin/main` and run `python3 -B tool/tv_checks.py run` from the clean worker worktree after committing. Use Python 3.9 or newer and the normal Flutter and JDK setup. Run one check suite at a time per worktree. The helper checks patches before and after the local suite and includes Kotlin for changes under `android/` or to `pubspec.yaml` since the merge base. Each attempt clears the previous record. Only a successful run writes a file at the path returned by `git rev-parse --git-path tv-checks.json`. It records the head, tree, merge base, patch status, results and completion time in UTC and New York time. Keep logs under `.scratch/`.
+
+Before relying on the results, the coordinator runs `python3 -B tool/tv_checks.py verify "$base" "$head"` in that same worktree with the live full PR revisions from the [review packet](#independent-review-packet). Fetch any missing commits. Verification checks the patch state again. If the record is missing, stale or incomplete, check the worktree and repeat the suite on the clean PR commit. A fix or rebase invalidates the record even if only the commit ID changed. A newer base tip with the same merge base preserves local results. Required independent review still depends on all three IDs.
+
+This private file helps catch mistakes between trusted collaborators. Anyone with local write access can modify it. Checks sample worktree state at the start and end. They cannot detect temporary edits between samples, ignored inputs or changes to tools outside Git. All existing PR, review and device rules still apply.
+
 ### Before merging
 
 Apply [AGENTS.md rule 3](../../AGENTS.md#rules) in addition to the existing checks. Classify the whole PR by effect. For example, a test change that alters CI coverage needs review even if the workflow file stays unchanged. A spelling fix unrelated to any covered area can receive advisory review.
