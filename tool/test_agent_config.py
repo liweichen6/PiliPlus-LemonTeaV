@@ -32,6 +32,41 @@ class AgentConfig(unittest.TestCase):
                 else:
                     self.assertEqual(output, {})
 
+    def test_role_names_and_settings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base / "tool").mkdir()
+            sync = shutil.copy2(ROOT / "tool/agents_sync.sh", base / "tool")
+            role = base / ".agents/agents/example"
+            role.mkdir(parents=True)
+            source = role / "agent.md"
+            claude = role / "claude.yml"
+            codex = role / "codex.json"
+            template = "---\n{}description: Test\nmodel: source-only\n---\nBody"
+            for names in ("", "name: other\n", "name: example\nname: example\n"):
+                source.write_text(template.format(names))
+                result = subprocess.run([sync], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("name", result.stderr)
+
+            source.write_text(template.format("name: example\n"))
+            for path, value in ((claude, "name: example"), (codex, '{"name": "example"}')):
+                path.write_text(value)
+                result = subprocess.run([sync], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(path.name, result.stderr)
+                path.unlink()
+
+            claude.write_text("model: claude-only\neffort: high\n")
+            codex.write_text(json.dumps({"model": "codex-only", "model_reasoning_effort": "low"}))
+            subprocess.run([sync], check=True)
+            subprocess.run([sync, "--check"], check=True)
+            self.assertEqual((base / ".claude/agents/example.md").read_text(),
+                             "---\nname: example\ndescription: Test\nmodel: claude-only\neffort: high\n---\nBody")
+            self.assertEqual((base / ".codex/agents/example.toml").read_text(),
+                             'name = "example"\ndescription = "Test"\nmodel = "codex-only"\n'
+                             'model_reasoning_effort = "low"\ndeveloper_instructions = """\nBody"""\n')
+
     def test_generated_roles(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)

@@ -1,4 +1,5 @@
 ---
+name: tv-reviewer
 description: Reviews a pinned change independently for concrete regressions. Returns advisory findings to the coordinator.
 kind: local
 subagent: true

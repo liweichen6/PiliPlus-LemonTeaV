@@ -1,4 +1,5 @@
 ---
+name: coordinator
 description: Coordinates PiliPlus-LemonTeaV work for the user; plans, delegates and reports. Use as the main session.
 kind: local
 subagent: false

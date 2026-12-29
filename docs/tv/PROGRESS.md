@@ -92,7 +92,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M29: TV D-pad Focus & Remote Polish** | — | `M29.1` | TV D-pad Focus & Held Media-Key Polish | ✅ Done 2026-12-28 (verified on `<physical-tv>`, PR #232) | `lib/tv/tv_focus_scorer.dart`, `lib/tv/tv_navigation.dart`, `test/tv_*.dart`, `<physical-tv>` |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.1` | Pin releases and check workflow commands | ✅ Done 2026-12-28. Archive options fixed 2026-12-29. | [Queued release rehearsal and hook tests](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.2` | Independent code review | ✅ Done 2026-12-29 | [Advisory review and packet tests](progress/M30.md) |
-| **M30: Agent Quality, Review and Repository Automation** | — | `M30.3` | Role discovery and generation | ⏳ Planned | Provider roles and sync tests |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.3` | Role discovery and generation | ✅ Done 2026-12-29 | [CLI discovery and sync tests](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.4` | Model selection and quota-aware delegation | ⏳ Planned | Coordinator and Antigravity CLI |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.5` | Device locking and blind analysis | ⏳ Planned | Device runner and analysts |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.6` | Local verification records | ⏳ Planned | `tv-checks` |

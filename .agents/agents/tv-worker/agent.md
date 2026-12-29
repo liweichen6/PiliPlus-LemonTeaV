@@ -1,4 +1,5 @@
 ---
+name: tv-worker
 description: Works one task of docs/tv/PLAN.md in its own worktree, from code to a pull request ready to merge. Use for any code or docs change.
 kind: local
 subagent: true
