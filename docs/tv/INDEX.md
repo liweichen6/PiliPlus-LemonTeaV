@@ -6,9 +6,9 @@ Every doc in `docs/tv/`, `docs/tv/progress/`, `docs/tv/archive/` and `docs/tv/ar
 
 * [`DEVICES.md`](./DEVICES.md): running on the TV and the phones: each device's facts and quirks, adb's trouble on the Mac, the traps of a run, the network and the CDN, test content, and how a run ends. Read before any device work. Live.
 * [`DEV_NOTES.md`](./DEV_NOTES.md): building, testing and releasing: the SDK and its patches, test and Kotlin gotchas, pull requests, releases, the upstream sync, and housekeeping. Live.
-* [`PLAN.md`](./PLAN.md): the Execution Rules pointer, the Roadmap tables, "Not Scheduled", and the sections of the open milestones (`M20`, `M21`, `M22`, `M27`, `M28`, `M29`). Live.
-* [`PROGRESS.md`](./PROGRESS.md): the status matrix of the open Phase 6 milestones (`M20`, `M21`, `M22`, `M27`, `M28`, `M29`), plus links to [`progress/`](./progress/) and [`archive/`](./archive/). Live.
-* [`progress/M20.md`](./progress/M20.md), [`progress/M21.md`](./progress/M21.md), [`progress/M22.md`](./progress/M22.md), [`progress/M27.md`](./progress/M27.md), [`progress/M28.md`](./progress/M28.md), [`progress/M29.md`](./progress/M29.md): dated task log entries for each open milestone. Live (`M27.14`, 2026-12-28; `M29` added 2026-12-28).
+* [`PLAN.md`](./PLAN.md): the Execution Rules pointer, the Roadmap tables, "Not Scheduled", and the milestone sections (`M20`, `M21`, `M22`, `M27`, `M28`, `M29`). Live.
+* [`PROGRESS.md`](./PROGRESS.md): the status matrix of the Phase 6 milestones still listed in the matrix (`M20`, `M21`, `M22`, `M27`, `M28`, `M29`), plus links to [`progress/`](./progress/) and [`archive/`](./archive/). Live.
+* [`progress/M20.md`](./progress/M20.md), [`progress/M21.md`](./progress/M21.md), [`progress/M22.md`](./progress/M22.md), [`progress/M27.md`](./progress/M27.md), [`progress/M28.md`](./progress/M28.md), [`progress/M29.md`](./progress/M29.md): dated task log entries for each milestone in the matrix. Live (`M27.14`, 2026-12-28; `M29` added 2026-12-28).
 * [`progress/GENERAL.md`](./progress/GENERAL.md): cross-milestone Phase 6 planning, Not Scheduled (`NS-*`), app-wide copy polish, and repo/harness maintenance log entries. Live (`M27.14`, 2026-12-28).
 * [`ARCHITECTURE.md`](./ARCHITECTURE.md): the design, the upstream files the fork hooks (§1.2), and the 29 invariants (`C1`–`C23`, `C25`–`C30`). Live.
 * [`REVIEW.md`](./REVIEW.md): the current open findings summary, the original M8 code review snapshot, and findings `R1`–`R41`. Live.
