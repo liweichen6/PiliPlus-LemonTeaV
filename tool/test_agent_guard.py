@@ -1,8 +1,10 @@
 """Exercise hook JSON contracts only. No sample command is executed."""
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS = ROOT / ".agents" / "hooks"
@@ -58,6 +60,42 @@ class AgentGuard(unittest.TestCase):
         for cmd in ("git push origin feature", "gh pr list", "adb -d shell getprop"):
             with self.subTest(cmd=cmd):
                 self.command(cmd, None)
+
+    def test_codex_dispatch(self):
+        spec = importlib.util.spec_from_file_location("guard", HOOKS / "guard.py")
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        slug = "example/PiliPlus-LemonTeaV"
+        origin = "https://github.com/" + slug + ".git"
+        release = "gh workflow run tv-release.yml --ref main --repo github.com/" + slug
+
+        def decision(command, cwd=str(ROOT)):
+            return guard.evaluate("codex", {
+                "cwd": cwd, "tool_name": "Bash", "tool_input": {"command": command},
+            }).get("decision")
+
+        with mock.patch.object(guard.subprocess, "check_output", return_value=origin):
+            self.assertIsNone(decision(release))
+            self.assertIsNone(decision(release.replace("tv-release", "tv-checks")))
+            for cmd in (
+                release.replace("main", "topic"), release.replace("example/", "other/"),
+                release.replace("tv-release", "other"), release.split(" --repo")[0],
+                release + " -f input=value", "env " + release, "true && " + release,
+                release + " && true", "GH_REPO=other/repo " + release,
+            ):
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(decision(cmd), "force_ask")
+            self.assertEqual(decision(release, str(ROOT / "docs")), "force_ask")
+            self.assertEqual(decision(release, None), "force_ask")
+            self.assertEqual(guard.evaluate("antigravity", {
+                "cwd": str(ROOT), "toolCall": {
+                    "name": "run_command", "args": {"CommandLine": release},
+                },
+            })["decision"], "force_ask")
+            with mock.patch.object(guard, "check_privacy", return_value="blocked"):
+                self.assertEqual(decision(release), "deny")
+        with mock.patch.object(guard.subprocess, "check_output", side_effect=OSError):
+            self.assertEqual(decision(release), "force_ask")
 
     def test_signing_files(self):
         result = run_hook("pre_tool_use.sh", {

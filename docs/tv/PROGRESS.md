@@ -15,6 +15,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 
 | Task | Status | Log |
 | :--- | :--- | :--- |
+| `Codex dispatch` | Checks on demand and releases on explicit request only. | [General](progress/GENERAL.md) |
 | `Codex port` | ✅ Done 2026-12-28. Review the hooks locally to activate them. | [General](progress/GENERAL.md) |
 
 ### Phase 6: Open Milestones (`M21`, `M22`, `M28`, `M29`) and Closed Milestones (`M20`, `M27`)

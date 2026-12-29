@@ -473,3 +473,8 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * The user asked for Codex support with as much shared across providers as possible. The same four role sources now produce Claude and Codex files. Codex workers verify an explicitly assigned worktree and branch.
 * Shared the session logic across all three providers and the command policy between Antigravity and Codex. Kept Claude permissions intact. Added Codex GitHub payload checks, an interruption snapshot and [setup instructions](../DEV_NOTES.md#agent-setup). The user reviews the project hooks in Codex before activation.
 * The sync and privacy checks passed. All 10 agent tests passed, including simulated blocked operations, drift, startup and recovery. All 39 patches were applied. Flutter analysis found 73 infos, no warnings or errors. All 906 Dart tests passed. No app or Android changes. No device was used.
+
+### [2026-12-28] Repository maintenance (`Codex dispatch`)
+
+* The user requested two Codex shell exceptions for checks and releases on `main`. Each release needs its own explicit request. The guard checks the command, working directory and origin.
+* The regression tests simulate dispatches and refusals with a mock remote. No workflow or device is needed.

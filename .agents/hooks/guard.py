@@ -305,7 +305,30 @@ def check_privacy(cmd, cwd):
     return None
 
 
-def check_tool(tool_name, args, cwd):
+def codex_dispatch(cmd, cwd):
+    """Match a single literal dispatch to this checkout's GitHub origin."""
+    match = re.fullmatch(
+        r"gh workflow run tv-(?:checks|release)\.yml --ref main --repo "
+        r"github\.com/([A-Za-z0-9-]+)/PiliPlus-LemonTeaV", cmd,
+    )
+    if not match or not cwd or os.path.realpath(cwd) != REPO_ROOT:
+        return False
+    try:
+        origin = subprocess.check_output(
+            ["git", "remote", "get-url", "origin"], cwd=REPO_ROOT,
+            text=True, timeout=3, stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    slug = match[1] + "/PiliPlus-LemonTeaV"
+    return origin in {
+        prefix + slug + suffix
+        for prefix in ("https://github.com/", "git@github.com:", "ssh://git@github.com/")
+        for suffix in ("", ".git")
+    }
+
+
+def check_tool(tool_name, args, cwd, *, codex=False):
     if tool_name == "apply_patch":
         paths = re.findall(r"^\*\*\* (?:(?:Update|Add|Delete) File|Move to): (.+)$",
                            args["command"], re.MULTILINE)
@@ -387,6 +410,8 @@ def check_tool(tool_name, args, cwd):
                 if ask_reason is None:
                     ask_reason = reason
         elif prog == "gh":
+            if codex and codex_dispatch(cmd, cwd):
+                continue  # The whole command still goes through check_privacy below.
             res = check_gh(tokens)
             if res:
                 dec, reason = res
@@ -464,7 +489,8 @@ def evaluate(provider, data):
     if tool == "Bash":
         if not isinstance(args["command"], str):
             raise ValueError("Invalid command")
-        return check_tool("run_command", {"CommandLine": args["command"]}, cwd or REPO_ROOT)
+        return check_tool("run_command", {"CommandLine": args["command"]}, cwd or REPO_ROOT,
+                          codex=provider == "codex" and bool(cwd))
     if tool.startswith("mcp__") and "github" in tool:
         return check_github(tool.split("github", 1)[1].lstrip("_"), args)
     return check_tool(tool, args, cwd or REPO_ROOT)

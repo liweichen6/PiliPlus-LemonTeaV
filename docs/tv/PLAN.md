@@ -86,6 +86,8 @@
 
 ### Repository maintenance
 
+* `Codex dispatch` — Two main-branch workflow exceptions. See [Agent setup](DEV_NOTES.md#agent-setup).
+
 * `Codex port` ✅ Done 2026-12-28. Share role generation, command checks and session recovery across providers. See [Agent setup](DEV_NOTES.md#agent-setup).
 
 ### Not Scheduled: Ideas and When to Revisit Them
