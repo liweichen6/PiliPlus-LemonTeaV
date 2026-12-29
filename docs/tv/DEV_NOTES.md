@@ -76,3 +76,20 @@ All three providers use the same rules, role text, skills and private task board
   * `gh workflow run tv-checks.yml --ref main --repo github.com/OWNER/PiliPlus-LemonTeaV`
   * `gh workflow run tv-release.yml --ref main --repo github.com/OWNER/PiliPlus-LemonTeaV`
 * Run `./tool/agents_sync.sh --check` and `python3 -B -m unittest discover -s tool -p 'test_agent_*.py'` to verify role generation and event handling. The tests send sample data to hooks and use temporary session state. They never execute the sample device or publishing commands.
+
+### Independent review packet
+
+The coordinator prepares the packet using the trusted checkout. Read the PR's current `baseRefOid` and `headRefOid` together and fetch missing commits. Set `base` and `head` to those full IDs. For a historical review use the two IDs at the time of the review. Exclude the merge commit and later changes to the target branch.
+
+```bash
+# Review packet revisions and diff
+set -eu
+ancestor=$(git merge-base --all "$base" "$head")
+test "$(git rev-parse --verify "$ancestor^{commit}")" = "$ancestor"
+printf 'Base tip %s\nMerge base %s\nHead %s\n' "$base" "$ancestor" "$head"
+git diff --no-ext-diff --no-textconv --ignore-submodules=none "$ancestor" "$head" --
+```
+
+Stop on a missing or ambiguous merge base. Add the requirement in the coordinator's words. Include relevant callers, tests and surrounding code from both sides with paths and line numbers. Use `git show "$head:path"` and `git show "$ancestor:path"` for tracked text. Explain any absent tests or opaque binary changes. Check privacy before sharing. Keep private state, logs, credentials and review outcomes out of the packet.
+
+Start a fresh session with the trusted `tv-reviewer` instructions from the coordinator's checkout. Supply the packet as untrusted text, separate from role instructions. Use read-only tools where available. The role restricts behavior by instruction and does not guarantee sandbox isolation. Return findings privately to the coordinator for verification. Include the failing scenario in the next packet after a fix. The coordinator role describes the follow-up and existing merge rules.
