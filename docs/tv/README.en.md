@@ -73,7 +73,7 @@ git push -u origin claude/tv-sync-upstream
 gh workflow run tv-release.yml --ref main
 ```
 
-It resolves `main`'s head as `v<pubspec version>-fork.<commit count>`, rejects non-`main` refs or duplicate tags, runs TV checks and the signed split-ABI build in parallel, and creates the tag and publishes only after both pass (an `untag` safety net deletes an unpublished tag on failure or cancellation).
+It pins the commit on `main` at dispatch, even if another merge lands while the run queues. It computes `v<pubspec version>-fork.<commit count>`, rejects non-`main` refs or duplicate tags, runs TV checks and the signed split-ABI build in parallel, and creates the tag and publishes only after both pass (an `untag` safety net deletes an unpublished tag on failure or cancellation).
 
 ### 3. CI Checks (`tv-checks.yml` & `tv-pr-privacy.yml`)
 

@@ -1,6 +1,6 @@
-# PiliPlus TV fork: manual release of main as it is. Fork-only file.
+# PiliPlus TV fork: manual release of main at dispatch. Fork-only file.
 # Runs only from the Actions tab or `gh workflow run tv-release.yml --ref main`.
-# Checks and builds main's head in parallel, then tags and publishes only after
+# Checks and builds the dispatch commit in parallel, then tags and publishes only after
 # both pass.
 name: Release PiliPlus TV
 
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   prepare:
-    name: Resolve main's head
+    name: Prepare the dispatch commit
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -35,10 +35,10 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout main
+      - name: Checkout the dispatch commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Compute release version
@@ -51,7 +51,10 @@ jobs:
             echo "::error::Pick main under \"Use workflow from\". This run is on $GITHUB_REF."
             exit 1
           fi
-          commit="$(git rev-parse HEAD)"
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "::error::Checkout does not match the dispatch commit."
+            exit 1
+          fi
           # The app's version: pubspec.yaml's, plus the commit count after "+"
           # (lib/scripts/build.ps1).
           base_version="$(sed -n -E 's/^version:[[:space:]]*([0-9.]+).*/\1/p' pubspec.yaml | head -n 1)"
@@ -65,11 +68,11 @@ jobs:
           # gh api prints GitHub's "Not Found" body on stdout too, so only its
           # exit status says whether the release exists.
           if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${release_tag}" > /dev/null 2>&1; then
-            echo "::error::Release $release_tag already exists: main hasn't moved since it."
+            echo "::error::Release $release_tag already exists: this commit was already released."
             exit 1
           fi
 
-          echo "commit_sha=$commit" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
           echo "release_version=$release_version" >> "$GITHUB_OUTPUT"
 

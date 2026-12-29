@@ -269,11 +269,33 @@ def check_adb(tokens, effective_serial=""):
     return None
 
 
+def gh_command(tokens, *, pattern=False):
+    # gh accepts options before the group and between it and the verb.
+    # Attached values (-Rowner/repo, --repo=owner/repo) take one token.
+    args = iter(tokens[1:])
+    words = []
+    for arg in args:
+        if (pattern and arg == "-p") or arg in {
+            "-R", "--repo", "-r", "--ref", "-f", "--raw-field", "-F", "--field",
+            "--discussion-category", "-n", "--notes", "--notes-file", "--notes-start-tag",
+            "--target", "--tag", "-t", "--title", "-D", "--dir", "-O", "--output", "--pattern",
+        }:
+            next(args, None)
+        elif not arg.startswith("-"):
+            words.append(arg)
+            if len(words) == 2:
+                break
+    return tuple(words)
+
+
 def check_gh(tokens):
-    if len(tokens) < 2:
+    command = gh_command(tokens)
+    # -p is a boolean for create/edit and takes a pattern for download.
+    if "-p" in tokens and gh_command(tokens, pattern=True) == ("release", "download"):
+        command = ("release", "download")
+    if len(command) != 2:
         return None
-    group = tokens[1]
-    sub = tokens[2] if len(tokens) >= 3 else ""
+    group, sub = command
     if group == "workflow" and sub == "run":
         return ("force_ask", "gh workflow run requires confirmation.")
     if group == "release" and sub in ("create", "edit", "delete", "delete-asset", "upload", "download"):
