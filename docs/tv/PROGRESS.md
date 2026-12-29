@@ -110,6 +110,12 @@ Archived Phase 6 milestones (status rows moved with their logs on 2026-12-28 by 
 
 ---
 
+### Not Scheduled
+
+| Task | Status | Log |
+| :--- | :--- | :--- |
+| `NS-6` | Open. Fix dim HDR 真彩 and 杜比视界 saves in 动态截图 → 动态照片. | [General](progress/GENERAL.md) |
+
 ## Milestone Logs
 
 * `M20` (ExoPlayer on Phones and Tablets): [`progress/M20.md`](./progress/M20.md)
