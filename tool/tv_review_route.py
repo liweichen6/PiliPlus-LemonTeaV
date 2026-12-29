@@ -26,7 +26,7 @@ def number(value, limit=100):
 
 
 def codex_usage(snapshot, now):
-    if snapshot.get("ordinaryUsageAllowed", True) is not True:
+    if snapshot.get("ordinaryUsageAllowed") is not True:
         raise ValueError("account denied")
     if "rateLimitsByLimitId" in snapshot:
         limits = snapshot["rateLimitsByLimitId"]["codex"]
@@ -89,12 +89,15 @@ def candidate(listing, family, difficult):
         if not label.startswith(family + " ") or "orchestrator" in label:
             continue
         xhigh = label.endswith(" (xhigh)")
-        if difficult and not (xhigh or family == "claude" and label.endswith(" (high)")):
+        high = label.endswith(" (high)")
+        if not (high or xhigh):
+            continue
+        if difficult and family == "gemini" and not xhigh:
             continue
         if difficult:
             preferred = xhigh and label.split()[1] in ("neon", "helium")
         else:
-            preferred = label.endswith(" (high)")
+            preferred = high
         rank = 2 if preferred else int(xhigh)
         ranked.append((rank, slug))
     return max(ranked, key=lambda item: item[0], default=(0, None))[1]

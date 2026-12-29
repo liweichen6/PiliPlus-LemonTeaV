@@ -28,7 +28,7 @@ class Routing(unittest.TestCase):
             "primary": dict(usedPercent=82, windowDurationMins=300, resetsAt=1798765200),
             "secondary": dict(usedPercent=30, windowDurationMins=10080, resetsAt=1798765200),
         }
-        self.snapshot = {"rateLimitsByLimitId": {"codex": self.windows}}
+        self.snapshot = {"ordinaryUsageAllowed": True, "rateLimitsByLimitId": {"codex": self.windows}}
         self.groups = [group("Gemini Models"), group("Claude and GPT models")]
         self.models = MODELS
         clock = patch.object(route.time, "time", return_value=1798761600)
@@ -65,6 +65,23 @@ class Routing(unittest.TestCase):
         self.assertIsNone(self.check_route()["candidate"])
         self.assertEqual(self.check_route(claude=True)["candidate"], "rare")
 
+    def test_routine_review_requires_recognized_effort(self):
+        for family in ("Gemini", "Claude"):
+            for suffix in ("", " (Low)", " (Unknown)"):
+                with self.subTest(family=family, suffix=suffix):
+                    self.models = f"renamed\t{family} Model{suffix}"
+                    result = self.check_route(claude=family == "Claude")
+                    self.assertIsNone(result["candidate"])
+                    self.assertIn("fresh", result["native"])
+        self.models = "only\tGemini Model (XHigh)"
+        self.assertEqual(self.check_route()["candidate"], "only")
+
+    def test_missing_usage_permission_holds_before_discovery(self):
+        del self.snapshot["ordinaryUsageAllowed"]
+        self.assertEqual(self.check_route(), dict(native="hold", external="incomplete",
+                                                  candidate=None))
+        self.run_cli.assert_not_called()
+
     def test_group_and_window(self):
         for window in (0, 1):
             quota = self.groups[0]["buckets"][window]
@@ -97,7 +114,7 @@ class Routing(unittest.TestCase):
         self.run_cli.assert_not_called()
 
     def test_verification_reserve_and_reset(self):
-        self.snapshot = {"rateLimits": self.windows}
+        self.snapshot = {"ordinaryUsageAllowed": True, "rateLimits": self.windows}
         self.windows["secondary"]["usedPercent"] = 88
         self.assertEqual(self.check_route(), dict(native="hold", external="incomplete",
                                                   candidate="later"))
