@@ -278,6 +278,7 @@ def gh_command(tokens, *, pattern=False):
         if (pattern and arg == "-p") or arg in {
             "-R", "--repo", "-r", "--ref", "-f", "--raw-field", "-F", "--field",
             "--discussion-category", "-n", "--notes", "--notes-file", "--notes-start-tag",
+            "-A", "--archive",
             "--target", "--tag", "-t", "--title", "-D", "--dir", "-O", "--output", "--pattern",
         }:
             next(args, None)

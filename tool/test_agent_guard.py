@@ -81,6 +81,14 @@ class AgentGuard(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.command(cmd, None)
 
+    def test_release_archive_options(self):
+        for cmd in (
+            "gh release --archive zip download sample",
+            "gh release -A tar.gz download sample",
+        ):
+            with self.subTest(cmd=cmd):
+                self.command(cmd, "force_ask")
+
     def test_codex_dispatch(self):
         spec = importlib.util.spec_from_file_location("guard", HOOKS / "guard.py")
         guard = importlib.util.module_from_spec(spec)
