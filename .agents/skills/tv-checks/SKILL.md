@@ -7,6 +7,8 @@ description: Run the TV analyze and tests exactly as CI does (.github/workflows/
 
 Run locally as the code/test PR gate what the **TV analyze and tests** workflow runs in full on GitHub in every release (`tv-release.yml`) and manual `tv-checks.yml` dispatch (PRs on GitHub run only role sync, hook tests and privacy checks).
 
+For the final code/test commit, fetch `origin/main` and run `python3 -B tool/tv_checks.py run` in the clean worker worktree. It runs the checks below and records success privately. Use individual commands during development. Compare the helper with the workflow when changing checks. See [local verification records](../../../docs/tv/DEV_NOTES.md#local-verification-records) for the coordinator's comparison with the live PR and recovery after a fix or rebase.
+
 1. Check `./tool/tv_patch.sh status` (it exits non-zero when any patch is missing or conflicted). If needed, run `flutter pub get`, then `./tool/tv_patch.sh apply`. A line with `[ERROR]` or `[CONFLICT]` is a real failure, usually after a Flutter bump or an upstream merge. Stop and report which patch; don't skip it. Leave the patches applied on the user's Mac (`AGENTS.md`, "Toolchain and patches").
 2. Run the repo hygiene gates:
    - `./tool/agents_sync.sh --check`
