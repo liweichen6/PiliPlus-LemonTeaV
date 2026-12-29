@@ -1,4 +1,5 @@
 ---
+name: run-analyst
 description: Reads a device run's logs and re-derives its figures independently. Use to analyze or cross-check a run.
 kind: local
 subagent: true

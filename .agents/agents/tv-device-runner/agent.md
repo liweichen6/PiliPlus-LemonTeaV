@@ -1,4 +1,5 @@
 ---
+name: tv-device-runner
 description: Runs device checks on the TV and the phones and reports the numbers. Use for any run that needs adb.
 kind: local
 subagent: true
