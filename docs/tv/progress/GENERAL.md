@@ -482,7 +482,7 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 ### [2026-12-29] Not Scheduled (`NS-6`) — Dim 动态照片 saves in 动态截图
 
 * The user reports low brightness and loss of HDR 真彩 or 杜比视界 in 动态照片. Standalone MP4 looks right. Added the fix to the plan and status matrix. It remains unscheduled.
-* The [`M20.21` phone check](M20.md#2026-12-28-milestone-m20-task-m2021-phone-motion-photo-check--done) found an SDR cover and HDR video in one file. The dialog refused 杜比视界 Profile 5. Check the cover and moving picture separately against the same scene, with standalone MP4 and SDR as controls.
+* The [`M20.21` phone check](../archive/PROGRESS_M20.md#2026-12-28-milestone-m20-task-m2021-phone-motion-photo-check--done) found an SDR cover and HDR video in one file. The dialog refused 杜比视界 Profile 5. Check the cover and moving picture separately against the same scene, with standalone MP4 and SDR as controls.
 * Docs only. Checked the earlier results and task ID. No device was used and the cause remains unverified.
 
 ### [2026-12-29] Not Scheduled (`NS-6`) — 动态截图 opening format and durations
