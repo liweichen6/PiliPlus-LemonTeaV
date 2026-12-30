@@ -490,3 +490,9 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * The user added two requests to the brightness fix. Open 动态截图 in MP4 each time and offer `3 秒`, `5 秒` and `10 秒` in both MP4 and 动态照片.
 * Checked `lib/tv/tv_clip_dialog.dart`. MP4 offers 5 and 10 seconds, and 动态照片 offers 3 and 5. The first preset sets the initial duration. Keep MP4 at 5 seconds and 动态照片 at 3 when adding the missing presets.
 * Docs only. The task remains unscheduled. No device was used.
+
+### [2026-12-29] Not Scheduled (`NS-6`) — Preserve HDR in 动态照片
+
+* The user wants HDR preserved in both the cover and the moving picture. The cover can use JPEG Ultra HDR and the video can use a different encoding from the standalone MP4. A silent switch to SDR fails the check.
+* Updated the plan and status row. Check the gain map if used and compare the extracted video with the standalone MP4. The cause of the dim picture remains open.
+* Docs only. Roadmap tests and privacy checks passed. No device was used. The task remains unscheduled.
