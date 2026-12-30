@@ -275,6 +275,24 @@ class CheckpointTests(unittest.TestCase):
         self.assertIn("- **Devices**: busy", summary)
         self.assertIn("- **Next step**: Review", summary)
 
+    def test_task_evidence_headers_do_not_select_the_managed_board(self):
+        short = "| Task | Result |\n|---|---|\n| A | passed |\n"
+        wide = HEADER.replace("State", "Measurement") + "|---" * 8 + "|\n" + ROW
+        self.board.write_text(short + "\n" + self.board.read_text() + "\n" + wide)
+        self.cli("update", "--remove", "A")
+        self.cli("update", "--row", "B", "worker", "Codex", "branch", "tree", "#1", "ready")
+        board = self.board.read_text()
+        self.assertTrue(board.startswith(short))
+        self.assertTrue(board.endswith(wide))
+        self.assertEqual(list(cp.board(board)[1]), ["B"])
+
+    def test_board_requires_eight_separator_cells(self):
+        self.board.write_text(self.board.read_text().replace("|---" * 8, "|---" * 7))
+        before = cp.current(self.state)
+        self.cli("update", "--note", "Reject malformed board", ok=False)
+        self.assertEqual(cp.current(self.state), before)
+        self.assertFalse((self.state / cp.RECORD).exists())
+
     def test_invalid_update_leaves_files_alone(self):
         before = cp.current(self.state)
         self.cli("update", "--note", "bad\ntext", ok=False)

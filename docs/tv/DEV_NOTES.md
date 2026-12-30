@@ -88,7 +88,17 @@ python3 -B tool/tv_checkpoint.py update --row M30.7 worker Codex claude/tv-m30-7
 python3 -B tool/tv_checkpoint.py update --remove M30.7 --devices 'TV asleep' --note 'M30.7 merged' --next 'Read M30.8'
 ```
 
-Keep one eight-column row per active task in both files. Keep active rows together without blank lines between them. Give separate evidence tables their own header and separator. The task IDs must match before an update. If they differ, reconcile the rows manually and retry. Use the exact task ID in the first cell. Backticks around it are optional. Supply agent, harness, branch, worktree, PR and state after it. The helper adds the Eastern time. Keep values on one line and omit pipes in cells. Use `--note` alone to append review evidence or blockers. Each note starts with `- Note:` so later field edits preserve its text. `--devices` and `--next` replace the corresponding handoff bullets. Keep any detailed device history separately in the surrounding prose. The helper leaves the device lock alone.
+The helper reads a fixed line format. Use this header exactly once in `TASKS.md`. Spaces around cells may vary.
+
+```text
+| Task | Agent / session | Harness | Branch | Worktree | PR | State | Updated (ET) |
+|---|---|---|---|---|---|---|---|
+```
+
+* Put active rows directly below the separator. In `HANDOFF.md`, use one line starting with `Updated ` followed by optional blank lines and the same rows without a header. Keep rows contiguous in both files. Give evidence tables their own distinct header and separator. Start and end table lines with pipes. Use dashes for each separator cell with optional alignment colons.
+* Each active row has eight cells. Use one unique task ID per row, optionally in backticks. Reconcile mismatched IDs before updating. Supply seven nonempty values to `--row` in header order. The helper adds the Eastern time. Keep values on one line without surrounding whitespace or pipes in cells.
+* Reserve the live handoff bullets `- **Devices**: text` and `- **Next step**: text` for `--devices` and `--next`. The older `- **Next step** text` form also counts. Use each label at most once below the rows. Use `--note` for review evidence or blockers. It appends a `- Note:` bullet. The device lock stays separate.
+* Reserve `<!-- auto-cutoff-snapshot -->`, `<!-- end-cutoff-snapshot -->` and `## Historical cutoff evidence (not current state)` for the helper. The parser treats reserved lines literally even in fenced examples.
 
 Each update reads the latest board and prose under a shared lock. It records the rows once in `checkpoint.json` with each file's surrounding text, then replaces the board and handoff in order. Session hooks on main take the same lock and finish interrupted updates before reading state or writing a cutoff snapshot. Linked worktrees and other branches skip the coordinator hooks. If Git cannot identify the branch, startup withholds both files. Retry on main after Git recovers. Without hooks, run `python3 -B tool/tv_checkpoint.py recover` before reading on resume. Readers outside the lock can see a split update. Avoid manual edits during publication. If recovery detects conflicting edits, preserve copies privately and reconcile the edits with the pending record before retrying. Restore each affected view to the pending version, run recovery and reapply the saved edits. Run `update` to import completed manual edits. A new checkpoint removes a cutoff snapshot only when its end marker identifies the boundary. Older snapshots without an end marker stay in the handoff under a historical heading. Keep the historical section last. Updates edit fields and append notes above that heading. Reconcile duplicate markers manually before retrying.
 

@@ -17,6 +17,8 @@ MARKER = "<!-- auto-cutoff-snapshot -->"
 END = "<!-- end-cutoff-snapshot -->"
 HISTORY = "## Historical cutoff evidence (not current state)"
 SEPARATOR = re.compile(r"\s*\|(?:\s*:?-+:?\s*\|)+\s*")
+BOARD_HEADER = ("", "Task", "Agent / session", "Harness", "Branch", "Worktree", "PR",
+                "State", "Updated (ET)", "")
 FILES = ("TASKS.md", "HANDOFF.md")
 RECORD = "checkpoint.json"
 
@@ -123,9 +125,10 @@ def task_rows(lines, start):
 def board(text):
     lines = text.splitlines(keepends=True)
     headers = [i for i, line in enumerate(lines[:-1])
-               if re.match(r"\|\s*Task\s*\|", line) and SEPARATOR.fullmatch(lines[i+1])]
+               if tuple(cell.strip() for cell in line.split("|")) == BOARD_HEADER
+               and lines[i+1].count("|") == 9 and SEPARATOR.fullmatch(lines[i+1])]
     if len(headers) != 1:
-        raise ValueError("Expected one Task table")
+        raise ValueError("Expected one eight-column task board with the documented header and separator")
     start = headers[0] + 2
     end, rows = task_rows(lines, start)
     return ("".join(lines[:start]).rstrip("\n") + "\n", "".join(lines[end:])), rows
