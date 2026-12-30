@@ -95,11 +95,28 @@ class AgentGuard(unittest.TestCase):
             for payload, code in (
                 ("{", 2), ("{}", 2),
                 (event("gh -R example/project pr review 1 -a -F review.md"), 2),
+                (event("gh -R example/project pr comment 1 --body-file  review.md"), 2),
+                (event("gh api issues --field body=@review.md"), 2),
                 (event("gh -R example/project pr comment 1 --body ok"), 0),
             ):
                 result = subprocess.run([hook], cwd=tmp, input=payload, text=True,
                                         capture_output=True)
                 self.assertEqual(result.returncode, code, payload)
+
+    def test_quoted_commit_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "test repo"
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                            "commit", "--allow-empty", "--no-gpg-sign", "-qm", "fixture"],
+                           cwd=repo, check=True)
+            payload = json.dumps({"cwd": tmp, "tool_input": {
+                "command": 'git -C "test repo" commit -m ok'}})
+            for body, code in (("safe", 0), (PRIVATE, 2)):
+                (repo / "file").write_text(body)
+                result = subprocess.run([ROOT / ".claude/hooks/privacy_check.sh"],
+                                        input=payload, text=True, capture_output=True)
+                self.assertEqual(result.returncode, code, result.stderr)
 
     def test_gh_options(self):
         for cmd in (

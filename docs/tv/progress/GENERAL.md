@@ -536,3 +536,4 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 
 * The shell hook recognizes `gh -R` and `gh --repo` on posts and API writes. It rejects malformed input. Posts use the hook checkout’s scanner and denylist while relative body files resolve from the command directory.
 * Tests exercise both provider wrappers and the shell hook with synthetic text, including a review file outside Git and a read-only API call. No commands in the test payloads run. No device was used.
+* Regression tests cover spaces before a post file, API fields that reference a file and quoted Git working directories. Both clean and marked files are checked in a disposable repository.

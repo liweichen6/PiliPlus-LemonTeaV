@@ -210,7 +210,8 @@ env_prefix='([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]+[[:space:]]+)*'
 # Repository options may precede the subcommand or its verb.
 repo_flags='[[:space:]]+((-R[[:space:]]*|--repo(=|[[:space:]]+))[^[:space:];&|]+[[:space:]]+)*'
 gh_start="${start}${env_prefix}gh${repo_flags}"
-git_flag='(-C[[:space:]]+[^ ;&|]+|-c[[:space:]]+[^ ;&|]+|--no-pager|--git-dir[= ][^ ;&|]+|--work-tree[= ][^ ;&|]+)'
+arg='("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)'
+git_flag="(-C[[:space:]]+${arg}|-c[[:space:]]+[^ ;&|]+|--no-pager|--git-dir[= ][^ ;&|]+|--work-tree[= ][^ ;&|]+)"
 if printf '%s\n' "${cmd}" | grep -Eq -- "${start}${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit"; then
   mode=commit
 elif printf '%s\n' "${cmd}" | grep -Eq -- \
@@ -224,9 +225,10 @@ fi
 
 dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
 msg_text="${cmd}"
-target="$(printf '%s\n' "${cmd}" | sed -nE 's/.*git( [^ ;&|]+)* -C ([^ ;&|]+) .*commit.*/\2/p; s/^cd ([^ ;&|]+) *(&&|;).*/\1/p' | head -n 1)"
+target="$(printf '%s\n' "${cmd}" | sed -nE "s/.*git([[:space:]]+[^ ;&|]+)*[[:space:]]+-C[[:space:]]+${arg}[[:space:]]+.*commit.*/\2/p; s/^cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p" | head -n 1)"
 if [[ -n "${target}" ]]; then
   msg_text="${cmd//"${target}"/<dir>}"
+  target="${target%\"}"; target="${target#\"}"; target="${target%\'}"; target="${target#\'}"
   target="${target/#\~/${HOME}}"
   [[ "${target}" == /* ]] || target="${dir}/${target}"
   dir="${target}"
@@ -258,7 +260,7 @@ if [[ "${mode}" == commit ]]; then
     fi
   done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--file[ =]|-F[ =]?)("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--file|-F)[ =]?//')
 else
-  # Files a gh command posts from: --body-file X, --notes-file X, --input X, -F X, -f X.
+  post_file='(--body-file|--notes-file|--input|--field|-F|-f)(=|[[:space:]]+)'
   while IFS= read -r tok; do
     [[ -z "${tok}" ]] && continue
     f="${tok}"
@@ -273,7 +275,7 @@ else
       printf '\n' >>"${file_body}"
       msg_text="${msg_text//"${tok}"/<file>}"
     fi
-  done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--body-file|--notes-file|--input|-F|-f)[ =]("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--body-file|--notes-file|--input|-F|-f)[ =]//')
+  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${arg}" | sed -E "s/^[[:space:]]*${post_file}//")
 fi
 
 printf '%s\n' "${msg_text}" >"${msg}"
