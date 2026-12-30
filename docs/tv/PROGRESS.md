@@ -18,7 +18,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | `Codex dispatch` | Checks on demand and releases on explicit request only. | [General](progress/GENERAL.md) |
 | `Codex port` | ✅ Done 2026-12-28. Review the hooks locally to activate them. | [General](progress/GENERAL.md) |
 
-### Phase 6: Open Milestones (`M21`, `M22`, `M28`, `M30`)
+### Phase 6: Unarchived Milestones (`M21`, `M22`, `M28`, `M30`)
 
 | Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -51,7 +51,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.7` | Checkpoint updates | ✅ Done 2026-12-29 | [Checkpoint recovery and board format](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.8` | Archive closed milestones and check links and task IDs | ✅ Done 2026-12-29 | [Roadmap checks](./INDEX.md#roadmap-checks) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.9` | Blind reviewer benchmark | ✅ Done 2026-12-29 | [Blind review results and usage](progress/M30.md) |
-| **M30: Agent Quality, Review and Repository Automation** | — | `M30.10` | Focused handoff rehearsal | ⏳ Planned | Provider handoff |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.10` | Focused handoff rehearsal | ✅ Done 2026-12-29. Milestone closed. | [Interrupted checkpoint recovery](progress/M30.md) |
 
 Archived Phase 6 milestones (status rows and logs moved together under `M27.14` and `M30.8`):
 
