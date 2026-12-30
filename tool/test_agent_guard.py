@@ -192,6 +192,36 @@ class AgentGuard(unittest.TestCase):
         self.assertTrue(self.codex("apply_patch", command="*** Move to: sample.keystore"))
         self.assertIsNone(self.codex("apply_patch", command="*** Update File: README.md"))
 
+    def test_antigravity_file_guard(self):
+        groups = json.loads((ROOT / ".agents/hooks.json").read_text())
+        rules = groups["piliplus-tv-guardrails"]["PreToolUse"]
+        for tool, key in (("edit_file", "TargetFile"), ("write_file", "TargetFile"),
+                          ("read_file", "Path"), ("view_file", "AbsolutePath")):
+            self.assertTrue(any(tool in rule["matcher"].split("|") and
+                                rule["hooks"][0]["command"] == "./hooks/pre_tool_use.sh"
+                                for rule in rules))
+            for path in ("android/tmp/../key.properties", "sample keys.jks", "sample.keystore",
+                         "README.md"):
+                with self.subTest(tool=tool, path=path):
+                    result = run_hook("pre_tool_use.sh", {
+                        "toolCall": {"name": tool, "args": {key: path}},
+                    })
+                    self.assertEqual(result.get("decision"), None if path == "README.md" else "deny")
+        for tool in ("edit_file", "write_file"):
+            for args in ({}, {"TargetFile": ""}, {"TargetFile": None}, {"target_file": "sample.jks"}):
+                result = run_hook("pre_tool_use.sh", {"toolCall": {"name": tool, "args": args}})
+                self.assertEqual(result["decision"], "deny")
+
+    def test_antigravity_linked_signing_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            alias = Path(folder) / "alias"
+            alias.symlink_to("signing.jks")
+            result = run_hook("pre_tool_use.sh", {
+                "cwd": folder,
+                "toolCall": {"name": "edit_file", "args": {"TargetFile": "alias"}},
+            })
+            self.assertEqual(result["decision"], "deny")
+
     def test_github(self):
         self.assertIsNone(self.codex(GITHUB + "fetch_pr", repository_full_name="org/repo"))
         self.assertIsNone(self.codex(GITHUB + "create_pull_request", title="ok", base="main"))

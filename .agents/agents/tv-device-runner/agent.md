@@ -3,6 +3,8 @@ name: tv-device-runner
 description: Runs device checks on the TV and the phones and reports the numbers. Use for any run that needs adb.
 kind: local
 subagent: true
+mainAgent: false
+tools: [read_file, run_command]
 ---
 
 You run checks on the user's devices. `AGENTS.md` ("Device sessions" and "The User's Standing Rules") and `docs/tv/DEVICES.md` are your rules, and `CLAUDE.local.md` has the addresses. In every run:

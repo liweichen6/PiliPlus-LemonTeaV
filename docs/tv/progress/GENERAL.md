@@ -543,3 +543,9 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * The user chose one fresh native reviewer for covered changes. A stronger reviewer can help on difficult work. The coordinator reassesses scope after two substantive rounds. Rule 3 still applies.
 * Removed the model routing helper and its tests. Cross-family review remains a manual option subject to isolation checks. Smoke checks use one runner. Blind analysis is reserved for consequential or disputed performance figures.
 * Updated the coordinator and generated roles. Verification covers role sync, the remaining hook and repository tests, privacy, analyze and Dart tests. No device was used.
+
+### [2026-12-30] Repository maintenance (`Antigravity roles`)
+
+* Four subagents declare their tools. The worker can edit files and run commands in its assigned linked worktree. The reviewer requests only file reads. The analyst and device runner request reads and shell access.
+* The file hook checks signing paths on reads, views, edits and writes. Tests cover ordinary files, missing paths, normalized paths and a symbolic link. Role sync and local TV checks cover the remaining changes. No device was used.
+* Antigravity CLI 1.6.6 listed only the coordinator. A disposable copy without `mainAgent: false` listed all five roles. The user applies the grants. Desktop discovery, actual tool access and hook enforcement still need verification.

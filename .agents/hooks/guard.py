@@ -359,14 +359,17 @@ def check_tool(tool_name, args, cwd, *, codex=False):
             return {"decision": "deny", "reason": "Editing signing credentials is blocked."}
         return {}
 
-    if tool_name in ("read_file", "view_file"):
-        for key in ("Path", "AbsolutePath", "path", "file_path"):
-            val = args.get(key)
-            if isinstance(val, str) and SECRET_PATH_RE.search(val):
-                return {
-                    "decision": "deny",
-                    "reason": "Reading android/key.properties, *.jks, or *.keystore is blocked.",
-                }
+    if tool_name in ("read_file", "view_file", "edit_file", "write_file"):
+        keys = ("Path", "AbsolutePath", "TargetFile", "path", "file_path",
+                "absolute_path", "target_file")
+        paths = [args[key] for key in keys if key in args]
+        if not paths or any(not isinstance(path, str) or not path.strip() for path in paths):
+            return {"decision": "deny", "reason": "Cannot verify file path."}
+        for path in paths:
+            target = os.path.join(cwd, path)
+            for candidate in (path, os.path.normpath(target), os.path.realpath(target)):
+                if SECRET_PATH_RE.search(candidate) or candidate.lower().endswith((".jks", ".keystore")):
+                    return {"decision": "deny", "reason": "Access to signing credentials is blocked."}
         return {}
 
     if tool_name != "run_command":
