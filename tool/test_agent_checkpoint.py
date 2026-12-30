@@ -185,6 +185,27 @@ class CheckpointTests(unittest.TestCase):
                 self.assertNotIn(cp.MARKER, text)
                 self.assertNotIn(cp.END, text)
 
+    def test_historical_fields_remain_outside_live_updates(self):
+        original = self.summary.read_text().replace("- **Devices**: asleep\n", "")
+        original = original.replace(cp.END, "- **Devices**: former owner\nUpdated historically") + "\n"
+        history = original.split(cp.MARKER)[1]
+        self.summary.write_text(original)
+        self.cli("update", "--devices", "busy", "--note", "First note")
+        self.hook("Interrupt")
+        self.cli("update", "--devices", "idle", "--next", "Check", "--note", "Second note")
+        live, heading, tail = self.summary.read_text().partition(cp.HISTORY)
+        self.assertTrue(heading)
+        self.assertEqual(tail, history)
+        for value in ("First note", "Second note", "**Devices**: idle", "**Next step**: Check"):
+            self.assertIn(value, live)
+
+    def test_task_id_named_task_is_not_a_header(self):
+        self.cli("update", "--row", "Task", "worker", "Codex", "branch", "tree", "#1", "ready")
+        self.cli("update", "--note", "Check again")
+        self.cli("update", "--remove", "Task")
+        self.assertIn(HEADER, self.board.read_text())
+        self.assertIn("Check again", self.summary.read_text())
+
     def test_ambiguous_snapshot_markers_leave_evidence_untouched(self):
         original = self.summary.read_text()
         for extra in (cp.MARKER, cp.END):
@@ -231,5 +252,8 @@ class CheckpointTests(unittest.TestCase):
         before = cp.current(self.state)
         self.cli("update", "--note", "bad\ntext", ok=False)
         self.cli("update", "--remove", "missing", ok=False)
+        for marker in (cp.MARKER, cp.END, cp.HISTORY):
+            self.cli("update", "--note", marker, ok=False)
+            self.cli("update", "--row", "B", "worker", "Codex", "branch", "tree", "#1", marker, ok=False)
         self.assertEqual(cp.current(self.state), before)
         self.assertFalse((self.state / cp.RECORD).exists())

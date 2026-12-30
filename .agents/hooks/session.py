@@ -73,13 +73,13 @@ def git(root, *args):
 
 def snapshot(root, handoff, tasks, lock, reason, error, stale):
     existing = read(handoff)
-    base = without_snapshot(existing).rstrip()
+    base = without_snapshot(existing)
     head = git(root, "rev-parse", "--short", "HEAD") or "unknown"
     now = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M:%S %Z")
     rows = [line for line in read(tasks).splitlines() if line.startswith("|")]
     owner = read(lock).strip() if lock.is_file() else ""
     lines = [
-        base, "", MARKER,
+        base, MARKER,
         f"## Auto Cutoff Snapshot ({now})",
         f"- **Termination reason**: `{reason}`",
     ]

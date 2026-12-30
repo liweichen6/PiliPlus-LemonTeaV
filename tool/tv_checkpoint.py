@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 
 MARKER = "<!-- auto-cutoff-snapshot -->"
 END = "<!-- end-cutoff-snapshot -->"
+HISTORY = "## Historical cutoff evidence (not current state)"
+SEPARATOR = re.compile(r"\s*\|(?:\s*:?-+:?\s*\|)+\s*")
 FILES = ("TASKS.md", "HANDOFF.md")
 RECORD = "checkpoint.json"
 
@@ -28,11 +30,14 @@ def without_snapshot(text):
     if END not in after:
         # Legacy snapshots lack an end marker. Even a contiguous table
         # may be later evidence, so retain everything as history.
-        return before + "## Historical cutoff evidence (not current state)" + after
+        return before + HISTORY + after
     _, end, tail = after.partition("\n" + END + "\n")
     if not end or (before and not before.endswith("\n")) or not after.startswith("\n"):
         raise ValueError("Check cutoff snapshot marker lines manually")
-    return before.rstrip() + "\n" + tail
+    # The hook adds one newline. Preserve a line boundary before later notes.
+    if not tail or before.endswith("\n\n"):
+        before = before[:-1]
+    return before + tail
 
 
 def atomic(path, text):
@@ -95,12 +100,11 @@ def task_id(line):
 
 def board(text):
     lines = text.splitlines(keepends=True)
-    headers = [i for i, line in enumerate(lines) if re.match(r"\|\s*Task\s*\|", line)]
+    headers = [i for i, line in enumerate(lines[:-1])
+               if re.match(r"\|\s*Task\s*\|", line) and SEPARATOR.fullmatch(lines[i+1])]
     if len(headers) != 1:
         raise ValueError("Expected one Task table")
     start = headers[0] + 2
-    if start > len(lines) or not re.match(r"\|\s*:?-+", lines[start-1]):
-        raise ValueError("Missing Task table separator")
     rows = {}
     end = start
     while end < len(lines) and lines[end].startswith("|"):
@@ -114,7 +118,8 @@ def board(text):
 
 
 def handoff(text, now, args, active):
-    lines = without_snapshot(text).splitlines(keepends=True)
+    live, heading, history = without_snapshot(text).partition(HISTORY)
+    lines = live.splitlines(keepends=True)
     stamps = [i for i, line in enumerate(lines) if line.startswith("Updated ")]
     if len(stamps) != 1:
         raise ValueError("Expected one Updated line")
@@ -126,8 +131,7 @@ def handoff(text, now, args, active):
     # All headerless rows must match the board before applying this edit.
     remaining = set(active)
     while start < len(lines) and lines[start].startswith("|"):
-        if start + 1 < len(lines) and re.fullmatch(
-                r"\s*\|(?:\s*:?-+:?\s*\|)+\s*", lines[start+1]):
+        if start + 1 < len(lines) and SEPARATOR.fullmatch(lines[start+1]):
             break
         task = task_id(lines[start])
         if task not in remaining:
@@ -151,7 +155,7 @@ def handoff(text, now, args, active):
             suffix = suffix.rstrip() + "\n" + line + "\n"
     if args.note:
         suffix = suffix.rstrip() + "\n- Note: " + args.note + "\n"
-    return prefix, suffix
+    return prefix, suffix + heading + history
 
 
 def update(state, args):
@@ -192,8 +196,8 @@ def main():
     if not (root / ".git").is_dir() or subprocess.check_output(
             ["git", "branch", "--show-current"], text=True).strip() != "main":
         parser.error("Run from the coordinator checkout on main")
-    if any(len(x.splitlines()) != 1 or x != x.strip() or MARKER in x or END in x
-           for x in sys.argv[2:]):
+    if any(len(x.splitlines()) != 1 or x != x.strip()
+           or any(marker in x for marker in (MARKER, END, HISTORY)) for x in sys.argv[2:]):
         parser.error("Use single-line values without whitespace at either end or snapshot markers")
     state = root / ".agents" / "state"
     with checkpoint(state):
