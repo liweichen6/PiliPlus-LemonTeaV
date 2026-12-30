@@ -139,6 +139,10 @@ class TvClipJob<F : Any>(
     @Volatile
     private var sound: TvClipReader? = null
 
+    /** The actual stream transfer, including HLG signalled in an HEVC SEI. */
+    lateinit var light: Light
+        private set
+
     /** What's known of the clip, for the log. */
     val facts: MutableMap<String, Any?> = Collections.synchronizedMap(LinkedHashMap())
 
@@ -182,6 +186,7 @@ class TvClipJob<F : Any>(
                     .also { thread(name = "TvClipSound") { it.run() } }
             }
             val found = read { found(reader) }
+            light = found.light
             facts["openMs"] = since(began)
             facts["beginsUs"] = reader.beginsUs
             val choice = TvClipRules.choose(

@@ -69,7 +69,7 @@ Archived Phase 6 milestones (status rows and logs moved together under `M27.14` 
 
 | Task | Status | Log |
 | :--- | :--- | :--- |
-| `NS-6` | Open. Default 动态截图 to MP4. Offer 3, 5 and 10 seconds for MP4 and 动态照片. Fix dim HDR 真彩 and 杜比视界 saves in 动态照片 while preserving HDR in the cover and video. | [General](progress/GENERAL.md) |
+| `NS-6` | In progress 2026-12-30. All eight 动态照片 exports matched the standalone MP4 video and AAC tracks. Six HDR gain maps decoded. 4K HDR motion brightness remains open. | [General](progress/GENERAL.md) |
 
 ## Milestone Logs
 

@@ -496,3 +496,32 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * The user wants HDR preserved in both the cover and the moving picture. The cover can use JPEG Ultra HDR and the video can use a different encoding from the standalone MP4. A silent switch to SDR fails the check.
 * Updated the plan and status row. Check the gain map if used and compare the extracted video with the standalone MP4. The cause of the dim picture remains open.
 * Docs only. Roadmap tests and privacy checks passed. No device was used. The task remains unscheduled.
+
+### [2026-12-29] Not Scheduled (`NS-6`) — MP4 on long press and an Ultra HDR 动态照片 cover
+
+* **Status**. Local candidate on `claude/tv-ns6-sol`. No device was used.
+* **Changes**. 动态截图 opens in MP4 on Android phones and tablets. MP4 starts at 5 秒 and 动态照片 at 3 秒. Both offer 3, 5 and 10 秒. A format switch keeps a segment the user has edited. WebP retains its settings and the original playback state.
+* **Cover**. The previous path requested an 8-bit JPEG cover for every clip. The earlier `M20.21` run extracted a BT.2020 Main 10 PQ movie beside a plain JPEG. The new path uses Media3 to extract the opening frame of the completed HDR clip on Android 14 or later. The JPEG and movie share one XMP directory with the gain map between them. The packer fixes the MPF image size and offset. Android must decode a gain map from the finished file before saving.
+* **Video**. The same MP4 writer still supplies the movie. Before packing an HDR clip, check the output track for BT.2020, the requested transfer and HEVC Main 10 with 10-bit samples. Refuse a missing HDR picture or cover explicitly. The existing 杜比视界 Profile 5 refusal and Profile 8 HDR base-layer checks still apply.
+* **Local checks**. The focused dialog tests covered all six format and duration pairs, a refused HDR cover, WebP, cancel and resume. JVM tests checked MPF offsets on each side of XMP, both byte orders, the gain map payload and the complete movie. In host tests the compiled packer combined a synthetic Display P3 JPEG and a 64×64 gain map with each HEVC fixture. `tool/tv_uhdr_apart.py` decoded the gain map. XMP listed Primary, GainMap, MotionPhoto in order. Both extracted movies matched the input bytes. Both decoded with ffmpeg. ffprobe showed HEVC Main 10, BT.2020 primaries, BT.2020 non-constant matrix and the source transfer in each. The HLG fixture signals HLG through SEI.
+* **Pending**. On `<phone>`, check all six saves, gain map decoding after the album copy, and profile, colour, transfer, brightness and playback against matching MP4 frames. Check SDR, HDR 真彩 and 杜比视界 by profile. Separate cover and motion in MIUI Gallery and Google Photos. The effect of each gallery on moving-picture brightness remains unknown.
+
+### [2026-12-29] Not Scheduled (`NS-6`) — ISO gain maps in 动态照片
+
+* The user chose the MP4-first implementation on `claude/tv-ns6-sol`. This follow-up changes only tests and documentation.
+* All 10 `TvClipMotionTest` tests passed. A synthetic JPEG with ISO 21496-1 and ICC segments and no primary XMP exercises insertion of the motion photo directory. The test checks both MPF image sizes, the gain map offset and the directory lengths. It compares the metadata, gain map and HDR movie byte for byte.
+* Phone and gallery checks remain open. The JVM test checks packing only.
+
+### [2026-12-30] Not Scheduled (`NS-6`) — Restore playback when WebP has no video track
+
+* Switching to WebP could leave playback paused if the DASH data or video list was missing or empty. Check the available qualities before opening WebP. Resume once if 动态截图 paused playback. A direct WebP request leaves playback alone when no video is available.
+* All 58 focused Dart tests passed. Widget tests selected WebP with missing DASH data, a missing video list and an empty list, both playing and paused. They checked for exceptions, unwanted exports and extra play calls. Phone checks remain open.
+
+### [2026-12-30] Not Scheduled (`NS-6`) — 动态截图 exports and gallery playback on `<phone>`
+
+* **Exports**. On the Xiaomi phone, `9c65eaaf4` saved 4K PQ in MP4 and 动态照片 at 3 秒, 5 秒 and 10 秒. On `960ab40fc`, cancelling WebP resumed playback at 9,633 ms from 9,632 ms. The second run added one 5 秒 PQ pair, two 5 秒 SDR pairs and two 3 秒 HLG pairs.
+* **杜比视界**. One HLG pair used the base layer of Profile 8 (`dvh1.08.06`). The other reported `hvc1`, which did not establish a Dolby Vision profile. Profile 5 remained disabled for 动态照片.
+* **Saved files**. Two independent analyses agreed on all eight pairs. The embedded movie and standalone MP4 had identical video and AAC track hashes in each pair. The complete MP4 files differed. All six HDR gain maps decoded from the saved 动态照片.
+* **Covers**. MIUI Gallery and Google Photos both requested an HDR ratio of 5 for isolated PQ and HLG covers. This measures the display request. It does not establish the brightness of the moving picture.
+* **Playback**. Two independent readings of 24 captures confirmed that the SDR cover settled and both galleries played the 1080p moving picture. Google Photos also played the standalone MP4. MIUI Gallery offered no handler for standalone MP4 on this phone.
+* **Open**. Compare brightness and colour during actual 4K HDR motion playback against the matching standalone MP4. The Xiaomi phone lacks the video-plane signals used by the TV playback guard. The 1080p captures leave 4K HDR playback unverified.

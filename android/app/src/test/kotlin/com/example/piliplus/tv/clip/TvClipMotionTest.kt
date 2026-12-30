@@ -2,6 +2,8 @@ package com.example.piliplus.tv.clip
 
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -208,6 +210,103 @@ class TvClipMotionTest {
             }
         }
         assertEquals(TvClipRules.CANCELLED, error.why)
+        assertFalse(out.exists())
+    }
+
+    /** Two JPEGs with an MPF TIFF index like Android's JPEG_R encoder. */
+    private fun hdrCover(
+        gain: ByteArray,
+        order: ByteOrder,
+        metadataFirst: Boolean,
+        metadata: ByteArray = TvClipMotion.app1Segment("<old/>".toByteArray()),
+    ): ByteArray {
+        val tiff = ByteBuffer.allocate(58).order(order)
+        val start = 2 + (if (metadataFirst) metadata.size else 0) + 8
+        val primary = 2 + metadata.size + 8 + tiff.capacity() + 6
+        tiff.putShort(if (order == ByteOrder.LITTLE_ENDIAN) 0x4949 else 0x4d4d)
+            .putShort(42).putInt(8)
+            .putShort(1).putShort(0xb002.toShort()).putShort(7).putInt(32).putInt(26).putInt(0)
+            .putInt(0x30000).putInt(primary).putInt(0).putInt(0)
+            .putInt(0).putInt(gain.size).putInt(primary - start).putInt(0)
+        val index = byteArrayOf(-1, -30, 0, 64, 77, 80, 70, 0) + tiff.array()
+        val images = if (metadataFirst) metadata + index else index + metadata
+        return byteArrayOf(-1, -40) + images + byteArrayOf(-1, -38, 0, 2, -1, -39) + gain
+    }
+
+    @Test
+    fun `one directory locates the gain map before the byte exact movie in either MPF order`() {
+        val gain = jpegWithSegments(TvClipMotion.app1Segment("gain parameters".toByteArray()))
+        for ((name, order, xmpFirst) in listOf(
+            Triple("clip_hdr10.m4s", ByteOrder.LITTLE_ENDIAN, true),
+            Triple("clip_hlg.m4s", ByteOrder.BIG_ENDIAN, false),
+        )) {
+            val mp4 = folder.newFile(name).apply { writeBytes(TvClipFixtures.bytes(name)) }
+            val out = folder.newFile("$name.jpg")
+            val jpeg = hdrCover(gain, order, xmpFirst)
+            TvClipMotion.pack(jpeg, mp4, out, hdr = true)
+            assertArrayEquals(hdrCover(gain, order, xmpFirst), jpeg)
+
+            val bytes = out.readBytes()
+            val xmp = readApp1Xmp(bytes, if (xmpFirst) 2 else 2 + 66)
+            val origin = 2 + 8 + if (xmpFirst) TvClipMotion.app1Segment(xmp).size else 0
+            assertPackedHdr(bytes, xmp, origin, order, gain, mp4.readBytes())
+        }
+    }
+
+    private fun assertPackedHdr(
+        bytes: ByteArray,
+        xmp: ByteArray,
+        origin: Int,
+        order: ByteOrder,
+        gain: ByteArray,
+        movie: ByteArray,
+    ) {
+        val xml = String(xmp, Charsets.UTF_8)
+        val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(ByteArrayInputStream(xmp))
+        val items = doc.getElementsByTagName("Container:Item")
+        fun attr(i: Int, name: String) = items.item(i).attributes.getNamedItem("Item:$name").nodeValue
+        assertEquals(listOf("Primary", "GainMap", "MotionPhoto"), (0..2).map { attr(it, "Semantic") })
+        assertEquals(gain.size, attr(1, "Length").toInt())
+        assertTrue(xml.contains("""hdrgm:Version="1.0""""))
+        assertTrue(xml.contains("""GCamera:MotionPhoto="1""""))
+        val video = bytes.size - parseItemLength(xmp).toInt()
+        val second = video - gain.size
+        val index = ByteBuffer.wrap(bytes).order(order)
+        assertEquals(second, index.getInt(origin + 26 + 4))
+        assertEquals(gain.size, index.getInt(origin + 26 + 20))
+        assertEquals(second, origin + index.getInt(origin + 26 + 24))
+        assertArrayEquals(gain, bytes.copyOfRange(second, video))
+        assertArrayEquals(movie, bytes.copyOfRange(video, bytes.size))
+    }
+
+    @Test
+    fun `ISO 21496-1 cover without primary XMP keeps ICC and locates both payloads after insertion`() {
+        fun app2(payload: ByteArray) = byteArrayOf(-1, -30, 0, (payload.size + 2).toByte()) + payload
+        val iso = "urn:iso:std:iso:ts:21496:-1\u0000".toByteArray()
+        val icc = app2("ICC_PROFILE\u0000".toByteArray() + byteArrayOf(1, 1, 42))
+        val metadata = icc + app2(iso + byteArrayOf(0, 0, 0, 0))
+        val gain = jpegWithSegments(app2(iso + byteArrayOf(0, 0, 0, 0, 64)))
+        val jpeg = hdrCover(gain, ByteOrder.BIG_ENDIAN, metadataFirst = true, metadata = metadata)
+        val movie = TvClipFixtures.bytes("clip_hdr10.m4s")
+        val mp4 = folder.newFile("iso.mp4").apply { writeBytes(movie) }
+        val out = folder.newFile("iso.jpg")
+        TvClipMotion.pack(jpeg, mp4, out, hdr = true)
+
+        val bytes = out.readBytes()
+        assertArrayEquals(metadata, bytes.copyOfRange(2, 2 + metadata.size))
+        val origin = 2 + metadata.size + 8 // SOI, APP2 metadata and MPF header
+        val xmp = readApp1Xmp(bytes, origin + 58)
+        assertPackedHdr(bytes, xmp, origin, ByteOrder.BIG_ENDIAN, gain, movie)
+    }
+
+    @Test
+    fun `no SDR fallback or partial output for a missing gain map`() {
+        val mp4 = folder.newFile("movie.mp4").apply { writeBytes(byteArrayOf(1)) }
+        val out = File(folder.root, "failed.jpg")
+        assertThrows(IllegalArgumentException::class.java) {
+            TvClipMotion.pack(jpegWithSegments(app0Segment()), mp4, out, hdr = true)
+        }
         assertFalse(out.exists())
     }
 }

@@ -1,6 +1,5 @@
 // The dialog of 动态截图 in MP4 (docs/tv/PLAN.md, M20.16), on a phone or
-// tablet. Upstream's dialog, for WebP, opens first as ever; its new first row
-// ([TvClipFormat]) leads here and back.
+// tablet. MP4 opens first. WebP uses upstream's own settings.
 import 'dart:async';
 import 'dart:io';
 
@@ -93,7 +92,41 @@ class TvClipSource {
   final bool ripper;
 }
 
+typedef TvClipWebpDialog = Future<void> Function(bool? played, Set<int> ids);
+
 abstract final class TvClipDialog {
+  static Future<void> _openWebp(
+    VideoDetailController page,
+    bool? played,
+    TvClipWebpDialog show,
+  ) async {
+    final ids = page.data.dash?.video?.availableVideoQualities;
+    if (ids == null || ids.isEmpty) {
+      // Only a switch from the clip dialog can have paused playback here.
+      if (played == true) await page.plPlayerController.play();
+      return;
+    }
+    return show(played, ids);
+  }
+
+  /// Each long press starts fresh. The first dialog alone pauses playback.
+  static Future<void> start(
+    BuildContext context,
+    VideoDetailController page,
+    TvClipWebpDialog webp,
+  ) {
+    if (!TvExoChoice.offered) return _openWebp(page, null, webp);
+    final player = page.plPlayerController;
+    final resume = player.playerStatus.isPlaying;
+    if (resume) player.pause();
+    return open(
+      context,
+      TvClipSource.of(page),
+      resume: resume,
+      webp: () => _openWebp(page, resume, webp),
+    );
+  }
+
   /// The hook in upstream's dialog: 格式, whose MP4 and 动态照片 open this one
   /// over the page's [context]; nothing where there's no MP4. [webp] is
   /// upstream's long press, told whether the video was playing.
@@ -101,19 +134,21 @@ abstract final class TvClipDialog {
     BuildContext context,
     VideoDetailController page, {
     required bool resume,
-    required ValueChanged<bool> webp,
+    required TvClipWebpDialog webp,
+    required VoidCallback onSwitch,
   }) => [
     if (TvExoChoice.offered)
       TvClipFormat(
         onSelect: (next) {
           if (next == TvClipKind.webp) return;
+          onSwitch();
           Navigator.of(context).pop();
           open(
             context,
             TvClipSource.of(page),
             initial: next,
             resume: resume,
-            webp: () => webp(resume),
+            webp: () => _openWebp(page, resume, webp),
           );
         },
       ),
@@ -261,7 +296,12 @@ abstract final class TvClipDialog {
   }
 }
 
-typedef _Ask = ({TvClipKind kind, TvClipQuality quality, int startMs, int endMs});
+typedef _Ask = ({
+  TvClipKind kind,
+  TvClipQuality quality,
+  int startMs,
+  int endMs,
+});
 
 /// The start and the end, which upstream's row sets by itself.
 class _Segment extends Pair<double, double> {
@@ -269,6 +309,8 @@ class _Segment extends Pair<double, double> {
     : super(first: first, second: second);
 
   final VoidCallback changed;
+
+  void resetEnd(double value) => super.second = value;
 
   @override
   set first(double value) {
@@ -301,19 +343,18 @@ class _ClipDialog extends StatefulWidget {
 }
 
 class _ClipDialogState extends State<_ClipDialog> {
-  static const _mp4Lengths = [5, 10];
-  static const _motionLengths = [3, 5];
+  static const _lengths = [3, 5, 10];
 
   late TvClipKind _kind = widget.initial;
-  List<int> get _lengths =>
-      _kind == TvClipKind.motion ? _motionLengths : _mp4Lengths;
+  int get _defaultSeconds => _kind == TvClipKind.motion ? 3 : 5;
+  bool _edited = false;
 
   late final double _position = widget.positionMs / 1000;
   late final double _duration = widget.source.durationMs / 1000;
   late final _segment = _Segment(
     _position,
-    _endAfter(_position, _lengths.first),
-    () => setState(() {}),
+    _endAfter(_position, _defaultSeconds),
+    () => setState(() => _edited = true),
   );
   late final _model = PostSegmentModel(
     segment: _segment,
@@ -396,7 +437,12 @@ class _ClipDialogState extends State<_ClipDialog> {
                 return;
               }
               if (next == _kind) return;
-              setState(() => _kind = next);
+              setState(() {
+                _kind = next;
+                if (!_edited) {
+                  _segment.resetEnd(_endAfter(_segment.first, _defaultSeconds));
+                }
+              });
             },
           ),
           PostPanel.segmentWidget(
