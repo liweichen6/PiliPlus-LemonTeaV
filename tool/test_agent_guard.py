@@ -270,14 +270,11 @@ class AgentGuard(unittest.TestCase):
             f'git --git-dir=<dir> --work-tree=<dir> commit -m "in {LOCAL_REPO}"',
         )
 
-        # Nested bash -c position-aware masking preserves repeated path in -m.
+        # Masking safety rule: nested bash -c (depth > 0) MUST NOT emit outer MaskSpans.
         nested_leak = f"bash -c 'git -C {LOCAL_REPO} commit -m \"leaks {LOCAL_REPO}\"'"
         res_nested = policy.classify_command(nested_leak)
         self.assertEqual(res_nested["outcome"], "SCAN_COMMIT")
-        self.assertEqual(
-            res_nested["masked_command"],
-            f"bash -c 'git -C <dir> commit -m \"leaks {LOCAL_REPO}\"'",
-        )
+        self.assertEqual(res_nested["masked_command"], nested_leak)
 
         # Existing file-flag path is masked ONLY at the flag argument position.
         with tempfile.TemporaryDirectory() as folder:
@@ -733,6 +730,382 @@ class AgentGuard(unittest.TestCase):
         ):
             with self.subTest(allow_cmd=cmd):
                 self.assert_all_three_privacy(cmd, expect_block=False)
+
+    def test_r2_1_double_quoted_param_expansion_single_quotes(self):
+        for cmd in (
+            f"""echo "${{x:-'}}$(gh pr create --body {PRIVATE})${{y:-'}}" """,
+            f"""echo "${{x:-'$(gh pr create --body {PRIVATE})'}}" """,
+            f"""echo ${{x:-$'foo\\'bar'}}$(gh pr create --body {PRIVATE})""",
+        ):
+            with self.subTest(post_cmd=cmd):
+                self.assert_all_three_privacy(cmd.strip(), expect_block=True)
+        self.command("""echo "${x:-'}$(git push origin main)${y:-'}" """.strip(), "deny")
+        self.assert_all_three_privacy('echo "${msg:-it\'s ready}" && gh pr list', expect_block=False)
+
+    def test_r2_2_shell_interpreters_heredoc_and_herestring(self):
+        for cmd in (
+            f"sh <<'EOF'\ngh pr create --body {PRIVATE}\nEOF",
+            f"sh <<EOF\ngit commit -m {PRIVATE}\nEOF",
+            f"bash <<< 'gh pr create --body {PRIVATE}'",
+        ):
+            with self.subTest(privacy_cmd=cmd):
+                self.assert_all_three_privacy(cmd, expect_block=True)
+        for cmd in (
+            "sh <<'EOF'\ngit push origin main\nEOF",
+            "sh <<'EOF'\ncat android/key.properties\nEOF",
+            "bash <<< 'git push origin main'",
+        ):
+            with self.subTest(deny_cmd=cmd):
+                self.command(cmd, "deny")
+        self.command("sh <<'EOF'\ngh workflow run tv-release.yml\nEOF", "force_ask")
+
+    def test_r2_3_quoted_env_assignments_after_env(self):
+        self.command('env "LABEL=two words" gh workflow run sample', "force_ask")
+        with tempfile.TemporaryDirectory() as folder:
+            sb = init_git_repo(Path(folder) / "repo")
+            make_hook_sandbox(sb)
+            mark = "SYNTHETIC-ENV-MARK-2C81"
+            (sb / ".git/info/privacy-denylist").write_text(mark + "\n", encoding="utf-8")
+            self.assert_all_three_privacy(
+                f'env "LABEL=two words" gh pr comment 1 --body {mark}',
+                expect_block=True, cwd=sb, sandbox=sb,
+            )
+
+    def test_r2_4_git_work_tree_and_unexported_git_dir_push(self):
+        with tempfile.TemporaryDirectory() as folder:
+            parent = init_git_repo(Path(folder) / "parent", branch="main")
+            init_git_repo(parent / "child", branch="feature")
+            for cmd in (
+                "git --work-tree=child push origin HEAD",
+                "GIT_DIR=child/.git; git push origin HEAD",
+            ):
+                with self.subTest(deny_cmd=cmd):
+                    self.command(cmd, "deny", cwd=parent, os_cwd=parent)
+            self.command("GIT_DIR=child/.git git push origin HEAD", None, cwd=parent, os_cwd=parent)
+
+    def test_r2_5_conditional_commands_do_not_weaken_guard_state(self):
+        env = os.environ.copy()
+        env["ANDROID_SERIAL"] = "example:5555"
+        for cmd in (
+            "if false; then unset ANDROID_SERIAL; fi; adb shell input swipe 0 0 1 1",
+            "for _ in 1; do unset ANDROID_SERIAL; done; adb shell input swipe 0 0 1 1",
+            "false && { echo hi; unset ANDROID_SERIAL; }; adb shell input swipe 0 0 1 1",
+        ):
+            with self.subTest(cond_cmd=cmd):
+                self.command(cmd, "deny", env=env)
+        self.command("unset ANDROID_SERIAL; adb shell input swipe 0 0 1 1", None, env=env)
+
+        with tempfile.TemporaryDirectory() as folder:
+            sb = init_git_repo(Path(folder) / "repo")
+            make_hook_sandbox(sb)
+            mark = "SYNTHETIC-COND-MARK-6D14"
+            (sb / ".git/info/privacy-denylist").write_text(mark + "\n", encoding="utf-8")
+            (sb / "body.md").write_text("secret " + mark + "\n", encoding="utf-8")
+            child = sb / "child"
+            child.mkdir()
+            (child / "body.md").write_text("clean\n", encoding="utf-8")
+            self.assert_all_three_privacy(
+                "if false; then cd child; fi; gh pr comment 1 --body-file body.md",
+                expect_block=True, cwd=sb, sandbox=sb,
+            )
+
+    def test_r2_6_github_post_uses_event_cwd_denylist(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            repo_a = init_git_repo(base / "repo-a")
+            make_hook_sandbox(repo_a)
+            repo_b = init_git_repo(base / "repo-b")
+            mark_b = "SYNTHETIC-EVENT-CWD-MARK-5E12"
+            (repo_b / ".git/info/privacy-denylist").write_text(mark_b + "\n", encoding="utf-8")
+
+            self.assert_all_three_privacy(
+                f"gh pr comment 1 --body {mark_b}",
+                expect_block=True, cwd=repo_b, sandbox=repo_a, os_cwd=repo_a,
+            )
+            self.assert_all_three_privacy(
+                "gh pr comment 1 --body clean",
+                expect_block=False, cwd=repo_b, sandbox=repo_a, os_cwd=repo_a,
+            )
+
+    def test_r2_7_exported_git_dir_does_not_hijack_hook_denylist(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            repo_a = init_git_repo(base / "repo-a")
+            make_hook_sandbox(repo_a)
+            repo_b = init_git_repo(base / "repo-b")
+            mark_a = "SYNTHETIC-HOOK-MARK-9A44"
+            (repo_a / ".git/info/privacy-denylist").write_text(mark_a + "\n", encoding="utf-8")
+
+            # Clean tracked change in repo-b passes.
+            (repo_b / "README.md").write_text("clean change\n", encoding="utf-8")
+            self.assert_all_three_privacy(
+                "git -C ../repo-b commit -am clean",
+                expect_block=False, cwd=repo_a, sandbox=repo_a, os_cwd=repo_a,
+            )
+
+            # Tracked change adding repo-a's denylisted mark blocks under both --git-dir and -C.
+            (repo_b / "README.md").write_text("leaks " + mark_a + "\n", encoding="utf-8")
+            for cmd in (
+                "git --git-dir=../repo-b/.git --work-tree=../repo-b commit -am clean",
+                "git -C ../repo-b commit -am clean",
+            ):
+                with self.subTest(cmd=cmd):
+                    self.assert_all_three_privacy(
+                        cmd, expect_block=True, cwd=repo_a, sandbox=repo_a, os_cwd=repo_a,
+                    )
+
+            # Direct tool/privacy_check.sh with exported GIT_DIR pointing at repo-b still enforces repo-a's denylist.
+            payload = base / "payload.txt"
+            payload.write_text(mark_a + "\n", encoding="utf-8")
+            env = os.environ.copy()
+            env["GIT_DIR"] = str(repo_b / ".git")
+            proc = subprocess.run(
+                [str(repo_a / "tool/privacy_check.sh"), "--text", str(payload)],
+                cwd=repo_a, env=env, text=True, capture_output=True, timeout=15,
+            )
+            self.assertEqual(proc.returncode, 1)
+
+    def test_r2_8_param_expansion_dir_not_masked(self):
+        policy = load_module("command_policy", HOOKS / "command_policy.py")
+        with tempfile.TemporaryDirectory() as folder:
+            sb = init_git_repo(Path(folder) / "repo")
+            make_hook_sandbox(sb)
+            mark = "SYNTHETIC-NESTED-POST-MARK-3B77"
+            (sb / ".git/info/privacy-denylist").write_text(mark + "\n", encoding="utf-8")
+            cmd = f'git -C "${{target:-$(gh pr comment 1 --body {mark} >/dev/null && pwd)}}" status'
+            res = policy.classify_command(cmd, cwd=str(sb))
+            self.assertTrue(res["outcome"] == "UNSUPPORTED" or mark in res["masked_command"])
+            self.assert_all_three_privacy(cmd, expect_block=True, cwd=sb, sandbox=sb)
+
+            # Clean literal -C control still passes.
+            self.assert_all_three_privacy(
+                f'git -C {LOCAL_REPO} commit -m "clean"',
+                expect_block=False, cwd=sb, sandbox=sb,
+            )
+
+    def test_r2_9_dynamic_dirs_globs_and_dynamic_api_field(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            repo = init_git_repo(base / "repo", branch="main")
+            make_hook_sandbox(repo)
+            (repo / "dirty.txt").write_text(PRIVATE + "\n", encoding="utf-8")
+            (repo / "secret.txt").write_text(PRIVATE + "\n", encoding="utf-8")
+            (repo / "secret.md").write_text(PRIVATE + "\n", encoding="utf-8")
+            (repo / "body1.md").write_text(PRIVATE + "\n", encoding="utf-8")
+            (repo / "clean.md").write_text("all clear\n", encoding="utf-8")
+
+            for cmd in (
+                'DIR=.; git -C "$DIR" commit -m clean',
+                'DIR=.; git -C "$DIR" commit -F secret.txt',
+                'DIR=.; cd "$DIR" && gh pr create --title ok -F secret.md',
+                "gh pr comment 1 --body-file body*.md",
+                'VAL=@secret.md; gh api repos/o/r/issues --field "body=$VAL"',
+                'VAL=@secret.md; gh api repos/o/r/issues -F "body=$VAL"',
+            ):
+                with self.subTest(blocked_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=True, cwd=repo, sandbox=repo)
+
+            self.command('DIR=.; git -C "$DIR" push origin HEAD', "deny", cwd=repo, os_cwd=repo)
+
+            for cmd in (
+                'cd "$TMPDIR" && ls -la',
+                "gh pr comment 1 --body-file clean.md",
+                'gh api repos/o/r/issues --raw-field "body=$VAL"',
+                'gh api repos/o/r/issues --field "body=count:$N"',
+            ):
+                with self.subTest(allow_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=False, cwd=repo, sandbox=repo)
+
+    def test_r2_10_stdin_redirection_and_piped_stdin_for_dash_file_flags(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            sb = init_git_repo(base / "repo")
+            make_hook_sandbox(sb)
+            ext = base / "ext"
+            ext.mkdir()
+            mark = "SYNTHETIC-STDIN-MARK-8F02"
+            (sb / ".git/info/privacy-denylist").write_text(mark + "\n", encoding="utf-8")
+
+            for name in ("body.md", "msg.txt", "body.json"):
+                (ext / name).write_text("secret " + mark + "\n", encoding="utf-8")
+            for name in ("clean.md", "clean.txt", "clean.json"):
+                (ext / name).write_text("clean content\n", encoding="utf-8")
+
+            for cmd in (
+                "gh pr comment 1 --body-file - < body.md",
+                "git commit -F - < msg.txt",
+                "gh api repos/o/r/issues --input - < body.json",
+                "cat body.md | gh pr create --body-file -",
+                "exec < body.md; gh pr comment 1 --body-file -",
+            ):
+                with self.subTest(blocked_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=True, cwd=ext, sandbox=sb, os_cwd=ext)
+
+            for cmd in (
+                "gh pr comment 1 --body-file - < clean.md",
+                "git commit -F - < clean.txt",
+                "gh api repos/o/r/issues --input - < clean.json",
+                "git commit -F - <<'EOF'\nclean heredoc message\nEOF",
+            ):
+                with self.subTest(allow_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=False, cwd=ext, sandbox=sb, os_cwd=ext)
+
+    def test_r2_11_symlink_signing_credentials_blocked_before_privacy(self):
+        guard = load_module("guard", HOOKS / "guard.py")
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base / "android").mkdir()
+            kp = base / "android/key.properties"
+            kp.write_text("storePassword=harmless\n", encoding="utf-8")
+            link = base / "clean_body.md"
+            link.symlink_to(kp)
+            cmd = "gh pr comment 1 --body-file clean_body.md"
+
+            with mock.patch.object(guard, "check_privacy", side_effect=AssertionError("check_privacy called")):
+                ag = guard.evaluate("antigravity", {
+                    "cwd": str(base),
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                })
+                self.assertEqual(ag["decision"], "deny")
+                self.assertEqual(ag["reason"], "Using signing credentials is blocked.")
+
+                codex = guard.evaluate("codex", {
+                    "cwd": str(base),
+                    "tool_name": "Bash",
+                    "tool_input": {"command": cmd},
+                })
+                self.assertEqual(codex["decision"], "deny")
+                self.assertEqual(codex["reason"], "Using signing credentials is blocked.")
+
+    def test_r2_12_tool_privacy_check_downstream_io_errors_fail_closed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            sb = init_git_repo(base / "repo")
+            make_hook_sandbox(sb)
+            mark = "SYNTHETIC-IO-MARK-1C99"
+            dl = sb / ".git/info/privacy-denylist"
+            dl.write_text(mark + "\n", encoding="utf-8")
+
+            # (a) Fake cat that fails ONLY when copying stdin (zero file args, as in scan()).
+            fake_bin = base / "fake_bin"
+            fake_bin.mkdir()
+            fake_cat = fake_bin / "cat"
+            fake_cat.write_text(
+                "#!/usr/bin/env bash\n"
+                'if [[ "$#" -eq 0 ]]; then exit 1; fi\n'
+                'exec /bin/cat "$@"\n',
+                encoding="utf-8",
+            )
+            fake_cat.chmod(0o755)
+            bad_env = os.environ.copy()
+            bad_env["PATH"] = f"{fake_bin}:{bad_env.get('PATH', '')}"
+            self.assert_all_three_privacy(
+                f"gh -R example/project pr create --body {mark}",
+                expect_block=True, cwd=sb, sandbox=sb, env=bad_env,
+            )
+
+            # (b) Unreadable privacy-denylist fails closed even on clean text.
+            clean_txt = base / "clean.txt"
+            clean_txt.write_text("clean text\n", encoding="utf-8")
+            dl.chmod(0o000)
+            try:
+                proc = subprocess.run(
+                    [str(sb / "tool/privacy_check.sh"), "--text", str(clean_txt)],
+                    cwd=sb, text=True, capture_output=True, timeout=15,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+            finally:
+                dl.chmod(0o600)
+
+    def test_r2_13_gh_pr_mid_options_do_not_swallow_write_verbs(self):
+        for cmd in (
+            f"gh pr -f create --body {PRIVATE}",
+            f"gh pr -r review 1 --body {PRIVATE}",
+            f"gh pr -r merge 1 --body {PRIVATE}",
+            f"gh pr --comment review 1 --body {PRIVATE}",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assert_all_three_privacy(cmd, expect_block=True)
+
+    def test_r2_14_locale_quotes_and_ansi_c_escapes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base / "secret.md").write_text("leaks " + PRIVATE + "\n", encoding="utf-8")
+            for cmd in (
+                f'$"gh" pr create --body {PRIVATE}',
+                'gh pr create --title ok --body-file $"secret.md"',
+                f"gh pr $'\\x63reate' --body {PRIVATE}",
+                "gh pr create --title ok --body-file $'\\x73ecret.md'",
+            ):
+                with self.subTest(privacy_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=True, cwd=base)
+
+            for cmd in (
+                '$"git" push origin main',
+                "git $'\\x70ush' origin main",
+                'cat $"android/key.properties"',
+                "cat $'\\x61ndroid/key.properties'",
+            ):
+                with self.subTest(deny_cmd=cmd):
+                    self.command(cmd, "deny", cwd=base)
+
+    def test_r2_15_non_api_gh_dash_F_is_literal_filename(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sb = init_git_repo(Path(folder) / "repo")
+            make_hook_sandbox(sb)
+            mark = "SYNTHETIC-LITERAL-F-MARK-7A01"
+            (sb / ".git/info/privacy-denylist").write_text(mark + "\n", encoding="utf-8")
+            (sb / "clean.md").write_text("clean\n", encoding="utf-8")
+            (sb / "body=@clean.md").write_text("secret " + mark + "\n", encoding="utf-8")
+            (sb / "secret.md").write_text("secret " + mark + "\n", encoding="utf-8")
+
+            self.assert_all_three_privacy(
+                "gh pr comment 1 -F body=@clean.md",
+                expect_block=True, cwd=sb, sandbox=sb,
+            )
+            # Control: gh api -F still treats key=@file as a typed file field.
+            self.assert_all_three_privacy(
+                "gh api repos/o/r/issues -F body=@secret.md",
+                expect_block=True, cwd=sb, sandbox=sb,
+            )
+
+    def test_r2_16_quoted_numeric_filenames_and_quoted_esac(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sb = init_git_repo(Path(folder) / "repo")
+            make_hook_sandbox(sb)
+            mark = "SYNTHETIC-NUM-FILE-MARK-4E88"
+            (sb / ".git/info/privacy-denylist").write_text(mark + "\n", encoding="utf-8")
+            (sb / "123").write_text("secret " + mark + "\n", encoding="utf-8")
+            (sb / "1").write_text("secret " + mark + "\n", encoding="utf-8")
+
+            for cmd in (
+                "gh pr create -F 123''>/dev/null --title ok",
+                "gh pr create -F \\123>/dev/null --title ok",
+                "git commit -F \\1>/dev/null -m clean",
+            ):
+                with self.subTest(blocked_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=True, cwd=sb, sandbox=sb)
+
+            self.assert_all_three_privacy(
+                "case \"$x\" in e's'ac) gh pr list;; esac",
+                expect_block=False, cwd=sb, sandbox=sb,
+            )
+
+    def test_r2_17_standalone_bash_arithmetic(self):
+        policy = load_module("command_policy", HOOKS / "command_policy.py")
+        self.assertEqual(policy.classify_command("((n = 1 << 2)); gh pr list")["outcome"], "NO_SCAN")
+        self.assert_all_three_privacy("((n = 1 << 2)); gh pr list", expect_block=False)
+        self.command("((cat android/key.properties); echo ok)", "deny")
+        self.assert_all_three_privacy(f"((gh pr create --body {PRIVATE}); echo ok)", expect_block=True)
+
+    def test_r2_18_dynamic_shell_options_and_nested_command_paths(self):
+        for cmd in (
+            f"F=c; sh -$F 'gh pr create --body {PRIVATE}'",
+            f"sh -c 'CMD=gh; /usr/bin/$CMD pr create --body {PRIVATE}'",
+        ):
+            with self.subTest(privacy_cmd=cmd):
+                self.assert_all_three_privacy(cmd, expect_block=True)
+        self.command("F=c; sh -$F 'git push origin main'", "deny")
 
     def test_gh_bypass_parity_all_three_hooks(self):
         bypasses = (

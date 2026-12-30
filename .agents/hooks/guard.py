@@ -64,13 +64,15 @@ def skip_env_prefix(tokens):
 def _is_secret_path(path_str, base_dir=""):
     if not path_str:
         return False
-    if SECRET_PATH_RE.search(path_str) or SECRET_PATH_RE.search(os.path.normpath(path_str)):
-        return True
-    if base_dir:
-        resolved = command_policy.resolve_dir(base_dir, path_str)
-        if SECRET_PATH_RE.search(resolved):
-            return True
-    return False
+    candidates = [path_str, os.path.normpath(path_str)]
+    expanded = os.path.expanduser(path_str)
+    resolved = command_policy.resolve_dir(base_dir, expanded) if base_dir else os.path.normpath(expanded)
+    candidates.append(resolved)
+    try:
+        candidates.append(os.path.realpath(resolved))
+    except OSError:
+        pass
+    return any(SECRET_PATH_RE.search(c) for c in candidates if c)
 
 
 def _token_secret_candidates(tok):
@@ -114,7 +116,7 @@ def check_git_push(git_info, base_dir=""):
     if git_info.subcmd != "push":
         return None
 
-    check_dir = git_info.work_tree or git_info.repo_dir or base_dir
+    check_dir = git_info.repo_dir or base_dir
     sub_tokens = [t.value for t in git_info.subcmd_args]
     pos = []
     after_dd = False
@@ -297,7 +299,7 @@ def check_tool(tool_name, args, cwd, *, codex=False):
     if tool_name in ("read_file", "view_file"):
         for key in ("Path", "AbsolutePath", "path", "file_path"):
             val = args.get(key)
-            if isinstance(val, str) and SECRET_PATH_RE.search(val):
+            if isinstance(val, str) and _is_secret_path(val, cwd):
                 return {
                     "decision": "deny",
                     "reason": "Reading android/key.properties, *.jks, or *.keystore is blocked.",
@@ -344,7 +346,9 @@ def check_tool(tool_name, args, cwd, *, codex=False):
             continue
         if parsed.is_pure_env:
             if "ANDROID_SERIAL" in parsed.seg_env:
-                tracked_serial = parsed.seg_env["ANDROID_SERIAL"]
+                new_serial = parsed.seg_env["ANDROID_SERIAL"]
+                if not (parsed.in_conditional and ":" in tracked_serial and ":" not in new_serial):
+                    tracked_serial = new_serial
             continue
 
         tokens = parsed.tokens
@@ -355,10 +359,13 @@ def check_tool(tool_name, args, cwd, *, codex=False):
         if prog == "export":
             for tok in tokens[1:]:
                 if tok.startswith("ANDROID_SERIAL="):
-                    tracked_serial = tok.split("=", 1)[1]
+                    new_serial = tok.split("=", 1)[1]
+                    if not (parsed.in_conditional and ":" in tracked_serial and ":" not in new_serial):
+                        tracked_serial = new_serial
             continue
         if prog == "unset" and "ANDROID_SERIAL" in tokens[1:]:
-            tracked_serial = ""
+            if not parsed.in_conditional:
+                tracked_serial = ""
             continue
 
         # Block file arguments (including attached flags, dir-resolved paths, and redirections)

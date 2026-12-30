@@ -44,7 +44,7 @@ if ! python3 -B "${policy}" --hook-json --emit-dir "${tmpdir}" >/dev/null; then
   exit 2
 fi
 
-for req in outcome needs_commit needs_post reason masked_command commit_targets commit_files post_files; do
+for req in outcome needs_commit needs_post reason masked_command event_cwd commit_targets commit_files post_files; do
   if [[ ! -r "${tmpdir}/${req}" ]]; then
     echo "Blocked by .claude/hooks/privacy_check.sh: incomplete classifier output (${req})." >&2
     exit 2
@@ -54,7 +54,8 @@ done
 if ! outcome="$(cat "${tmpdir}/outcome")" || \
    ! needs_commit="$(cat "${tmpdir}/needs_commit")" || \
    ! needs_post="$(cat "${tmpdir}/needs_post")" || \
-   ! reason="$(cat "${tmpdir}/reason")"; then
+   ! reason="$(cat "${tmpdir}/reason")" || \
+   ! event_cwd="$(cat "${tmpdir}/event_cwd")"; then
   echo "Blocked by .claude/hooks/privacy_check.sh: failed to read classifier output." >&2
   exit 2
 fi
@@ -175,7 +176,17 @@ if [[ "${needs_post}" == "1" ]]; then
   if ! build_payload "${tmpdir}/post_payload" "${tmpdir}/post_files"; then
     exit 2
   fi
-  "${check}" --text "${tmpdir}/post_payload" || status=1
+  if [[ -n "${event_cwd}" && -d "${event_cwd}" ]]; then
+    (
+      cd "${event_cwd}" || exit 1
+      "${check}" --text "${tmpdir}/post_payload"
+    ) || status=1
+  else
+    (
+      cd "${repo_root}" 2>/dev/null || true
+      "${check}" --text "${tmpdir}/post_payload"
+    ) || status=1
+  fi
 fi
 
 if [[ "${status}" -ne 0 ]]; then

@@ -1,2404 +1,996 @@
-"""Shared shell command classifier for privacy and guard hooks.
+"""Compact single-pass shell command classifier for privacy and guard hooks.
 
 Dependency-free Python 3.9+ stdlib module. Never executes or evaluates any
 inspected command. Used directly by `.agents/hooks/guard.py` and via
 `--hook-json` (with optional `--emit-dir`) by `.claude/hooks/privacy_check.sh`.
 """
-import argparse
-import json
-import os
-import re
-import sys
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+import argparse, json, os, re, sys
+from collections import namedtuple
 
-NO_SCAN = "NO_SCAN"
-SCAN_COMMIT = "SCAN_COMMIT"
-SCAN_POST = "SCAN_POST"
-UNSUPPORTED = "UNSUPPORTED"
-ERROR = "ERROR"
+NO_SCAN, SCAN_COMMIT, SCAN_POST, UNSUPPORTED, ERROR = "NO_SCAN", "SCAN_COMMIT", "SCAN_POST", "UNSUPPORTED", "ERROR"
 OUTCOMES = (NO_SCAN, SCAN_COMMIT, SCAN_POST, UNSUPPORTED, ERROR)
-
-_UNMAPPABLE = object()
-
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-SENSITIVE_GIT_RE = re.compile(r"(?:^|[^A-Za-z0-9_.-])git\b")
-SENSITIVE_GIT_VERB_RE = re.compile(r"\b(?:commit|push)\b")
-SENSITIVE_GH_RE = re.compile(r"(?:^|[^A-Za-z0-9_.-])gh\b")
-SENSITIVE_GH_GROUP_RE = re.compile(r"\b(?:pr|issue|release|workflow|api)\b")
-
-SHELL_PROGS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
-SHELL_PREFIX_KEYWORDS = frozenset({
-    "{", "!", "if", "then", "elif", "else", "do", "while", "until",
-})
-VAR_START_CHARS = frozenset(
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_{?*#@!$-"
+SENS_GIT_RE = re.compile(r"(?:^|[^A-Za-z0-9_.-])git\b")
+SENS_GIT_VERB_RE = re.compile(r"\b(?:commit|push)\b")
+SENS_GH_RE = re.compile(r"(?:^|[^A-Za-z0-9_.-])gh\b")
+SENS_GH_GRP_RE = re.compile(r"\b(?:pr|issue|release|workflow|api)\b")
+SENS_GH_OPT_RE = re.compile(r"(?:^|[^A-Za-z0-9_.-])gh\s+(?:-R|--repo|--hostname|-)")
+ANSI_RE = re.compile(r"\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)")
+HEREDOC_DELIM_RE = re.compile(r"""[ \t]*((?:'[^']*'|"[^"\\]*(?:\\.[^"\\]*)*"|\\.|[^\s;|&<>()'"])+)""")
+HEREDOC_UNQUOTE_RE = re.compile(r"""'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)""")
+SHELL_PROGS = frozenset("sh bash zsh dash ksh".split())
+PREFIX_KW = frozenset("{ ! if then elif else do while until".split())
+COND_OPEN_KW, COND_CLOSE_KW = frozenset("if while until".split()), frozenset("fi done".split())
+VAR_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_{?*#@!$-")
+ANSI_ESC = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+GIT_BOOL_LONG = frozenset("--version --help --html-path --man-path --info-path --paginate --no-pager --no-replace-objects --no-lazy-fetch --bare --literal-pathspecs --glob-pathspecs --noglob-pathspecs --icase-pathspecs --no-optional-locks --no-advice".split())
+GIT_VAL_LONG = frozenset("--git-dir --work-tree --namespace --super-prefix --config-env --attr-source --list-cmds".split())
+GIT_COMMIT_VAL_LONG = frozenset("--file --template --message --author --date --reuse-message --reedit-message --fixup --squash --cleanup --pathspec-from-file --trailer".split())
+GH_GROUPS = frozenset("pr issue release workflow api".split())
+GH_POST_VERBS = {"pr": frozenset("create edit comment review merge close reopen".split()), "issue": frozenset("create edit comment close reopen".split()), "release": frozenset("create edit".split()), "workflow": frozenset()}
+GH_GUARD_VERBS = {"workflow": frozenset({"run"}), "release": frozenset("create edit delete delete-asset upload download".split()), "pr": frozenset(), "issue": frozenset()}
+GH_SENS_VERBS = {g: GH_POST_VERBS[g] | GH_GUARD_VERBS[g] for g in GH_POST_VERBS}
+# (val_long, val_short, ambig_long, ambig_short, bool_long, bool_short)
+GH_MID_SPECS = {
+    "pr": (frozenset("--repo --hostname --title --body --body-file --base --head --assignee --label --milestone --project --reviewer --template --subject --author-email --match-head-commit --attach --recover".split()),
+           frozenset("RtbFBHlpTA"), frozenset({"--comment"}), frozenset("acrmf"),
+           frozenset("--help --draft --fill --fill-first --fill-verbose --web --editor --approve --request-changes --merge --rebase --squash --auto --admin --delete-branch --yes".split()), frozenset("hdews")),
+    "issue": (frozenset("--repo --hostname --title --body --body-file --assignee --label --milestone --project --template --comment --reason --attach --recover --type --parent --duplicate-of".split()),
+              frozenset("RtbFalmpTcr"), frozenset(), frozenset(), frozenset("--help --web --editor --yes".split()), frozenset("hew")),
+    "release": (frozenset("--repo --hostname --target --tag --title --notes --notes-file --notes-start-tag --discussion-category --dir --output --pattern --archive".split()),
+                frozenset("RtnDOA"), frozenset(), frozenset("p"),
+                frozenset("--help --prerelease --draft --latest --verify-tag --generate-notes --clobber --skip-existing --cleanup-tag --yes".split()), frozenset("hdy")),
+    "workflow": (frozenset("--repo --hostname --ref --raw-field --field".split()), frozenset("RrfF"), frozenset(), frozenset(), frozenset("--help --json".split()), frozenset("h")),
+}
+GH_POST_FILE_LONG = frozenset("--body-file --notes-file --input".split())
+GH_POST_VAL_LONG = frozenset(
+    "--body-file --notes-file --input --repo --hostname --title --body --notes --notes-start-tag --base --head --template --subject --author-email --match-head-commit --target --tag --discussion-category --reason --ref --pattern --archive --dir --output --milestone --assignee --reviewer --project --label --attach --recover --add-assignee --remove-assignee --add-label --remove-label --add-project --remove-project --add-reviewer --remove-reviewer --blocked-by --blocking --parent --type --add-blocked-by --add-blocking --add-sub-issue --remove-blocked-by --remove-blocking --remove-sub-issue --duplicate-of".split()
 )
-
-GIT_GLOBAL_BOOL_FLAGS = frozenset({
-    "-v", "--version", "-h", "--help", "--html-path", "--man-path", "--info-path",
-    "-p", "--paginate", "-P", "--no-pager",
-    "--no-replace-objects", "--no-lazy-fetch", "--bare",
-    "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs",
-    "--no-optional-locks", "--no-advice",
-})
-GIT_GLOBAL_VALUE_LONG_FLAGS = frozenset({
-    "--git-dir", "--work-tree", "--namespace", "--super-prefix",
-    "--config-env", "--attr-source", "--list-cmds",
-})
-GIT_GLOBAL_SHORT_BOOL = frozenset({"p", "P", "h", "v"})
-GIT_GLOBAL_SHORT_VALUE = frozenset({"C", "c"})
-
-# Only long flags that unconditionally consume a separate following argv token.
-# Optional-value flags like `--untracked-files[=<mode>]` and `--gpg-sign[=<keyid>]`
-# MUST NOT be listed here.
-GIT_COMMIT_LONG_VALUE_FLAGS = frozenset({
-    "--message", "--author", "--date", "--reuse-message", "--reedit-message",
-    "--fixup", "--squash", "--cleanup", "--pathspec-from-file", "--trailer",
-})
-GIT_COMMIT_SHORT_VALUE = frozenset({"C", "c", "m"})
-GIT_COMMIT_SHORT_OPTIONAL = frozenset({"S", "u"})
-
-GH_SENSITIVE_GROUPS = frozenset({"pr", "issue", "release", "workflow", "api"})
-GH_PRE_GROUP_VALUE_LONG = frozenset({"--repo", "--hostname"})
-GH_PRE_GROUP_BOOL_LONG = frozenset({"--help", "--version"})
-
-GH_POST_VERBS = {
-    "pr": frozenset({"create", "edit", "comment", "review", "merge", "close", "reopen"}),
-    "issue": frozenset({"create", "edit", "comment", "close", "reopen"}),
-    "release": frozenset({"create", "edit"}),
-    "workflow": frozenset(),
+GH_POST_SHORT = {
+    ("pr", "create"): ("defwh", "RaBbHlmprTt", "F"), ("pr", "edit"): ("h", "RBbmt", "F"),
+    ("pr", "comment"): ("ewh", "Rb", "F"), ("pr", "review"): ("acrh", "Rb", "F"),
+    ("pr", "merge"): ("dmrsh", "RAbt", "F"), ("pr", "close"): ("dh", "Rc", ""), ("pr", "reopen"): ("h", "Rc", ""),
+    ("issue", "create"): ("ewh", "RablmpTt", "F"), ("issue", "edit"): ("h", "Rbmt", "F"),
+    ("issue", "comment"): ("ewh", "Rb", "F"), ("issue", "close"): ("h", "Rcr", ""), ("issue", "reopen"): ("h", "Rc", ""),
+    ("release", "create"): ("dph", "Rnt", "F"), ("release", "edit"): ("h", "Rnt", "F"),
 }
-GH_GUARD_VERBS = {
-    "workflow": frozenset({"run"}),
-    "release": frozenset({"create", "edit", "delete", "delete-asset", "upload", "download"}),
-    "pr": frozenset(),
-    "issue": frozenset(),
-}
-GH_SENSITIVE_VERBS = {
-    g: GH_POST_VERBS[g] | GH_GUARD_VERBS[g] for g in ("pr", "issue", "release", "workflow")
-}
+GH_API_VAL_LONG = frozenset("--method --input --field --raw-field --header --jq --template --preview --cache --hostname".split())
+GH_API_BOOL_LONG = frozenset("--paginate --slurp --include --silent --verbose --allow-escape-sequences --help".split())
+MAX_DEPTH, MAX_ENV_S = 8, 4
 
-GH_MID_VALUE_LONG = frozenset({
-    "--repo", "--hostname", "--ref", "--pattern", "--archive",
-    "--target", "--tag", "--title", "--notes", "--notes-file",
-    "--notes-start-tag", "--discussion-category", "--dir", "--output",
-    "--raw-field", "--field", "--body", "--body-file", "--input", "--comment",
-})
-GH_MID_VALUE_SHORT = frozenset({"R", "r", "A", "t", "n", "D", "O", "f", "F", "b"})
-GH_MID_BOOL_LONG = frozenset({
-    "--help", "--prerelease", "--draft", "--latest", "--verify-tag",
-    "--generate-notes", "--clobber", "--skip-existing", "--cleanup-tag",
-    "--yes", "--web",
-})
-GH_MID_BOOL_SHORT = frozenset({"h", "p", "y", "w"})
-
-GH_POST_FILE_LONG = frozenset({"--body-file", "--notes-file", "--input"})
-GH_POST_VALUE_LONG = frozenset({
-    "--repo", "--hostname", "--title", "--body", "--notes", "--notes-start-tag",
-    "--base", "--head", "--template", "--subject", "--author-email",
-    "--match-head-commit", "--target", "--tag", "--discussion-category",
-    "--reason", "--ref", "--pattern", "--archive", "--dir", "--output",
-    "--milestone", "--assignee", "--reviewer", "--project", "--label",
-    "--add-assignee", "--remove-assignee", "--add-label", "--remove-label",
-    "--add-project", "--remove-project", "--add-reviewer", "--remove-reviewer",
-    "--attach", "--recover", "--blocked-by", "--blocking", "--parent", "--type",
-    "--add-blocked-by", "--add-blocking", "--add-sub-issue",
-    "--remove-blocked-by", "--remove-blocking", "--remove-sub-issue",
-    "--duplicate-of",
-})
-
-# Exact per-(group, verb) short flag specs: (bool_short, value_short, file_short).
-GH_POST_SHORT_SPECS = {
-    ("pr", "create"): (frozenset("defwh"), frozenset("RaBbHlmprTt"), frozenset("F")),
-    ("pr", "edit"): (frozenset("h"), frozenset("RBbmt"), frozenset("F")),
-    ("pr", "comment"): (frozenset("ewh"), frozenset("Rb"), frozenset("F")),
-    ("pr", "review"): (frozenset("acrh"), frozenset("Rb"), frozenset("F")),
-    ("pr", "merge"): (frozenset("dmrsh"), frozenset("RAbt"), frozenset("F")),
-    ("pr", "close"): (frozenset("dh"), frozenset("Rc"), frozenset()),
-    ("pr", "reopen"): (frozenset("h"), frozenset("Rc"), frozenset()),
-    ("issue", "create"): (frozenset("ewh"), frozenset("RablmpTt"), frozenset("F")),
-    ("issue", "edit"): (frozenset("h"), frozenset("Rbmt"), frozenset("F")),
-    ("issue", "comment"): (frozenset("ewh"), frozenset("Rb"), frozenset("F")),
-    ("issue", "close"): (frozenset("h"), frozenset("Rcr"), frozenset()),
-    ("issue", "reopen"): (frozenset("h"), frozenset("Rc"), frozenset()),
-    ("release", "create"): (frozenset("dph"), frozenset("Rnt"), frozenset("F")),
-    ("release", "edit"): (frozenset("h"), frozenset("Rnt"), frozenset("F")),
-}
-
-GH_API_LONG_VALUE_FLAGS = frozenset({
-    "--header", "--jq", "--template", "--preview", "--cache", "--hostname",
-})
-GH_API_LONG_BOOL_FLAGS = frozenset({
-    "--paginate", "--slurp", "--include", "--silent", "--verbose",
-    "--allow-escape-sequences", "--help",
-})
-GH_API_SHORT_VALUE_FLAGS = frozenset({"H", "q", "t", "p"})
-GH_API_SHORT_BOOL_FLAGS = frozenset({"i", "h"})
-
-MAX_RECURSION_DEPTH = 8
-MAX_ENV_S_DEPTH = 4
+Token = namedtuple("Token", "value start end has_subst has_expansion has_quote starts_quoted is_redir_op has_unquoted_glob", defaults=(-1, -1, False, False, False, False, False, False))
+MaskSpan = namedtuple("MaskSpan", "start end replacement")
+FileCandidate = namedtuple("FileCandidate", "path mask_span is_relative", defaults=(False,))
+GitCommand = namedtuple("GitCommand", "subcmd subcmd_args repo_dir git_dir work_tree has_abs_root dir_spans commit_files uses_stdin unsupported_reason", defaults=("", (), "", "", "", False, (), (), False, ""))
+GhCommand = namedtuple("GhCommand", "group verb is_post guard_action post_files uses_stdin unsupported_reason", defaults=("", "", False, None, (), False, ""))
+ParsedCommand = namedtuple("ParsedCommand", "prog tokens seg_env effective_dir is_pure_env is_lookup git_info gh_info redir_targets scope_op in_conditional", defaults=("", (), {}, "", False, False, None, None, (), "", False))
+_AnalysisBase = namedtuple("Analysis", "outcome needs_commit needs_post reason masked_command commit_targets commit_files post_files commands all_file_paths event_cwd", defaults=(NO_SCAN, False, False, "", "", (), (), (), (), (), ""))
 
 
-class Token(NamedTuple):
-    value: str
-    start: int
-    end: int
-    char_spans: List[Tuple[int, int]]
-    has_subst: bool = False
-    starts_quoted: bool = False
-    is_redir_op: bool = False
-    has_expansion: bool = False
-
-
-class MaskSpan(NamedTuple):
-    start: int
-    end: int
-    replacement: str
-
-
-class FileCandidate(NamedTuple):
-    path: str
-    mask_span: Optional[MaskSpan]
-
-
-class GitCommand(NamedTuple):
-    subcmd: str = ""
-    subcmd_index: int = -1
-    subcmd_args: Tuple[Token, ...] = ()
-    repo_dir: str = ""
-    git_dir: str = ""
-    work_tree: str = ""
-    dir_spans: Tuple[MaskSpan, ...] = ()
-    commit_files: Tuple[FileCandidate, ...] = ()
-    unsupported_reason: str = ""
-
-
-class GhCommand(NamedTuple):
-    group: str = ""
-    verb: str = ""
-    is_post: bool = False
-    guard_action: Optional[Tuple[str, str]] = None
-    post_files: Tuple[FileCandidate, ...] = ()
-    unsupported_reason: str = ""
-
-
-class ParsedCommand(NamedTuple):
-    prog: str = ""
-    tokens: Tuple[str, ...] = ()
-    raw_tokens: Tuple[Token, ...] = ()
-    seg_env: Dict[str, str] = {}
-    effective_dir: str = ""
-    is_pure_env: bool = False
-    is_lookup: bool = False
-    git_info: Optional[GitCommand] = None
-    gh_info: Optional[GhCommand] = None
-    redir_targets: Tuple[str, ...] = ()
-    scope_op: str = ""
-
-
-class Analysis(NamedTuple):
-    outcome: str = NO_SCAN
-    needs_commit: bool = False
-    needs_post: bool = False
-    reason: str = ""
-    masked_command: str = ""
-    commit_targets: Tuple[Dict[str, str], ...] = ()
-    commit_files: Tuple[str, ...] = ()
-    post_files: Tuple[str, ...] = ()
-    commands: Tuple[ParsedCommand, ...] = ()
-    all_file_paths: Tuple[str, ...] = ()
-
-    def to_dict(self) -> Dict[str, Any]:
+class Analysis(_AnalysisBase):
+    def to_dict(self):
         return {
-            "outcome": self.outcome,
-            "needs_commit": self.needs_commit,
-            "needs_post": self.needs_post,
-            "reason": self.reason,
-            "masked_command": self.masked_command,
-            "commit_targets": list(self.commit_targets),
-            "commit_files": list(self.commit_files),
-            "post_files": list(self.post_files),
+            "outcome": self.outcome, "needs_commit": self.needs_commit, "needs_post": self.needs_post,
+            "reason": self.reason, "masked_command": self.masked_command, "event_cwd": self.event_cwd,
+            "commit_targets": list(self.commit_targets), "commit_files": list(self.commit_files), "post_files": list(self.post_files),
         }
 
 
 def resolve_dir(base, target):
-    expanded = os.path.expanduser(target)
-    if os.path.isabs(expanded) or not base:
-        return os.path.normpath(expanded)
-    return os.path.normpath(os.path.join(base, expanded))
-
+    exp = os.path.expanduser(target)
+    return os.path.normpath(exp if (os.path.isabs(exp) or not base) else os.path.join(base, exp))
 
 def text_mentions_sensitive(text):
-    if not text:
-        return False
-    if SENSITIVE_GIT_RE.search(text) and SENSITIVE_GIT_VERB_RE.search(text):
-        return True
-    if SENSITIVE_GH_RE.search(text) and (
-        SENSITIVE_GH_GROUP_RE.search(text)
-        or re.search(r"(?:^|[^A-Za-z0-9_.-])gh\s+(?:-R|--repo|--hostname|-)", text)
-    ):
-        return True
-    return False
+    return bool(text) and (
+        bool(SENS_GIT_RE.search(text) and SENS_GIT_VERB_RE.search(text))
+        or bool(SENS_GH_RE.search(text) and (SENS_GH_GRP_RE.search(text) or SENS_GH_OPT_RE.search(text)))
+    )
 
+def _is_dyn(t): return t.has_expansion or t.has_subst
+def _is_dyn_path(t): return t.has_expansion or t.has_subst or t.has_unquoted_glob
 
-def _map_span(start, end, char_map):
-    if char_map is _UNMAPPABLE:
-        return None
-    if char_map is None:
-        return (start, end)
-    if not char_map or start < 0 or end > len(char_map) or start >= end:
-        return None
-    s_pos, e_pos = char_map[start][0], char_map[end - 1][1]
-    if s_pos < 0 or e_pos < s_pos:
-        return None
-    return (s_pos, e_pos)
+def _mask_span(tok, repl, depth):
+    """Mask ONLY top-level literal spans; never mask expansions, substitutions, or nested text."""
+    return MaskSpan(tok.start, tok.end, repl) if (depth == 0 and not _is_dyn(tok) and 0 <= tok.start <= tok.end) else None
 
-
-def _slice_char_map(start, end, char_map):
-    if char_map is _UNMAPPABLE:
-        return _UNMAPPABLE
-    if char_map is None:
-        return [(idx, idx + 1) for idx in range(start, end)]
-    return char_map[start:end]
-
-
-def _child_char_map(tok):
-    if (
-        tok.start >= 0
-        and len(tok.char_spans) == len(tok.value)
-        and all(s >= 0 and e >= s for s, e in tok.char_spans)
-    ):
-        return tok.char_spans
-    return _UNMAPPABLE
-
-
-def _make_mask_span(tok, replacement):
-    if tok.has_subst or tok.start < 0 or tok.end < tok.start:
-        return None
-    return MaskSpan(tok.start, tok.end, replacement)
-
-
-def _split_key_at_file(val):
-    if "=" not in val:
-        return None
-    key, rhs = val.split("=", 1)
-    return (key, rhs[1:]) if (key and rhs.startswith("@")) else None
-
-
-def _make_file_candidate(raw_path, base_dir, tok, replacement):
+def _file_cand(raw_path, base_dir, tok, repl, depth):
     if not raw_path or raw_path == "-":
         return None
-    return FileCandidate(resolve_dir(base_dir, raw_path), _make_mask_span(tok, replacement))
+    return FileCandidate(resolve_dir(base_dir, raw_path), _mask_span(tok, repl, depth), not os.path.isabs(os.path.expanduser(raw_path)))
+
+def _add_file_arg(dest, tok, raw_path, base_dir, repl, depth, label):
+    if _is_dyn_path(tok):
+        return (False, f"Dynamic file path in {label} is not supported.")
+    if raw_path == "-":
+        return (True, "")
+    if cand := _file_cand(raw_path, base_dir, tok, repl, depth):
+        dest.append(cand)
+    return (False, "")
 
 
-def _unescape_backtick(text, base_spans, in_double):
-    chars = []
-    spans = [] if base_spans is not _UNMAPPABLE else _UNMAPPABLE
-    escapable = {"$", "`", "\\", '"'} if in_double else {"$", "`", "\\"}
-    i, n = 0, len(text)
+def _take_long(toks, i, names, label):
+    tok, val = toks[i], toks[i].value
+    for fl in names:
+        if val == fl:
+            return (fl, None, "", "", i + 1, f"Missing value for {label} {fl}.") if i + 1 >= len(toks) else (fl, toks[i + 1], toks[i + 1].value, "", i + 2, "")
+        if val.startswith(fl + "="):
+            return (fl, tok, val[len(fl) + 1:], fl + "=", i + 1, "")
+    return None
+
+def _take_short(toks, i, k, label, *, strip_eq=False):
+    tok, val = toks[i], toks[i].value
+    if k + 1 < len(val):
+        raw = val[k + 1:]
+        eq = "=" if (strip_eq and raw.startswith("=")) else ""
+        return (tok, raw[len(eq):], f"{val[:k + 1]}{eq}", i + 1, "")
+    return (None, "", "", i + 1, f"Missing value for {label} -{val[k]}.") if i + 1 >= len(toks) else (toks[i + 1], toks[i + 1].value, "", i + 2, "")
+
+def _scan_flags(toks, start, bool_long, bool_short, val_long, val_short, label, *,
+                sens_words=(), optional_long=(), stop_short="", allow_bool_eq=True,
+                strip_short_eq=False, stop_at_pos=True, strict_unknown=False, unknown_is_bool=False):
+    """Unified flag scanner for git global/commit, gh pre/mid/post, and gh api."""
+    captured, i, n = [], start, len(toks)
+    def fail_unk(pos): return strict_unknown or (bool(sens_words) and any(t.value in sens_words or _is_dyn(t) for t in toks[pos:]))
     while i < n:
-        if text[i] == "\\" and i + 1 < n and text[i + 1] in escapable:
-            chars.append(text[i + 1])
-            if spans is not _UNMAPPABLE:
-                spans.append((base_spans[i][0], base_spans[i + 1][1]))
-            i += 2
+        tok, val = toks[i], toks[i].value
+        if val == "--":
+            return (toks[i + 1], i + 2, captured, "") if (stop_at_pos and i + 1 < n) else (None, i + 1, captured, "")
+        if optional_long and (val in optional_long or any(val.startswith(f + "=") for f in optional_long)):
+            i += 2 if (val in optional_long and i + 1 < n and toks[i + 1].value not in sens_words and not toks[i + 1].value.startswith("-")) else 1
+        elif val.startswith("--"):
+            if val in bool_long or (allow_bool_eq and any(val.startswith(f + "=") for f in bool_long)):
+                i += 1
+            elif (res := _take_long(toks, i, val_long, label)) is not None:
+                fl, vtok, rval, pref, i, err = res
+                if err:
+                    return (None, i, captured, err)
+                captured.append((fl, vtok, rval, pref))
+            elif fail_unk(i + 1):
+                return (None, i, captured, f"Unsupported {label} flag '{val}'.")
+            else:
+                i += 1
+        elif val.startswith("-") and len(val) > 1:
+            for k, c in enumerate(val[1:], 1):
+                if c in bool_short or (unknown_is_bool and c not in val_short and c not in stop_short):
+                    continue
+                if c in val_short:
+                    vtok, rval, pref, i, err = _take_short(toks, i, k, label, strip_eq=strip_short_eq)
+                    if err:
+                        return (None, i, captured, err)
+                    captured.append(("-" + c, vtok, rval, pref))
+                    break
+                if c not in stop_short and fail_unk(i + 1):
+                    return (None, i, captured, f"Unsupported {label} flag '{val}'.")
+                i += 1
+                break
+            else:
+                i += 1
+        elif stop_at_pos:
+            return (tok, i + 1, captured, "")
         else:
-            chars.append(text[i])
-            if spans is not _UNMAPPABLE:
-                spans.append(base_spans[i])
             i += 1
-    return "".join(chars), spans
+    return (None, i, captured, "")
+
+
+def _read_ansi_c(text, pos):
+    def repl(m):
+        s = m.group(1)
+        if s in ANSI_ESC:
+            return ANSI_ESC[s]
+        if s[0] in "xuU" and len(s) > 1:
+            return chr(code) if (code := int(s[1:], 16)) <= 0x10FFFF else "\ufffd"
+        if s[0] in "01234567":
+            return chr(int(s, 8) & 0xFF)
+        return chr(ord(s[1].upper()) ^ 0x40) if (s[0] == "c" and len(s) == 2) else "\\" + s
+
+    i, n = pos, len(text)
+    while i < n and text[i] != "'":
+        i += 2 if text[i] == "\\" else 1
+    return (ANSI_RE.sub(repl, text[pos:i]), i + 1, "") if i < n else ("", -1, "Unclosed ANSI-C quote.")
 
 
 def _parse_heredoc_delim(text, pos):
-    n = len(text)
-    while pos < n and text[pos] in " \t":
-        pos += 1
-    if pos >= n or text[pos] in "\n;|&<>()":
+    if not (m := HEREDOC_DELIM_RE.match(text, pos)):
         return (None, False, pos)
-    chars, quoted = [], False
-    while pos < n and text[pos] not in " \t\n;|&<>()":
-        ch = text[pos]
-        if ch == "'":
-            quoted = True
-            pos += 1
-            while pos < n and text[pos] != "'":
-                chars.append(text[pos])
-                pos += 1
-            pos += 1 if pos < n else 0
-        elif ch == '"':
-            quoted = True
-            pos += 1
-            while pos < n and text[pos] != '"':
-                if text[pos] == "\\" and pos + 1 < n:
-                    chars.append(text[pos + 1])
-                    pos += 2
-                else:
-                    chars.append(text[pos])
-                    pos += 1
-            pos += 1 if pos < n else 0
-        elif ch == "\\" and pos + 1 < n:
-            quoted = True
-            chars.append(text[pos + 1])
-            pos += 2
-        else:
-            chars.append(ch)
-            pos += 1
-    return ("".join(chars), quoted, pos) if chars else (None, False, pos)
+    raw = m.group(1)
+    delim = HEREDOC_UNQUOTE_RE.sub(
+        lambda x: x.group(1) if x.group(1) is not None else (re.sub(r"\\(.)", r"\1", x.group(2)) if x.group(2) is not None else x.group(3)),
+        raw,
+    )
+    return (delim, any(c in raw for c in "'\"\\"), m.end())
 
 
-def _consume_heredocs(text, pos, pending):
+def _consume_heredocs(text, pos, pending, depth, events):
     n = len(text)
-    unquoted_bodies = []
-    for delim, strip_tabs, quoted in pending:
-        body_start = pos
-        found = False
+    for seg_ref, delim, stabs, quoted in pending:
+        start, found = pos, False
         while pos < n:
             nl = text.find("\n", pos)
-            line, next_pos = (text[pos:], n) if nl == -1 else (text[pos:nl], nl + 1)
-            if (line.lstrip("\t") if strip_tabs else line) == delim:
-                if not quoted:
-                    unquoted_bodies.append((text[body_start:pos], body_start))
-                pos, found = next_pos, True
+            line, nxt = (text[pos:], n) if nl == -1 else (text[pos:nl], nl + 1)
+            if (line.lstrip("\t") if stabs else line) == delim:
+                body = text[start:pos]
+                seg_ref.append((body, quoted))
+                if not quoted and (hd_err := _read_balanced(body, 0, depth, "heredoc", True, events)[1]):
+                    return (nxt, hd_err, body)
+                pos, found = nxt, True
                 break
-            pos = next_pos
+            pos = nxt
         if not found:
-            return (n, unquoted_bodies, f"Unclosed heredoc delimiter '{delim}'.")
-    return (pos, unquoted_bodies, "")
+            return (n, f"Unclosed heredoc delimiter '{delim}'.", None)
+    return (pos, "", None)
 
+def _read_subst(text, pos, depth, in_double, events):
+    if text[pos:pos + 3] == "$((":
+        nxt, err = _read_balanced(text, pos + 3, depth + 1, "arith", False, events)
+        return (nxt, True, err)
+    if text[pos:pos + 2] == "$(":
+        child, end_p = _lex(text, pos + 2, depth + 1, stop_on_rparen=True)
+        if end_p < 0:
+            return (-1, True, "Unbalanced command substitution.")
+        events.append(("isolated", child))
+        return (end_p + 1, True, "")
+    if text[pos:pos + 2] == "${":
+        nxt, err = _read_balanced(text, pos + 2, depth + 1, "param", in_double, events)
+        return (nxt, False, err)
+    i, n, out, esc = pos + 1, len(text), [], ('$`\\"' if in_double else '$`\\')
+    while i < n and text[i] != "`":
+        step = 2 if (text[i] == "\\" and i + 1 < n) else 1
+        out.append(text[i + 1] if (step == 2 and text[i + 1] in esc) else text[i:i + step])
+        i += step
+    if i >= n:
+        return (-1, True, "Unclosed backtick command substitution.")
+    events.append(("isolated", _lex("".join(out), 0, depth + 1)[0]))
+    return (i + 1, True, "")
 
-def _scan_backtick(text, start_idx):
-    i, n = start_idx, len(text)
-    while i < n:
-        if text[i] == "\\":
+def _read_double_quoted(text, pos, depth, events):
+    chars, i, n, has_sub, has_exp = [], pos, len(text), False, False
+    while i < n and text[i] != '"':
+        c = text[i]
+        if c == "\\":
+            if i + 1 >= n:
+                return ("", -1, has_sub, has_exp, "Unclosed double quote.")
+            if text[i + 1] != "\n":
+                chars.append(text[i + 1] if text[i + 1] in '"\\$`' else text[i:i + 2])
             i += 2
-        elif text[i] == "`":
-            return i
+        elif c == "`" or text[i:i + 2] in ("$(", "${"):
+            nxt_i, is_sub, err = _read_subst(text, i, depth, True, events)
+            if err:
+                return ("", -1, True, True, err)
+            chars.append(text[i:nxt_i])
+            has_sub, has_exp, i = has_sub or is_sub, True, nxt_i
+        else:
+            has_exp = has_exp or (c == "$" and i + 1 < n and text[i + 1] in VAR_CHARS)
+            chars.append(c)
+            i += 1
+    return ("".join(chars), i + 1, has_sub, has_exp, "") if i < n else ("", -1, has_sub, has_exp, "Unclosed double quote.")
+
+def _scan_atom(text, i, depth, in_double, events, *, allow_sq=True, allow_dq=True, eof_bs_ok=False):
+    """Single shared scanner for escapes, quotes, and substitutions across `_lex` and `_read_balanced`."""
+    c = text[i]
+    if c == "\\":
+        if i + 1 >= len(text):
+            return ("\\", i + 1, False, False, False, "") if eof_bs_ok else ("", -1, False, False, True, "Trailing backslash escape.")
+        return ("", i + 2, False, False, False, "") if text[i + 1] == "\n" else (text[i + 1], i + 2, False, False, True, "")
+    if allow_sq and text[i:i + 2] == "$'":
+        dec, nxt, err = _read_ansi_c(text, i + 2)
+        return (dec, nxt, False, False, True, err)
+    if allow_sq and c == "'":
+        end_sq = text.find("'", i + 1)
+        return ("", -1, False, False, True, "Unclosed single quote.") if end_sq == -1 else (text[i + 1:end_sq], end_sq + 1, False, False, True, "")
+    if allow_dq and (c == '"' or text[i:i + 2] == '$"'):
+        val, nxt, s_sub, s_exp, err = _read_double_quoted(text, i + (2 if text[i:i + 2] == '$"' else 1), depth, events)
+        return (val, nxt, s_sub, s_exp, True, err)
+    if c == "`" or text[i:i + 2] in ("$(", "${"):
+        nxt, is_sub, err = _read_subst(text, i, depth, in_double, events)
+        return ("" if err else text[i:nxt], nxt, is_sub, True, False, err)
+    return None
+
+def _read_balanced(text, pos, depth, mode, in_double, events):
+    """Unified scanner for `${...}`, `$((...))`/`((...))`, and unquoted heredocs."""
+    if depth > MAX_DEPTH:
+        return (-1, f"{mode} nesting exceeds limit.")
+    i, n, pdepth = pos, len(text), 0
+    allow_sq, sub_dq = (mode != "heredoc" and not (mode == "param" and in_double)), (True if mode == "heredoc" else in_double)
+    while i < n:
+        c = text[i]
+        if mode == "param" and c == "}":
+            return (i + 1, "")
+        if atom := _scan_atom(text, i, depth, sub_dq, events, allow_sq=allow_sq, allow_dq=(mode != "heredoc"), eof_bs_ok=(mode == "heredoc")):
+            if atom[5]:
+                return (-1, atom[5])
+            i = atom[1]
+        elif mode == "arith" and c in "()":
+            if c == "(":
+                pdepth, i = pdepth + 1, i + 1
+            elif pdepth == 0:
+                return (i + 2, "") if (i + 1 < n and text[i + 1] == ")") else (-1, "Unbalanced arithmetic expression.")
+            else:
+                pdepth, i = pdepth - 1, i + 1
         else:
             i += 1
-    return -1
+    return (n, "") if mode == "heredoc" else (-1, f"Unclosed {mode} expansion.")
 
 
-def _scan_param_expansion(text, start_idx):
-    """Find matching '}' for `${...}` starting right after `${`."""
-    n, i, brace_depth = len(text), start_idx, 1
-    in_single = in_double = False
-    while i < n:
-        ch = text[i]
-        if in_single:
-            in_single = ch != "'"
-            i += 1
-            continue
-        if in_double:
-            if ch == "\\":
-                i += 2
-            elif ch == '"':
-                in_double = False
-                i += 1
-            elif text[i:i + 3] == "$((":
-                end_a, err = _scan_arith_subst(text, i + 3)
-                if err:
-                    return (-1, err)
-                i = end_a + 1
-            elif ch == "$" and i + 1 < n and text[i + 1] == "(":
-                end_p, err = _scan_cmd_subst(text, i + 2)
-                if err:
-                    return (-1, err)
-                i = end_p + 1
-            elif ch == "$" and i + 1 < n and text[i + 1] == "{":
-                end_b, err = _scan_param_expansion(text, i + 2)
-                if err:
-                    return (-1, err)
-                i = end_b + 1
-            elif ch == "`":
-                end_bt = _scan_backtick(text, i + 1)
-                if end_bt == -1:
-                    return (-1, "Unclosed backtick inside parameter expansion.")
-                i = end_bt + 1
-            else:
-                i += 1
-            continue
-
-        if ch == "\\":
-            i += 2
-        elif ch == "'":
-            in_single = True
-            i += 1
-        elif ch == '"':
-            in_double = True
-            i += 1
-        elif text[i:i + 3] == "$((":
-            end_a, err = _scan_arith_subst(text, i + 3)
-            if err:
-                return (-1, err)
-            i = end_a + 1
-        elif ch == "$" and i + 1 < n and text[i + 1] == "(":
-            end_p, err = _scan_cmd_subst(text, i + 2)
-            if err:
-                return (-1, err)
-            i = end_p + 1
-        elif ch == "$" and i + 1 < n and text[i + 1] == "{":
-            brace_depth += 1
-            i += 2
-        elif ch == "`":
-            end_bt = _scan_backtick(text, i + 1)
-            if end_bt == -1:
-                return (-1, "Unclosed backtick inside parameter expansion.")
-            i = end_bt + 1
-        elif ch == "}":
-            brace_depth -= 1
-            if brace_depth == 0:
-                return (i, "")
-            i += 1
-        else:
-            i += 1
-    return (-1, "Unclosed parameter expansion.")
-
-
-def _scan_arith_subst(text, start_idx):
-    """Find matching `))` for `$((...))` starting right after `$((`."""
-    n, i, paren_depth = len(text), start_idx, 0
-    in_single = in_double = False
-    while i < n:
-        ch = text[i]
-        if in_single:
-            in_single = ch != "'"
-            i += 1
-            continue
-        if in_double:
-            if ch == "\\":
-                i += 2
-            elif ch == '"':
-                in_double = False
-                i += 1
-            elif text[i:i + 3] == "$((":
-                end_a, err = _scan_arith_subst(text, i + 3)
-                if err:
-                    return (-1, err)
-                i = end_a + 1
-            elif ch == "$" and i + 1 < n and text[i + 1] == "(":
-                end_p, err = _scan_cmd_subst(text, i + 2)
-                if err:
-                    return (-1, err)
-                i = end_p + 1
-            elif ch == "$" and i + 1 < n and text[i + 1] == "{":
-                end_b, err = _scan_param_expansion(text, i + 2)
-                if err:
-                    return (-1, err)
-                i = end_b + 1
-            elif ch == "`":
-                end_bt = _scan_backtick(text, i + 1)
-                if end_bt == -1:
-                    return (-1, "Unclosed backtick inside arithmetic expansion.")
-                i = end_bt + 1
-            else:
-                i += 1
-            continue
-
-        if ch == "\\":
-            i += 2
-        elif ch == "'":
-            in_single = True
-            i += 1
-        elif ch == '"':
-            in_double = True
-            i += 1
-        elif text[i:i + 3] == "$((":
-            end_a, err = _scan_arith_subst(text, i + 3)
-            if err:
-                return (-1, err)
-            i = end_a + 1
-        elif ch == "$" and i + 1 < n and text[i + 1] == "(":
-            end_p, err = _scan_cmd_subst(text, i + 2)
-            if err:
-                return (-1, err)
-            i = end_p + 1
-        elif ch == "$" and i + 1 < n and text[i + 1] == "{":
-            end_b, err = _scan_param_expansion(text, i + 2)
-            if err:
-                return (-1, err)
-            i = end_b + 1
-        elif ch == "`":
-            end_bt = _scan_backtick(text, i + 1)
-            if end_bt == -1:
-                return (-1, "Unclosed backtick inside arithmetic expansion.")
-            i = end_bt + 1
-        elif ch == "(":
-            paren_depth += 1
-            i += 1
-        elif ch == ")":
-            if paren_depth == 0 and i + 1 < n and text[i + 1] == ")":
-                return (i + 1, "")
-            if paren_depth > 0:
-                paren_depth -= 1
-                i += 1
-            else:
-                return (-1, "Unbalanced arithmetic expansion.")
-        else:
-            i += 1
-    return (-1, "Unbalanced arithmetic expansion.")
-
-
-def _scan_cmd_subst(text, start_idx):
-    """Find matching ')' for `$(` / `<(` / `>(` respecting quotes, heredocs, and `case`."""
-    n, i, depth = len(text), start_idx, 1
-    in_single = in_double = False
-    pending_heredocs = []
-    case_stack = []  # list of [state, owner_depth]
-    word_start = True
-    cmd_start = True
-    cur_word = []
-    cur_word_quoted = False
-
-    def finish_word():
-        nonlocal cur_word, cur_word_quoted, cmd_start
-        if not cur_word:
-            return
-        w = "".join(cur_word)
-        quoted = cur_word_quoted
-        cur_word = []
-        cur_word_quoted = False
-
-        if case_stack and case_stack[-1][1] == depth:
-            st = case_stack[-1][0]
-            if st == "expect_word":
-                case_stack[-1][0] = "expect_in"
-                cmd_start = False
-                return
-            if st == "expect_in":
-                if not quoted and w == "in":
-                    case_stack[-1][0] = "pattern"
-                else:
-                    case_stack.pop()
-                cmd_start = False
-                return
-            if st == "pattern":
-                if not quoted and w == "esac":
-                    case_stack.pop()
-                    cmd_start = True
-                return
-            if st == "body" and cmd_start and not quoted and w == "esac":
-                case_stack.pop()
-                cmd_start = True
-                return
-
-        if cmd_start and not quoted:
-            if w == "case":
-                case_stack.append(["expect_word", depth])
-                cmd_start = False
-                return
-            if w in SHELL_PREFIX_KEYWORDS or w == "time":
-                return
-        cmd_start = False
-
-    while i < n:
-        ch = text[i]
-        if in_single:
-            in_single = ch != "'"
-            i += 1
-            continue
-        if in_double:
-            if ch == "\\":
-                i += 2
-            elif ch == '"':
-                in_double = False
-                i += 1
-            elif text[i:i + 3] == "$((":
-                end_a, err = _scan_arith_subst(text, i + 3)
-                if err:
-                    return (-1, err)
-                i = end_a + 1
-            elif ch == "$" and i + 1 < n and text[i + 1] == "(":
-                end_p, err = _scan_cmd_subst(text, i + 2)
-                if err:
-                    return (-1, err)
-                i = end_p + 1
-            elif ch == "$" and i + 1 < n and text[i + 1] == "{":
-                end_b, err = _scan_param_expansion(text, i + 2)
-                if err:
-                    return (-1, err)
-                i = end_b + 1
-            elif ch == "`":
-                end_bt = _scan_backtick(text, i + 1)
-                if end_bt == -1:
-                    return (-1, "Unclosed backtick command substitution.")
-                i = end_bt + 1
-            else:
-                i += 1
-            continue
-
-        if ch in " \t\r":
-            finish_word()
-            word_start = True
-            i += 1
-        elif ch == "\\" and i + 1 < n:
-            cur_word.append(text[i + 1])
-            cur_word_quoted = True
-            word_start = False
-            i += 2
-        elif ch == "'":
-            in_single = True
-            cur_word.append("'")
-            cur_word_quoted = True
-            word_start = False
-            i += 1
-        elif ch == '"':
-            in_double = True
-            cur_word.append('"')
-            cur_word_quoted = True
-            word_start = False
-            i += 1
-        elif ch == "$" and i + 1 < n and text[i + 1] == "'":
-            cur_word.append("$'")
-            cur_word_quoted = True
-            i += 2
-            while i < n and text[i] != "'":
-                i += 2 if text[i] == "\\" else 1
-            if i >= n:
-                return (-1, "Unclosed ANSI-C quote inside command substitution.")
-            word_start = False
-            i += 1
-        elif text[i:i + 3] == "$((":
-            cur_word.append("$((")
-            end_a, err = _scan_arith_subst(text, i + 3)
-            if err:
-                return (-1, err)
-            word_start = False
-            i = end_a + 1
-        elif ch == "$" and i + 1 < n and text[i + 1] == "(":
-            cur_word.append("$(")
-            end_p, err = _scan_cmd_subst(text, i + 2)
-            if err:
-                return (-1, err)
-            word_start = False
-            i = end_p + 1
-        elif ch == "$" and i + 1 < n and text[i + 1] == "{":
-            cur_word.append("${")
-            end_b, err = _scan_param_expansion(text, i + 2)
-            if err:
-                return (-1, err)
-            word_start = False
-            i = end_b + 1
-        elif ch == "`":
-            cur_word.append("`")
-            end_bt = _scan_backtick(text, i + 1)
-            if end_bt == -1:
-                return (-1, "Unclosed backtick command substitution.")
-            word_start = False
-            i = end_bt + 1
-        elif ch == "#" and word_start:
-            finish_word()
-            nl = text.find("\n", i)
-            i = n if nl == -1 else nl
-        elif text[i:i + 3] == "<<<":
-            finish_word()
-            word_start = True
-            i += 3
-        elif ch == "<" and i + 1 < n and text[i + 1] == "<":
-            finish_word()
-            strip_tabs = i + 2 < n and text[i + 2] == "-"
-            delim, quoted, new_pos = _parse_heredoc_delim(text, i + (3 if strip_tabs else 2))
-            if delim is not None:
-                pending_heredocs.append((delim, strip_tabs, quoted))
-                i, word_start = new_pos, True
-            else:
-                i, word_start = i + 2, True
-        elif ch == "\n":
-            finish_word()
-            i += 1
-            if pending_heredocs:
-                i, _bodies, err = _consume_heredocs(text, i, pending_heredocs)
-                pending_heredocs = []
-                if err:
-                    return (-1, err)
-            word_start = True
-            if not (case_stack and case_stack[-1][1] == depth and case_stack[-1][0] in ("expect_word", "expect_in", "pattern")):
-                cmd_start = True
-        elif ch == ";":
-            finish_word()
-            if case_stack and case_stack[-1][1] == depth and case_stack[-1][0] == "body":
-                if text[i:i + 3] == ";;&":
-                    case_stack[-1][0] = "pattern"
-                    i += 3
-                    word_start = True
-                    cmd_start = False
-                    continue
-                if text[i:i + 2] in (";;", ";&"):
-                    case_stack[-1][0] = "pattern"
-                    i += 2
-                    word_start = True
-                    cmd_start = False
-                    continue
-            i += 2 if (i + 1 < n and text[i + 1] == ";") else 1
-            word_start = True
-            cmd_start = True
-        elif text[i:i + 2] == ">|":
-            finish_word()
-            word_start = True
-            i += 2
-        elif ch in ("|", "&"):
-            finish_word()
-            if case_stack and case_stack[-1][1] == depth and case_stack[-1][0] == "pattern":
-                i += 1
-                word_start = True
-                continue
-            if ch == "&" and i + 1 < n and text[i + 1] == ">":
-                i += 3 if (i + 2 < n and text[i + 2] == ">") else 2
-                word_start = True
-                continue
-            i += 2 if (i + 1 < n and text[i + 1] == ch) else 1
-            word_start = True
-            cmd_start = True
-        elif ch == "(":
-            finish_word()
-            if case_stack and case_stack[-1][1] == depth and case_stack[-1][0] == "pattern":
-                word_start = True
-                i += 1
-                continue
-            depth += 1
-            word_start = True
-            cmd_start = True
-            i += 1
-        elif ch == ")":
-            finish_word()
-            if case_stack and case_stack[-1][1] == depth and case_stack[-1][0] == "pattern":
-                case_stack[-1][0] = "body"
-                word_start = True
-                cmd_start = True
-                i += 1
-                continue
-            depth -= 1
-            if depth == 0:
-                return (i, "")
-            word_start = True
-            cmd_start = False
-            i += 1
-        else:
-            cur_word.append(ch)
-            word_start = False
-            i += 1
-
-    return (-1, "Unbalanced command substitution.")
-
-
-def _extract_embedded_substs(inner_text, inner_offset, char_map, depth, *, respect_quotes=False):
-    """Extract nested `$(...)`, `$((...))`, `${...}`, and backticks inside an expansion or heredoc."""
-    events = []
-    i, n = 0, len(inner_text)
-    in_single = in_double = False
-    while i < n:
-        ch = inner_text[i]
-        if respect_quotes and in_single:
-            in_single = ch != "'"
-            i += 1
-            continue
-        if ch == "\\" and i + 1 < n:
-            i += 2
-        elif respect_quotes and not in_double and ch == "'":
-            in_single = True
-            i += 1
-        elif respect_quotes and ch == '"':
-            in_double = not in_double
-            i += 1
-        elif inner_text[i:i + 3] == "$((":
-            end_a, err = _scan_arith_subst(inner_text, i + 3)
-            if err:
-                events.append(("syntax_error", (err, inner_text[i:])))
-                return events
-            events.extend(_extract_embedded_substs(
-                inner_text[i + 3:end_a - 1], inner_offset + i + 3, char_map, depth + 1, respect_quotes=True,
-            ))
-            i = end_a + 1
-        elif ch == "$" and i + 1 < n and inner_text[i + 1] == "(":
-            end_p, err = _scan_cmd_subst(inner_text, i + 2)
-            if err:
-                events.append(("syntax_error", (err, inner_text[i:])))
-                return events
-            sub_map = _slice_char_map(inner_offset + i + 2, inner_offset + end_p, char_map)
-            events.append(("isolated", lex_shell(inner_text[i + 2:end_p], sub_map, depth + 1)))
-            i = end_p + 1
-        elif ch == "$" and i + 1 < n and inner_text[i + 1] == "{":
-            end_b, err = _scan_param_expansion(inner_text, i + 2)
-            if err:
-                events.append(("syntax_error", (err, inner_text[i:])))
-                return events
-            events.extend(_extract_embedded_substs(
-                inner_text[i + 2:end_b], inner_offset + i + 2, char_map, depth + 1, respect_quotes=True,
-            ))
-            i = end_b + 1
-        elif ch == "`":
-            end_bt = _scan_backtick(inner_text, i + 1)
-            if end_bt == -1:
-                events.append(("syntax_error", ("Unclosed backtick command substitution.", inner_text[i:])))
-                return events
-            raw_map = _slice_char_map(inner_offset + i + 1, inner_offset + end_bt, char_map)
-            sub_txt, sub_map = _unescape_backtick(inner_text[i + 1:end_bt], raw_map, in_double)
-            events.append(("isolated", lex_shell(sub_txt, sub_map, depth + 1)))
-            i = end_bt + 1
-        else:
-            i += 1
-    return events
-
-
-def lex_shell(text, char_map=None, depth=0):
-    """Lex shell text into structured events without executing anything."""
-    if depth > MAX_RECURSION_DEPTH:
-        return [("syntax_error", ("Command substitution nesting exceeds limit.", text))]
-
-    events, tokens, pending_heredocs = [], [], []
-    case_stack = []  # list of [state, owner_paren_depth]
-    seg_start = paren_depth = 0
-    buf, buf_spans = [], []
-    tok_start = -1
-    tok_has_subst = tok_starts_quoted = tok_has_expansion = in_word = False
+def _lex(text, start_pos=0, depth=0, *, stop_on_rparen=False):
+    """Single-pass recursive-descent shell lexer. Returns (events, end_pos)."""
+    if depth > MAX_DEPTH:
+        return ([("syntax_error", "Command nesting exceeds limit.", text[start_pos:])], -1)
+    events, tokens, pending_hd, cur_hd, case_stack = [], [], [], [], []
+    seg_start, pdepth, buf, tok_start = start_pos, 0, [], -1
+    tok_sub = tok_exp = tok_q = tok_sq = tok_glob = in_word = False
     cmd_start = True
 
-    def in_case_state(state):
-        return bool(case_stack and case_stack[-1][1] == paren_depth and case_stack[-1][0] == state)
-
-    def flush_token(end_pos):
-        nonlocal buf, buf_spans, tok_start, tok_has_subst, tok_starts_quoted, tok_has_expansion, in_word, cmd_start
+    def syn_err(msg, snippet=None):
+        events.append(("syntax_error", msg, text[seg_start:] if snippet is None else snippet))
+        return (events, -1)
+    def cstate():
+        return case_stack[-1][0] if (case_stack and case_stack[-1][1] == pdepth) else ""
+    def flush_tok(end_pos):
+        nonlocal buf, tok_start, tok_sub, tok_exp, tok_q, tok_sq, tok_glob, in_word, cmd_start
         if not in_word:
             return
-        val = "".join(buf)
-        quoted = tok_starts_quoted
-        mapped = _map_span(tok_start, end_pos, char_map)
-        s_idx, e_idx = mapped if mapped is not None else (-1, -1)
-        tok = Token(val, s_idx, e_idx, buf_spans, tok_has_subst, quoted, False, tok_has_expansion)
-        buf, buf_spans = [], []
-        tok_start = -1
-        tok_has_subst = tok_starts_quoted = tok_has_expansion = in_word = False
-
-        if case_stack and case_stack[-1][1] == paren_depth:
-            st = case_stack[-1][0]
-            if st == "expect_word":
-                case_stack[-1][0] = "expect_in"
-                cmd_start = False
+        val, quoted = "".join(buf), tok_q
+        tok = Token(val, tok_start if depth == 0 else -1, end_pos if depth == 0 else -1, tok_sub, tok_exp, quoted, tok_sq, False, tok_glob)
+        buf, tok_start, tok_sub, tok_exp, tok_q, tok_sq, tok_glob, in_word = [], -1, False, False, False, False, False, False
+        st = cstate()
+        if st == "word":
+            case_stack[-1][0], cmd_start = "in", False
+            return
+        if st == "in":
+            cmd_start = False
+            if not quoted and val == "in":
+                case_stack[-1][0] = "pat"
                 return
-            if st == "expect_in":
-                if not quoted and val == "in":
-                    case_stack[-1][0] = "pattern"
-                else:
-                    case_stack.pop()
-                    tokens.append(tok)
-                cmd_start = False
-                return
-            if st == "pattern":
-                if not quoted and val == "esac":
-                    case_stack.pop()
-                    cmd_start = True
-                return
-            if st == "body" and cmd_start and not quoted and val == "esac":
-                case_stack.pop()
-                cmd_start = True
-                return
-
+            case_stack.pop()
+        elif st and (st == "pat" or cmd_start) and not quoted and val == "esac":
+            case_stack.pop()
+            events.append(("case_end", None))
+            cmd_start = True
+            return
+        elif st == "pat":
+            return
         if cmd_start and not quoted and val == "case":
-            case_stack.append(["expect_word", paren_depth])
+            case_stack.append(["word", pdepth])
+            events.append(("case_start", None))
             cmd_start = False
             return
-
         tokens.append(tok)
-        if cmd_start and not quoted and (val in SHELL_PREFIX_KEYWORDS or val == "time"):
-            pass
-        else:
+        if not (cmd_start and not quoted and (val in PREFIX_KW or val == "time")):
             cmd_start = False
-
-    def flush_segment(end_pos):
-        nonlocal tokens, seg_start, cmd_start
-        flush_token(end_pos)
-        if tokens:
-            events.append(("segment", (tokens, text[seg_start:end_pos])))
-            tokens = []
-        seg_start = end_pos
-        if not (case_stack and case_stack[-1][1] == paren_depth and case_stack[-1][0] in ("expect_word", "expect_in", "pattern")):
-            cmd_start = True
-
-    def emit_redir_op(op_str, op_start, op_end):
-        nonlocal buf, buf_spans, tok_start, tok_has_subst, tok_starts_quoted, tok_has_expansion, in_word
-        # If current word is an unquoted all-digit fd immediately before `<` or `>`, merge it.
-        if (
-            in_word
-            and not tok_starts_quoted
-            and not tok_has_subst
-            and not tok_has_expansion
-            and buf
-            and all(c.isdigit() for c in buf)
-            and op_str[0] in ("<", ">")
-        ):
-            op_str = "".join(buf) + op_str
-            op_start = tok_start
-            buf, buf_spans = [], []
-            tok_start = -1
-            in_word = False
+    def flush_seg(end_pos, op_str=""):
+        nonlocal tokens, seg_start, cmd_start, cur_hd
+        flush_tok(end_pos)
+        if tokens or cur_hd:
+            events.append(("seg", tokens, cur_hd))
+            tokens, cur_hd = [], []
+        if op_str:
+            events.append(("op", op_str))
+        seg_start, cmd_start = end_pos, (cmd_start if cstate() in ("word", "in", "pat") else True)
+    def emit_redir(op_str, op_s, op_e):
+        nonlocal buf, tok_start, in_word
+        if in_word and not (tok_q or tok_sub or tok_exp) and buf and all(c.isdigit() for c in buf) and op_str[0] in "<>":
+            op_str, op_s, buf, tok_start, in_word = "".join(buf) + op_str, tok_start, [], -1, False
         else:
-            flush_token(op_start)
-        mapped = _map_span(op_start, op_end, char_map)
-        s_idx, e_idx = mapped if mapped is not None else (-1, -1)
-        tokens.append(Token(op_str, s_idx, e_idx, [], False, False, True, False))
-
-    def append_char(ch, src_start, src_end):
-        nonlocal tok_start, in_word
+            flush_tok(op_s)
+        tokens.append(Token(op_str, op_s if depth == 0 else -1, op_e if depth == 0 else -1, is_redir_op=True))
+    def start_w(pos, q_start=False):
+        nonlocal tok_start, in_word, tok_sq
         if not in_word:
-            tok_start, in_word = src_start, True
-        buf.append(ch)
-        mapped = _map_span(src_start, src_end, char_map)
-        buf_spans.append(mapped if mapped is not None else (-1, -1))
+            tok_start, in_word, tok_sq = pos, True, q_start
 
-    def consume_cmd_subst(open_pos, open_len):
-        nonlocal tok_has_subst, tok_has_expansion
-        end_p, err = _scan_cmd_subst(text, open_pos + open_len)
-        if err:
-            events.append(("syntax_error", (err, text[seg_start:])))
-            return -1
-        inner_map = _slice_char_map(open_pos + open_len, end_p, char_map)
-        events.append(("isolated", lex_shell(text[open_pos + open_len:end_p], inner_map, depth + 1)))
-        tok_has_subst = True
-        tok_has_expansion = True
-        for k in range(open_pos, end_p + 1):
-            append_char(text[k], k, k + 1)
-        return end_p + 1
-
-    def consume_arith_subst(open_pos):
-        nonlocal tok_has_subst, tok_has_expansion
-        end_a, err = _scan_arith_subst(text, open_pos + 3)
-        if err:
-            events.append(("syntax_error", (err, text[seg_start:])))
-            return -1
-        events.extend(_extract_embedded_substs(
-            text[open_pos + 3:end_a - 1], open_pos + 3, char_map, depth + 1, respect_quotes=True,
-        ))
-        tok_has_subst = True
-        tok_has_expansion = True
-        for k in range(open_pos, end_a + 1):
-            append_char(text[k], k, k + 1)
-        return end_a + 1
-
-    def consume_param_expansion(open_pos):
-        nonlocal tok_has_expansion
-        end_b, err = _scan_param_expansion(text, open_pos + 2)
-        if err:
-            events.append(("syntax_error", (err, text[seg_start:])))
-            return -1
-        events.extend(_extract_embedded_substs(
-            text[open_pos + 2:end_b], open_pos + 2, char_map, depth + 1, respect_quotes=True,
-        ))
-        tok_has_expansion = True
-        for k in range(open_pos, end_b + 1):
-            append_char(text[k], k, k + 1)
-        return end_b + 1
-
-    def consume_backtick(open_pos, in_double):
-        nonlocal tok_has_subst, tok_has_expansion
-        end_bt = _scan_backtick(text, open_pos + 1)
-        if end_bt == -1:
-            events.append(("syntax_error", ("Unclosed backtick command substitution.", text[seg_start:])))
-            return -1
-        raw_map = _slice_char_map(open_pos + 1, end_bt, char_map)
-        inner, inner_map = _unescape_backtick(text[open_pos + 1:end_bt], raw_map, in_double)
-        events.append(("isolated", lex_shell(inner, inner_map, depth + 1)))
-        tok_has_subst = True
-        tok_has_expansion = True
-        for k in range(open_pos, end_bt + 1):
-            append_char(text[k], k, k + 1)
-        return end_bt + 1
-
-    i, n = 0, len(text)
+    i, n = start_pos, len(text)
     while i < n:
         ch = text[i]
-        if ch in " \t\r":
-            flush_token(i)
+        if ch in " \t\r" or (ch in "|(" and cstate() == "pat"):
+            flush_tok(i)
             i += 1
         elif ch == "#" and not in_word:
-            nl = text.find("\n", i)
-            i = n if nl == -1 else nl
+            i = n if (nl := text.find("\n", i)) == -1 else nl
         elif ch == "\n":
-            flush_segment(i)
+            flush_seg(i, "\n")
             i += 1
-            if pending_heredocs:
-                i, bodies, err = _consume_heredocs(text, i, pending_heredocs)
-                pending_heredocs = []
-                for body_text, body_offset in bodies:
-                    events.extend(_extract_embedded_substs(
-                        body_text, body_offset, char_map, depth, respect_quotes=False,
-                    ))
+            if pending_hd:
+                i, err, bad = _consume_heredocs(text, i, pending_hd, depth, events)
+                pending_hd = []
                 if err:
-                    events.append(("syntax_error", (err, text[seg_start:])))
-                    return events
+                    return syn_err(err, bad)
             seg_start = i
-        elif ch == ";":
-            if in_case_state("body") and text[i:i + 3] == ";;&":
-                flush_segment(i)
-                case_stack[-1][0] = "pattern"
-                i += 3
-                seg_start = i
-                cmd_start = False
-                continue
-            if in_case_state("body") and text[i:i + 2] in (";;", ";&"):
-                flush_segment(i)
-                case_stack[-1][0] = "pattern"
-                i += 2
-                seg_start = i
-                cmd_start = False
-                continue
-            flush_segment(i)
-            i += 2 if (i + 1 < n and text[i + 1] == ";") else 1
-            seg_start = i
-        elif ch == "|":
-            if in_case_state("pattern"):
-                flush_token(i)
-                i += 1
-                continue
-            flush_segment(i)
-            i += 2 if (i + 1 < n and text[i + 1] in "|&") else 1
-            seg_start = i
-        elif ch == "&":
-            if text[i:i + 3] == "&>>":
-                emit_redir_op("&>>", i, i + 3)
-                i += 3
-            elif text[i:i + 2] == "&>":
-                emit_redir_op("&>", i, i + 2)
-                i += 2
+        elif ch in ";|&":
+            if text[i:i + 2] == "&>":
+                op = "&>>" if text[i:i + 3] == "&>>" else "&>"
+                emit_redir(op, i, i + len(op))
+            elif ch == ";" and cstate() == "body" and (text[i:i + 3] == ";;&" or text[i:i + 2] in (";;", ";&")):
+                op = ";;&" if text[i:i + 3] == ";;&" else text[i:i + 2]
+                flush_seg(i, op)
+                case_stack[-1][0], seg_start, cmd_start = "pat", i + len(op), False
             else:
-                flush_segment(i)
-                i += 2 if (i + 1 < n and text[i + 1] == "&") else 1
-                seg_start = i
+                op = text[i:i + 2] if text[i:i + 2] in (";;", "||", "|&", "&&") else ch
+                flush_seg(i, op)
+                seg_start = i + len(op)
+            i += len(op)
         elif ch == "(":
-            if in_case_state("pattern"):
-                flush_token(i)
-                i += 1
-                continue
-            flush_segment(i)
-            paren_depth += 1
+            if not in_word and cmd_start and text[i:i + 2] == "((":
+                arith_evts = []
+                nxt_i, err = _read_balanced(text, i + 2, depth + 1, "arith", False, arith_evts)
+                if not err:
+                    flush_seg(i)
+                    events.extend(arith_evts)
+                    if not arith_evts and text_mentions_sensitive(text[i + 2:nxt_i - 2]):
+                        return syn_err("Sensitive terms inside standalone (( ... )).", text[i:nxt_i])
+                    i, seg_start, cmd_start = nxt_i, nxt_i, False
+                    continue
+            flush_seg(i)
+            pdepth, i, seg_start = pdepth + 1, i + 1, i + 1
             events.append(("push_scope", None))
-            i += 1
-            seg_start = i
         elif ch == ")":
-            if in_case_state("pattern"):
-                flush_token(i)
-                case_stack[-1][0] = "body"
-                i += 1
-                seg_start = i
-                cmd_start = True
+            if cstate() == "pat":
+                flush_tok(i)
+                case_stack[-1][0], i, seg_start, cmd_start = "body", i + 1, i + 1, True
                 continue
-            flush_segment(i)
-            if paren_depth <= 0:
-                events.append(("syntax_error", ("Unmatched closing parenthesis.", text[seg_start:])))
-                return events
-            paren_depth -= 1
+            flush_seg(i)
+            if stop_on_rparen and pdepth == 0:
+                if pending_hd or case_stack:
+                    return syn_err(f"Unclosed heredoc delimiter '{pending_hd[0][1]}'." if pending_hd else "Unclosed case statement.")
+                return (events, i)
+            if pdepth <= 0:
+                return syn_err("Unmatched closing parenthesis.")
+            pdepth, i, seg_start = pdepth - 1, i + 1, i + 1
             events.append(("pop_scope", None))
-            i += 1
-            seg_start = i
-        elif ch in ("<", ">") and i + 1 < n and text[i + 1] == "(":
-            # Process substitution <(...) or >(...).
-            flush_token(i)
-            tok_start, in_word = i, True
-            i = consume_cmd_subst(i, 2)
-            if i < 0:
-                return events
-        elif text[i:i + 3] == "<<<":
-            emit_redir_op("<<<", i, i + 3)
-            i += 3
-        elif text[i:i + 2] == "<<":
-            # Heredoc operator << or <<- (drop any attached numeric fd like 0<<EOF).
-            if in_word and not tok_starts_quoted and not tok_has_subst and all(c.isdigit() for c in buf):
-                buf, buf_spans = [], []
-                tok_start, in_word = -1, False
-            else:
-                flush_token(i)
-            strip_tabs = i + 2 < n and text[i + 2] == "-"
-            delim, quoted, new_pos = _parse_heredoc_delim(text, i + (3 if strip_tabs else 2))
-            if delim is not None:
-                pending_heredocs.append((delim, strip_tabs, quoted))
-                i = new_pos
-            else:
-                events.append(("syntax_error", ("Missing heredoc delimiter.", text[seg_start:])))
-                return events
-        elif text[i:i + 2] in (">>", ">|", ">&", "<&", "<>"):
-            emit_redir_op(text[i:i + 2], i, i + 2)
-            i += 2
-        elif ch in (">", "<"):
-            emit_redir_op(ch, i, i + 1)
-            i += 1
-        elif ch == "'":
-            if not in_word:
-                tok_start, in_word, tok_starts_quoted = i, True, True
-            i += 1
-            while i < n and text[i] != "'":
-                append_char(text[i], i, i + 1)
-                i += 1
-            if i >= n:
-                events.append(("syntax_error", ("Unclosed single quote.", text[seg_start:])))
-                return events
-            i += 1
-        elif ch == "$" and i + 1 < n and text[i + 1] == "'":
-            if not in_word:
-                tok_start, in_word, tok_starts_quoted = i, True, True
-            i += 2
-            while i < n and text[i] != "'":
-                if text[i] == "\\":
-                    if i + 1 >= n:
-                        events.append(("syntax_error", ("Unclosed ANSI-C quote.", text[seg_start:])))
-                        return events
-                    esc = text[i + 1]
-                    decoded = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"'}.get(esc, esc)
-                    append_char(decoded, i, i + 2)
-                    i += 2
+        elif text[i:i + 2] in ("<(", ">("):
+            flush_tok(i)
+            start_w(i)
+            child, end_p = _lex(text, i + 2, depth + 1, stop_on_rparen=True)
+            if end_p < 0:
+                return syn_err("Unbalanced process substitution.")
+            events.append(("isolated", child))
+            buf.append(text[i:end_p + 1])
+            tok_sub, tok_exp, i = True, True, end_p + 1
+        elif ch in "<>":
+            if text[i:i + 2] == "<<" and text[i:i + 3] != "<<<":
+                if in_word and not (tok_q or tok_sub or tok_exp) and all(c.isdigit() for c in buf):
+                    buf, tok_start, in_word = [], -1, False
                 else:
-                    append_char(text[i], i, i + 1)
-                    i += 1
-            if i >= n:
-                events.append(("syntax_error", ("Unclosed ANSI-C quote.", text[seg_start:])))
-                return events
-            i += 1
-        elif ch == '"':
-            if not in_word:
-                tok_start, in_word, tok_starts_quoted = i, True, True
-            i += 1
-            closed = False
-            while i < n:
-                c = text[i]
-                if c == '"':
-                    closed = True
-                    i += 1
-                    break
-                if c == "\\":
-                    if i + 1 >= n:
-                        events.append(("syntax_error", ("Unclosed double quote.", text[seg_start:])))
-                        return events
-                    nxt = text[i + 1]
-                    if nxt == "\n":
-                        i += 2
-                    elif nxt in ('"', "\\", "$", "`"):
-                        append_char(nxt, i, i + 2)
-                        i += 2
-                    else:
-                        append_char("\\", i, i + 1)
-                        append_char(nxt, i + 1, i + 2)
-                        i += 2
-                elif text[i:i + 3] == "$((":
-                    i = consume_arith_subst(i)
-                    if i < 0:
-                        return events
-                elif c == "$" and i + 1 < n and text[i + 1] == "(":
-                    i = consume_cmd_subst(i, 2)
-                    if i < 0:
-                        return events
-                elif c == "$" and i + 1 < n and text[i + 1] == "{":
-                    i = consume_param_expansion(i)
-                    if i < 0:
-                        return events
-                elif c == "`":
-                    i = consume_backtick(i, True)
-                    if i < 0:
-                        return events
-                else:
-                    if c == "$" and i + 1 < n and text[i + 1] in VAR_START_CHARS:
-                        tok_has_expansion = True
-                    append_char(c, i, i + 1)
-                    i += 1
-            if not closed:
-                events.append(("syntax_error", ("Unclosed double quote.", text[seg_start:])))
-                return events
-        elif text[i:i + 3] == "$((":
-            if not in_word:
-                tok_start, in_word = i, True
-            i = consume_arith_subst(i)
-            if i < 0:
-                return events
-        elif ch == "$" and i + 1 < n and text[i + 1] == "(":
-            if not in_word:
-                tok_start, in_word = i, True
-            i = consume_cmd_subst(i, 2)
-            if i < 0:
-                return events
-        elif ch == "$" and i + 1 < n and text[i + 1] == "{":
-            if not in_word:
-                tok_start, in_word = i, True
-            i = consume_param_expansion(i)
-            if i < 0:
-                return events
-        elif ch == "`":
-            if not in_word:
-                tok_start, in_word = i, True
-            i = consume_backtick(i, False)
-            if i < 0:
-                return events
-        elif ch == "\\":
-            if i + 1 >= n:
-                events.append(("syntax_error", ("Trailing backslash escape.", text[seg_start:])))
-                return events
-            if text[i + 1] == "\n":
-                i += 2
+                    flush_tok(i)
+                stabs = text[i:i + 3] == "<<-"
+                delim, quoted, i = _parse_heredoc_delim(text, i + (3 if stabs else 2))
+                if delim is None:
+                    return syn_err("Missing heredoc delimiter.")
+                pending_hd.append((cur_hd, delim, stabs, quoted))
             else:
-                append_char(text[i + 1], i, i + 2)
-                i += 2
+                op = "<<<" if text[i:i + 3] == "<<<" else (text[i:i + 2] if text[i:i + 2] in (">>", ">|", ">&", "<&", "<>") else ch)
+                emit_redir(op, i, i + len(op))
+                i += len(op)
+        elif atom := _scan_atom(text, i, depth, False, events):
+            a_val, nxt_i, a_sub, a_exp, a_q, err = atom
+            if err:
+                return syn_err(err)
+            if a_val or a_q or a_sub or a_exp:
+                start_w(i, a_q)
+                buf.append(a_val)
+                tok_sub, tok_exp, tok_q = tok_sub or a_sub, tok_exp or a_exp, tok_q or a_q
+            i = nxt_i
         else:
-            if ch == "$" and i + 1 < n and text[i + 1] in VAR_START_CHARS:
-                tok_has_expansion = True
-            append_char(ch, i, i + 1)
+            start_w(i)
+            tok_exp = tok_exp or (ch == "$" and i + 1 < n and text[i + 1] in VAR_CHARS)
+            tok_glob = tok_glob or (ch in "*?[")
+            buf.append(ch)
             i += 1
 
-    flush_segment(n)
-    if pending_heredocs:
-        events.append(("syntax_error", (f"Unclosed heredoc delimiter '{pending_heredocs[0][0]}'.", text[seg_start:])))
-    elif paren_depth > 0:
-        events.append(("syntax_error", ("Unclosed subshell parenthesis.", text[seg_start:])))
-    elif case_stack:
-        events.append(("syntax_error", ("Unclosed case statement.", text[seg_start:])))
-    return events
+    if stop_on_rparen:
+        return syn_err("Unbalanced command substitution.")
+    flush_seg(n)
+    if pending_hd or pdepth > 0 or case_stack:
+        return syn_err(f"Unclosed heredoc delimiter '{pending_hd[0][1]}'." if pending_hd else ("Unclosed subshell parenthesis." if pdepth > 0 else "Unclosed case statement."))
+    return (events, n)
 
 
 def strip_redirections(tokens):
-    """Strip redirection operators and their target words anywhere in a command.
-
-    Returns (argv_tokens, redir_target_values).
-    """
-    argv, targets = [], []
-    i, n = 0, len(tokens)
+    argv, targets, in_r, here_s, i, n = [], [], [], [], 0, len(tokens)
     while i < n:
-        if tokens[i].is_redir_op:
-            if i + 1 < n and not tokens[i + 1].is_redir_op:
-                targets.append(tokens[i + 1].value)
-                i += 2
-            else:
-                i += 1
-            continue
-        argv.append(tokens[i])
-        i += 1
-    return (argv, targets)
-
+        if not tokens[i].is_redir_op:
+            argv.append(tokens[i])
+            i += 1
+        elif i + 1 < n and not tokens[i + 1].is_redir_op:
+            op, tgt = tokens[i].value, tokens[i + 1]
+            targets.append(tgt.value)
+            if op in ("<<<", "0<<<", "<", "0<", "<>", "0<>"):
+                (here_s if op in ("<<<", "0<<<") else in_r).append(tgt)
+            i += 2
+        else:
+            i += 1
+    return (argv, targets, in_r, here_s)
 
 def split_shell_segments(cmd):
-    """Return tokenized string segments from cmd, stripping redirections."""
     results = []
-
     def walk(evts):
-        for kind, payload in evts:
-            if kind == "segment":
-                argv, _targets = strip_redirections(payload[0])
-                if argv:
-                    results.append([t.value for t in argv])
-            elif kind == "isolated":
-                walk(payload)
-
-    walk(lex_shell(cmd))
+        for e in evts:
+            if e[0] == "seg" and (argv := strip_redirections(e[1])[0]):
+                results.append([t.value for t in argv])
+            elif e[0] == "isolated":
+                walk(e[1])
+    walk(_lex(cmd, 0, 0)[0])
     return results
 
 
-def _remaining_has_sensitive_prog(tokens, start_idx):
-    return any(
-        os.path.basename(t.value) in ("git", "gh") or t.value.startswith("$")
-        for t in tokens[start_idx:]
-    )
-
-
-def strip_wrappers(tokens, effective_dir, depth=0, full_cmd_sensitive=False):
-    """Strip reserved-word prefixes, env assignments, and env/command/exec wrappers.
-
-    Returns (remaining_tokens, seg_env, effective_dir, dir_spans, is_lookup,
-             extra_events, unsupported_reason).
-    """
-    seg_env, dir_spans, extra_events = {}, [], []
-    cur = list(tokens)
-    i = 0
-    env_s_count = 0
-
-    def fail(msg):
-        return ([], seg_env, effective_dir, dir_spans, False, extra_events, msg)
-
-    def expand_env_s(raw_s, tail_tokens, *, has_expansion=False):
-        nonlocal env_s_count
-        env_s_count += 1
-        if env_s_count > MAX_ENV_S_DEPTH:
-            return (None, "Nested env -S exceeds supported depth.")
-        if has_expansion and (full_cmd_sensitive or text_mentions_sensitive(raw_s) or _remaining_has_sensitive_prog(tail_tokens, 0)):
-            return (None, "Dynamic env -S with sensitive command is not supported.")
-        s_events = lex_shell(raw_s, _UNMAPPABLE, depth + 1)
-        seg_list = []
-        for kind, payload in s_events:
-            if kind == "syntax_error":
-                if text_mentions_sensitive(raw_s) or _remaining_has_sensitive_prog(tail_tokens, 0):
-                    return (None, f"Unsupported syntax in env -S: {payload[0]}")
-                return ([], "")
-            if kind == "isolated":
-                extra_events.append((kind, payload))
-            elif kind == "segment":
-                s_argv, _s_targets = strip_redirections(payload[0])
-                seg_list.append(s_argv)
-            elif kind in ("push_scope", "pop_scope"):
-                if text_mentions_sensitive(raw_s) or _remaining_has_sensitive_prog(tail_tokens, 0):
-                    return (None, "Unsupported subshell syntax in env -S.")
-        if len(seg_list) > 1:
-            if text_mentions_sensitive(raw_s) or _remaining_has_sensitive_prog(tail_tokens, 0):
-                return (None, "Unsupported multi-segment env -S.")
-            return ([], "")
-        expanded = (seg_list[0] if seg_list else []) + tail_tokens
-        return (expanded, "")
+def strip_wrappers(tokens, eff_dir, depth=0, full_sens=False):
+    seg_env, dir_spans, extra_evts = {}, [], []
+    cur, i, env_s_n, cond_delta, brace_opens, dir_unc, env_unc = list(tokens), 0, 0, 0, 0, False, False
+    def ret(rem, is_lkp=False, err=""):
+        return (rem, seg_env, eff_dir, dir_spans, is_lkp, extra_evts, cond_delta, brace_opens, dir_unc, env_unc, err)
+    def has_sens(pos):
+        return any(os.path.basename(t.value) in ("git", "gh") or _is_dyn(t) for t in cur[pos:])
+    def set_env(tok, val):
+        nonlocal env_unc
+        k, v = val.split("=", 1)
+        seg_env[k] = v
+        env_unc = env_unc or (k in ("GIT_DIR", "GIT_WORK_TREE") and _is_dyn_path(tok))
+    def apply_env_flag(kind, vtok, rval, pref, nxt):
+        nonlocal cur, i, eff_dir, dir_unc, env_s_n
+        if kind in ("--unset", "u", "P", "a"):
+            i = nxt
+            return ""
+        if kind in ("--chdir", "C"):
+            if _is_dyn_path(vtok):
+                dir_unc = True
+            else:
+                eff_dir = resolve_dir(eff_dir, rval)
+                if sp := _mask_span(vtok, f"{pref}<dir>", depth):
+                    dir_spans.append(sp)
+            i = nxt
+            return ""
+        env_s_n += 1
+        tail, sens = cur[nxt:], full_sens or text_mentions_sensitive(rval) or has_sens(nxt)
+        if env_s_n > MAX_ENV_S or (_is_dyn(vtok) and sens):
+            return "Unsupported or overly nested env -S."
+        segs = []
+        for evt in _lex(rval, 0, depth + 1)[0]:
+            if evt[0] == "syntax_error":
+                return f"Unsupported syntax in env -S: {evt[1]}" if sens else ""
+            if evt[0] == "isolated":
+                extra_evts.append(evt)
+            elif evt[0] == "seg":
+                segs.append(strip_redirections(evt[1])[0])
+            elif evt[0] in ("push_scope", "pop_scope") and sens:
+                return "Unsupported subshell syntax in env -S."
+        if len(segs) > 1:
+            return "Unsupported multi-segment env -S." if sens else ""
+        cur, i = (segs[0] if segs else []) + tail, 0
+        return ""
 
     while i < len(cur):
-        tok = cur[i]
-        val = tok.value
-
-        # Unquoted POSIX reserved-word prefixes ({, !, if, then, elif, else, do, while, until).
-        if not tok.starts_quoted and val in SHELL_PREFIX_KEYWORDS:
-            i += 1
-            continue
-
-        # Leading `time [-p] [--]`.
-        if not tok.starts_quoted and val == "time":
+        tok, val = cur[i], cur[i].value
+        if not tok.has_quote and val in PREFIX_KW:
+            cond_delta, brace_opens, i = cond_delta + (val in COND_OPEN_KW), brace_opens + (val == "{"), i + 1
+        elif not tok.has_quote and val == "time":
             i += 1
             while i < len(cur) and cur[i].value in ("-p", "--"):
-                is_dd = cur[i].value == "--"
-                i += 1
-                if is_dd:
+                dd, i = cur[i].value == "--", i + 1
+                if dd:
                     break
-            continue
-
-        # Leading VAR=VAL environment assignments.
-        if not tok.starts_quoted and ENV_ASSIGN_RE.match(val):
-            k, v = val.split("=", 1)
-            seg_env[k] = v
+        elif not tok.starts_quoted and ENV_ASSIGN_RE.match(val):
+            set_env(tok, val)
             i += 1
-            continue
-
-        prog = os.path.basename(val)
-        if prog == "env":
+        elif (prog := os.path.basename(val)) == "env":
             i += 1
             while i < len(cur):
-                etok, eval_s = cur[i], cur[i].value
-                if eval_s == "--":
+                etok, ev = cur[i], cur[i].value
+                if ev == "--":
                     i += 1
                     break
-                if not etok.starts_quoted and ENV_ASSIGN_RE.match(eval_s):
-                    k, v = eval_s.split("=", 1)
-                    seg_env[k] = v
+                if ENV_ASSIGN_RE.match(ev):
+                    set_env(etok, ev)
                     i += 1
-                elif eval_s in ("-", "--ignore-environment", "--null", "--debug"):
+                elif ev in ("-", "--ignore-environment", "--null", "--debug"):
                     i += 1
-                elif eval_s in ("--unset",):
-                    if i + 1 >= len(cur):
-                        return fail("")
-                    i += 2
-                elif eval_s.startswith("--unset="):
-                    i += 1
-                elif eval_s == "--chdir":
-                    if i + 1 >= len(cur):
-                        return fail("Missing directory for env --chdir.")
-                    dir_tok = cur[i + 1]
-                    effective_dir = resolve_dir(effective_dir, dir_tok.value)
-                    span = _make_mask_span(dir_tok, "<dir>")
-                    if span:
-                        dir_spans.append(span)
-                    i += 2
-                elif eval_s.startswith("--chdir="):
-                    effective_dir = resolve_dir(effective_dir, eval_s.split("=", 1)[1])
-                    span = _make_mask_span(etok, "--chdir=<dir>")
-                    if span:
-                        dir_spans.append(span)
-                    i += 1
-                elif eval_s == "--split-string":
-                    if i + 1 >= len(cur):
-                        return fail("Missing value for env --split-string.")
-                    st_tok = cur[i + 1]
-                    expanded, err = expand_env_s(st_tok.value, cur[i + 2:], has_expansion=st_tok.has_expansion)
-                    if err:
-                        return fail(err)
-                    cur, i = expanded, 0
-                elif eval_s.startswith("--split-string="):
-                    raw_s = eval_s.split("=", 1)[1]
-                    expanded, err = expand_env_s(raw_s, cur[i + 1:], has_expansion=etok.has_expansion)
-                    if err:
-                        return fail(err)
-                    cur, i = expanded, 0
-                elif eval_s.startswith("-") and not eval_s.startswith("--") and len(eval_s) > 1:
-                    k = 1
-                    restarted = False
-                    while k < len(eval_s):
-                        c = eval_s[k]
-                        if c in ("i", "0", "v"):
-                            k += 1
+                elif (res := _take_long(cur, i, ("--unset", "--chdir", "--split-string"), "env")) is not None:
+                    fl, vtok, rval, pref, nxt, err = res
+                    if err := ("" if (err and fl == "--unset") else (err or apply_env_flag(fl, vtok, rval, pref, nxt))):
+                        return ret([], err=err)
+                    if res[5]:
+                        return ret([])
+                elif ev.startswith("-") and not ev.startswith("--") and len(ev) > 1:
+                    for k, c in enumerate(ev[1:], 1):
+                        if c in "i0v":
                             continue
-                        if c in ("u", "P", "a"):
-                            if k + 1 < len(eval_s):
-                                i += 1
-                            else:
-                                if i + 1 >= len(cur):
-                                    return fail("")
-                                i += 2
-                            break
-                        if c == "C":
-                            if k + 1 < len(eval_s):
-                                effective_dir = resolve_dir(effective_dir, eval_s[k + 1:])
-                                span = _make_mask_span(etok, f"{eval_s[:k + 1]}<dir>")
-                                if span:
-                                    dir_spans.append(span)
-                                i += 1
-                            else:
-                                if i + 1 >= len(cur):
-                                    return fail("Missing directory for env -C.")
-                                dir_tok = cur[i + 1]
-                                effective_dir = resolve_dir(effective_dir, dir_tok.value)
-                                span = _make_mask_span(dir_tok, "<dir>")
-                                if span:
-                                    dir_spans.append(span)
-                                i += 2
-                            break
-                        if c == "S":
-                            if k + 1 < len(eval_s):
-                                raw_s = eval_s[k + 1:]
-                                s_exp = etok.has_expansion
-                                tail = cur[i + 1:]
-                            else:
-                                if i + 1 >= len(cur):
-                                    return fail("Missing value for env -S.")
-                                raw_s = cur[i + 1].value
-                                s_exp = cur[i + 1].has_expansion
-                                tail = cur[i + 2:]
-                            expanded, err = expand_env_s(raw_s, tail, has_expansion=s_exp)
+                        if c in "uPaCS":
+                            vtok, rval, pref, nxt, err = _take_short(cur, i, k, "env")
                             if err:
-                                return fail(err)
-                            cur, i, restarted = expanded, 0, True
+                                return ret([], err="" if c in "uPa" else err)
+                            if err := apply_env_flag(c, vtok, rval, pref, nxt):
+                                return ret([], err=err)
                             break
-                        if _remaining_has_sensitive_prog(cur, i + 1):
-                            return fail(f"Unsupported env flag '{eval_s}'.")
+                        if has_sens(i + 1):
+                            return ret([], err=f"Unsupported env flag '{ev}'.")
                         i += 1
                         break
                     else:
                         i += 1
-                    if restarted:
-                        continue
-                elif eval_s.startswith("-"):
-                    if _remaining_has_sensitive_prog(cur, i + 1):
-                        return fail(f"Unsupported env flag '{eval_s}'.")
+                elif ev.startswith("-"):
+                    if has_sens(i + 1):
+                        return ret([], err=f"Unsupported env flag '{ev}'.")
                     i += 1
                 else:
                     break
-            continue
-
-        if prog == "command":
+        elif prog in ("command", "exec"):
             i += 1
-            while i < len(cur):
-                cval = cur[i].value
-                if cval == "--":
+            while i < len(cur) and cur[i].value.startswith("-"):
+                cv = cur[i].value
+                if cv == "--":
                     i += 1
                     break
-                if cval.startswith("-") and not cval.startswith("--") and len(cval) > 1:
-                    chars = set(cval[1:])
-                    if chars & {"v", "V"}:
-                        return ([], seg_env, effective_dir, dir_spans, True, extra_events, "")
-                    if chars <= {"p"}:
-                        i += 1
-                        continue
-                if cval.startswith("-"):
-                    if _remaining_has_sensitive_prog(cur, i + 1):
-                        return fail(f"Unsupported command flag '{cval}'.")
+                if prog == "command" and not cv.startswith("--") and len(cv) > 1 and (set(cv[1:]) & {"v", "V"}):
+                    return ret([], is_lkp=True)
+                if (prog == "command" and not cv.startswith("--") and len(cv) > 1 and set(cv[1:]) <= {"p"}) or (prog == "exec" and cv in ("-c", "-l")):
                     i += 1
-                    continue
-                break
-            continue
-
-        if prog == "exec":
-            i += 1
-            while i < len(cur):
-                xval = cur[i].value
-                if xval == "--":
-                    i += 1
-                    break
-                if xval in ("-c", "-l") or (xval.startswith("-a") and len(xval) > 2):
-                    i += 1
-                elif xval == "-a":
-                    if i + 1 >= len(cur):
-                        return fail("")
-                    i += 2
-                elif xval.startswith("-"):
-                    if _remaining_has_sensitive_prog(cur, i + 1):
-                        return fail(f"Unsupported exec flag '{xval}'.")
-                    i += 1
+                elif prog == "exec" and cv.startswith("-a"):
+                    if (res_a := _take_short(cur, i, 1, "exec"))[4]:
+                        return ret([])
+                    i = res_a[3]
+                elif has_sens(i + 1):
+                    return ret([], err=f"Unsupported {prog} flag '{cv}'.")
                 else:
-                    break
-            continue
-
-        break
-
-    return (cur[i:], seg_env, effective_dir, dir_spans, False, extra_events, "")
-
-
-def _ensure_tokens(tokens):
-    return [t if isinstance(t, Token) else Token(t, -1, -1, []) for t in tokens]
-
-
-def parse_git_command(tokens, base_dir, full_cmd_sensitive=False, seg_env=None):
-    """Parse a `git` command from Token or string sequence."""
-    tok_objs = _ensure_tokens(tokens)
-    env_map = seg_env or {}
-    repo_dir = base_dir
-    raw_git_dir = env_map.get("GIT_DIR", "")
-    raw_work_tree = env_map.get("GIT_WORK_TREE", "")
-    dir_spans = []
-    i, n = 1, len(tok_objs)
-
-    def later_sensitive(idx):
-        return any(t.value in ("commit", "push") or t.value.startswith("$") for t in tok_objs[idx:])
-
-    subcmd, subcmd_idx = "", -1
-    while i < n:
-        tok, val = tok_objs[i], tok_objs[i].value
-        if val == "--":
-            i += 1
-            if i < n:
-                subcmd, subcmd_idx = tok_objs[i].value, i
-                i += 1
-            break
-        if val in GIT_GLOBAL_BOOL_FLAGS or val.startswith("--exec-path="):
-            i += 1
-            continue
-        if val == "--exec-path":
-            if i + 1 < n and tok_objs[i + 1].value not in ("commit", "push") and not tok_objs[i + 1].value.startswith("-"):
-                i += 2
-            else:
-                i += 1
-            continue
-
-        matched_long = next(
-            ((f, None if val == f else val[len(f) + 1:])
-             for f in GIT_GLOBAL_VALUE_LONG_FLAGS if val == f or val.startswith(f + "=")),
-            None,
-        )
-        if matched_long is not None:
-            flag, attached = matched_long
-            if attached is None:
-                if i + 1 >= n:
-                    return GitCommand(unsupported_reason=f"Missing value for git {flag}.")
-                mask_tok, flag_val, mask_repl = tok_objs[i + 1], tok_objs[i + 1].value, "<dir>"
-                i += 2
-            else:
-                mask_tok, flag_val, mask_repl = tok, attached, f"{flag}=<dir>"
-                i += 1
-            if flag == "--git-dir":
-                raw_git_dir = flag_val
-                span = _make_mask_span(mask_tok, mask_repl)
-                if span:
-                    dir_spans.append(span)
-            elif flag == "--work-tree":
-                raw_work_tree = flag_val
-                span = _make_mask_span(mask_tok, mask_repl)
-                if span:
-                    dir_spans.append(span)
-            continue
-
-        if val.startswith("-") and not val.startswith("--") and len(val) > 1:
-            k, unknown_short = 1, False
-            while k < len(val):
-                c = val[k]
-                if c in GIT_GLOBAL_SHORT_BOOL:
-                    k += 1
-                    continue
-                if c in GIT_GLOBAL_SHORT_VALUE:
-                    if k + 1 < len(val):
-                        if c == "C":
-                            repo_dir = resolve_dir(repo_dir, val[k + 1:])
-                            span = _make_mask_span(tok, f"{val[:k + 1]}<dir>")
-                            if span:
-                                dir_spans.append(span)
-                        i += 1
-                    else:
-                        if i + 1 >= n:
-                            return GitCommand(unsupported_reason=f"Missing value for git -{c}.")
-                        val_tok = tok_objs[i + 1]
-                        if c == "C":
-                            repo_dir = resolve_dir(repo_dir, val_tok.value)
-                            span = _make_mask_span(val_tok, "<dir>")
-                            if span:
-                                dir_spans.append(span)
-                        i += 2
-                    break
-                unknown_short = True
-                break
-            else:
-                i += 1
-            if unknown_short:
-                if later_sensitive(i + 1):
-                    return GitCommand(unsupported_reason=f"Unsupported git global flag '{val}'.")
-                i += 1
-            continue
-
-        if val.startswith("-"):
-            if later_sensitive(i + 1):
-                return GitCommand(unsupported_reason=f"Unsupported git global flag '{val}'.")
-            i += 1
-            continue
-
-        subcmd, subcmd_idx = val, i
-        i += 1
-        break
-
-    # Resolve relative --git-dir / --work-tree / GIT_DIR / GIT_WORK_TREE AFTER all -C chdirs.
-    git_dir = resolve_dir(repo_dir, raw_git_dir) if raw_git_dir else ""
-    work_tree = resolve_dir(repo_dir, raw_work_tree) if raw_work_tree else ""
-
-    if subcmd.startswith("$") and (full_cmd_sensitive or later_sensitive(subcmd_idx + 1)):
-        return GitCommand(unsupported_reason=f"Dynamic git subcommand '{subcmd}' is not supported.")
-
-    subcmd_args = tuple(tok_objs[i:])
-    commit_files = []
-    if subcmd == "commit":
-        j, m = 0, len(subcmd_args)
-        while j < m:
-            atok, aval = subcmd_args[j], subcmd_args[j].value
-            if aval == "--":
-                break
-            if aval in ("--file", "--template"):
-                if j + 1 >= m:
-                    return GitCommand(unsupported_reason=f"Missing path for git commit {aval}.")
-                ftok = subcmd_args[j + 1]
-                if ftok.has_expansion:
-                    return GitCommand(unsupported_reason=f"Dynamic file path in git commit {aval} is not supported.")
-                cand = _make_file_candidate(ftok.value, repo_dir, ftok, "<file>")
-                if cand:
-                    commit_files.append(cand)
-                j += 2
-            elif aval.startswith(("--file=", "--template=")):
-                if atok.has_expansion:
-                    return GitCommand(unsupported_reason="Dynamic file path in git commit flag is not supported.")
-                flag, raw_path = aval.split("=", 1)
-                cand = _make_file_candidate(raw_path, repo_dir, atok, f"{flag}=<file>")
-                if cand:
-                    commit_files.append(cand)
-                j += 1
-            elif aval in GIT_COMMIT_LONG_VALUE_FLAGS:
-                j += 2
-            elif aval.startswith("-") and not aval.startswith("--") and len(aval) > 1:
-                k = 1
-                while k < len(aval):
-                    c = aval[k]
-                    if c in ("F", "t"):
-                        if k + 1 < len(aval):
-                            if atok.has_expansion:
-                                return GitCommand(unsupported_reason=f"Dynamic file path in git commit -{c} is not supported.")
-                            cand = _make_file_candidate(aval[k + 1:], repo_dir, atok, f"{aval[:k + 1]}<file>")
-                        else:
-                            if j + 1 >= m:
-                                return GitCommand(unsupported_reason=f"Missing path for git commit -{c}.")
-                            ftok = subcmd_args[j + 1]
-                            if ftok.has_expansion:
-                                return GitCommand(unsupported_reason=f"Dynamic file path in git commit -{c} is not supported.")
-                            cand = _make_file_candidate(ftok.value, repo_dir, ftok, "<file>")
-                            j += 1
-                        if cand:
-                            commit_files.append(cand)
-                        break
-                    if c in GIT_COMMIT_SHORT_VALUE:
-                        if k + 1 >= len(aval):
-                            j += 1
-                        break
-                    if c in GIT_COMMIT_SHORT_OPTIONAL:
-                        break
-                    k += 1
-                j += 1
-            else:
-                j += 1
-
-    return GitCommand(
-        subcmd, subcmd_idx, subcmd_args, repo_dir, git_dir, work_tree,
-        tuple(dir_spans), tuple(commit_files),
-    )
-
-
-def _add_api_field_file_candidate(post_files, raw_rhs, base_dir, tok, prefix=""):
-    if "=" not in raw_rhs and tok.has_expansion:
-        return "Dynamic gh api field is not supported."
-    kv = _split_key_at_file(raw_rhs)
-    if kv is None:
-        return ""
-    if tok.has_expansion:
-        return "Dynamic file path in gh api field is not supported."
-    key, raw_path = kv
-    cand = _make_file_candidate(raw_path, base_dir, tok, f"{prefix}{key}=@<file>")
-    if cand:
-        post_files.append(cand)
-    return ""
-
-
-def _parse_gh_api(args, base_dir):
-    is_write, post_files = False, []
-    j, m = 0, len(args)
-
-    while j < m:
-        tok, val = args[j], args[j].value
-        if val == "--":
-            break
-        if val == "--method":
-            if j + 1 >= m:
-                return GhCommand(group="api", unsupported_reason="Missing value for gh api --method.")
-            if args[j + 1].value.upper() not in ("GET", "HEAD"):
-                is_write = True
-            j += 2
-        elif val.startswith("--method="):
-            method = val.split("=", 1)[1]
-            if not method:
-                return GhCommand(group="api", unsupported_reason="Empty value for gh api --method=.")
-            if method.upper() not in ("GET", "HEAD"):
-                is_write = True
-            j += 1
-        elif val == "--input":
-            if j + 1 >= m:
-                return GhCommand(group="api", unsupported_reason="Missing value for gh api --input.")
-            is_write = True
-            ftok = args[j + 1]
-            if ftok.has_expansion:
-                return GhCommand(group="api", unsupported_reason="Dynamic file path in gh api --input is not supported.")
-            cand = _make_file_candidate(ftok.value, base_dir, ftok, "<file>")
-            if cand:
-                post_files.append(cand)
-            j += 2
-        elif val.startswith("--input="):
-            is_write = True
-            if tok.has_expansion:
-                return GhCommand(group="api", unsupported_reason="Dynamic file path in gh api --input is not supported.")
-            cand = _make_file_candidate(val.split("=", 1)[1], base_dir, tok, "--input=<file>")
-            if cand:
-                post_files.append(cand)
-            j += 1
-        elif val == "--field":
-            if j + 1 >= m:
-                return GhCommand(group="api", unsupported_reason="Missing value for gh api --field.")
-            is_write = True
-            err = _add_api_field_file_candidate(post_files, args[j + 1].value, base_dir, args[j + 1])
-            if err:
-                return GhCommand(group="api", unsupported_reason=err)
-            j += 2
-        elif val.startswith("--field="):
-            is_write = True
-            flag, rhs = val.split("=", 1)
-            err = _add_api_field_file_candidate(post_files, rhs, base_dir, tok, f"{flag}=")
-            if err:
-                return GhCommand(group="api", unsupported_reason=err)
-            j += 1
-        elif val == "--raw-field":
-            # --raw-field sends literal string values; NEVER treat `@path` as a file or mask it.
-            if j + 1 >= m:
-                return GhCommand(group="api", unsupported_reason="Missing value for gh api --raw-field.")
-            is_write = True
-            j += 2
-        elif val.startswith("--raw-field="):
-            is_write = True
-            j += 1
-        elif val in GH_API_LONG_VALUE_FLAGS:
-            if j + 1 >= m:
-                return GhCommand(group="api", unsupported_reason=f"Missing value for gh api {val}.")
-            j += 2
-        elif any(val.startswith(f + "=") for f in GH_API_LONG_VALUE_FLAGS):
-            j += 1
-        elif val in GH_API_LONG_BOOL_FLAGS or any(val.startswith(f + "=") for f in GH_API_LONG_BOOL_FLAGS):
-            j += 1
-        elif val.startswith("-") and not val.startswith("--") and len(val) > 1:
-            k = 1
-            while k < len(val):
-                c = val[k]
-                if c in GH_API_SHORT_BOOL_FLAGS:
-                    k += 1
-                    continue
-                if c == "X":
-                    if k + 1 < len(val):
-                        method = val[k + 1:].lstrip("=")
-                        if not method:
-                            return GhCommand(group="api", unsupported_reason="Empty value for gh api -X.")
-                    else:
-                        if j + 1 >= m:
-                            return GhCommand(group="api", unsupported_reason="Missing value for gh api -X.")
-                        method = args[j + 1].value
-                        j += 1
-                    if method.upper() not in ("GET", "HEAD"):
-                        is_write = True
-                    break
-                if c == "F":
-                    is_write = True
-                    if k + 1 < len(val):
-                        raw_rhs = val[k + 1:]
-                        eq = "=" if raw_rhs.startswith("=") else ""
-                        err = _add_api_field_file_candidate(
-                            post_files, raw_rhs[len(eq):], base_dir, tok, f"{val[:k + 1]}{eq}"
-                        )
-                        if err:
-                            return GhCommand(group="api", unsupported_reason=err)
-                    else:
-                        if j + 1 >= m:
-                            return GhCommand(group="api", unsupported_reason="Missing value for gh api -F.")
-                        err = _add_api_field_file_candidate(post_files, args[j + 1].value, base_dir, args[j + 1])
-                        if err:
-                            return GhCommand(group="api", unsupported_reason=err)
-                        j += 1
-                    break
-                if c == "f":
-                    # -f / --raw-field sends literal strings; NEVER treat `@path` as a file or mask it.
-                    is_write = True
-                    if k + 1 >= len(val):
-                        if j + 1 >= m:
-                            return GhCommand(group="api", unsupported_reason="Missing value for gh api -f.")
-                        j += 1
-                    break
-                if c in GH_API_SHORT_VALUE_FLAGS:
-                    if k + 1 >= len(val):
-                        if j + 1 >= m:
-                            return GhCommand(group="api", unsupported_reason=f"Missing value for gh api -{c}.")
-                        j += 1
-                    break
-                return GhCommand(group="api", unsupported_reason=f"Unsupported gh api flag '{val}'.")
-            j += 1
-        elif val.startswith("-"):
-            return GhCommand(group="api", unsupported_reason=f"Unsupported gh api flag '{val}'.")
+                    i += 1
         else:
-            j += 1
-
-    return GhCommand(group="api", is_post=is_write, post_files=tuple(post_files))
-
-
-def _find_gh_verb(group, args, *, pattern_takes_value=False):
-    sensitive_verbs = GH_SENSITIVE_VERBS[group]
-    i, n = 0, len(args)
-
-    def later_sensitive(idx):
-        return any(t.value in sensitive_verbs or t.value.startswith("$") for t in args[idx:])
-
-    while i < n:
-        val = args[i].value
-        if val == "--":
-            return (args[i + 1].value, i + 1, "") if i + 1 < n else ("", -1, "")
-        if val.startswith("--"):
-            if val in GH_MID_VALUE_LONG:
-                if i + 1 >= n:
-                    return ("", -1, f"Missing value for gh {group} {val}.")
-                i += 2
-            elif any(val.startswith(f + "=") for f in GH_MID_VALUE_LONG) or val in GH_MID_BOOL_LONG or any(
-                val.startswith(f + "=") for f in GH_MID_BOOL_LONG
-            ):
-                i += 1
-            else:
-                if later_sensitive(i + 1):
-                    return ("", -1, f"Unsupported gh {group} flag '{val}' before subcommand.")
-                i += 1
-        elif val.startswith("-") and len(val) > 1:
-            k, unknown = 1, False
-            while k < len(val):
-                c = val[k]
-                if c in GH_MID_VALUE_SHORT or (pattern_takes_value and c == "p"):
-                    if k + 1 < len(val):
-                        i += 1
-                    else:
-                        if i + 1 >= n:
-                            return ("", -1, f"Missing value for gh {group} -{c}.")
-                        i += 2
-                    break
-                if c in GH_MID_BOOL_SHORT:
-                    k += 1
-                    continue
-                unknown = True
-                break
-            else:
-                i += 1
-            if unknown:
-                if later_sensitive(i + 1):
-                    return ("", -1, f"Unsupported gh {group} flag '{val}' before subcommand.")
-                i += 1
-        else:
-            return (val, i, "")
-    return ("", -1, "")
-
-
-def _extract_gh_post_files(group, verb, args, base_dir):
-    bool_short, value_short, file_short = GH_POST_SHORT_SPECS.get(
-        (group, verb), (frozenset("h"), frozenset("R"), frozenset("F")),
-    )
-    comment_is_value = (group, verb) != ("pr", "review")
-    post_files = []
-    j, m = 0, len(args)
-
-    while j < m:
-        tok, val = args[j], args[j].value
-        if val == "--":
             break
-        if val in GH_POST_FILE_LONG:
-            if j + 1 >= m:
-                return ([], f"Missing path for gh {val}.")
-            ftok = args[j + 1]
-            if ftok.has_expansion:
-                return ([], f"Dynamic file path in gh {val} is not supported.")
-            cand = _make_file_candidate(ftok.value, base_dir, ftok, "<file>")
-            if cand:
-                post_files.append(cand)
-            j += 2
-        elif any(val.startswith(f + "=") for f in GH_POST_FILE_LONG):
-            if tok.has_expansion:
-                return ([], "Dynamic file path in gh post file flag is not supported.")
-            flag, raw_path = val.split("=", 1)
-            cand = _make_file_candidate(raw_path, base_dir, tok, f"{flag}=<file>")
-            if cand:
-                post_files.append(cand)
-            j += 1
-        elif val in GH_POST_VALUE_LONG or (comment_is_value and val == "--comment"):
-            j += 2
-        elif val.startswith("--"):
-            j += 1
-        elif val.startswith("-") and len(val) > 1:
-            k = 1
-            while k < len(val):
-                c = val[k]
-                if c in file_short:
-                    if k + 1 < len(val):
-                        if tok.has_expansion:
-                            return ([], f"Dynamic file path in gh -{c} is not supported.")
-                        raw_rhs = val[k + 1:]
-                        eq = "=" if raw_rhs.startswith("=") else ""
-                        rhs = raw_rhs[len(eq):]
-                        kv = _split_key_at_file(rhs)
-                        if kv is not None:
-                            cand = _make_file_candidate(kv[1], base_dir, tok, f"{val[:k + 1]}{eq}{kv[0]}=@<file>")
-                        else:
-                            cand = _make_file_candidate(rhs, base_dir, tok, f"{val[:k + 1]}{eq}<file>")
-                    else:
-                        if j + 1 >= m:
-                            return ([], f"Missing path for gh -{c}.")
-                        ftok = args[j + 1]
-                        if ftok.has_expansion:
-                            return ([], f"Dynamic file path in gh -{c} is not supported.")
-                        kv = _split_key_at_file(ftok.value)
-                        if kv is not None:
-                            cand = _make_file_candidate(kv[1], base_dir, ftok, f"{kv[0]}=@<file>")
-                        else:
-                            cand = _make_file_candidate(ftok.value, base_dir, ftok, "<file>")
-                        j += 1
-                    if cand:
-                        post_files.append(cand)
-                    break
-                if c in value_short:
-                    if k + 1 >= len(val):
-                        j += 1
-                    break
-                if c in bool_short:
-                    k += 1
-                    continue
-                # Stop at any unrecognized short flag so its attached value is never misread as -F/-R.
-                break
-            j += 1
-        else:
-            j += 1
-
-    return (post_files, "")
+    return ret(cur[i:])
 
 
-def parse_gh_command(tokens, base_dir):
-    """Parse a `gh` command from Token or string sequence."""
-    tok_objs = _ensure_tokens(tokens)
-    i, n = 1, len(tok_objs)
+def _collect_files(captured, file_flags, base_dir, depth, label):
+    files, stdin_used = [], False
+    for fl, ftok, rpath, pref in captured:
+        if fl in file_flags:
+            st, ferr = _add_file_arg(files, ftok, rpath, base_dir, f"{pref}<file>", depth, f"{label} {fl}")
+            if ferr:
+                return ([], False, ferr)
+            stdin_used = stdin_used or st
+    return (files, stdin_used, "")
 
-    def later_sensitive_group(idx):
-        return any(t.value in GH_SENSITIVE_GROUPS or t.value.startswith("$") for t in tok_objs[idx:])
-
-    group, group_idx = "", -1
-    while i < n:
-        val = tok_objs[i].value
-        if val == "--":
-            i += 1
-            if i < n:
-                group, group_idx = tok_objs[i].value, i
-            break
-        if val in GH_PRE_GROUP_BOOL_LONG or val == "-h" or any(val.startswith(f + "=") for f in GH_PRE_GROUP_BOOL_LONG):
-            i += 1
-        elif val in GH_PRE_GROUP_VALUE_LONG or val == "-R":
-            if i + 1 >= n:
-                return GhCommand(unsupported_reason=f"Missing value for gh {val}.")
-            i += 2
-        elif any(val.startswith(f + "=") for f in GH_PRE_GROUP_VALUE_LONG) or (val.startswith("-R") and len(val) > 2):
-            i += 1
-        elif val.startswith("-"):
-            if later_sensitive_group(i + 1):
-                return GhCommand(unsupported_reason=f"Unsupported gh flag '{val}' before command group.")
-            i += 1
-        else:
-            group, group_idx = val, i
-            break
-
-    if not group:
-        return GhCommand()
-    if group.startswith("$"):
-        return GhCommand(unsupported_reason=f"Dynamic gh command group '{group}' is not supported.")
-    if group not in GH_SENSITIVE_GROUPS:
-        return GhCommand(group=group)
-
-    rest = tok_objs[group_idx + 1:]
-    if group == "api":
-        return _parse_gh_api(rest, base_dir)
-
-    verb, _vidx, err = _find_gh_verb(group, rest, pattern_takes_value=False)
-    if group == "release" and any(t.value == "-p" for t in rest) and verb != "download":
-        p_verb, _pidx, p_err = _find_gh_verb(group, rest, pattern_takes_value=True)
-        if not p_err and p_verb == "download":
-            verb, err = p_verb, ""
+def parse_git_command(tokens, base_dir, full_sens=False, seg_env=None, depth=0):
+    toks = [t if isinstance(t, Token) else Token(t) for t in tokens]
+    sub_tok, next_i, captured, err = _scan_flags(toks, 1, GIT_BOOL_LONG, "pPhv", GIT_VAL_LONG, "Cc", "git", sens_words=("commit", "push"), optional_long=("--exec-path",), allow_bool_eq=False)
     if err:
-        return GhCommand(group=group, unsupported_reason=err)
-    if verb.startswith("$"):
-        return GhCommand(group=group, unsupported_reason=f"Dynamic gh {group} subcommand '{verb}' is not supported.")
-
-    guard_action = None
-    if group == "workflow" and verb == "run":
-        guard_action = ("force_ask", "gh workflow run requires confirmation.")
-    elif group == "release" and verb in GH_GUARD_VERBS["release"]:
-        guard_action = ("force_ask", f"gh release {verb} requires confirmation.")
-
-    is_post = verb in GH_POST_VERBS[group]
-    post_files = []
-    if is_post:
-        post_files, file_err = _extract_gh_post_files(group, verb, rest, base_dir)
-        if file_err:
-            return GhCommand(group=group, verb=verb, is_post=True, guard_action=guard_action, unsupported_reason=file_err)
-
-    return GhCommand(group=group, verb=verb, is_post=is_post, guard_action=guard_action, post_files=tuple(post_files))
-
-
-def _extract_shell_c_script(tokens):
-    i, n, has_c = 1, len(tokens), False
-    while i < n:
-        val = tokens[i].value
-        if val == "--":
-            i += 1
-            break
-        if val in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file"):
-            i += 2
-        elif val.startswith("--") or (val.startswith("+") and len(val) > 1):
-            i += 1
-        elif val.startswith("-") and len(val) > 1:
-            if "c" in val[1:]:
-                has_c = True
-            i += 2 if val[1:].endswith(("o", "O")) else 1
+        return GitCommand(unsupported_reason=err)
+    env_map = seg_env or {}
+    repo_dir, raw_gd, raw_wt = base_dir, env_map.get("GIT_DIR", ""), env_map.get("GIT_WORK_TREE", "")
+    has_abs, dyn_dir, dir_spans = bool(raw_gd and os.path.isabs(os.path.expanduser(raw_gd))), False, []
+    for fl, mtok, fval, pref in captured:
+        if fl not in ("-C", "--git-dir", "--work-tree"):
+            continue
+        if _is_dyn_path(mtok):
+            dyn_dir = True
+            continue
+        if fl == "-C":
+            has_abs, repo_dir = has_abs or os.path.isabs(os.path.expanduser(fval)), resolve_dir(repo_dir, fval)
+        elif fl == "--git-dir":
+            raw_gd, has_abs = fval, has_abs or os.path.isabs(os.path.expanduser(fval))
         else:
+            raw_wt = fval
+        if sp := _mask_span(mtok, f"{pref}<dir>", depth):
+            dir_spans.append(sp)
+    sub = sub_tok.value if sub_tok is not None else ""
+    if sub_tok is not None and _is_dyn(sub_tok) and (full_sens or any(t.value in ("commit", "push") or _is_dyn(t) for t in toks[next_i:])):
+        return GitCommand(unsupported_reason=f"Dynamic git subcommand '{sub}' is not supported.")
+    if dyn_dir and sub in ("commit", "push"):
+        return GitCommand(unsupported_reason="Dynamic git directory flag is not supported.")
+    git_dir, work_tree = (resolve_dir(repo_dir, raw_gd) if raw_gd else ""), (resolve_dir(repo_dir, raw_wt) if raw_wt else "")
+    sub_args, cfiles, stdin_used = tuple(toks[next_i:]), [], False
+    if sub == "commit":
+        _, _, ccap, cerr = _scan_flags(sub_args, 0, (), "", GIT_COMMIT_VAL_LONG, "FtCcm", "git commit", stop_short="Su", stop_at_pos=False, unknown_is_bool=True)
+        cfiles, stdin_used, cerr = ([], False, cerr) if cerr else _collect_files(ccap, ("--file", "--template", "-F", "-t"), repo_dir, depth, "git commit")
+        if cerr:
+            return GitCommand(unsupported_reason=cerr)
+    return GitCommand(sub, sub_args, repo_dir, git_dir, work_tree, has_abs, tuple(dir_spans), tuple(cfiles), stdin_used)
+
+def _parse_gh_api(args, base_dir, depth):
+    _, _, cap, err = _scan_flags(args, 0, GH_API_BOOL_LONG, "ih", GH_API_VAL_LONG, "XFfHqtp", "gh api", strip_short_eq=True, stop_at_pos=False, strict_unknown=True)
+    if err:
+        return GhCommand(group="api", unsupported_reason=err)
+    is_write, stdin_used, pfiles = False, False, []
+    for fl, vtok, rval, pref in cap:
+        if fl in ("--method", "-X"):
+            if not rval:
+                return GhCommand(group="api", unsupported_reason=f"Empty value for gh api {fl}.")
+            is_write = is_write or rval.upper() not in ("GET", "HEAD")
+        elif fl in ("--input", "--field", "-F", "--raw-field", "-f"):
+            is_write = True
+            if fl == "--input":
+                st, ferr = _add_file_arg(pfiles, vtok, rval, base_dir, f"{pref}<file>", depth, "gh api --input")
+            elif fl in ("--field", "-F"):
+                if "=" not in rval:
+                    st, ferr = (False, "Dynamic gh api field is not supported." if _is_dyn(vtok) else "")
+                else:
+                    key, rhs = rval.split("=", 1)
+                    if rhs.startswith("@"):
+                        st, ferr = _add_file_arg(pfiles, vtok, rhs[1:], base_dir, f"{pref}{key}=@<file>", depth, "gh api field")
+                    else:
+                        st, ferr = (False, "Dynamic gh api field value could expand to @file." if (_is_dyn(vtok) and (rhs.startswith(("$", "`")) or "$" in key or "`" in key)) else "")
+            else:
+                st, ferr = (False, "")
+            if ferr:
+                return GhCommand(group="api", unsupported_reason=ferr)
+            stdin_used = stdin_used or st
+    return GhCommand(group="api", is_post=is_write, post_files=tuple(pfiles), uses_stdin=stdin_used)
+
+def parse_gh_command(tokens, base_dir, depth=0):
+    toks = [t if isinstance(t, Token) else Token(t) for t in tokens]
+    gtok, next_i, _, err = _scan_flags(toks, 1, ("--help", "--version"), "h", ("--repo", "--hostname"), "R", "gh", sens_words=GH_GROUPS, strip_short_eq=True)
+    if err or gtok is None:
+        return GhCommand(unsupported_reason=err)
+    if _is_dyn(gtok):
+        return GhCommand(unsupported_reason=f"Dynamic gh command group '{gtok.value}' is not supported.")
+    group, rest = gtok.value, toks[next_i:]
+    if group not in GH_GROUPS:
+        return GhCommand(group=group)
+    if group == "api":
+        return _parse_gh_api(rest, base_dir, depth)
+    vl, vs, al, as_, bl, bs = GH_MID_SPECS[group]
+    sens = GH_SENS_VERBS[group]
+    vtok, _, _, err = _scan_flags(rest, 0, bl | al, bs | as_, vl, vs, f"gh {group}", sens_words=sens, strip_short_eq=True)
+    verb = vtok.value if vtok is not None else ""
+    if verb not in sens:
+        v2, _, _, err2 = _scan_flags(rest, 0, bl, bs, vl | al, vs | as_, f"gh {group}", sens_words=sens, strip_short_eq=True)
+        if not err2 and v2 is not None and (v2.value in sens or _is_dyn(v2)):
+            vtok, verb, err = v2, v2.value, ""
+    if err or (vtok is not None and _is_dyn(vtok)):
+        return GhCommand(group=group, unsupported_reason=err or f"Dynamic gh {group} subcommand '{verb}' is not supported.")
+    gact = ("force_ask", "gh workflow run requires confirmation.") if (group == "workflow" and verb == "run") else (("force_ask", f"gh release {verb} requires confirmation.") if (group == "release" and verb in GH_GUARD_VERBS["release"]) else None)
+    is_post, pfiles, stdin_used = verb in GH_POST_VERBS[group], [], False
+    if is_post:
+        bs_s, vs_s, fs_s = GH_POST_SHORT.get((group, verb), ("h", "R", "F"))
+        vlong = GH_POST_VAL_LONG if (group, verb) == ("pr", "review") else (GH_POST_VAL_LONG | {"--comment"})
+        _, _, pcap, ferr = _scan_flags(rest, 0, (), bs_s, vlong, vs_s + fs_s, "gh", strip_short_eq=True, stop_at_pos=False)
+        pfiles, stdin_used, ferr = ([], False, ferr) if ferr else _collect_files(pcap, GH_POST_FILE_LONG | {"-" + c for c in fs_s}, base_dir, depth, "gh")
+        if ferr:
+            return GhCommand(group=group, verb=verb, is_post=True, guard_action=gact, unsupported_reason=ferr)
+    return GhCommand(group, verb, is_post, gact, tuple(pfiles), stdin_used)
+
+
+def _extract_shell_c(tokens):
+    i, n, has_c = 1, len(tokens), False
+    while i < n and tokens[i].value.startswith(("-", "+")) and len(tokens[i].value) > 1:
+        v = tokens[i].value
+        if v == "--":
+            i += 1
             break
+        if v in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file"):
+            i += 2
+        elif v.startswith("-") and not v.startswith("--"):
+            has_c, i = has_c or ("c" in v[1:]), i + (2 if v[1:].endswith(("o", "O")) else 1)
+        else:
+            i += 1
     return tokens[i] if (has_c and i < n) else None
 
-
-def _parse_cd(tokens, track_dir, prev_dir):
-    i, n = 1, len(tokens)
-    while i < n:
-        val = tokens[i].value
-        if val == "--":
-            i += 1
+def _parse_cd(tokens, track_dir, prev_dir, depth):
+    i = 1
+    while i < len(tokens) and tokens[i].value in ("-L", "-P", "-e", "-@", "--"):
+        dd, i = tokens[i].value == "--", i + 1
+        if dd:
             break
-        if val in ("-L", "-P", "-e", "-@"):
-            i += 1
-        else:
-            break
-    if i >= n:
-        return (os.path.expanduser("~"), track_dir, [])
-    target_tok = tokens[i]
-    if target_tok.value == "-":
-        return (prev_dir, track_dir, []) if prev_dir else (track_dir, prev_dir, [])
-    span = _make_mask_span(target_tok, "<dir>")
-    return (resolve_dir(track_dir, target_tok.value), track_dir, [span] if span else [])
-
+    if i >= len(tokens):
+        return (os.path.expanduser("~"), track_dir, [], False, True)
+    tt = tokens[i]
+    if tt.value == "-" or _is_dyn_path(tt):
+        return (prev_dir if tt.value == "-" else track_dir, track_dir if tt.value == "-" else prev_dir, [], (not prev_dir) if tt.value == "-" else True, False)
+    sp = _mask_span(tt, "<dir>", depth)
+    return (resolve_dir(track_dir, tt.value), track_dir, [sp] if sp else [], False, os.path.isabs(os.path.expanduser(tt.value)))
 
 def apply_masks(cmd, spans):
-    """Replace only the recorded spans in cmd (never global string replacement)."""
-    valid = sorted(
-        (s for s in spans if 0 <= s.start <= s.end <= len(cmd)),
-        key=lambda s: (s.start, s.end),
-    )
-    out, cursor = [], 0
-    for span in valid:
-        if span.start < cursor:
-            continue
-        out.append(cmd[cursor:span.start])
-        out.append(span.replacement)
-        cursor = span.end
-    out.append(cmd[cursor:])
-    return "".join(out)
-
+    out, cur = [], 0
+    for s in sorted((x for x in spans if 0 <= x.start <= x.end <= len(cmd)), key=lambda x: (x.start, x.end)):
+        if s.start >= cur:
+            out.extend((cmd[cur:s.start], s.replacement))
+            cur = s.end
+    return "".join(out) + cmd[cur:]
 
 def analyze_command(cmd, cwd=""):
-    """Classify a shell command and extract parsed commands, targets, and masks."""
     if not isinstance(cmd, str):
         return Analysis(outcome=ERROR, reason="Command must be a string.")
-    if not cmd.strip():
-        return Analysis(outcome=NO_SCAN, masked_command=cmd)
-
     base_cwd = cwd or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    full_sensitive = text_mentions_sensitive(cmd)
+    if not cmd.strip():
+        return Analysis(outcome=NO_SCAN, masked_command=cmd, event_cwd=base_cwd)
+    full_sens, cmds, dspans, ctargets, cfile_c, pfile_c = text_mentions_sensitive(cmd), [], [], [], [], []
+    needs_c, needs_p, unsup = False, False, ""
+    def set_unsup(msg):
+        nonlocal unsup
+        unsup = unsup or msg
+    def attach_stdin(dest, in_r, hds, hss, prev_op, eff_dir, d_unc, stdin_unc, depth):
+        if in_r:
+            for it in in_r:
+                if _is_dyn_path(it):
+                    return set_unsup("Dynamic stdin redirection file is not supported.")
+                if d_unc and not os.path.isabs(os.path.expanduser(it.value)):
+                    return set_unsup("Relative stdin redirection file after uncertain directory change.")
+                if cand := _file_cand(it.value, eff_dir, it, "<file>", depth):
+                    dest.append(cand)
+        elif not (hds or hss) and (prev_op in ("|", "|&") or stdin_unc):
+            set_unsup("Piped or redirected stdin for commit/post file flag is not supported.")
 
-    commands, dir_spans = [], []
-    commit_targets, commit_file_cands, post_file_cands = [], [], []
-    needs_commit = needs_post = False
-    unsupported_reason = ""
+    def walk(evts, state, depth):
+        nonlocal needs_c, needs_p
+        if depth > MAX_DEPTH:
+            return set_unsup("Command nesting exceeds supported depth.")
+        t_dir, p_dir, t_env, d_unc, e_unc, st_unc = state[0], state[1], dict(state[2]), state[3], state[4], state[5]
+        stack, b_stack, cdepth, prev_op = [], [], 0, ""
+        def run_child(sub_evts, cdir, cenv, cdu, ceu, csu, penv=None):
+            cmds.append(ParsedCommand(scope_op="push", seg_env=dict(penv or {})))
+            walk(sub_evts, (cdir, p_dir, cenv, cdu, ceu, csu), depth + 1)
+            cmds.append(ParsedCommand(scope_op="pop"))
 
-    def set_unsupported(reason):
-        nonlocal unsupported_reason
-        if not unsupported_reason:
-            unsupported_reason = reason
+        for idx, evt in enumerate(evts):
+            k = evt[0]
+            if k != "seg":
+                if k == "syntax_error" and (full_sens or text_mentions_sensitive(evt[2])):
+                    set_unsup(f"Unsupported shell syntax in sensitive command: {evt[1]}")
+                elif k == "op":
+                    prev_op = evt[1]
+                elif k in ("case_start", "case_end"):
+                    cdepth = cdepth + 1 if k == "case_start" else max(0, cdepth - 1)
+                elif k == "push_scope":
+                    stack.append((t_dir, p_dir, dict(t_env), d_unc, e_unc, st_unc))
+                    cmds.append(ParsedCommand(scope_op="push"))
+                    prev_op = ""
+                elif k == "pop_scope":
+                    if stack:
+                        t_dir, p_dir, t_env, d_unc, e_unc, st_unc = stack.pop()
+                    cmds.append(ParsedCommand(scope_op="pop"))
+                    prev_op = ""
+                elif k == "isolated":
+                    run_child(evt[1], t_dir, t_env, d_unc, e_unc, st_unc)
+                continue
 
-    def process_events(events, start_dir, start_prev, start_env, depth):
-        nonlocal needs_commit, needs_post
-        if depth > MAX_RECURSION_DEPTH:
-            set_unsupported("Command nesting exceeds supported depth.")
-            return
-        track_dir, prev_dir = start_dir, start_prev
-        track_env = dict(start_env)
-        scope_stack = []
-
-        for kind, payload in events:
-            if kind == "syntax_error":
-                err_msg, snippet = payload
-                if full_sensitive or text_mentions_sensitive(snippet):
-                    set_unsupported(f"Unsupported shell syntax in sensitive command: {err_msg}")
-            elif kind == "push_scope":
-                scope_stack.append((track_dir, prev_dir, dict(track_env)))
-                commands.append(ParsedCommand(scope_op="push"))
-            elif kind == "pop_scope":
-                if scope_stack:
-                    track_dir, prev_dir, track_env = scope_stack.pop()
-                commands.append(ParsedCommand(scope_op="pop"))
-            elif kind == "isolated":
-                commands.append(ParsedCommand(scope_op="push"))
-                process_events(payload, track_dir, prev_dir, track_env, depth + 1)
-                commands.append(ParsedCommand(scope_op="pop"))
-            elif kind == "segment":
-                seg_toks, _raw_seg = payload
-                argv_toks, redir_targets = strip_redirections(seg_toks)
-                redir_tuple = tuple(redir_targets)
-                rem_toks, seg_env, eff_dir, w_spans, is_lookup, extra_evts, w_err = strip_wrappers(
-                    argv_toks, track_dir, depth=depth, full_cmd_sensitive=full_sensitive,
-                )
-                dir_spans.extend(w_spans)
-                if extra_evts:
-                    commands.append(ParsedCommand(scope_op="push", seg_env=dict(seg_env)))
-                    process_events(extra_evts, eff_dir, prev_dir, {**track_env, **seg_env}, depth + 1)
-                    commands.append(ParsedCommand(scope_op="pop"))
-                if w_err:
-                    set_unsupported(w_err)
-                    continue
-                if is_lookup:
-                    commands.append(ParsedCommand(
-                        "command", tuple(t.value for t in argv_toks), tuple(argv_toks),
-                        seg_env, eff_dir, is_lookup=True, redir_targets=redir_tuple,
-                    ))
-                    continue
-                if not rem_toks:
-                    if seg_env:
-                        for k in ("GIT_DIR", "GIT_WORK_TREE"):
-                            if k in seg_env:
-                                track_env[k] = seg_env[k]
-                        commands.append(ParsedCommand(
-                            "", (), tuple(argv_toks), seg_env, eff_dir,
-                            is_pure_env=True, redir_targets=redir_tuple,
-                        ))
-                    continue
-
-                prog = os.path.basename(rem_toks[0].value)
-                tok_vals = tuple(t.value for t in rem_toks)
-                raw_tuple = tuple(rem_toks)
-                eff_env = {**track_env, **seg_env}
-
-                if rem_toks[0].value.startswith("$") and full_sensitive and depth > 0:
-                    set_unsupported("Dynamic command inside nested shell/eval referencing sensitive git/gh command.")
-                    continue
-                if prog == "export":
-                    for tv in tok_vals[1:]:
-                        if "=" in tv:
-                            k, v = tv.split("=", 1)
-                            if k in ("GIT_DIR", "GIT_WORK_TREE"):
-                                track_env[k] = v
-                    commands.append(ParsedCommand(prog, tok_vals, raw_tuple, seg_env, eff_dir, redir_targets=redir_tuple))
-                elif prog == "unset":
-                    for tv in tok_vals[1:]:
-                        track_env.pop(tv, None)
-                    commands.append(ParsedCommand(prog, tok_vals, raw_tuple, seg_env, eff_dir, redir_targets=redir_tuple))
-                elif prog == "cd":
-                    track_dir, prev_dir, cd_spans = _parse_cd(rem_toks, track_dir, prev_dir)
-                    dir_spans.extend(cd_spans)
-                    commands.append(ParsedCommand(prog, tok_vals, raw_tuple, seg_env, track_dir, redir_targets=redir_tuple))
-                elif prog in SHELL_PROGS:
-                    script_tok = _extract_shell_c_script(rem_toks)
-                    commands.append(ParsedCommand(prog, tok_vals, raw_tuple, seg_env, eff_dir, redir_targets=redir_tuple))
-                    if script_tok is not None:
-                        child_map = _child_char_map(script_tok)
-                        commands.append(ParsedCommand(scope_op="push", seg_env=dict(seg_env)))
-                        process_events(
-                            lex_shell(script_tok.value, child_map, depth + 1),
-                            eff_dir, prev_dir, eff_env, depth + 1,
-                        )
-                        commands.append(ParsedCommand(scope_op="pop"))
-                    elif any(t.value.startswith("$") for t in rem_toks[1:]) and text_mentions_sensitive(" ".join(t.value for t in rem_toks[1:])):
-                        set_unsupported("Dynamic shell options with sensitive git/gh command.")
-                elif prog == "eval":
-                    eval_args = rem_toks[2:] if len(rem_toks) > 1 and rem_toks[1].value == "--" else rem_toks[1:]
-                    commands.append(ParsedCommand(prog, tok_vals, raw_tuple, seg_env, eff_dir, redir_targets=redir_tuple))
-                    if eval_args:
-                        joined = " ".join(t.value for t in eval_args)
-                        if full_sensitive or text_mentions_sensitive(joined):
-                            child_map = _child_char_map(eval_args[0]) if len(eval_args) == 1 else _UNMAPPABLE
-                            process_events(
-                                lex_shell(joined, child_map, depth + 1),
-                                eff_dir, prev_dir, eff_env, depth + 1,
-                            )
-                elif prog == "git":
-                    git_info = parse_git_command(
-                        rem_toks, eff_dir, full_cmd_sensitive=full_sensitive, seg_env=eff_env,
-                    )
-                    dir_spans.extend(git_info.dir_spans)
-                    if git_info.unsupported_reason:
-                        set_unsupported(git_info.unsupported_reason)
-                    elif git_info.subcmd == "commit":
-                        needs_commit = True
-                        target = {"dir": git_info.repo_dir, "git_dir": git_info.git_dir, "work_tree": git_info.work_tree}
-                        if target not in commit_targets:
-                            commit_targets.append(target)
-                        commit_file_cands.extend(git_info.commit_files)
-                    commands.append(ParsedCommand(
-                        prog, tok_vals, raw_tuple, seg_env, eff_dir,
-                        git_info=git_info, redir_targets=redir_tuple,
-                    ))
-                elif prog == "gh":
-                    gh_info = parse_gh_command(rem_toks, eff_dir)
-                    if gh_info.unsupported_reason:
-                        set_unsupported(gh_info.unsupported_reason)
-                    elif gh_info.is_post:
-                        needs_post = True
-                        post_file_cands.extend(gh_info.post_files)
-                    commands.append(ParsedCommand(
-                        prog, tok_vals, raw_tuple, seg_env, eff_dir,
-                        gh_info=gh_info, redir_targets=redir_tuple,
-                    ))
+            seg_t, seg_hd = evt[1], evt[2]
+            nxt_op = evts[idx + 1][1] if (idx + 1 < len(evts) and evts[idx + 1][0] == "op") else ""
+            in_pipe, in_cond, op_before, prev_op = prev_op in ("|", "|&") or nxt_op in ("|", "|&"), cdepth > 0 or prev_op in ("&&", "||"), prev_op, ""
+            argv, rtgts, in_r, hss = strip_redirections(seg_t)
+            rtuple = tuple(rtgts)
+            rem, s_env_m, eff_d, w_sp, is_lkp, x_evts, c_del, b_open, w_du, w_eu, w_err = strip_wrappers(argv, t_dir, depth, full_sens)
+            cdepth, in_cond = cdepth + c_del, in_cond or c_del > 0
+            b_stack.extend([in_cond] * b_open)
+            cdepth += b_open if in_cond else 0
+            dspans.extend(w_sp)
+            if x_evts:
+                run_child(x_evts, eff_d, {**t_env, **s_env_m}, d_unc or w_du, e_unc or w_eu, st_unc, s_env_m)
+            if w_err:
+                set_unsup(w_err)
+                continue
+            if is_lkp or not rem:
+                if is_lkp:
+                    cmds.append(ParsedCommand("command", tuple(t.value for t in argv), s_env_m, eff_d, is_lookup=True, redir_targets=rtuple, in_conditional=in_cond))
                 else:
-                    commands.append(ParsedCommand(
-                        prog, tok_vals, raw_tuple, seg_env, eff_dir, redir_targets=redir_tuple,
-                    ))
+                    st_unc = st_unc or (bool(in_r) and not in_pipe)
+                    if s_env_m and not in_pipe:
+                        cmds.append(ParsedCommand("", (), s_env_m, eff_d, is_pure_env=True, redir_targets=rtuple, in_conditional=in_cond))
+                continue
+            if not rem[0].has_quote and rem[0].value in ("for", "select", "fi", "done", "}"):
+                rv = rem[0].value
+                cdepth = cdepth + 1 if rv in ("for", "select") else (max(0, cdepth - 1) if (rv in COND_CLOSE_KW or (b_stack and b_stack.pop())) else cdepth)
+                continue
 
-    process_events(lex_shell(cmd, None, 0), base_cwd, None, {}, 0)
+            prog, tvals = os.path.basename(rem[0].value), tuple(t.value for t in rem)
+            eff_env, s_du, s_eu, gi, ghi = {**t_env, **s_env_m}, d_unc or w_du, e_unc or w_eu, None, None
+            if in_pipe:
+                cmds.append(ParsedCommand(scope_op="push"))
+            if _is_dyn(rem[0]) and ((depth > 0 and full_sens) or any(v in ("commit", "push") or v in GH_GROUPS for v in tvals[1:])):
+                set_unsup("Dynamic command name referencing sensitive git/gh command.")
+            elif prog in ("export", "unset") and not in_pipe:
+                for t in rem[1:]:
+                    ek, has_eq, ev = t.value.partition("=")
+                    if ek in ("GIT_DIR", "GIT_WORK_TREE") and (prog == "unset" or has_eq):
+                        if in_cond or (prog == "export" and _is_dyn_path(t)):
+                            e_unc = True
+                        elif prog == "export":
+                            t_env[ek] = ev
+                        else:
+                            t_env.pop(ek, None)
+            elif prog == "cd":
+                nd, np, csp, cdu, cabs = _parse_cd(rem, t_dir, p_dir, depth)
+                dspans.extend(csp)
+                if not in_pipe:
+                    d_unc = True if (in_cond or cdu) else (False if cabs else d_unc)
+                    if not (in_cond or cdu):
+                        t_dir, p_dir = nd, np
+                eff_d = t_dir
+            elif prog == "git":
+                gi = parse_git_command(rem, eff_d, full_sens, eff_env, depth)
+                dspans.extend(gi.dir_spans)
+                if gi.unsupported_reason:
+                    set_unsup(gi.unsupported_reason)
+                elif gi.subcmd in ("commit", "push") and ((s_du and not gi.has_abs_root) or s_eu):
+                    set_unsup("Uncertain directory or GIT_DIR for git commit/push.")
+                elif gi.subcmd == "commit":
+                    needs_c = True
+                    if (tgt := {"dir": gi.repo_dir, "git_dir": gi.git_dir, "work_tree": gi.work_tree}) not in ctargets:
+                        ctargets.append(tgt)
+                    cfile_c.extend(gi.commit_files)
+                    if gi.uses_stdin:
+                        attach_stdin(cfile_c, in_r, seg_hd, hss, op_before, eff_d, s_du, st_unc, depth)
+            elif prog == "gh":
+                ghi = parse_gh_command(rem, eff_d, depth)
+                if ghi.unsupported_reason:
+                    set_unsup(ghi.unsupported_reason)
+                elif ghi.is_post:
+                    if s_du and any(c.is_relative for c in ghi.post_files):
+                        set_unsup("Relative gh post file path after uncertain directory change.")
+                    needs_p = True
+                    pfile_c.extend(ghi.post_files)
+                    if ghi.uses_stdin:
+                        attach_stdin(pfile_c, in_r, seg_hd, hss, op_before, eff_d, s_du, st_unc, depth)
+            cmds.append(ParsedCommand(prog, tvals, s_env_m, eff_d, git_info=gi, gh_info=ghi, redir_targets=rtuple, in_conditional=in_cond))
+            if prog in SHELL_PROGS:
+                scripts = [st.value] if (st := _extract_shell_c(rem)) is not None else []
+                if not scripts and any(_is_dyn(t) for t in rem[1:]) and (full_sens or text_mentions_sensitive(" ".join(tvals[1:]))):
+                    set_unsup("Dynamic shell options with sensitive git/gh command.")
+                for hs in hss:
+                    set_unsup("Dynamic here-string fed to shell interpreter.") if (_is_dyn(hs) and (full_sens or text_mentions_sensitive(hs.value))) else scripts.append(hs.value)
+                for scr in scripts + [body for body, _ in seg_hd]:
+                    run_child(_lex(scr, 0, depth + 1)[0], eff_d, eff_env, s_du, s_eu, st_unc, s_env_m)
+            elif prog == "eval":
+                ea = rem[2:] if len(rem) > 1 and rem[1].value == "--" else rem[1:]
+                if (joined := " ".join(t.value for t in ea)) and (full_sens or text_mentions_sensitive(joined)):
+                    walk(_lex(joined, 0, depth + 1)[0], (eff_d, p_dir, eff_env, s_du, s_eu, st_unc), depth + 1)
+            if in_pipe:
+                cmds.append(ParsedCommand(scope_op="pop"))
 
-    all_file_paths = []
-    seen_all = set()
-    for cand in commit_file_cands + post_file_cands:
-        if cand.path not in seen_all:
-            seen_all.add(cand.path)
-            all_file_paths.append(cand.path)
-
-    if unsupported_reason:
-        return Analysis(
-            UNSUPPORTED, False, False, unsupported_reason, cmd,
-            commands=tuple(commands), all_file_paths=tuple(all_file_paths),
-        )
-
-    mask_spans = list(dir_spans)
-    commit_files, post_files = [], []
-    for cands, dest in ((commit_file_cands, commit_files), (post_file_cands, post_files)):
-        seen = set()
-        for cand in cands:
-            if os.path.isfile(cand.path):
-                if cand.path not in seen:
-                    seen.add(cand.path)
-                    dest.append(cand.path)
-                if cand.mask_span is not None:
-                    mask_spans.append(cand.mask_span)
-
-    masked_command = apply_masks(cmd, mask_spans) if (needs_commit or needs_post) else cmd
-    outcome = SCAN_POST if needs_post else (SCAN_COMMIT if needs_commit else NO_SCAN)
-    return Analysis(
-        outcome, needs_commit, needs_post, "", masked_command,
-        tuple(commit_targets), tuple(commit_files), tuple(post_files),
-        tuple(commands), tuple(all_file_paths),
-    )
-
+    walk(_lex(cmd, 0, 0)[0], (base_cwd, None, {}, False, False, False), 0)
+    all_paths = tuple(dict.fromkeys(c.path for c in cfile_c + pfile_c))
+    if unsup:
+        return Analysis(UNSUPPORTED, False, False, unsup, cmd, commands=tuple(cmds), all_file_paths=all_paths, event_cwd=base_cwd)
+    mspans, cfiles, pfiles = list(dspans), [], []
+    for cands, dest in ((cfile_c, cfiles), (pfile_c, pfiles)):
+        for c in cands:
+            if os.path.isfile(c.path):
+                if c.path not in dest:
+                    dest.append(c.path)
+                if c.mask_span is not None:
+                    mspans.append(c.mask_span)
+    out = SCAN_POST if needs_p else (SCAN_COMMIT if needs_c else NO_SCAN)
+    return Analysis(out, needs_c, needs_p, "", apply_masks(cmd, mspans) if (needs_c or needs_p) else cmd, tuple(ctargets), tuple(cfiles), tuple(pfiles), tuple(cmds), all_paths, base_cwd)
 
 def classify_command(cmd, cwd=""):
-    """Classify a shell command and return a JSON-serializable dict."""
     return analyze_command(cmd, cwd).to_dict()
 
-
 def classify_hook_payload(raw_text):
-    """Strictly validate hook JSON input and return a classification dict."""
     try:
         data = json.loads(raw_text)
     except Exception:
         return Analysis(outcome=ERROR, reason="Malformed hook JSON.").to_dict()
-    if not isinstance(data, dict):
-        return Analysis(outcome=ERROR, reason="Hook JSON root must be an object.").to_dict()
-    tool_input = data.get("tool_input")
-    if not isinstance(tool_input, dict):
-        return Analysis(outcome=ERROR, reason="Hook JSON tool_input must be an object.").to_dict()
-    if "command" not in tool_input or not isinstance(tool_input["command"], str):
-        return Analysis(outcome=ERROR, reason="Hook JSON tool_input.command must be a string.").to_dict()
-    cmd = tool_input["command"]
-    cwd = data.get("cwd")
-    if cwd is not None and not isinstance(cwd, str):
-        return Analysis(outcome=ERROR, reason="Hook JSON cwd must be a string.").to_dict()
-    return classify_command(cmd, cwd or "")
+    if not isinstance(data, dict) or not isinstance(data.get("tool_input"), dict):
+        return Analysis(outcome=ERROR, reason="Hook JSON must be an object with object tool_input.").to_dict()
+    ti, cwd = data["tool_input"], data.get("cwd")
+    if "command" not in ti or not isinstance(ti["command"], str) or (cwd is not None and not isinstance(cwd, str)):
+        return Analysis(outcome=ERROR, reason="Hook JSON command and optional cwd must be strings.").to_dict()
+    return classify_command(ti["command"], cwd or "")
 
-
-def _emit_result_dir(result, out_dir):
-    outcome = result.get("outcome")
-    needs_commit = result.get("needs_commit")
-    needs_post = result.get("needs_post")
-    reason = result.get("reason", "")
-    masked_command = result.get("masked_command", "")
-    commit_targets = result.get("commit_targets", [])
-    commit_files = result.get("commit_files", [])
-    post_files = result.get("post_files", [])
-
-    if outcome not in OUTCOMES:
-        raise ValueError(f"Invalid outcome: {outcome!r}")
-    if not isinstance(needs_commit, bool) or not isinstance(needs_post, bool):
-        raise ValueError("Invalid needs_commit/needs_post")
-    if not isinstance(reason, str) or not isinstance(masked_command, str):
-        raise ValueError("Invalid reason/masked_command")
-    if outcome == NO_SCAN and (needs_commit or needs_post):
-        raise ValueError("Inconsistent NO_SCAN flags")
-    if outcome in (SCAN_COMMIT, SCAN_POST) and not (needs_commit or needs_post):
-        raise ValueError("Inconsistent SCAN flags")
-
-    for name, text in (
-        ("outcome", outcome),
-        ("needs_commit", "1" if needs_commit else "0"),
-        ("needs_post", "1" if needs_post else "0"),
-        ("reason", reason),
-        ("masked_command", masked_command),
-    ):
+def _emit_result_dir(res, out_dir):
+    out, nc, np = res.get("outcome"), res.get("needs_commit"), res.get("needs_post")
+    fields = {k: res.get(k, "") for k in ("reason", "masked_command", "event_cwd")}
+    if out not in OUTCOMES or not isinstance(nc, bool) or not isinstance(np, bool) or not all(isinstance(v, str) for v in fields.values()):
+        raise ValueError("Invalid classifier fields")
+    if (out == NO_SCAN and (nc or np)) or (out in (SCAN_COMMIT, SCAN_POST) and not (nc or np)):
+        raise ValueError("Inconsistent outcome flags")
+    for name, txt in [("outcome", out), ("needs_commit", "1" if nc else "0"), ("needs_post", "1" if np else "0"), *fields.items()]:
         with open(os.path.join(out_dir, name), "w", encoding="utf-8") as fh:
-            fh.write(text)
-
-    with open(os.path.join(out_dir, "commit_targets"), "wb") as fh:
-        for item in commit_targets:
-            for key in ("dir", "git_dir", "work_tree"):
-                val = item.get(key, "")
-                if not isinstance(val, str):
-                    raise ValueError("Invalid commit_targets entry")
-                fh.write(val.encode("utf-8") + b"\0")
-
-    for name, paths in (("commit_files", commit_files), ("post_files", post_files)):
+            fh.write(txt)
+    target_vals = [item.get(k, "") for item in res.get("commit_targets", []) for k in ("dir", "git_dir", "work_tree")]
+    for name, vals in (("commit_targets", target_vals), ("commit_files", res.get("commit_files", [])), ("post_files", res.get("post_files", []))):
         with open(os.path.join(out_dir, name), "wb") as fh:
-            for p in paths:
-                if not isinstance(p, str):
+            for v in vals:
+                if not isinstance(v, str):
                     raise ValueError(f"Invalid {name} entry")
-                fh.write(p.encode("utf-8") + b"\0")
-
+                fh.write(v.encode("utf-8") + b"\0")
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Shared shell command classifier.")
-    parser.add_argument(
-        "--hook-json", action="store_true",
-        help="Read PreToolUse hook JSON from stdin and write classification JSON to stdout.",
-    )
-    parser.add_argument(
-        "--emit-dir", default="",
-        help="Write unpacked classification fields directly into this directory.",
-    )
-    args = parser.parse_args(argv)
+    p = argparse.ArgumentParser(description="Shared shell command classifier.")
+    p.add_argument("--hook-json", action="store_true", help="Read PreToolUse hook JSON from stdin.")
+    p.add_argument("--emit-dir", default="", help="Write unpacked classification fields into this directory.")
+    args = p.parse_args(argv)
     if not args.hook_json:
-        parser.error("--hook-json is required")
+        p.error("--hook-json is required")
     try:
-        result = classify_hook_payload(sys.stdin.read())
+        res = classify_hook_payload(sys.stdin.read())
     except Exception as exc:
-        result = Analysis(outcome=ERROR, reason=f"Classifier error: {exc}").to_dict()
-    if args.emit_dir:
-        _emit_result_dir(result, args.emit_dir)
-    else:
-        print(json.dumps(result))
+        res = Analysis(outcome=ERROR, reason=f"Classifier error: {exc}").to_dict()
+    _emit_result_dir(res, args.emit_dir) if args.emit_dir else print(json.dumps(res))
     return 0
 
 
