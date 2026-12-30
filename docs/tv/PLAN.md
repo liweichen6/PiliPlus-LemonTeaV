@@ -87,6 +87,8 @@
 
 ### Repository maintenance
 
+* `Review workflow` ✅ Done 2026-12-30. Use one native reviewer for covered changes. See [review routing](DEV_NOTES.md#review-routing).
+
 * `Post privacy` ✅ Done 2026-12-30. Check GitHub posts with explicit repository flags and from outside a checkout.
 
 * `Codex dispatch` — Two main-branch workflow exceptions. See [Agent setup](DEV_NOTES.md#agent-setup).

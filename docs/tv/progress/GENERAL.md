@@ -537,3 +537,9 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * The shell hook recognizes `gh -R` and `gh --repo` on posts and API writes. It rejects malformed input. Posts use the hook checkout’s scanner and denylist while relative body files resolve from the command directory.
 * Tests exercise both provider wrappers and the shell hook with synthetic text, including a review file outside Git and a read-only API call. No commands in the test payloads run. No device was used.
 * Regression tests cover spaces before a post file, API fields that reference a file and quoted Git working directories. Both clean and marked files are checked in a disposable repository.
+
+### [2026-12-30] Repository maintenance (`Review workflow`)
+
+* The user chose one fresh native reviewer for covered changes. A stronger reviewer can help on difficult work. The coordinator reassesses scope after two substantive rounds. Rule 3 still applies.
+* Removed the model routing helper and its tests. Cross-family review remains a manual option subject to isolation checks. Smoke checks use one runner. Blind analysis is reserved for consequential or disputed performance figures.
+* Updated the coordinator and generated roles. Verification covers role sync, the remaining hook and repository tests, privacy, analyze and Dart tests. No device was used.
