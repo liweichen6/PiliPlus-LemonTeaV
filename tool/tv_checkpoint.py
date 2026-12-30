@@ -127,7 +127,9 @@ def handoff(text, now, args, active):
     for label, value in (("Next step", args.next), ("Devices", args.devices)):
         if not value:
             continue
-        pattern = rf"(?m)^- \*\*{label}\*\*.*$"
+        # Older handoffs omitted the colon only on the Next step line.
+        delimiter = r"(?::(?= |$)| )" if label == "Next step" else r":(?= |$)"
+        pattern = rf"(?m)^- \*\*{label}\*\*{delimiter}.*$"
         if len(re.findall(pattern, suffix)) > 1:
             raise ValueError(f"Multiple {label} lines")
         line = f"- **{label}**: {value}"
@@ -135,7 +137,7 @@ def handoff(text, now, args, active):
         if not count:
             suffix = suffix.rstrip() + "\n" + line + "\n"
     if args.note:
-        suffix = suffix.rstrip() + "\n- " + args.note + "\n"
+        suffix = suffix.rstrip() + "\n- Note: " + args.note + "\n"
     return prefix, suffix
 
 

@@ -40,8 +40,8 @@ class CheckpointTests(unittest.TestCase):
         result = subprocess.run([*COMMAND, *args], cwd=self.root, env=self.env, capture_output=True)
         self.assertEqual(result.returncode == 0, ok, result.stderr)
 
-    def hook(self, event):
-        payload = dict(cwd=str(self.root), hook_event_name=event)
+    def hook(self, event, root=None):
+        payload = dict(cwd=str(root or self.root), hook_event_name=event)
         result = subprocess.run([ROOT / ".agents/hooks/codex_session.sh"], cwd=self.root,
                                 env=self.env, input=json.dumps(payload), text=True,
                                 capture_output=True, check=True)
@@ -109,6 +109,52 @@ class CheckpointTests(unittest.TestCase):
         self.cli("update", "--remove", "Sample")
         self.assertIn(evidence, self.summary.read_text())
         self.assertIn("Keep measurements", self.summary.read_text())
+
+    def test_workers_leave_interrupted_publication_to_main(self):
+        self.interrupt()
+        before = cp.current(self.state)
+        pending = (self.state / cp.RECORD).read_bytes()
+        worker = self.root / "worker"
+        worker.mkdir()
+        (worker / ".git").write_text("gitdir: ../.git/worktrees/worker\n")
+        (worker / ".agents").symlink_to(self.state.parent)
+
+        def branch(name):
+            subprocess.run(["git", "symbolic-ref", "HEAD", "refs/heads/" + name],
+                           cwd=self.root, env=self.env, check=True)
+
+        branch("other")
+        for root in (worker, self.root):
+            with self.subTest(checkout=root.name):
+                self.assertFalse(self.hook("SessionStart", root))
+                self.assertFalse(self.hook("Interrupt", root))
+                self.assertEqual(cp.current(self.state), before)
+                self.assertEqual((self.state / cp.RECORD).read_bytes(), pending)
+        branch("main")
+        context = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Recovered", context)
+        self.assertNotIn(ROW, context)
+
+    def test_field_like_notes_survive_device_and_next_updates(self):
+        original = self.summary.read_text().replace("**Next step**: old", "**Next step** old")
+        for present in (False, True):
+            with self.subTest(devices=present):
+                header = "- **Devices**:\n  - Earlier device details\n" if present else ""
+                self.summary.write_text(original.replace("- **Devices**: asleep\n", header)
+                                        + "- **Devices** tested earlier\n")
+                review = "**Devices** tested asleep during review"
+                self.cli("update", "--note", review)
+                self.cli("update", "--devices", "busy")
+                self.assertIn(review, self.summary.read_text())
+                self.cli("update", "--note", "**Next step**: review evidence")
+                self.cli("update", "--devices", "idle", "--next", "Retry")
+                text = self.summary.read_text()
+                for line in (review, "**Next step**: review evidence", "- **Devices** tested earlier",
+                             "- **Devices**: idle", "- **Next step**: Retry"):
+                    self.assertIn(line, text)
+                self.assertNotIn("**Next step** old", text)
+                if present:
+                    self.assertIn("Earlier device details", text)
 
     def test_start_recovers_before_reading(self):
         self.interrupt()

@@ -101,18 +101,19 @@ def run(provider, event, data):
     state = root / ".agents" / "state"
     # Recover a split publication before reading either file or taking
     # a cutoff snapshot. Workers never publish the coordinator's views.
-    if state.is_dir() and (root / ".git").is_dir():
-        branch = git(root, "branch", "--show-current")
-        if not branch and event == "SessionStart":
-            return startup_message(provider, "Could not verify the current branch. "
-                                   "Retry startup on main to recover the checkpoint before reading state.")
-        if branch == "main":
-            with checkpoint(state):
-                return handle(provider, event, data, root, state, True)
-    return handle(provider, event, data, root, state, False)
+    if not state.is_dir() or not (root / ".git").is_dir():
+        return
+    branch = git(root, "branch", "--show-current")
+    if not branch and event == "SessionStart":
+        return startup_message(provider, "Could not verify the current branch. "
+                               "Retry startup on main to recover the checkpoint before reading state.")
+    if branch != "main":
+        return
+    with checkpoint(state):
+        return handle(provider, event, data, root, state)
 
 
-def handle(provider, event, data, root, state, coordinator):
+def handle(provider, event, data, root, state):
     handoff, tasks, lock = (state / name for name in ("HANDOFF.md", "TASKS.md", "DEVICE_LOCK"))
     if not handoff.is_file():
         return
@@ -125,14 +126,13 @@ def handle(provider, event, data, root, state, coordinator):
     if provider == "antigravity":
         reason = data.get("terminationReason")
         if reason != "NO_TOOL_CALL":
-            if coordinator and reason and reason != "USER_CANCELED":
+            if reason and reason != "USER_CANCELED":
                 snapshot(root, handoff, tasks, lock, reason, data.get("error"), stale)
             return
         if stale and not data.get("continuationActive"):
             return {"decision": "continue", "reason": REMINDER}
     elif provider == "codex" and event == "Interrupt":
-        if coordinator:
-            snapshot(root, handoff, tasks, lock, "Interrupt", None, stale)
+        snapshot(root, handoff, tasks, lock, "Interrupt", None, stale)
     elif event == "Stop" and stale and not data.get("stop_hook_active"):
         if provider == "codex":
             return {"decision": "block", "reason": REMINDER}
