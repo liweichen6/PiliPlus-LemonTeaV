@@ -36,6 +36,8 @@ object TvClipRules {
     const val DECODER = "decoder"
     const val ENCODER = "encoder"
     const val HDR_ENCODER = "hdrEncoder"
+    const val HDR_VIDEO = "hdrVideo"
+    const val HDR_COVER = "hdrCover"
     const val SIZE = "size"
     const val RESOURCE = "resource"
     const val MEMORY = "memory"

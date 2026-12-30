@@ -2,6 +2,8 @@ package com.example.piliplus.tv.clip
 
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -208,6 +210,68 @@ class TvClipMotionTest {
             }
         }
         assertEquals(TvClipRules.CANCELLED, error.why)
+        assertFalse(out.exists())
+    }
+
+    /** Two JPEGs with an MPF TIFF index like Android's JPEG_R encoder. */
+    private fun hdrCover(gain: ByteArray, order: ByteOrder, xmpFirst: Boolean): ByteArray {
+        val xmp = TvClipMotion.app1Segment("<old/>".toByteArray())
+        val tiff = ByteBuffer.allocate(58).order(order)
+        val start = 2 + (if (xmpFirst) xmp.size else 0) + 8
+        val primary = 2 + xmp.size + 8 + tiff.capacity() + 6
+        tiff.putShort(if (order == ByteOrder.LITTLE_ENDIAN) 0x4949 else 0x4d4d)
+            .putShort(42).putInt(8)
+            .putShort(1).putShort(0xb002.toShort()).putShort(7).putInt(32).putInt(26).putInt(0)
+            .putInt(0x30000).putInt(primary).putInt(0).putInt(0)
+            .putInt(0).putInt(gain.size).putInt(primary - start).putInt(0)
+        val index = byteArrayOf(-1, -30, 0, 64, 77, 80, 70, 0) + tiff.array()
+        val images = if (xmpFirst) xmp + index else index + xmp
+        return byteArrayOf(-1, -40) + images + byteArrayOf(-1, -38, 0, 2, -1, -39) + gain
+    }
+
+    @Test
+    fun `one directory locates the gain map before the byte exact movie in either MPF order`() {
+        val gain = jpegWithSegments(TvClipMotion.app1Segment("gain parameters".toByteArray()))
+        for ((name, order, xmpFirst) in listOf(
+            Triple("clip_hdr10.m4s", ByteOrder.LITTLE_ENDIAN, true),
+            Triple("clip_hlg.m4s", ByteOrder.BIG_ENDIAN, false),
+        )) {
+            val mp4 = folder.newFile(name).apply { writeBytes(TvClipFixtures.bytes(name)) }
+            val out = folder.newFile("$name.jpg")
+            val jpeg = hdrCover(gain, order, xmpFirst)
+            TvClipMotion.pack(jpeg, mp4, out, hdr = true)
+            assertArrayEquals(hdrCover(gain, order, xmpFirst), jpeg)
+
+            val bytes = out.readBytes()
+            val xmp = readApp1Xmp(bytes, if (xmpFirst) 2 else 2 + 66)
+            val xml = String(xmp, Charsets.UTF_8)
+            val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+                .newDocumentBuilder().parse(ByteArrayInputStream(xmp))
+            val items = doc.getElementsByTagName("Container:Item")
+            fun attr(i: Int, name: String) = items.item(i).attributes.getNamedItem("Item:$name").nodeValue
+            assertEquals(listOf("Primary", "GainMap", "MotionPhoto"), (0..2).map { attr(it, "Semantic") })
+            assertEquals(gain.size, attr(1, "Length").toInt())
+            assertTrue(xml.contains("""hdrgm:Version="1.0""""))
+            assertTrue(xml.contains("""GCamera:MotionPhoto="1""""))
+            val video = bytes.size - parseItemLength(xmp).toInt()
+            val second = video - gain.size
+            val origin = 2 + 8 + if (xmpFirst) TvClipMotion.app1Segment(xmp).size else 0
+            val index = ByteBuffer.wrap(bytes).order(order)
+            assertEquals(second, index.getInt(origin + 26 + 4))
+            assertEquals(gain.size, index.getInt(origin + 26 + 20))
+            assertEquals(second, origin + index.getInt(origin + 26 + 24))
+            assertArrayEquals(gain, bytes.copyOfRange(second, video))
+            assertArrayEquals(mp4.readBytes(), bytes.copyOfRange(video, bytes.size))
+        }
+    }
+
+    @Test
+    fun `no SDR fallback or partial output for a missing gain map`() {
+        val mp4 = folder.newFile("movie.mp4").apply { writeBytes(byteArrayOf(1)) }
+        val out = File(folder.root, "failed.jpg")
+        assertThrows(IllegalArgumentException::class.java) {
+            TvClipMotion.pack(jpegWithSegments(app0Segment()), mp4, out, hdr = true)
+        }
         assertFalse(out.exists())
     }
 }

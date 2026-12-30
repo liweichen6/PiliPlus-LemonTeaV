@@ -1,8 +1,10 @@
 package com.example.piliplus.tv.clip
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import com.example.piliplus.tv.clip.TvClipHdr.Light
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -16,10 +18,10 @@ import java.io.IOException
  *
  * [xmp], [app1Segment], [insertOffset] and [pack] are pure Kotlin so JVM unit
  * tests exercise them directly; [fromMp4] extracts the opening cover frame on
- * Android via [MediaMetadataRetriever].
+ * Android with [MediaMetadataRetriever] for SDR or [TvClipCover] for HDR.
  */
 object TvClipMotion {
-    private val XMP_HEADER = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.US_ASCII)
+    internal val XMP_HEADER = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.US_ASCII)
     private const val MAX_APP1_LENGTH = 0xFFFF
     private const val CHUNK_BYTES = 64 * 1024
     private const val JPEG_QUALITY = 97
@@ -32,8 +34,15 @@ object TvClipMotion {
     )
 
     /** Builds UTF-8 Motion Photo v2 XMP describing a trailing MP4 of [mp4Length] bytes. */
-    fun xmp(mp4Length: Long, presentationTimestampUs: Long = 0L): ByteArray {
+    fun xmp(mp4Length: Long, presentationTimestampUs: Long = 0L, gainBytes: Int = 0): ByteArray {
         require(mp4Length > 0L) { "mp4Length must be positive: $mp4Length" }
+        val version = if (gainBytes == 0) "" else
+            """xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0" """
+        val gain = if (gainBytes == 0) "" else """
+            <rdf:li rdf:parseType="Resource">
+              <Container:Item Item:Mime="image/jpeg" Item:Semantic="GainMap" Item:Length="$gainBytes"/>
+            </rdf:li>
+        """.trim()
         return """
             <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 5.1.0-jc003">
               <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -41,7 +50,7 @@ object TvClipMotion {
                   xmlns:GCamera="http://ns.google.com/photos/1.0/camera/"
                   xmlns:Container="http://ns.google.com/photos/1.0/container/"
                   xmlns:Item="http://ns.google.com/photos/1.0/container/item/"
-                  GCamera:MotionPhoto="1"
+                  ${version}GCamera:MotionPhoto="1"
                   GCamera:MotionPhotoVersion="1"
                   GCamera:MotionPhotoPresentationTimestampUs="$presentationTimestampUs">
                   <Container:Directory>
@@ -53,6 +62,7 @@ object TvClipMotion {
                           Item:Length="0"
                           Item:Padding="0"/>
                       </rdf:li>
+                      $gain
                       <rdf:li rdf:parseType="Resource">
                         <Container:Item
                           Item:Mime="video/mp4"
@@ -116,17 +126,23 @@ object TvClipMotion {
         mp4: File,
         out: File,
         presentationTimestampUs: Long = 0L,
+        hdr: Boolean = false,
         onChunk: () -> Unit = {},
     ) {
         val mp4Length = mp4.length()
         require(mp4Length > 0L) { "mp4 is empty: ${mp4.path}" }
-        val insertAt = insertOffset(jpeg)
-        val app1 = app1Segment(xmp(mp4Length, presentationTimestampUs))
         try {
             FileOutputStream(out).use { dst ->
-                dst.write(jpeg, 0, insertAt)
-                dst.write(app1)
-                dst.write(jpeg, insertAt, jpeg.size - insertAt)
+                if (hdr) {
+                    TvClipGainmap.write(jpeg, dst) { gainBytes ->
+                        app1Segment(xmp(mp4Length, presentationTimestampUs, gainBytes))
+                    }
+                } else {
+                    val insertAt = insertOffset(jpeg)
+                    dst.write(jpeg, 0, insertAt)
+                    dst.write(app1Segment(xmp(mp4Length, presentationTimestampUs)))
+                    dst.write(jpeg, insertAt, jpeg.size - insertAt)
+                }
                 val buffer = ByteArray(CHUNK_BYTES)
                 var copied = 0L
                 FileInputStream(mp4).use { src ->
@@ -153,12 +169,46 @@ object TvClipMotion {
      * Extracts the opening frame of [mp4] as a JPEG cover and packs a Motion
      * Photo v2 file into [out].
      */
-    fun fromMp4(mp4: File, out: File, onChunk: () -> Unit = {}): Stats {
+    fun fromMp4(
+        context: Context,
+        mp4: File,
+        out: File,
+        light: Light,
+        onChunk: () -> Unit = {},
+    ): Stats {
         val started = System.nanoTime()
         onChunk()
+        val hdr = light != Light.SDR
+        val jpegBytes = if (hdr) TvClipCover.hdr(context, mp4, light, onChunk) else sdr(mp4)
+        onChunk()
+        if (!hdr) {
+            pack(jpegBytes, mp4, out, onChunk = onChunk)
+        } else {
+            try {
+                pack(jpegBytes, mp4, out, hdr = true, onChunk = onChunk)
+                onChunk()
+                TvClipCover.verify(out)
+                onChunk()
+            } catch (e: Throwable) {
+                out.delete()
+                if (e is RuntimeException) {
+                    throw TvClipRules.Refused(TvClipRules.HDR_COVER, mapOf("detail" to e.toString()))
+                }
+                throw e
+            }
+        }
+        return Stats(
+            jpegBytes = jpegBytes.size,
+            mp4Bytes = mp4.length(),
+            outBytes = out.length(),
+            ms = (System.nanoTime() - started) / 1_000_000,
+        )
+    }
+
+    private fun sdr(mp4: File): ByteArray {
         val retriever = MediaMetadataRetriever()
         var bitmap: Bitmap? = null
-        val jpegBytes = try {
+        return try {
             retriever.setDataSource(mp4.path)
             bitmap = coverFrame(retriever) ?: throw TvClipRules.Refused(
                 TvClipRules.FAILED,
@@ -180,13 +230,6 @@ object TvClipMotion {
                 // Releasing the retriever must not hide the original failure.
             }
         }
-        pack(jpegBytes, mp4, out, presentationTimestampUs = 0L, onChunk = onChunk)
-        return Stats(
-            jpegBytes = jpegBytes.size,
-            mp4Bytes = mp4.length(),
-            outBytes = out.length(),
-            ms = (System.nanoTime() - started) / 1_000_000,
-        )
     }
 
     /**

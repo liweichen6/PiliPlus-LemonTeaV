@@ -130,6 +130,7 @@ class TvClipBridge private constructor(
             call.argument<Number>("endMs")!!.toLong(),
         )
         val motion = call.argument<Boolean>("motion") == true
+        val requireHdr = call.argument<Boolean>("requireHdr") == true
         val files = files ?: TvClipFiles(File(context.cacheDir, "tv_clip")).also { files = it }
         val kit = TvClipKit(
             call.argument<String>("video")!!,
@@ -152,7 +153,7 @@ class TvClipBridge private constructor(
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PiliPlus:clip")
             ?.apply { acquire(AWAKE_MS) }
         thread(name = "TvClip") {
-            val answer = make(job, ask, motion, files)
+            val answer = make(job, ask, motion, requireHdr, files)
             main.post {
                 if (awake?.isHeld == true) awake.release()
                 running = null
@@ -166,6 +167,7 @@ class TvClipBridge private constructor(
         job: TvClipJob<*>,
         ask: TvClipJob.Ask,
         motion: Boolean,
+        requireHdr: Boolean,
         files: TvClipFiles,
     ): Map<String, Any?> {
         val answer = try {
@@ -173,12 +175,12 @@ class TvClipBridge private constructor(
             if (!motion) {
                 mapOf("file" to mp4Path)
             } else {
-                job.checkCancelled()
-                job.pulse()
                 val mp4File = File(mp4Path)
                 val outFile = files.next("jpg")
                 try {
-                    val stats = TvClipMotion.fromMp4(mp4File, outFile) {
+                    job.checkCancelled()
+                    if (requireHdr && job.light == Light.SDR) throw Refused(TvClipRules.HDR_VIDEO)
+                    val stats = TvClipMotion.fromMp4(context, mp4File, outFile, job.light) {
                         job.checkCancelled()
                         job.pulse()
                     }

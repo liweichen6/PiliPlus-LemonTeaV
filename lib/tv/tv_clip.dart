@@ -277,6 +277,7 @@ abstract final class TvClip {
           'startMs': startMs,
           'endMs': endMs,
           'motion': motion,
+          if (motion && quality.hdr) 'requireHdr': true,
         });
         return (
           file: answer?['file'] as String?,
@@ -345,6 +346,8 @@ abstract final class TvClip {
     'decoder' => '手机解码这一画质时出错，请换低一档画质',
     'encoder' => '手机编码这一画质时出错，请换低一档画质',
     'hdrEncoder' => '手机没有 HDR 编码器，请换 1080P 等 SDR 画质',
+    'hdrCover' => '无法保留动态照片的 HDR 封面，请改存 MP4',
+    'hdrVideo' => '无法确认动态照片的视频保留了 HDR，已停止保存',
     'size' => '画面超出 ${_size(facts)}，请换低一档画质',
     'resource' => '手机的编解码器不够用，请换低一档画质',
     'memory' => '内存不足，请换低一档画质',

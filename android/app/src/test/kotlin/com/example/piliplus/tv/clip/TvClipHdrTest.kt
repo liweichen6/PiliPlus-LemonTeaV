@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /** The light of an HEVC stream, from its notes (`M20.16`). */
@@ -27,6 +28,20 @@ class TvClipHdrTest {
         val reader = TvClipReader(TvClipFixtures.Server(name), C.TRACK_TYPE_VIDEO)
         reader.open(0, 1_000_000)
         return reader to reader.peek()!!.data
+    }
+
+    @Test
+    fun `the cover needs actual Main 10 and rejects a contradictory transfer`() {
+        val (reader, _) = first("clip_hdr10.m4s")
+        val headers = reader.format.initializationData.first()
+        TvClipCover.checkSps(headers, Light.PQ)
+        assertThrows(IllegalArgumentException::class.java) {
+            TvClipCover.checkSps(headers, Light.HLG)
+        }
+        val (sdr, _) = first("clip_avc.m4s")
+        assertThrows(IllegalStateException::class.java) {
+            TvClipCover.checkSps(sdr.format.initializationData.first(), Light.PQ)
+        }
     }
 
     @Test

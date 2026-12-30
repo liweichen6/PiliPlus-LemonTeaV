@@ -11,6 +11,7 @@ import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/thread_ripper/ripper_player.dart';
 import 'package:PiliPlus/tv/tv_clip.dart';
 import 'package:PiliPlus/tv/tv_clip_dialog.dart';
@@ -84,6 +85,14 @@ PlayUrlModel _data({bool drm = false, bool sound = true}) =>
 
 class _Player extends Fake implements PlPlayerController {
   int played = 0;
+  int paused = 0;
+  @override
+  PlayerStatus playerStatus = .playing;
+  @override
+  Future<void> pause({bool notify = true, bool isInterrupt = false}) async {
+    paused++;
+    playerStatus = .paused;
+  }
 
   @override
   int? get cid => 42;
@@ -223,7 +232,7 @@ void main() {
           'fileName': String name,
           'relativePath': String album,
         } = call.arguments as Map;
-        expect(
+        expectSync(
           (call.method, album),
           ('saveFileToGallery', 'Pictures/PiliPlus'),
         );
@@ -344,6 +353,8 @@ void main() {
         'decoder',
         'encoder',
         'hdrEncoder',
+        'hdrCover',
+        'hdrVideo',
         'size',
         'resource',
         'memory',
@@ -492,11 +503,14 @@ void main() {
       WidgetTester tester, {
       PlayUrlModel? data,
       bool resume = true,
+      int watched = 116,
     }) async {
       page = _Page(data ?? _data());
+      if (!resume) page.plPlayerController.playerStatus = .paused;
+      page.currentVideoQa.value = VideoQuality.fromCode(watched);
       webp = 0;
       late BuildContext context;
-      Future<void> upstream(bool played) {
+      Future<void> upstream(bool? played) {
         webp++;
         return showDialog<bool>(
           context: context,
@@ -508,8 +522,9 @@ void main() {
                 ...TvClipDialog.row(
                   context,
                   page,
-                  resume: played,
+                  resume: played ?? resume,
                   webp: upstream,
+                  onSwitch: () {},
                 ),
                 const Text('webp预设'),
               ],
@@ -528,7 +543,7 @@ void main() {
           ),
         ),
       );
-      unawaited(upstream(resume));
+      unawaited(TvClipDialog.start(context, page, upstream));
       await tester.pumpAndSettle();
     }
 
@@ -537,24 +552,17 @@ void main() {
       matching: find.textContaining(text),
     );
 
-    Future<void> mp4(WidgetTester tester) async {
-      await tester.tap(format('WebP'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('MP4'));
-      await tester.pumpAndSettle();
-    }
-
     Future<void> motion(WidgetTester tester) async {
-      await tester.tap(format('WebP'));
+      await tester.tap(format('MP4'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('动态照片'));
       await tester.pumpAndSettle();
     }
 
-    testWidgets('WebP first, MP4 beside it, and back', (tester) async {
+    testWidgets('MP4 on each long press, WebP still available', (tester) async {
       await show(tester);
-      expect(find.text('webp预设'), findsOneWidget);
-      await mp4(tester);
+      expect(format('MP4'), findsOneWidget);
+      expect(page.plPlayerController.paused, 1);
       expect(find.text('webp预设'), findsNothing);
       expect(find.text('5 秒'), findsOneWidget);
       await tester.tap(format('MP4'));
@@ -562,18 +570,61 @@ void main() {
       await tester.tap(find.text('WebP'));
       await tester.pumpAndSettle();
       expect(find.text('webp预设'), findsOneWidget);
-      expect(webp, 2);
+      expect(webp, 1);
       expect(page.plPlayerController.played, 0);
+      await tester.tap(format('WebP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('动态照片'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('3.0 秒 · '), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(page.plPlayerController.played, 1);
+      await show(tester);
+      expect(format('MP4'), findsOneWidget);
+      expect(find.textContaining('5.0 秒 · '), findsOneWidget);
+    });
+
+    for (final motionPhoto in [false, true]) {
+      for (final seconds in [3, 5, 10]) {
+        testWidgets('motion=$motionPhoto exports $seconds s', (tester) async {
+          start = (_) => {'why': 'cancelled'};
+          await show(tester);
+          if (motionPhoto) await motion(tester);
+          await tester.tap(find.text('$seconds 秒'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('确定'));
+          await tester.pumpAndSettle();
+          final request = args('start');
+          expect(request['motion'], motionPhoto);
+          expect(request['endMs'] - request['startMs'], seconds * 1000);
+          expect(page.plPlayerController.played, 1);
+        });
+      }
+    }
+
+    testWidgets('return to untouched MP4 resets its preset', (tester) async {
+      await show(tester);
+      await motion(tester);
+      expect(find.textContaining('3.0 秒 · '), findsOneWidget);
+      await tester.tap(format('动态照片'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MP4'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('5.0 秒 · '), findsOneWidget);
     });
 
     testWidgets(
-      '3-way format switches WebP -> 动态照片 -> MP4 -> WebP without re-query',
+      'MP4 -> 动态照片 -> MP4 -> WebP keeps the chosen segment and qualities',
       (tester) async {
         await show(tester);
         await motion(tester);
         expect(find.text('3 秒'), findsOneWidget);
         expect(find.text('5 秒'), findsOneWidget);
-        expect(find.text('10 秒'), findsNothing);
+        expect(find.text('10 秒'), findsOneWidget);
+        expect(find.textContaining('3.0 秒 · '), findsOneWidget);
+        await tester.tap(find.text('10 秒'));
+        await tester.pumpAndSettle();
         expect(
           find.text('*封面取起始帧，嵌入 MP4；期间视频暂停，切到后台也会继续'),
           findsOneWidget,
@@ -587,8 +638,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('5 秒'), findsOneWidget);
         expect(find.text('10 秒'), findsOneWidget);
-        expect(find.text('3 秒'), findsNothing);
-        expect(find.textContaining('3.0 秒 · '), findsOneWidget);
+        expect(find.text('3 秒'), findsOneWidget);
+        expect(find.textContaining('10.0 秒 · '), findsOneWidget);
         expect(
           find.text('*按所选画质重新编码；期间视频暂停，切到后台也会继续'),
           findsOneWidget,
@@ -601,10 +652,24 @@ void main() {
         await tester.tap(find.text('WebP'));
         await tester.pumpAndSettle();
         expect(find.text('webp预设'), findsOneWidget);
-        expect(webp, 2);
+        expect(webp, 1);
         expect(page.plPlayerController.played, 0);
       },
     );
+
+    testWidgets('require HDR for the chosen HDR track and show a refusal', (
+      tester,
+    ) async {
+      start = (_) => {'why': 'hdrCover'};
+      await show(tester, watched: 125);
+      await motion(tester);
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(args('start')['requireHdr'], isTrue);
+      expect(saved, isEmpty);
+      expect(toasts, [TvClip.text('hdrCover')]);
+      expect(page.plPlayerController.played, 1);
+    });
 
     testWidgets('动态照片 opens at shownMs for 3 s, saves MVIMG, deletes temp', (
       tester,
@@ -645,8 +710,7 @@ void main() {
           ..physicalSize = const Size(880, 400)
           ..devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        await show(tester);
-        page.currentVideoQa.value = VideoQuality.fromCode(126);
+        await show(tester, watched: 126);
         await motion(tester);
         final fold = tester.getRect(
           find.descendant(
@@ -690,7 +754,6 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await show(tester);
-      await mp4(tester);
       expect(tester.takeException(), isNull);
       expect(find.text('确定').hitTestable(), findsOneWidget);
     });
@@ -705,7 +768,6 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await show(tester);
-      await mp4(tester);
       final fold = tester.getRect(
         find.descendant(
           of: find.byType(AlertDialog),
@@ -729,9 +791,7 @@ void main() {
           ..physicalSize = const Size(880, 400)
           ..devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        await show(tester);
-        page.currentVideoQa.value = VideoQuality.fromCode(126);
-        await mp4(tester);
+        await show(tester, watched: 126);
         final fold = tester.getRect(
           find.descendant(
             of: find.byType(AlertDialog),
@@ -757,7 +817,6 @@ void main() {
       final file = File('${dir.path}/made.mp4')..writeAsBytesSync([1]);
       start = (_) => {'file': file.path};
       await show(tester);
-      await mp4(tester);
       expect(find.text('开始: 00:12.333'), findsOneWidget);
       expect(find.text('结束: 00:17.333'), findsOneWidget);
       expect(
@@ -789,13 +848,11 @@ void main() {
     ) async {
       shown = 50000;
       await show(tester);
-      await mp4(tester);
       expect(find.text('开始: 00:12.345'), findsOneWidget);
     });
 
     testWidgets('the end is free, but after the start', (tester) async {
       await show(tester);
-      await mp4(tester);
       // 视频结尾 for the end, then for the start 设为当前 is where it was.
       await tester.tap(find.byTooltip('视频结尾'));
       await tester.pumpAndSettle();
@@ -813,9 +870,7 @@ void main() {
     });
 
     testWidgets('画质: what there is, and why the rest is not', (tester) async {
-      await show(tester);
-      page.currentVideoQa.value = VideoQuality.fromCode(126);
-      await mp4(tester);
+      await show(tester, watched: 126);
       // 杜比视界 is watched, and the next one below is there instead.
       expect(find.textContaining('H.265 HDR'), findsOneWidget);
       expect(find.text('杜比视界不能存为 MP4：颜色会转错'), findsOneWidget);
@@ -837,14 +892,13 @@ void main() {
 
     testWidgets('取消 before it starts plays on', (tester) async {
       await show(tester);
-      await mp4(tester);
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(calls.map((c) => c.method), ['supports']);
       expect(page.plPlayerController.played, 1);
       // It was paused before: it stays so.
       await show(tester, resume: false);
-      await mp4(tester);
+      expect(page.plPlayerController.paused, 0);
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(page.plPlayerController.played, 0);
@@ -854,7 +908,6 @@ void main() {
       final end = Completer<Map<String, Object?>>();
       start = (_) => end.future;
       await show(tester);
-      await mp4(tester);
       await tester.tap(find.text('确定'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -876,7 +929,6 @@ void main() {
     testWidgets('a failure says what to pick, and plays on', (tester) async {
       start = (_) => {'why': 'resource'};
       await show(tester);
-      await mp4(tester);
       await tester.tap(find.text('确定'));
       await tester.pumpAndSettle();
       expect(toasts, ['手机的编解码器不够用，请换低一档画质']);
@@ -905,7 +957,6 @@ void main() {
         start = (_) => end.future;
         save = () => {'isSuccess': works, 'errorMessage': 'full'};
         await show(tester);
-        await mp4(tester);
         await tester.tap(find.text('确定'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
@@ -928,7 +979,6 @@ void main() {
       final end = Completer<Map<String, Object?>>();
       save = () => end.future;
       await show(tester);
-      await mp4(tester);
       await tester.tap(find.text('确定'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -953,7 +1003,6 @@ void main() {
       final end = Completer<Map<String, Object?>>();
       save = () => end.future;
       await show(tester);
-      await mp4(tester);
       await tester.tap(find.text('确定'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -1017,7 +1066,6 @@ void main() {
       final end = Completer<Map<String, Object?>>();
       save = () => end.future;
       await show(tester);
-      await mp4(tester);
       await tester.tap(find.text('确定'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -1035,7 +1083,6 @@ void main() {
     testWidgets('longer than a file can be', (tester) async {
       support = (_) => {'codec': 'H.264', 'bytesPerSecond': 100000000};
       await show(tester);
-      await mp4(tester);
       expect(find.textContaining('5.0 秒'), findsOneWidget);
       await tester.tap(find.byTooltip('视频结尾'));
       await tester.pumpAndSettle();
@@ -1051,7 +1098,6 @@ void main() {
     testWidgets('a phone that does not answer', (tester) async {
       support = (_) => throw PlatformException(code: 'mediaServiceHung');
       await show(tester);
-      await mp4(tester);
       expect(find.text(TvClip.text('hung')), findsOneWidget);
       expect(
         tester
@@ -1063,7 +1109,6 @@ void main() {
 
     testWidgets('a protected episode is not offered', (tester) async {
       await show(tester, data: _data(drm: true));
-      await mp4(tester);
       expect(toasts, ['这个视频有版权保护，不能存为 MP4']);
       expect(find.text('动态截图'), findsNothing);
       expect(page.plPlayerController.played, 1);
@@ -1232,6 +1277,7 @@ void main() {
       'lib/plugin/pl_player/view/view.dart',
     ).readAsStringSync();
     expect('TvClipDialog.row('.allMatches(view), hasLength(1));
+    expect(view, contains('TvClipDialog.start('));
     expect(view, contains('played ?? ctr.playerStatus.isPlaying'));
     expect(view, contains('WebpPreset preset = WebpPreset.def;'));
     // With the row it's higher than a phone on its side.

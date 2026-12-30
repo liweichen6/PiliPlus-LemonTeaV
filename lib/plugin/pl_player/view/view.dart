@@ -1871,7 +1871,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                             ),
                             onLongPress:
                                 (Platform.isAndroid || kDebugMode) && !isLive
-                                ? _screenshotWebp
+                                ? () => TvClipDialog.start(
+                                    context,
+                                    videoDetailController,
+                                    _screenshotWebp,
+                                  )
                                 : null,
                             onTap: plPlayerController.takeScreenshot,
                           ),
@@ -2089,16 +2093,20 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     );
   }
 
-  // [played]: back from MP4's dialog (docs/tv/PLAN.md, M20.16).
+  // [played] carries the original state through 格式 changes (NS-6).
   Future<void> _screenshotWebp([bool? played]) async {
+    final ctr = plPlayerController;
+    final isPlay = played ?? ctr.playerStatus.isPlaying;
     final videoInfo = videoDetailController.data;
     final ids = videoInfo.dash!.video!.availableVideoQualities;
     var selectedVideo = videoDetailController.findVideoByQa(ids.min);
 
-    if (selectedVideo.baseUrl == null) return;
+    if (selectedVideo.baseUrl == null) {
+      if (played == true) ctr.play();
+      return;
+    }
     VideoQuality qa = selectedVideo.quality;
 
-    final ctr = plPlayerController;
     final theme = Theme.of(context);
     final currentPos = ctr.positionInMilliseconds / 1000.0;
     final duration = ctr.durationInMilliseconds / 1000.0;
@@ -2108,9 +2116,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       category: SegmentType.sponsor,
       actionType: ActionType.skip,
     );
-    final isPlay = played ?? ctr.playerStatus.isPlaying;
-    if (isPlay) ctr.pause();
+    if (played == null && isPlay) ctr.pause();
 
+    var switched = false;
     WebpPreset preset = WebpPreset.def;
 
     final success =
@@ -2128,6 +2136,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   videoDetailController,
                   resume: isPlay,
                   webp: _screenshotWebp,
+                  onSwitch: () => switched = true,
                 ),
                 PostPanel.segmentWidget(
                   theme,
@@ -2194,7 +2203,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           ),
         ) ??
         false;
-    if (!success || selectedVideo.playUrls.isEmpty) return;
+    if (switched) return;
+    if (!success || selectedVideo.playUrls.isEmpty) {
+      if (isPlay) ctr.play();
+      return;
+    }
 
     final progress = 0.0.obs;
     final name =

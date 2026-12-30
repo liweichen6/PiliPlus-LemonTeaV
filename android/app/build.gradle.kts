@@ -108,6 +108,7 @@ dependencies {
     // Media3 pinned at 1.11.1 (M17.6, decision 14); HLS for live rooms.
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-inspector-frame:1.11.1")
     // The thread ripper's engine in Kotlin (M18.5). The app already ships it
     // through share_plus; this names it for the app's own code.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
