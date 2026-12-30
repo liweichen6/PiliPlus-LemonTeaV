@@ -86,6 +86,13 @@ def key(value):
     return value.strip().strip("`")
 
 
+def task_id(line):
+    cells = line.rstrip().split("|")
+    if len(cells) != 10 or cells[0] or cells[-1] or not key(cells[1]):
+        raise ValueError("Expected an eight-column row with a task ID")
+    return key(cells[1])
+
+
 def board(text):
     lines = text.splitlines(keepends=True)
     headers = [i for i, line in enumerate(lines) if re.match(r"\|\s*Task\s*\|", line)]
@@ -98,9 +105,9 @@ def board(text):
     end = start
     while end < len(lines) and lines[end].startswith("|"):
         line = lines[end]
-        task = key(line.split("|")[1])
-        if not task or task in rows:
-            raise ValueError("Empty or duplicate task ID")
+        task = task_id(line)
+        if task in rows:
+            raise ValueError("Duplicate task ID")
         rows[task] = line.rstrip("\n") + "\n"
         end += 1
     return ("".join(lines[:start]).rstrip("\n") + "\n", "".join(lines[end:])), rows
@@ -115,14 +122,20 @@ def handoff(text, now, args, active):
     prefix = "".join(lines[:start-1]) + f"Updated {now}\n\n"
     while start < len(lines) and not lines[start].strip():
         start += 1
-    # Only the headerless rows for previously active tasks belong to us.
-    # A following table can even have a column named after an active task.
+    # A separate Markdown table belongs to the surrounding evidence.
+    # All headerless rows must match the board before applying this edit.
+    remaining = set(active)
     while start < len(lines) and lines[start].startswith("|"):
-        if lines[start].count("|") < 9 or key(lines[start].split("|")[1]) not in active:
+        if start + 1 < len(lines) and re.fullmatch(
+                r"\s*\|(?:\s*:?-+:?\s*\|)+\s*", lines[start+1]):
             break
-        if start + 1 < len(lines) and re.match(r"\s*\|\s*:?-+:?\s*\|", lines[start+1]):
-            break
+        task = task_id(lines[start])
+        if task not in remaining:
+            raise ValueError("Unknown or duplicate handoff task. Reconcile the board and handoff")
+        remaining.remove(task)
         start += 1
+    if remaining:
+        raise ValueError("Missing handoff task. Reconcile the board and handoff")
     suffix = "\n" + "".join(lines[start:]).lstrip("\n")
     for label, value in (("Next step", args.next), ("Devices", args.devices)):
         if not value:
@@ -148,7 +161,7 @@ def update(state, args):
     if tasks is None or summary is None:
         raise ValueError("Expected an existing board and handoff")
     table, rows = board(tasks)
-    active = set(rows)
+    summary_view = handoff(summary, now, args, rows)
     if args.row:
         task = key(args.row[0])
         if not task or any("|" in cell or not cell.strip() for cell in args.row):
@@ -156,7 +169,7 @@ def update(state, args):
         rows[task] = "| " + " | ".join([*args.row, now]) + " |\n"
     if args.remove:
         del rows[key(args.remove)]
-    record = dict(rows=list(rows.values()), views=[table, handoff(summary, now, args, active)],
+    record = dict(rows=list(rows.values()), views=[table, summary_view],
                   previous=list(map(digest, old)))
     atomic(state / RECORD, json.dumps(record, ensure_ascii=False))
     publish(state, record)

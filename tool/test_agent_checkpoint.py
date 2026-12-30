@@ -182,6 +182,21 @@ class CheckpointTests(unittest.TestCase):
         self.cli("recover", ok=False)
         self.assertEqual(self.summary.read_text(), "New manual evidence")
 
+    def test_ambiguous_task_rows_stop_before_publication(self):
+        other = ROW.replace("`A`", "`B`")
+        malformed = other.replace("| owner ", "")
+        board, summary = cp.current(self.state)
+        for tasks, handoff in ((other, ROW + other), (other, other + ROW),
+                               (other, other * 2), (other, malformed),
+                               (malformed, other), (other, "")):
+            with self.subTest(tasks=tasks, handoff=handoff):
+                self.board.write_text(board.replace(ROW, tasks))
+                self.summary.write_text(summary.replace(ROW, handoff, 1))
+                before = cp.current(self.state)
+                self.cli("update", "--note", "Preserve evidence", ok=False)
+                self.assertEqual(cp.current(self.state), before)
+                self.assertFalse((self.state / cp.RECORD).exists())
+
     def test_invalid_update_leaves_files_alone(self):
         before = cp.current(self.state)
         self.cli("update", "--note", "bad\ntext", ok=False)
