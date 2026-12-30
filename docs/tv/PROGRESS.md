@@ -96,7 +96,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.4` | Model selection and quota-aware delegation | Routing corrected 2026-12-29 | [File and shell denials confirmed. Delegation remains open.](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.5` | Device locking and blind analysis | ✅ Done 2026-12-29 | [Owner-only release and independent raw log analysis](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.6` | Local verification records | ✅ Done 2026-12-29 | [Private check results and stale revisions](progress/M30.md) |
-| **M30: Agent Quality, Review and Repository Automation** | — | `M30.7` | Checkpoint updates | ✅ Done 2026-12-29 | [Checkpoint recovery and row validation](progress/M30.md) |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.7` | Checkpoint updates | ✅ Done 2026-12-29 | [Checkpoint recovery and legacy evidence](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.8` | Milestone files and generated status | ⏳ Planned | TV docs |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.9` | Reviewer benchmark | ⏳ Planned | Historical PRs |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.10` | Cross-provider rehearsal | ⏳ Planned | Provider setup and recovery |

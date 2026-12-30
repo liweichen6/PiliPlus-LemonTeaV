@@ -20,18 +20,18 @@ RECORD = "checkpoint.json"
 
 
 def without_snapshot(text):
-    # Older snapshots ended at the last contiguous board row. Private
-    # evidence may have been appended below one before this helper shipped.
     before, found, after = text.partition(MARKER)
-    if not found:
+    if not found and END not in text:
         return text
-    if "\n" + END + "\n" in after:
-        tail = after.split("\n" + END + "\n", 1)[1]
-    else:
-        legacy = re.match(r"\n## Auto Cutoff Snapshot [^\n]*\n(?:- [^\n]*\n)+\n(?:\|[^\n]*\n)*", after)
-        if not legacy:
-            raise ValueError("Check the unrecognized cutoff snapshot manually")
-        tail = after[legacy.end():]
+    if MARKER in after or END in before or after.count(END) > 1:
+        raise ValueError("Check ambiguous cutoff snapshot markers manually")
+    if END not in after:
+        # Legacy snapshots lack an end marker. Even a contiguous table
+        # may be later evidence, so retain everything as history.
+        return before + "## Historical cutoff evidence (not current state)" + after
+    _, end, tail = after.partition("\n" + END + "\n")
+    if not end or (before and not before.endswith("\n")) or not after.startswith("\n"):
+        raise ValueError("Check cutoff snapshot marker lines manually")
     return before.rstrip() + "\n" + tail
 
 

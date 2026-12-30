@@ -33,7 +33,7 @@ class CheckpointTests(unittest.TestCase):
         self.summary.write_text("# Live\n\nUpdated yesterday\n\n" + ROW +
                                 "\n- **Devices**: asleep\n- **Next step**: old\n" +
                                 cp.MARKER + "\n## Auto Cutoff Snapshot (yesterday)\n- Info\n\n" +
-                                ROW + "\n- Review findings\n")
+                                ROW + cp.END + "\n- Review findings\n")
         (self.state / "DEVICE_LOCK").write_text("Busy")
 
     def cli(self, *args, ok=True):
@@ -163,6 +163,36 @@ class CheckpointTests(unittest.TestCase):
         self.assertNotIn(ROW, context)
         self.cli("recover")
         self.assertIn("Review findings", self.summary.read_text())
+
+    def test_legacy_snapshot_keeps_contiguous_evidence_and_trailing_notes(self):
+        evidence = "| Measurement | Result |\n|---|---|\n| Startup | passed |\n- Later review\n"
+        original = self.summary.read_text().replace(cp.END + "\n", evidence)
+        board = self.board.read_text()
+        history = original.split(cp.MARKER)[1]
+        for operation in ("update", "Interrupt"):
+            with self.subTest(operation=operation):
+                self.board.write_text(board)
+                self.summary.write_text(original)
+                if operation == "update":
+                    self.cli("update", "--note", "Checkpoint")
+                else:
+                    self.hook("Interrupt")
+                self.hook("Interrupt")
+                self.cli("update", "--remove", "A")
+                text = self.summary.read_text()
+                self.assertIn("Historical", text)
+                self.assertEqual(text.count(history), 1)
+                self.assertNotIn(cp.MARKER, text)
+                self.assertNotIn(cp.END, text)
+
+    def test_ambiguous_snapshot_markers_leave_evidence_untouched(self):
+        original = self.summary.read_text()
+        for extra in (cp.MARKER, cp.END):
+            self.summary.write_text(original.replace(cp.MARKER, cp.MARKER + "\nEvidence\n" + extra))
+            before = cp.current(self.state)
+            self.cli("update", "--note", "Do not guess", ok=False)
+            self.assertEqual(cp.current(self.state), before)
+            self.assertFalse((self.state / cp.RECORD).exists())
 
     def test_cutoff_recovers_then_preserves_later_evidence(self):
         self.interrupt()
