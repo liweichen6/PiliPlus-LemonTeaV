@@ -2,273 +2,199 @@
 # ==============================================================================
 # PiliPlus-LemonTeaV: Keep Private Details Out of the Repository (Claude Code)
 # ==============================================================================
-# A PreToolUse hook for Bash (.claude/settings.json), running
-# tool/privacy_check.sh on what a command is about to make public:
+# A PreToolUse hook for Bash (.claude/settings.json), delegating shell parsing
+# to .agents/hooks/command_policy.py and running tool/privacy_check.sh on what
+# a command is about to make public:
 #
-# * `git commit`: the changes it could add (--worktree), in the repository
-#   the commit happens in (the command's `git -C`/`cd` target, else the tool
-#   call's cwd, so a worktree checks its own), and the command's text (the
-#   message), less the directory it names.
-# * `gh pr|issue create|edit|comment|review|merge`, `gh release create|edit`
-#   and write `gh api` calls (method other than GET/HEAD, or any
-#   -f/-F/--raw-field/--field/--input flag): the command's text and any
-#   --body-file/--notes-file/--input file it names, since these post straight
-#   to the public repository. Read-only `gh api` queries pass.
-#
-# A match blocks the command (exit 2) and Claude sees why. Other harnesses get
-# the commit check from .githooks/, and CI checks every pull request's lines,
-# commit messages, title and description. Anything else passes untouched.
+# * `git commit`: the changes it could add (--worktree) in each target repo
+#   when HEAD exists, any existing -F/--file/-t/--template files, and the
+#   position-masked command text (--message).
+# * `gh pr|issue create|edit|comment|review|merge|close|reopen`,
+#   `gh release create|edit`, and write `gh api` calls (method other than
+#   GET/HEAD, or any -f/-F/--raw-field/--field/--input flag): the position-
+#   masked command text and any existing --body-file/--notes-file/--input/-F/-f
+#   files (--text), even when cwd is outside the git repository.
+# * Compound commands with both commit and post run BOTH checks.
+# * Fails closed (exit 2) on missing/broken classifier, malformed hook JSON,
+#   unsupported sensitive syntax, or missing tool/privacy_check.sh.
 # ==============================================================================
 
 set -u
 
-input="$(cat)"
-field() {
-  printf '%s' "${input}" | python3 -c "import json, sys; d = json.load(sys.stdin); print($1)" 2>/dev/null
-}
-cmd="$(field 'd.get("tool_input", {}).get("command", "")')" || exit 0
-cwd="$(field 'd.get("cwd", "")')"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+repo_root="$(cd -- "${script_dir}/../.." && pwd -P)"
+policy="${repo_root}/.agents/hooks/command_policy.py"
+check="${repo_root}/tool/privacy_check.sh"
 
-# Return 0 if any `gh api` invocation in cmd can write (method other than
-# GET/HEAD case-insensitively, or -f/-F/--raw-field/--field/--input).
-# Fails closed (returns 0) when a candidate `gh api` segment cannot be parsed.
-gh_api_is_write() {
-  python3 -c '
-import os, re, shlex, sys
-
-cmd = sys.stdin.read()
-ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-SHORT_VALUE_FLAGS = set("Hqtp")
-LONG_VALUE_FLAGS = {"--header", "--jq", "--template", "--preview", "--cache", "--hostname"}
-WRITE_LONG_FLAGS = {"--raw-field", "--field", "--input"}
-
-def extract_segments(text):
-    segments = []
-    buf = []
-    in_single = False
-    in_double = False
-    escaped = False
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if in_single:
-            buf.append(ch)
-            if ch == "\x27":
-                in_single = False
-        elif escaped:
-            buf.append(ch)
-            escaped = False
-        elif in_double:
-            if ch == "\\" and i + 1 < n:
-                buf.append(ch)
-                buf.append(text[i + 1])
-                i += 2
-                continue
-            if ch == "$" and i + 1 < n and text[i + 1] == "(":
-                depth = 1
-                j = i + 2
-                while j < n and depth > 0:
-                    if text[j] == "\\":
-                        j += 2
-                        continue
-                    if text[j] == "(":
-                        depth += 1
-                    elif text[j] == ")":
-                        depth -= 1
-                    j += 1
-                inner = text[i + 2:j - 1] if depth == 0 else text[i + 2:]
-                segments.extend(extract_segments(inner))
-                buf.append(text[i:j])
-                i = j
-                continue
-            if ch == "`":
-                j = i + 1
-                while j < n and text[j] != "`":
-                    if text[j] == "\\":
-                        j += 2
-                        continue
-                    j += 1
-                inner = text[i + 1:j]
-                segments.extend(extract_segments(inner))
-                buf.append(text[i:j + 1])
-                i = j + 1
-                continue
-            buf.append(ch)
-            if ch == "\"":
-                in_double = False
-        else:
-            if ch == "\\":
-                buf.append(ch)
-                escaped = True
-            elif ch == "\x27":
-                buf.append(ch)
-                in_single = True
-            elif ch == "\"":
-                buf.append(ch)
-                in_double = True
-            elif ch in ";|\n()`":
-                seg = "".join(buf).strip()
-                if seg:
-                    segments.append(seg)
-                buf = []
-            elif ch == "&":
-                prev = buf[-1] if buf else ""
-                if prev in (">", "<"):
-                    buf.append(ch)
-                else:
-                    seg = "".join(buf).strip()
-                    if seg:
-                        segments.append(seg)
-                    buf = []
-            else:
-                buf.append(ch)
-        i += 1
-    seg = "".join(buf).strip()
-    if seg:
-        segments.append(seg)
-    return segments
-
-def segment_is_write_gh_api(seg):
-    try:
-        tokens = shlex.split(seg, posix=True)
-    except ValueError:
-        return bool(re.search(r"\bgh\s+api\b", seg))
-    i = 0
-    while i < len(tokens) and ENV_RE.match(tokens[i]):
-        i += 1
-    tokens = tokens[i:]
-    if len(tokens) < 2 or os.path.basename(tokens[0]) != "gh" or tokens[1] != "api":
-        return False
-    j = 2
-    while j < len(tokens):
-        tok = tokens[j]
-        if tok == "--":
-            break
-        if tok in WRITE_LONG_FLAGS or tok.startswith(("--raw-field=", "--field=", "--input=")):
-            return True
-        if tok == "--method":
-            if j + 1 >= len(tokens):
-                return True
-            if tokens[j + 1].upper() not in ("GET", "HEAD"):
-                return True
-            j += 2
-            continue
-        if tok.startswith("--method="):
-            if tok.split("=", 1)[1].upper() not in ("GET", "HEAD"):
-                return True
-            j += 1
-            continue
-        if tok in LONG_VALUE_FLAGS:
-            j += 2
-            continue
-        if tok.startswith("-") and not tok.startswith("--") and len(tok) > 1:
-            k = 1
-            while k < len(tok):
-                c = tok[k]
-                if c in ("f", "F"):
-                    return True
-                if c == "X":
-                    if k + 1 < len(tok):
-                        method = tok[k + 1:]
-                    else:
-                        if j + 1 >= len(tokens):
-                            return True
-                        method = tokens[j + 1]
-                        j += 1
-                    if method.upper() not in ("GET", "HEAD"):
-                        return True
-                    break
-                if c in SHORT_VALUE_FLAGS:
-                    if k + 1 >= len(tok):
-                        j += 1
-                    break
-                k += 1
-        j += 1
-    return False
-
-for seg in extract_segments(cmd):
-    if segment_is_write_gh_api(seg):
-        sys.exit(0)
-sys.exit(1)
-' <<< "${cmd}"
-}
-
-# Only where a command starts (a line's start, or after ; & && | || or (),
-# not where the words sit inside other text, such as a file being written.
-start='(^|[;&|(]|&&|\|\|)[[:space:]]*'
-env_prefix='([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]+[[:space:]]+)*'
-git_flag='(-C[[:space:]]+[^ ;&|]+|-c[[:space:]]+[^ ;&|]+|--no-pager|--git-dir[= ][^ ;&|]+|--work-tree[= ][^ ;&|]+)'
-if printf '%s\n' "${cmd}" | grep -Eq -- "${start}${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit"; then
-  mode=commit
-elif printf '%s\n' "${cmd}" | grep -Eq -- \
-  "${start}${env_prefix}gh[[:space:]]+(pr[[:space:]]+(create|edit|comment|review|merge)|issue[[:space:]]+(create|edit|comment)|release[[:space:]]+(create|edit))( |$)"; then
-  mode=post
-elif printf '%s\n' "${cmd}" | grep -Eq -- "${start}${env_prefix}gh[[:space:]]+api( |$)" && gh_api_is_write; then
-  mode=post
-else
-  exit 0
+if [[ ! -f "${policy}" ]]; then
+  echo "Blocked by .claude/hooks/privacy_check.sh: missing .agents/hooks/command_policy.py." >&2
+  exit 2
 fi
 
-dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
-msg_text="${cmd}"
-target="$(printf '%s\n' "${cmd}" | sed -nE 's/.*git( [^ ;&|]+)* -C ([^ ;&|]+) .*commit.*/\2/p; s/^cd ([^ ;&|]+) *(&&|;).*/\1/p' | head -n 1)"
-if [[ -n "${target}" ]]; then
-  msg_text="${cmd//"${target}"/<dir>}"
-  target="${target/#\~/${HOME}}"
-  [[ "${target}" == /* ]] || target="${dir}/${target}"
-  dir="${target}"
+if ! policy_json="$(python3 -B "${policy}" --hook-json)"; then
+  echo "Blocked by .claude/hooks/privacy_check.sh: command classifier failed." >&2
+  exit 2
 fi
-cd "${dir}" 2>/dev/null || cd "${cwd:-${CLAUDE_PROJECT_DIR:-.}}" 2>/dev/null || exit 0
-top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-check="${top}/tool/privacy_check.sh"
-[[ -x "${check}" ]] || check="${CLAUDE_PROJECT_DIR:-.}/tool/privacy_check.sh"
-[[ -x "${check}" ]] || exit 0
 
-msg="$(mktemp)"
-file_body="$(mktemp)"
-trap 'rm -f "${msg}" "${file_body}"' EXIT
+if [[ -z "${policy_json}" ]]; then
+  echo "Blocked by .claude/hooks/privacy_check.sh: empty classifier output." >&2
+  exit 2
+fi
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "${tmpdir}"' EXIT
+
+printf '%s' "${policy_json}" > "${tmpdir}/policy.json"
+
+if ! python3 -B - "${tmpdir}" <<'PY'
+import json
+import os
+import sys
+
+out_dir = sys.argv[1]
+VALID_OUTCOMES = {"NO_SCAN", "SCAN_COMMIT", "SCAN_POST", "UNSUPPORTED", "ERROR"}
+
+try:
+    with open(os.path.join(out_dir, "policy.json"), "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+except Exception:
+    sys.exit(1)
+
+if not isinstance(data, dict):
+    sys.exit(1)
+
+outcome = data.get("outcome")
+needs_commit = data.get("needs_commit")
+needs_post = data.get("needs_post")
+reason = data.get("reason", "")
+masked_command = data.get("masked_command", "")
+commit_targets = data.get("commit_targets", [])
+commit_files = data.get("commit_files", [])
+post_files = data.get("post_files", [])
+
+if outcome not in VALID_OUTCOMES:
+    sys.exit(1)
+if not isinstance(needs_commit, bool) or not isinstance(needs_post, bool):
+    sys.exit(1)
+if not isinstance(reason, str) or not isinstance(masked_command, str):
+    sys.exit(1)
+if not isinstance(commit_targets, list) or not isinstance(commit_files, list) or not isinstance(post_files, list):
+    sys.exit(1)
+if outcome == "NO_SCAN" and (needs_commit or needs_post):
+    sys.exit(1)
+if outcome in ("SCAN_COMMIT", "SCAN_POST") and not (needs_commit or needs_post):
+    sys.exit(1)
+
+with open(os.path.join(out_dir, "outcome"), "w", encoding="utf-8") as fh:
+    fh.write(outcome)
+with open(os.path.join(out_dir, "needs_commit"), "w", encoding="utf-8") as fh:
+    fh.write("1" if needs_commit else "0")
+with open(os.path.join(out_dir, "needs_post"), "w", encoding="utf-8") as fh:
+    fh.write("1" if needs_post else "0")
+with open(os.path.join(out_dir, "reason"), "w", encoding="utf-8") as fh:
+    fh.write(reason)
+with open(os.path.join(out_dir, "masked_command"), "w", encoding="utf-8") as fh:
+    fh.write(masked_command)
+
+with open(os.path.join(out_dir, "commit_targets"), "wb") as fh:
+    for item in commit_targets:
+        if not isinstance(item, dict):
+            sys.exit(1)
+        for key in ("dir", "git_dir", "work_tree"):
+            val = item.get(key, "")
+            if not isinstance(val, str):
+                sys.exit(1)
+            fh.write(val.encode("utf-8") + b"\0")
+
+for name, paths in (("commit_files", commit_files), ("post_files", post_files)):
+    with open(os.path.join(out_dir, name), "wb") as fh:
+        for p in paths:
+            if not isinstance(p, str):
+                sys.exit(1)
+            fh.write(p.encode("utf-8") + b"\0")
+PY
+then
+  echo "Blocked by .claude/hooks/privacy_check.sh: invalid classifier JSON output." >&2
+  exit 2
+fi
+
+outcome="$(cat "${tmpdir}/outcome")"
+needs_commit="$(cat "${tmpdir}/needs_commit")"
+needs_post="$(cat "${tmpdir}/needs_post")"
+reason="$(cat "${tmpdir}/reason")"
+
+case "${outcome}" in
+  NO_SCAN)
+    exit 0
+    ;;
+  UNSUPPORTED|ERROR)
+    if [[ -n "${reason}" ]]; then
+      echo "Blocked by .claude/hooks/privacy_check.sh: ${reason}" >&2
+    else
+      echo "Blocked by .claude/hooks/privacy_check.sh: command could not be safely classified (${outcome})." >&2
+    fi
+    exit 2
+    ;;
+  SCAN_COMMIT|SCAN_POST)
+    ;;
+  *)
+    echo "Blocked by .claude/hooks/privacy_check.sh: unknown classifier outcome '${outcome}'." >&2
+    exit 2
+    ;;
+esac
+
+if [[ ! -x "${check}" ]]; then
+  echo "Blocked by .claude/hooks/privacy_check.sh: missing or non-executable tool/privacy_check.sh." >&2
+  exit 2
+fi
 
 status=0
-if [[ "${mode}" == commit ]]; then
-  git rev-parse --verify -q HEAD >/dev/null && { "${check}" --worktree || status=1; }
-  while IFS= read -r tok; do
-    [[ -z "${tok}" ]] && continue
-    f="${tok}"
-    f="${f%\"}"; f="${f#\"}"; f="${f%\'}"; f="${f#\'}"
-    f="${f/#\~/${HOME}}"
-    [[ "${f}" == /* ]] || f="${dir}/${f}"
+
+if [[ "${needs_commit}" == "1" ]]; then
+  while IFS= read -r -d '' t_dir && IFS= read -r -d '' t_git && IFS= read -r -d '' t_wt; do
+    (
+      if [[ -n "${t_git}" ]]; then
+        export GIT_DIR="${t_git}"
+      fi
+      if [[ -n "${t_wt}" ]]; then
+        export GIT_WORK_TREE="${t_wt}"
+      fi
+      workdir="${t_wt:-${t_dir}}"
+      if [[ -n "${workdir}" ]] && cd "${workdir}" 2>/dev/null; then
+        if git rev-parse --verify -q HEAD >/dev/null 2>&1; then
+          "${check}" --worktree
+        fi
+      elif [[ -n "${t_git}" ]]; then
+        if git rev-parse --verify -q HEAD >/dev/null 2>&1; then
+          "${check}" --worktree
+        fi
+      fi
+    ) || status=1
+  done < "${tmpdir}/commit_targets"
+
+  cp "${tmpdir}/masked_command" "${tmpdir}/commit_payload"
+  printf '\n' >> "${tmpdir}/commit_payload"
+  while IFS= read -r -d '' f; do
     if [[ -f "${f}" ]]; then
-      cat "${f}" >>"${file_body}"
-      printf '\n' >>"${file_body}"
-      msg_text="${msg_text//"${tok}"/<file>}"
+      cat "${f}" >> "${tmpdir}/commit_payload"
+      printf '\n' >> "${tmpdir}/commit_payload"
     fi
-  done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--file[ =]|-F[ =]?)("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--file|-F)[ =]?//')
-else
-  # Files a gh command posts from: --body-file X, --notes-file X, --input X, -F X, -f X.
-  while IFS= read -r tok; do
-    [[ -z "${tok}" ]] && continue
-    f="${tok}"
-    if [[ "${f}" =~ ^[^=]+=@(.*)$ ]]; then
-      f="${BASH_REMATCH[1]}"
-    fi
-    f="${f%\"}"; f="${f#\"}"; f="${f%\'}"; f="${f#\'}"
-    f="${f/#\~/${HOME}}"
-    [[ "${f}" == /* ]] || f="${dir}/${f}"
-    if [[ -f "${f}" ]]; then
-      cat "${f}" >>"${file_body}"
-      printf '\n' >>"${file_body}"
-      msg_text="${msg_text//"${tok}"/<file>}"
-    fi
-  done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--body-file|--notes-file|--input|-F|-f)[ =]("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--body-file|--notes-file|--input|-F|-f)[ =]//')
+  done < "${tmpdir}/commit_files"
+
+  "${check}" --message "${tmpdir}/commit_payload" || status=1
 fi
 
-printf '%s\n' "${msg_text}" >"${msg}"
-cat "${file_body}" >>"${msg}"
-if [[ "${mode}" == commit ]]; then
-  "${check}" --message "${msg}" || status=1
-else
-  "${check}" --text "${msg}" || status=1
+if [[ "${needs_post}" == "1" ]]; then
+  cp "${tmpdir}/masked_command" "${tmpdir}/post_payload"
+  printf '\n' >> "${tmpdir}/post_payload"
+  while IFS= read -r -d '' f; do
+    if [[ -f "${f}" ]]; then
+      cat "${f}" >> "${tmpdir}/post_payload"
+      printf '\n' >> "${tmpdir}/post_payload"
+    fi
+  done < "${tmpdir}/post_files"
+
+  "${check}" --text "${tmpdir}/post_payload" || status=1
 fi
 
 if [[ "${status}" -ne 0 ]]; then

@@ -1,12 +1,34 @@
 """Shared command policy with Antigravity and Codex PreToolUse adapters."""
+import importlib.util
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+HOOKS_DIR = os.path.dirname(os.path.realpath(__file__))
+REPO_ROOT = os.path.dirname(os.path.dirname(HOOKS_DIR))
+
+_POLICY_ERROR = None
+command_policy = None
+try:
+    _policy_path = os.path.join(HOOKS_DIR, "command_policy.py")
+    _mod_name = f"_piliplus_command_policy_{os.getpid()}"
+    _spec = importlib.util.spec_from_file_location(_mod_name, _policy_path)
+    if _spec is None or _spec.loader is None:
+        raise ImportError("Unable to load command_policy.py")
+    _mod = importlib.util.module_from_spec(_spec)
+    _prev_dont_write = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        sys.modules[_mod_name] = _mod
+        _spec.loader.exec_module(_mod)
+    finally:
+        sys.modules.pop(_mod_name, None)
+        sys.dont_write_bytecode = _prev_dont_write
+    command_policy = _mod
+except Exception as exc:
+    _POLICY_ERROR = f"Failed to load command_policy.py: {exc}"
 
 SECRET_PATH_RE = re.compile(
     r"(^|/)(android/key\.properties|[^/\s\"\x27]+\.(jks|keystore))(\s|$|[\"\x27`])",
@@ -16,10 +38,6 @@ ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 READERS = {
     "cat", "head", "tail", "less", "more", "sed", "awk",
     "cp", "mv", "base64", "xxd", "od", "strings", "pbcopy", "tee", "grep", "rg", "cut", "sort", "dd",
-}
-GIT_VALUE_FLAGS = {
-    "-C", "-c", "--git-dir", "--work-tree", "--namespace",
-    "--exec-path", "--super-prefix", "--config-env",
 }
 PUSH_VALUE_FLAGS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 ADB_VALUE_FLAGS = {"-s", "-t", "-H", "-P", "-L"}
@@ -36,69 +54,6 @@ PM_DESTRUCTIVE_RE = re.compile(r"(?:^|[;&|]\s*|\b)pm\s+(?:uninstall|clear)(?:\s|
 REBOOT_CMD_RE = re.compile(r"(?:^|[;&|]\s*)reboot(?:\s|$)")
 
 
-def split_segments(cmd):
-    segments = []
-    buf = []
-    in_single = False
-    in_double = False
-    escaped = False
-    i = 0
-    n = len(cmd)
-    while i < n:
-        ch = cmd[i]
-        if in_single:
-            buf.append(ch)
-            if ch == "'":
-                in_single = False
-        elif escaped:
-            buf.append(ch)
-            escaped = False
-        elif in_double:
-            buf.append(ch)
-            if ch == "\\":
-                escaped = True
-            elif ch == "\"":
-                in_double = False
-        else:
-            if ch == "\\":
-                buf.append(ch)
-                escaped = True
-            elif ch == "'":
-                buf.append(ch)
-                in_single = True
-            elif ch == "\"":
-                buf.append(ch)
-                in_double = True
-            elif ch in ";|\n()`":
-                seg = "".join(buf).strip()
-                if seg:
-                    segments.append(seg)
-                buf = []
-            elif ch == "&":
-                prev = buf[-1] if buf else ""
-                if prev in (">", "<"):
-                    buf.append(ch)
-                else:
-                    seg = "".join(buf).strip()
-                    if seg:
-                        segments.append(seg)
-                    buf = []
-            else:
-                buf.append(ch)
-        i += 1
-    seg = "".join(buf).strip()
-    if seg:
-        segments.append(seg)
-    return segments
-
-
-def tokenize(segment):
-    try:
-        return shlex.split(segment, posix=True)
-    except ValueError:
-        return segment.split()
-
-
 def skip_env_prefix(tokens):
     i = 0
     while i < len(tokens) and ENV_ASSIGN_RE.match(tokens[i]):
@@ -106,17 +61,16 @@ def skip_env_prefix(tokens):
     return tokens[i:]
 
 
-def resolve_dir(base, target):
-    expanded = os.path.expanduser(target)
-    if os.path.isabs(expanded):
-        return expanded
-    return os.path.join(base, expanded)
-
-
-def current_git_branch(check_dir):
+def current_git_branch(check_dir, git_dir=""):
     try:
+        argv = ["git"]
+        if git_dir:
+            argv.extend(["--git-dir", git_dir])
+        elif check_dir:
+            argv.extend(["-C", check_dir])
+        argv.extend(["branch", "--show-current"])
         proc = subprocess.run(
-            ["git", "-C", check_dir, "branch", "--show-current"],
+            argv,
             capture_output=True,
             text=True,
             timeout=5,
@@ -128,43 +82,21 @@ def current_git_branch(check_dir):
     return ""
 
 
-def check_git_push(tokens, base_dir):
-    check_dir = base_dir
-    i = 1
-    subcmd = ""
-    while i < len(tokens):
-        tok = tokens[i]
-        if tok == "--":
-            i += 1
-            break
-        if tok == "-C":
-            if i + 1 < len(tokens):
-                check_dir = resolve_dir(check_dir, tokens[i + 1])
-                i += 2
-                continue
-            i += 1
-            continue
-        if tok.startswith("-C") and len(tok) > 2:
-            check_dir = resolve_dir(check_dir, tok[2:])
-            i += 1
-            continue
-        if tok in GIT_VALUE_FLAGS:
-            i += 2
-            continue
-        if tok.startswith("-"):
-            i += 1
-            continue
-        subcmd = tok
-        i += 1
-        break
-
-    if subcmd != "push":
+def check_git_push(git_info, base_dir=""):
+    if not isinstance(git_info, command_policy.GitCommand):
+        git_info = command_policy.parse_git_command(git_info, base_dir)
+    if git_info.unsupported_reason:
+        return git_info.unsupported_reason
+    if git_info.subcmd != "push":
         return None
 
+    check_dir = git_info.work_tree or git_info.repo_dir or base_dir
+    sub_tokens = [t.value for t in git_info.subcmd_args]
     pos = []
     after_dd = False
-    while i < len(tokens):
-        tok = tokens[i]
+    i = 0
+    while i < len(sub_tokens):
+        tok = sub_tokens[i]
         if not after_dd:
             if tok == "--":
                 after_dd = True
@@ -179,28 +111,28 @@ def check_git_push(tokens, base_dir):
         pos.append(tok)
         i += 1
 
-    if "--all" in tokens or "--mirror" in tokens or "--branches" in tokens:
+    if "--all" in sub_tokens or "--mirror" in sub_tokens or "--branches" in sub_tokens:
         return "Bulk pushes can publish main. Push a single feature branch."
-    repo_flag = any(tok == "--repo" or tok.startswith("--repo=") for tok in tokens)
+    repo_flag = any(tok == "--repo" or tok.startswith("--repo=") for tok in sub_tokens)
     refs = pos if repo_flag else pos[1:]
     if refs:
         for refspec in refs:
             cleaned = refspec.strip().strip("\"\x27")
             dest = cleaned.rsplit(":", 1)[-1] if ":" in cleaned else cleaned
             dest = dest.lstrip("+")
-            if dest == "HEAD" and current_git_branch(check_dir) == "main":
+            if dest == "HEAD" and current_git_branch(check_dir, git_info.git_dir) == "main":
                 return "Pushing HEAD from main is blocked."
             if dest in ("main", "refs/heads/main", "", "*", "refs/heads/*"):
                 return "Pushing directly to main is blocked (use a branch and pull request)."
     else:
-        if current_git_branch(check_dir) == "main":
+        if current_git_branch(check_dir, git_info.git_dir) == "main":
             return "Pushing from branch main is blocked (use a feature branch and pull request)."
     return None
 
 
 def check_adb_shell(shell_cmd, is_network_target=False):
-    for subseg in split_segments(shell_cmd):
-        subtoks = skip_env_prefix(tokenize(subseg))
+    for subtoks in command_policy.split_shell_segments(shell_cmd):
+        subtoks = skip_env_prefix(subtoks)
         if not subtoks or subtoks[0].startswith("#"):
             continue
         subname = os.path.basename(subtoks[0])
@@ -269,39 +201,12 @@ def check_adb(tokens, effective_serial=""):
     return None
 
 
-def gh_command(tokens, *, pattern=False):
-    # gh accepts options before the group and between it and the verb.
-    # Attached values (-Rowner/repo, --repo=owner/repo) take one token.
-    args = iter(tokens[1:])
-    words = []
-    for arg in args:
-        if (pattern and arg == "-p") or arg in {
-            "-R", "--repo", "-r", "--ref", "-f", "--raw-field", "-F", "--field",
-            "--discussion-category", "-n", "--notes", "--notes-file", "--notes-start-tag",
-            "-A", "--archive",
-            "--target", "--tag", "-t", "--title", "-D", "--dir", "-O", "--output", "--pattern",
-        }:
-            next(args, None)
-        elif not arg.startswith("-"):
-            words.append(arg)
-            if len(words) == 2:
-                break
-    return tuple(words)
-
-
-def check_gh(tokens):
-    command = gh_command(tokens)
-    # -p is a boolean for create/edit and takes a pattern for download.
-    if "-p" in tokens and gh_command(tokens, pattern=True) == ("release", "download"):
-        command = ("release", "download")
-    if len(command) != 2:
-        return None
-    group, sub = command
-    if group == "workflow" and sub == "run":
-        return ("force_ask", "gh workflow run requires confirmation.")
-    if group == "release" and sub in ("create", "edit", "delete", "delete-asset", "upload", "download"):
-        return ("force_ask", f"gh release {sub} requires confirmation.")
-    return None
+def check_gh(gh_info, base_dir=""):
+    if not isinstance(gh_info, command_policy.GhCommand):
+        gh_info = command_policy.parse_gh_command(gh_info, base_dir)
+    if gh_info.unsupported_reason:
+        return ("deny", gh_info.unsupported_reason)
+    return gh_info.guard_action
 
 
 def check_privacy(cmd, cwd):
@@ -352,6 +257,12 @@ def codex_dispatch(cmd, cwd):
 
 
 def check_tool(tool_name, args, cwd, *, codex=False):
+    if _POLICY_ERROR is not None or command_policy is None:
+        return {
+            "decision": "deny",
+            "reason": "Project guard policy module unavailable. Check .agents/hooks/command_policy.py.",
+        }
+
     if tool_name == "apply_patch":
         paths = re.findall(r"^\*\*\* (?:(?:Update|Add|Delete) File|Move to): (.+)$",
                            args["command"], re.MULTILINE)
@@ -373,31 +284,33 @@ def check_tool(tool_name, args, cwd, *, codex=False):
         return {}
 
     cmd = args.get("CommandLine")
-    if not isinstance(cmd, str) or not cmd.strip():
+    if cmd is None or (isinstance(cmd, str) and not cmd.strip()):
         return {}
+    if not isinstance(cmd, str):
+        raise ValueError("Invalid command")
+
+    analysis = command_policy.analyze_command(cmd, cwd)
+    if analysis.outcome in (command_policy.UNSUPPORTED, command_policy.ERROR):
+        return {
+            "decision": "deny",
+            "reason": analysis.reason or "Unsupported or invalid sensitive command.",
+        }
 
     ask_reason = None
-    track_dir = cwd
     tracked_serial = os.environ.get("ANDROID_SERIAL", "")
 
-    for seg in split_segments(cmd):
-        raw_tokens = tokenize(seg)
-        if raw_tokens and os.path.basename(raw_tokens[0]) in ("env", "command", "exec"):
-            raw_tokens = raw_tokens[1:]
-        seg_env = {}
-        i = 0
-        while i < len(raw_tokens) and ENV_ASSIGN_RE.match(raw_tokens[i]):
-            k, v = raw_tokens[i].split("=", 1)
-            seg_env[k] = v
-            i += 1
-        tokens = raw_tokens[i:]
-        if not tokens:
-            if "ANDROID_SERIAL" in seg_env:
-                tracked_serial = seg_env["ANDROID_SERIAL"]
+    for parsed in analysis.commands:
+        if parsed.is_lookup:
             continue
-        if tokens[0].startswith("#"):
+        if parsed.is_pure_env:
+            if "ANDROID_SERIAL" in parsed.seg_env:
+                tracked_serial = parsed.seg_env["ANDROID_SERIAL"]
             continue
-        prog = os.path.basename(tokens[0])
+
+        tokens = parsed.tokens
+        if not tokens or tokens[0].startswith("#"):
+            continue
+        prog = parsed.prog
 
         if prog == "export":
             for tok in tokens[1:]:
@@ -408,10 +321,6 @@ def check_tool(tool_name, args, cwd, *, codex=False):
             tracked_serial = ""
             continue
 
-        if prog == "cd" and len(tokens) == 2 and tokens[1] != "-":
-            track_dir = resolve_dir(track_dir, tokens[1])
-            continue
-
         # Block file arguments before the privacy scanner can read their contents.
         if prog in ("gh", "git"):
             for tok in tokens[1:]:
@@ -420,11 +329,11 @@ def check_tool(tool_name, args, cwd, *, codex=False):
                     return {"decision": "deny", "reason": "Using signing credentials is blocked."}
 
         if prog == "git":
-            deny_reason = check_git_push(tokens, track_dir)
+            deny_reason = check_git_push(parsed.git_info or tokens, parsed.effective_dir)
             if deny_reason:
                 return {"decision": "deny", "reason": deny_reason}
         elif prog == "adb":
-            effective_serial = seg_env.get("ANDROID_SERIAL", tracked_serial)
+            effective_serial = parsed.seg_env.get("ANDROID_SERIAL", tracked_serial)
             res = check_adb(tokens, effective_serial)
             if res:
                 dec, reason = res
@@ -435,9 +344,11 @@ def check_tool(tool_name, args, cwd, *, codex=False):
         elif prog == "gh":
             if codex and codex_dispatch(cmd, cwd):
                 continue  # The whole command still goes through check_privacy below.
-            res = check_gh(tokens)
+            res = check_gh(parsed.gh_info or tokens, parsed.effective_dir)
             if res:
                 dec, reason = res
+                if dec == "deny":
+                    return {"decision": "deny", "reason": reason}
                 if ask_reason is None:
                     ask_reason = reason
         elif prog in READERS:
@@ -499,6 +410,12 @@ def check_github(operation, args):
 
 
 def evaluate(provider, data):
+    if _POLICY_ERROR is not None or command_policy is None:
+        return {
+            "decision": "deny",
+            "reason": "Project guard policy module unavailable. Check .agents/hooks/command_policy.py.",
+        }
+
     cwd = data.get("cwd")
     if provider == "antigravity":
         call = data["toolCall"]
