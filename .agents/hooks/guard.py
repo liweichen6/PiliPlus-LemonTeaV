@@ -67,7 +67,7 @@ def _is_secret_path(path_str, base_dir=""):
     candidates = [path_str, os.path.normpath(path_str)]
     expanded = os.path.expanduser(path_str)
     resolved = command_policy.resolve_dir(base_dir, expanded) if base_dir else os.path.normpath(expanded)
-    candidates.append(resolved)
+    candidates.extend((resolved, os.path.normpath(resolved)))
     try:
         candidates.append(os.path.realpath(resolved))
     except OSError:
@@ -292,7 +292,7 @@ def check_tool(tool_name, args, cwd, *, codex=False):
     if tool_name == "apply_patch":
         paths = re.findall(r"^\*\*\* (?:(?:Update|Add|Delete) File|Move to): (.+)$",
                            args["command"], re.MULTILINE)
-        if any(SECRET_PATH_RE.search(os.path.normpath(path.strip())) for path in paths):
+        if any(_is_secret_path(path.strip(), cwd) for path in paths):
             return {"decision": "deny", "reason": "Editing signing credentials is blocked."}
         return {}
 
@@ -345,7 +345,7 @@ def check_tool(tool_name, args, cwd, *, codex=False):
         if parsed.is_lookup:
             continue
         if parsed.is_pure_env:
-            if "ANDROID_SERIAL" in parsed.seg_env:
+            if not parsed.in_subshell_or_bg and "ANDROID_SERIAL" in parsed.seg_env:
                 new_serial = parsed.seg_env["ANDROID_SERIAL"]
                 if not (parsed.in_conditional and ":" in tracked_serial and ":" not in new_serial):
                     tracked_serial = new_serial
@@ -356,15 +356,20 @@ def check_tool(tool_name, args, cwd, *, codex=False):
             continue
         prog = parsed.prog
 
+        for redir_tgt in parsed.redir_targets:
+            if _is_secret_path(redir_tgt, parsed.effective_dir):
+                return {"decision": "deny", "reason": "Using signing credentials is blocked."}
+
         if prog == "export":
-            for tok in tokens[1:]:
-                if tok.startswith("ANDROID_SERIAL="):
-                    new_serial = tok.split("=", 1)[1]
-                    if not (parsed.in_conditional and ":" in tracked_serial and ":" not in new_serial):
-                        tracked_serial = new_serial
+            if not parsed.in_subshell_or_bg:
+                for tok in tokens[1:]:
+                    if tok.startswith("ANDROID_SERIAL="):
+                        new_serial = tok.split("=", 1)[1]
+                        if not (parsed.in_conditional and ":" in tracked_serial and ":" not in new_serial):
+                            tracked_serial = new_serial
             continue
         if prog == "unset" and "ANDROID_SERIAL" in tokens[1:]:
-            if not parsed.in_conditional:
+            if not parsed.in_subshell_or_bg and not parsed.in_conditional:
                 tracked_serial = ""
             continue
 
@@ -465,6 +470,8 @@ def evaluate(provider, data):
         }
 
     cwd = data.get("cwd")
+    if cwd is not None and not isinstance(cwd, str):
+        raise ValueError("Invalid cwd")
     if provider == "antigravity":
         call = data["toolCall"]
         workspaces = data.get("workspacePaths")
