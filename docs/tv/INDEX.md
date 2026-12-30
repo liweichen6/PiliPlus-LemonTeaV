@@ -17,6 +17,12 @@ Every doc in `docs/tv/`, `docs/tv/progress/`, `docs/tv/archive/` and `docs/tv/ar
 * [`README.md`](./README.md) and [`README.en.md`](./README.en.md): contributor, build, upstream sync, CI, release, and signing guides (Chinese and English). Live.
 * [`../thread-ripper.md`](../thread-ripper.md): the shared Kotlin thread ripper and HLS fMP4 live acceleration reference, in Chinese. Live.
 
+### Roadmap checks
+
+CI runs [the roadmap tests](../../tool/test_agent_roadmap.py) through Python unittest discovery. They compare each `* **Task M30.8 …` declaration in the live plan with the third column of the corresponding milestone row in the progress matrix. IDs must appear once on each side. Status text stays manual.
+
+The tests follow simple single-line Markdown links in this index, the live plan, the matrix and `progress/*.md`. Each of the first three must contain relative links. Targets ending in a slash must be directories. Other relative paths must be files. The tests skip URL schemes, absolute paths, fragments, fenced blocks, four-space or tab indentation and inline code spans. They don't check headings, nested markup, reference links or links inside archived documents.
+
 ## Live Studies
 
 * [`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md): `M21.1`'s reading of where upstream assumes one player. Kept live until `M21` resumes.

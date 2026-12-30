@@ -49,7 +49,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.5` | Device locking and blind analysis | ✅ Done 2026-12-29 | [Owner-only release and independent raw log analysis](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.6` | Local verification records | ✅ Done 2026-12-29 | [Private check results and stale revisions](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.7` | Checkpoint updates | ✅ Done 2026-12-29 | [Checkpoint recovery and board format](progress/M30.md) |
-| **M30: Agent Quality, Review and Repository Automation** | — | `M30.8` | Archive closed milestones and check links and task IDs | 🔄 In progress (2026-12-29) | Archive done, CI checks next |
+| **M30: Agent Quality, Review and Repository Automation** | — | `M30.8` | Archive closed milestones and check links and task IDs | ✅ Done 2026-12-29 | [Roadmap checks](./INDEX.md#roadmap-checks) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.9` | Blind reviewer benchmark | ⏳ Planned | Three historical PRs |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.10` | Focused handoff rehearsal | ⏳ Planned | Provider handoff |
 
