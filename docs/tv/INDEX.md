@@ -6,9 +6,9 @@ Every doc in `docs/tv/`, `docs/tv/progress/`, `docs/tv/archive/` and `docs/tv/ar
 
 * [`DEVICES.md`](./DEVICES.md): running on the TV and the phones: each device's facts and quirks, adb's trouble on the Mac, the traps of a run, the network and the CDN, test content, and how a run ends. Read before any device work. Live.
 * [`DEV_NOTES.md`](./DEV_NOTES.md): building, testing and releasing: the SDK and its patches, test and Kotlin gotchas, pull requests, releases, the upstream sync, and housekeeping. Live.
-* [`PLAN.md`](./PLAN.md): the Execution Rules pointer, the Roadmap tables, "Not Scheduled", and the milestone sections (`M20`, `M21`, `M22`, `M27`, `M28`, `M29`, `M30`). Live.
+* [`PLAN.md`](./PLAN.md): the Execution Rules pointer, the Roadmap tables, "Not Scheduled", and the milestone sections (`M21`, `M22`, `M28`, `M30`). Live.
 * [`PROGRESS.md`](./PROGRESS.md): the status matrix for unarchived Phase 6 milestones including `M30`, plus links to [`progress/`](./progress/) and [`archive/`](./archive/). Live.
-* [`progress/M20.md`](./progress/M20.md), [`progress/M21.md`](./progress/M21.md), [`progress/M22.md`](./progress/M22.md), [`progress/M27.md`](./progress/M27.md), [`progress/M28.md`](./progress/M28.md), [`progress/M29.md`](./progress/M29.md), [`progress/M30.md`](./progress/M30.md) record each milestone’s dated task entries. Live.
+* [`progress/M21.md`](./progress/M21.md), [`progress/M22.md`](./progress/M22.md), [`progress/M28.md`](./progress/M28.md), [`progress/M30.md`](./progress/M30.md) record each milestone’s dated task entries. Live.
 * [`progress/GENERAL.md`](./progress/GENERAL.md): cross-milestone Phase 6 planning, Not Scheduled (`NS-*`), app-wide copy polish, and repo/harness maintenance log entries. Live (`M27.14`, 2026-12-28).
 * [`ARCHITECTURE.md`](./ARCHITECTURE.md): the design, the upstream files the fork hooks (§1.2), and the 29 invariants (`C1`–`C23`, `C25`–`C30`). Live.
 * [`REVIEW.md`](./REVIEW.md): the current open findings summary, the original M8 code review snapshot, and findings `R1`–`R41`. Live.
@@ -21,7 +21,7 @@ Every doc in `docs/tv/`, `docs/tv/progress/`, `docs/tv/archive/` and `docs/tv/ar
 
 * [`M21_PLAYER_STUDY.md`](./M21_PLAYER_STUDY.md): `M21.1`'s reading of where upstream assumes one player. Kept live until `M21` resumes.
 
-## Archived (`M24.2` 2026-12-17, `M24.3` 2026-12-22, `M27.14` 2026-12-28)
+## Archived (`M24.2` 2026-12-17, `M24.3` 2026-12-22, `M27.14` 2026-12-28, `M30.8` 2026-12-29)
 
 ### Milestone Plans & Logs
 
@@ -30,10 +30,13 @@ Every doc in `docs/tv/`, `docs/tv/progress/`, `docs/tv/archive/` and `docs/tv/ar
 * [`archive/PLAN_M17.md`](./archive/PLAN_M17.md): `PLAN.md`'s section of M17, ExoPlayer for HDR and Dolby Vision. Archived.
 * [`archive/PLAN_M18.md`](./archive/PLAN_M18.md): `PLAN.md`'s section of M18, playback performance on ExoPlayer and the shared Kotlin thread ripper. Archived (`M27.14`).
 * [`archive/PLAN_M19.md`](./archive/PLAN_M19.md): `PLAN.md`'s section of M19, the fixes after M17. Archived.
+* [`archive/PLAN_M20.md`](./archive/PLAN_M20.md) covers ExoPlayer on Phones and Tablets.
 * [`archive/PLAN_M23.md`](./archive/PLAN_M23.md): `PLAN.md`'s section of M23, dead links and the Impeller check. Archived.
 * [`archive/PLAN_M24.md`](./archive/PLAN_M24.md): `PLAN.md`'s section of M24, the docs brought up to date. Archived (`M27.14`).
 * [`archive/PLAN_M25.md`](./archive/PLAN_M25.md): `PLAN.md`'s section of M25, upstream's `72422c23d`, Flutter `3.50.3`, and manual workflows. Archived.
 * [`archive/PLAN_M26.md`](./archive/PLAN_M26.md): `PLAN.md`'s section of M26, post-detachment repo and license hygiene. Archived (`M27.14`).
+* [`archive/PLAN_M27.md`](./archive/PLAN_M27.md) covers Fixes From the 2026-12-22 Review.
+* [`archive/PLAN_M29.md`](./archive/PLAN_M29.md) covers TV D-pad Focus & Remote Polish.
 * [`archive/PROGRESS_M1-M10.md`](./archive/PROGRESS_M1-M10.md): `PROGRESS.md`'s Phase 1–4 status tables, the Phase 2–4 logs, the metrics summary and the device log. Archived.
 * [`archive/PROGRESS_PHASE5_MATRIX.md`](./archive/PROGRESS_PHASE5_MATRIX.md): `PROGRESS.md`'s completed Phase 5 status matrix (`M11`–`M19`). Archived (`M27.14`).
 * [`archive/PROGRESS_M11-M13.md`](./archive/PROGRESS_M11-M13.md): `PROGRESS.md`'s entries for M11, M12 and M13. Archived.
@@ -41,10 +44,13 @@ Every doc in `docs/tv/`, `docs/tv/progress/`, `docs/tv/archive/` and `docs/tv/ar
 * [`archive/PROGRESS_M17.md`](./archive/PROGRESS_M17.md): `PROGRESS.md`'s entries for M17. Archived.
 * [`archive/PROGRESS_M18.md`](./archive/PROGRESS_M18.md): `PROGRESS.md`'s entries for M18. Archived (`M27.14`).
 * [`archive/PROGRESS_M19.md`](./archive/PROGRESS_M19.md): `PROGRESS.md`'s entries for M19. Archived.
+* [`archive/PROGRESS_M20.md`](./archive/PROGRESS_M20.md) covers M20 status rows and dated entries.
 * [`archive/PROGRESS_M23.md`](./archive/PROGRESS_M23.md): status rows (`M27.14`) and entries for M23. Archived.
 * [`archive/PROGRESS_M24.md`](./archive/PROGRESS_M24.md): status rows and entries for M24. Archived (`M27.14`).
 * [`archive/PROGRESS_M25.md`](./archive/PROGRESS_M25.md): status rows (`M27.14`) and entries for M25 (`M25.1`–`M25.5`). Archived.
 * [`archive/PROGRESS_M26.md`](./archive/PROGRESS_M26.md): status rows and entries for M26. Archived (`M27.14`).
+* [`archive/PROGRESS_M27.md`](./archive/PROGRESS_M27.md) covers M27 status rows and dated entries.
+* [`archive/PROGRESS_M29.md`](./archive/PROGRESS_M29.md) covers M29 status rows and dated entries.
 
 ### Studies, Reviews & Historical Splits
 

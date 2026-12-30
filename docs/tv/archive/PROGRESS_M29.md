@@ -1,6 +1,14 @@
-# Progress log: Milestone M29 (TV D-pad Focus & Remote Polish)
+# Progress archive: Milestone M29
 
-Created on 2026-12-28 when `M29` (`M29.1`) was promoted from "Not Scheduled" in [`PLAN.md`](../PLAN.md). Status rows stay in [`PROGRESS.md`](../PROGRESS.md); the milestone plan is in [`PLAN.md`](../PLAN.md).
+Created on 2026-12-28 when `M29` (`M29.1`) was promoted from "Not Scheduled" in [`PLAN.md`](../PLAN.md). On 2026-12-29 `M30.8` archived these rows and entries with the [milestone plan](./PLAN_M29.md).
+
+## Task Status Matrix
+
+| Milestone | Epic | Task ID | Task Title | Status | Target / Commit |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **M29: TV D-pad Focus & Remote Polish** | — | `M29.1` | TV D-pad Focus & Held Media-Key Polish | ✅ Done 2026-12-28 (verified on `<physical-tv>`, PR #232) | `lib/tv/tv_focus_scorer.dart`, `lib/tv/tv_navigation.dart`, `test/tv_*.dart`, `<physical-tv>` |
+
+## Milestone log
 
 ### [2026-12-28] Milestone M29 (Task `M29.1`): TV D-pad Focus & Held Media-Key Polish — In progress
 * **Status**: 🔄 In progress, on `claude/tv-m29-1-focus-remote-polish`. Code and widget tests built; no device was used yet (awaiting `<physical-tv>` check).
