@@ -30,7 +30,8 @@ class RoadmapTests(unittest.TestCase):
         count = 0
         for number, line in prose(path):
             # Keep brackets around code labels, e.g. [`PLAN.md`](./PLAN.md).
-            line = re.sub(r"(`+).*?\1", "code", line)
+            # Each delimiter must consume the entire run of backticks.
+            line = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "code", line)
             for target in re.findall(r"\[[^\]]*\]\(([^()\s]+)\)", line):
                 url = urlsplit(target)
                 if url.scheme or url.netloc or not url.path or url.path.startswith("/"):
@@ -103,6 +104,15 @@ class RoadmapTests(unittest.TestCase):
                     path.write_text(f"[self](example.md)\n{marker}md\n[hidden](missing.md)")
                     with self.assertRaisesRegex(AssertionError, "example.md:2 unclosed"):
                         self.check_links(path)
+
+    def test_code_spans_match_only_whole_backtick_runs(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "example.md"
+            path.write_text("``a``` b`` [broken](missing.md) `tail`")
+            with self.assertRaisesRegex(AssertionError, "missing.md"):
+                self.check_links(path)
+            path.write_text("``a``` [code](missing.md) b`` [self](example.md) `tail`")
+            self.assertEqual(self.check_links(path), 1)
 
     def test_task_examples(self):
         with TemporaryDirectory() as folder:
