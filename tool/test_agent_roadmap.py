@@ -16,10 +16,13 @@ def prose(path):
         if fence:
             if re.fullmatch(rf" {{0,3}}{fence}{fence[0]}*[ \t]*", line):
                 fence = None
-        elif match := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
-            fence = match[1]
+        elif match := re.fullmatch(r" {0,3}(?:(`{3,})[^`]*|(~{3,}).*)", line):
+            fence = match[1] or match[2]
+            opening = number
         else:
             yield number, line
+    if fence:
+        raise AssertionError(f"{path.name}:{opening} unclosed code fence")
 
 
 class RoadmapTests(unittest.TestCase):
@@ -88,6 +91,18 @@ class RoadmapTests(unittest.TestCase):
                         self.check_links(path)
                     path.write_text(f"   ~~~\n{indent}~~~\n[code](missing.md)\n   ~~~\n[self](example.md)")
                     self.assertEqual(self.check_links(path), 1)
+
+    def test_inline_backticks_and_unclosed_fences(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "example.md"
+            path.write_text("[self](example.md)\n```example```\n[broken](missing.md)")
+            with self.assertRaisesRegex(AssertionError, "missing.md"):
+                self.check_links(path)
+            for marker in ("```", "~~~"):
+                with self.subTest(marker=marker):
+                    path.write_text(f"[self](example.md)\n{marker}md\n[hidden](missing.md)")
+                    with self.assertRaisesRegex(AssertionError, "example.md:2 unclosed"):
+                        self.check_links(path)
 
     def test_task_examples(self):
         with TemporaryDirectory() as folder:
