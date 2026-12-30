@@ -512,7 +512,16 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * All 10 `TvClipMotionTest` tests passed. A synthetic JPEG with ISO 21496-1 and ICC segments and no primary XMP exercises insertion of the motion photo directory. The test checks both MPF image sizes, the gain map offset and the directory lengths. It compares the metadata, gain map and HDR movie byte for byte.
 * Phone and gallery checks remain open. The JVM test checks packing only.
 
-### [2026-12-29] Not Scheduled (`NS-6`) — Restore playback when WebP has no video track
+### [2026-12-30] Not Scheduled (`NS-6`) — Restore playback when WebP has no video track
 
 * Switching to WebP could leave playback paused if the DASH data or video list was missing or empty. Check the available qualities before opening WebP. Resume once if 动态截图 paused playback. A direct WebP request leaves playback alone when no video is available.
 * All 58 focused Dart tests passed. Widget tests selected WebP with missing DASH data, a missing video list and an empty list, both playing and paused. They checked for exceptions, unwanted exports and extra play calls. Phone checks remain open.
+
+### [2026-12-30] Not Scheduled (`NS-6`) — 动态截图 exports and gallery playback on `<phone>`
+
+* **Exports**. On the Xiaomi phone, `9c65eaaf4` saved 4K PQ in MP4 and 动态照片 at 3 秒, 5 秒 and 10 秒. On `960ab40fc`, cancelling WebP resumed playback at 9,633 ms from 9,632 ms. The second run added one 5 秒 PQ pair, two 5 秒 SDR pairs and two 3 秒 HLG pairs.
+* **杜比视界**. One HLG pair used the base layer of Profile 8 (`dvh1.08.06`). The other reported `hvc1`, which did not establish a Dolby Vision profile. Profile 5 remained disabled for 动态照片.
+* **Saved files**. Two independent analyses agreed on all eight pairs. The embedded movie and standalone MP4 had identical video and AAC track hashes in each pair. The complete MP4 files differed. All six HDR gain maps decoded from the saved 动态照片.
+* **Covers**. MIUI Gallery and Google Photos both requested an HDR ratio of 5 for isolated PQ and HLG covers. This measures the display request. It does not establish the brightness of the moving picture.
+* **Playback**. Two independent readings of 24 captures confirmed that the SDR cover settled and both galleries played the 1080p moving picture. Google Photos also played the standalone MP4. MIUI Gallery offered no handler for standalone MP4 on this phone.
+* **Open**. Compare brightness and colour during actual 4K HDR motion playback against the matching standalone MP4. The Xiaomi phone lacks the video-plane signals used by the TV playback guard. The 1080p captures leave 4K HDR playback unverified.

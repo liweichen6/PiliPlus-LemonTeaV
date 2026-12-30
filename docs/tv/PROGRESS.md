@@ -69,7 +69,7 @@ Archived Phase 6 milestones (status rows and logs moved together under `M27.14` 
 
 | Task | Status | Log |
 | :--- | :--- | :--- |
-| `NS-6` | Selected 2026-12-29. ISO gain-map packing and WebP playback recovery tested. MP4 first, three durations in both formats and a verified Ultra HDR cover required for HDR 动态照片. Gallery and device checks pending. | [General](progress/GENERAL.md) |
+| `NS-6` | In progress 2026-12-30. All eight 动态照片 exports matched the standalone MP4 video and AAC tracks. Six HDR gain maps decoded. 4K HDR motion brightness remains open. | [General](progress/GENERAL.md) |
 
 ## Milestone Logs
 
