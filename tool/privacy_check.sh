@@ -29,7 +29,10 @@ private_ip="(10\.${octet}|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9]
 local_path="(^|[^A-Za-z0-9._/-])/(Users|Volumes|home)/[A-Za-z0-9._-]+"
 pattern="(^|[^0-9.])${private_ip}([^0-9]|$)|${local_path}|[A-Za-z]:\\\\Users\\\\|file:/{3}"
 
-denylist="$(git rev-parse --git-common-dir 2>/dev/null)/info/privacy-denylist"
+# A post may name its repository explicitly from outside a checkout.
+common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ||
+  common="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)" || exit 2
+denylist="${common}/info/privacy-denylist"
 deny="$(mktemp)"
 trap 'rm -f "${deny}"' EXIT
 [[ -f "${denylist}" ]] && grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "${denylist}" >"${deny}"

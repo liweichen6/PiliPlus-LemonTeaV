@@ -2,7 +2,9 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -60,6 +62,61 @@ class AgentGuard(unittest.TestCase):
         for cmd in ("git push origin feature", "gh pr list", "adb -d shell getprop"):
             with self.subTest(cmd=cmd):
                 self.command(cmd, None)
+
+    def test_post_repo_options(self):
+        for cmd in (
+            "gh -R example/project pr create --body ",
+            "gh --repo=example/project issue comment 1 --body ",
+            "gh pr --repo   example/project review 1 --body ",
+            "gh -Rexample/project api issues -f body=",
+            "gh --repo example/project api issues -X POST -H ",
+        ):
+            with self.subTest(cmd=cmd):
+                self.command(cmd + PRIVATE, "deny")
+        self.command("gh -R example/project api issues --jq " + PRIVATE, None)
+
+    def test_post_outside_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            hook = repo / ".claude/hooks/privacy_check.sh"
+            scanner = repo / "tool/privacy_check.sh"
+            for script in (hook, scanner):
+                script.parent.mkdir(parents=True)
+                shutil.copy(ROOT / script.relative_to(repo), script)
+            (repo / ".git/info/privacy-denylist").write_text("private-marker")
+            body = Path(tmp) / "review.md"
+            body.write_text("private-marker")
+            self.assertEqual(subprocess.run([scanner, "--text", body], cwd=tmp,
+                                            capture_output=True).returncode, 1)
+            def event(cmd):
+                return json.dumps({"cwd": tmp, "tool_input": {"command": cmd}})
+
+            for payload, code in (
+                ("{", 2), ("{}", 2),
+                (event("gh -R example/project pr review 1 -a -F review.md"), 2),
+                (event("gh -R example/project pr comment 1 --body-file  review.md"), 2),
+                (event("gh api issues --field body=@review.md"), 2),
+                (event("gh -R example/project pr comment 1 --body ok"), 0),
+            ):
+                result = subprocess.run([hook], cwd=tmp, input=payload, text=True,
+                                        capture_output=True)
+                self.assertEqual(result.returncode, code, payload)
+
+    def test_quoted_commit_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "test repo"
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                            "commit", "--allow-empty", "--no-gpg-sign", "-qm", "fixture"],
+                           cwd=repo, check=True)
+            payload = json.dumps({"cwd": tmp, "tool_input": {
+                "command": 'git -C "test repo" commit -m ok'}})
+            for body, code in (("safe", 0), (PRIVATE, 2)):
+                (repo / "file").write_text(body)
+                result = subprocess.run([ROOT / ".claude/hooks/privacy_check.sh"],
+                                        input=payload, text=True, capture_output=True)
+                self.assertEqual(result.returncode, code, result.stderr)
 
     def test_gh_options(self):
         for cmd in (

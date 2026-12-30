@@ -22,12 +22,16 @@
 
 set -u
 
+cannot_check() {
+  echo "Privacy check failed. Check the hook input, working directory and scanner." >&2
+  exit 2
+}
 input="$(cat)"
 field() {
-  printf '%s' "${input}" | python3 -c "import json, sys; d = json.load(sys.stdin); print($1)" 2>/dev/null
+  printf '%s' "${input}" | python3 -c "import json, sys; d = json.load(sys.stdin); v = $1; isinstance(v, str) or sys.exit(2); print(v)" 2>/dev/null
 }
-cmd="$(field 'd.get("tool_input", {}).get("command", "")')" || exit 0
-cwd="$(field 'd.get("cwd", "")')"
+cmd="$(field 'd["tool_input"]["command"]')" || cannot_check
+cwd="$(field 'd.get("cwd", "")')" || cannot_check
 
 # Return 0 if any `gh api` invocation in cmd can write (method other than
 # GET/HEAD case-insensitively, or -f/-F/--raw-field/--field/--input).
@@ -133,14 +137,19 @@ def segment_is_write_gh_api(seg):
     try:
         tokens = shlex.split(seg, posix=True)
     except ValueError:
-        return bool(re.search(r"\bgh\s+api\b", seg))
+        return bool(re.search(r"\bgh\s+.*\bapi\b", seg))
     i = 0
     while i < len(tokens) and ENV_RE.match(tokens[i]):
         i += 1
     tokens = tokens[i:]
-    if len(tokens) < 2 or os.path.basename(tokens[0]) != "gh" or tokens[1] != "api":
+    if not tokens or os.path.basename(tokens[0]) != "gh":
         return False
-    j = 2
+    tokens = tokens[1:]
+    while tokens and (tokens[0] == "--repo" or tokens[0].startswith(("-R", "--repo="))):
+        tokens = tokens[2:] if tokens[0] in ("-R", "--repo") else tokens[1:]
+    if tokens[:1] != ["api"]:
+        return False
+    j = 1
     while j < len(tokens):
         tok = tokens[j]
         if tok == "--":
@@ -198,13 +207,17 @@ sys.exit(1)
 # not where the words sit inside other text, such as a file being written.
 start='(^|[;&|(]|&&|\|\|)[[:space:]]*'
 env_prefix='([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]+[[:space:]]+)*'
-git_flag='(-C[[:space:]]+[^ ;&|]+|-c[[:space:]]+[^ ;&|]+|--no-pager|--git-dir[= ][^ ;&|]+|--work-tree[= ][^ ;&|]+)'
+# Repository options may precede the subcommand or its verb.
+repo_flags='[[:space:]]+((-R[[:space:]]*|--repo(=|[[:space:]]+))[^[:space:];&|]+[[:space:]]+)*'
+gh_start="${start}${env_prefix}gh${repo_flags}"
+arg='("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)'
+git_flag="(-C[[:space:]]+${arg}|-c[[:space:]]+[^ ;&|]+|--no-pager|--git-dir[= ][^ ;&|]+|--work-tree[= ][^ ;&|]+)"
 if printf '%s\n' "${cmd}" | grep -Eq -- "${start}${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit"; then
   mode=commit
 elif printf '%s\n' "${cmd}" | grep -Eq -- \
-  "${start}${env_prefix}gh[[:space:]]+(pr[[:space:]]+(create|edit|comment|review|merge)|issue[[:space:]]+(create|edit|comment)|release[[:space:]]+(create|edit))( |$)"; then
+  "${gh_start}(pr${repo_flags}(create|edit|comment|review|merge)|issue${repo_flags}(create|edit|comment)|release${repo_flags}(create|edit))([[:space:]]|$)"; then
   mode=post
-elif printf '%s\n' "${cmd}" | grep -Eq -- "${start}${env_prefix}gh[[:space:]]+api( |$)" && gh_api_is_write; then
+elif printf '%s\n' "${cmd}" | grep -Eq -- "${gh_start}api([[:space:]]|$)" && gh_api_is_write; then
   mode=post
 else
   exit 0
@@ -212,18 +225,20 @@ fi
 
 dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
 msg_text="${cmd}"
-target="$(printf '%s\n' "${cmd}" | sed -nE 's/.*git( [^ ;&|]+)* -C ([^ ;&|]+) .*commit.*/\2/p; s/^cd ([^ ;&|]+) *(&&|;).*/\1/p' | head -n 1)"
+target="$(printf '%s\n' "${cmd}" | sed -nE "s/.*git([[:space:]]+[^ ;&|]+)*[[:space:]]+-C[[:space:]]+${arg}[[:space:]]+.*commit.*/\2/p; s/^cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p" | head -n 1)"
 if [[ -n "${target}" ]]; then
   msg_text="${cmd//"${target}"/<dir>}"
+  target="${target%\"}"; target="${target#\"}"; target="${target%\'}"; target="${target#\'}"
   target="${target/#\~/${HOME}}"
   [[ "${target}" == /* ]] || target="${dir}/${target}"
   dir="${target}"
 fi
-cd "${dir}" 2>/dev/null || cd "${cwd:-${CLAUDE_PROJECT_DIR:-.}}" 2>/dev/null || exit 0
-top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-check="${top}/tool/privacy_check.sh"
-[[ -x "${check}" ]] || check="${CLAUDE_PROJECT_DIR:-.}/tool/privacy_check.sh"
-[[ -x "${check}" ]] || exit 0
+# Posts can originate outside Git. Always use the hook checkout's scanner.
+root="$(cd "$(dirname "$0")/../.." && pwd)" || cannot_check
+check="${root}/tool/privacy_check.sh"
+[[ -x "${check}" ]] || cannot_check
+cd "${dir}" 2>/dev/null || cannot_check
+dir="$PWD"
 
 msg="$(mktemp)"
 file_body="$(mktemp)"
@@ -245,7 +260,7 @@ if [[ "${mode}" == commit ]]; then
     fi
   done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--file[ =]|-F[ =]?)("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--file|-F)[ =]?//')
 else
-  # Files a gh command posts from: --body-file X, --notes-file X, --input X, -F X, -f X.
+  post_file='(--body-file|--notes-file|--input|--field|-F|-f)(=|[[:space:]]+)'
   while IFS= read -r tok; do
     [[ -z "${tok}" ]] && continue
     f="${tok}"
@@ -260,7 +275,7 @@ else
       printf '\n' >>"${file_body}"
       msg_text="${msg_text//"${tok}"/<file>}"
     fi
-  done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--body-file|--notes-file|--input|-F|-f)[ =]("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--body-file|--notes-file|--input|-F|-f)[ =]//')
+  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${arg}" | sed -E "s/^[[:space:]]*${post_file}//")
 fi
 
 printf '%s\n' "${msg_text}" >"${msg}"
@@ -268,7 +283,7 @@ cat "${file_body}" >>"${msg}"
 if [[ "${mode}" == commit ]]; then
   "${check}" --message "${msg}" || status=1
 else
-  "${check}" --text "${msg}" || status=1
+  (cd "${root}" && "${check}" --text "${msg}") || status=1
 fi
 
 if [[ "${status}" -ne 0 ]]; then
