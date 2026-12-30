@@ -87,6 +87,8 @@
 
 ### Repository maintenance
 
+* `Post privacy` ✅ Done 2026-12-30. Check GitHub posts with explicit repository flags and from outside a checkout.
+
 * `Codex dispatch` — Two main-branch workflow exceptions. See [Agent setup](DEV_NOTES.md#agent-setup).
 
 * `Codex port` ✅ Done 2026-12-28. Share role generation, command checks and session recovery across providers. See [Agent setup](DEV_NOTES.md#agent-setup).
