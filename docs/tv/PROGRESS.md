@@ -69,6 +69,7 @@ Archived Phase 6 milestones (status rows and logs moved together under `M27.14` 
 
 | Task | Status | Log |
 | :--- | :--- | :--- |
+| `Review workflow` | ✅ Done 2026-12-30. Retired the model routing helper. | [General](progress/GENERAL.md) |
 | `Post privacy` | ✅ Done 2026-12-30. Check explicit repository flags and posts outside Git. | [General](progress/GENERAL.md) |
 | `NS-6` | ✅ Done by user decision 2026-12-30 (PR #255). All eight 动态照片 exports matched the standalone MP4 video and AAC tracks. Six HDR gain maps decoded. | [General](progress/GENERAL.md) |
 | `NS-7` | Open, unscheduled. Compare the 动态照片 cover and motion with both the standalone MP4 and the source, including 4K HDR playback. | [General](progress/GENERAL.md) |
