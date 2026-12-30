@@ -69,7 +69,7 @@ Archived Phase 6 milestones (status rows and logs moved together under `M27.14` 
 
 | Task | Status | Log |
 | :--- | :--- | :--- |
-| `NS-6` | Local candidate 2026-12-29. MP4 first, three durations in both formats and a verified Ultra HDR cover required for HDR 动态照片. Gallery and device checks pending. | [General](progress/GENERAL.md) |
+| `NS-6` | Selected 2026-12-29. ISO gain-map packing tested. MP4 first, three durations in both formats and a verified Ultra HDR cover required for HDR 动态照片. Gallery and device checks pending. | [General](progress/GENERAL.md) |
 
 ## Milestone Logs
 
