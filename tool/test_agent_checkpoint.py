@@ -82,6 +82,34 @@ class CheckpointTests(unittest.TestCase):
         self.assertNotIn(ROW, self.board.read_text())
         self.assertIn(ROW, self.summary.read_text())
 
+    def test_failed_branch_lookup_withholds_split_state_until_retry(self):
+        self.interrupt()
+        before = cp.current(self.state)
+        git = self.root / "git"
+        git.write_text("#!/bin/sh\nexit 1\n")
+        git.chmod(0o755)
+        with patch.dict(self.env, PATH=str(self.root) + os.pathsep + self.env["PATH"]):
+            message = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("recover", message)
+        self.assertNotIn(ROW, message)
+        self.assertNotIn("Keep prose", message)
+        self.assertEqual(cp.current(self.state), before)
+        context = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Recovered", context)
+        self.assertNotIn(ROW, context)
+
+    def test_note_preserves_evidence_table_on_empty_board(self):
+        evidence = ("| Sample | B | C | D | E | F | G | H |\n" + "|---" * 8 + "|\n"
+                    "| first | 2 | 3 | 4 | 5 | 6 | 7 | 8 |\n")
+        self.board.write_text(self.board.read_text().replace(ROW, ""))
+        self.summary.write_text("Updated yesterday\n\n" + evidence)
+        self.cli("update", "--note", "Keep measurements")
+        self.assertIn(evidence, self.summary.read_text())
+        self.cli("update", "--row", "Sample", "worker", "Codex", "branch", "tree", "#1", "ready")
+        self.cli("update", "--remove", "Sample")
+        self.assertIn(evidence, self.summary.read_text())
+        self.assertIn("Keep measurements", self.summary.read_text())
+
     def test_start_recovers_before_reading(self):
         self.interrupt()
         context = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]

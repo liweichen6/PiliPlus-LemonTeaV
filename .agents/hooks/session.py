@@ -49,7 +49,10 @@ def startup(provider, handoff, tasks, lock):
         parts.append("Current .agents/state/TASKS.md:\n" + read(tasks))
     if lock.is_file():
         parts.append("The devices are locked (.agents/state/DEVICE_LOCK):\n" + read(lock))
-    message = "\n---\n".join(parts)
+    return startup_message(provider, "\n---\n".join(parts))
+
+
+def startup_message(provider, message):
     if provider == "antigravity":
         return {"injectSteps": [{"systemMessage": {"systemMessage": message}}]}
     if provider == "codex":
@@ -98,9 +101,14 @@ def run(provider, event, data):
     state = root / ".agents" / "state"
     # Recover a split publication before reading either file or taking
     # a cutoff snapshot. Workers never publish the coordinator's views.
-    if state.is_dir() and (root / ".git").is_dir() and git(root, "branch", "--show-current") == "main":
-        with checkpoint(state):
-            return handle(provider, event, data, root, state, True)
+    if state.is_dir() and (root / ".git").is_dir():
+        branch = git(root, "branch", "--show-current")
+        if not branch and event == "SessionStart":
+            return startup_message(provider, "Could not verify the current branch. "
+                                   "Retry startup on main to recover the checkpoint before reading state.")
+        if branch == "main":
+            with checkpoint(state):
+                return handle(provider, event, data, root, state, True)
     return handle(provider, event, data, root, state, False)
 
 

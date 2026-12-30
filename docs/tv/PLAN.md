@@ -1160,7 +1160,7 @@ Ideas weighed and left out of the milestones, each with what would bring it back
   * **Task M30.6 — Local verification records.** Record the revision, patch state and check results privately. Detect stale evidence after a fix or rebase and repeat affected checks.
     * **Result** — ✅ Done 2026-12-29. [Local verification records](./DEV_NOTES.md#local-verification-records) link a successful suite to the clean worker commit and merge base. Repeat the suite after a fix or rebase.
   * **Task M30.7 — Checkpoint updates.** Generate the board and handoff from one local record. Preserve concurrent tasks and test recovery after an interrupted update.
-    * **Result** — ✅ Done 2026-12-29. [Checkpoint updates](./DEV_NOTES.md#checkpoint-updates) preserve concurrent rows and recover interrupted publication before session startup or a cutoff snapshot.
+    * **Result** — ✅ Done 2026-12-29. [Checkpoint updates](./DEV_NOTES.md#checkpoint-updates) preserve concurrent rows and recover interrupted publication before session startup or a cutoff snapshot. Startup withholds both files if Git cannot identify the branch.
   * **Task M30.8 — Milestone files and generated status.** Split plans by milestone, archive completed work and preserve open dependencies. Verify links and generated status in CI.
   * **Task M30.9 — Reviewer benchmark.** Blind reviewers to outcomes on historical defects and clean PRs. Compare confirmed findings, misses, false positives, elapsed time and usage before choosing defaults.
   * **Task M30.10 — Cross-provider rehearsal.** Verify discovery, review, correction and handoff across providers. Repeat with exhausted quota and an absent CLI. Confirm that only the coordinator can advance the task and that no external review can trigger a release.

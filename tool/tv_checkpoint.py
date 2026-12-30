@@ -106,7 +106,7 @@ def board(text):
     return ("".join(lines[:start]).rstrip("\n") + "\n", "".join(lines[end:])), rows
 
 
-def handoff(text, now, args):
+def handoff(text, now, args, active):
     lines = without_snapshot(text).splitlines(keepends=True)
     stamps = [i for i, line in enumerate(lines) if line.startswith("Updated ")]
     if len(stamps) != 1:
@@ -115,7 +115,13 @@ def handoff(text, now, args):
     prefix = "".join(lines[:start-1]) + f"Updated {now}\n\n"
     while start < len(lines) and not lines[start].strip():
         start += 1
-    while start < len(lines) and lines[start].startswith("|") and lines[start].count("|") >= 9:
+    # Only the headerless rows for previously active tasks belong to us.
+    # A following table can even have a column named after an active task.
+    while start < len(lines) and lines[start].startswith("|"):
+        if lines[start].count("|") < 9 or key(lines[start].split("|")[1]) not in active:
+            break
+        if start + 1 < len(lines) and re.match(r"\s*\|\s*:?-+:?\s*\|", lines[start+1]):
+            break
         start += 1
     suffix = "\n" + "".join(lines[start:]).lstrip("\n")
     for label, value in (("Next step", args.next), ("Devices", args.devices)):
@@ -140,6 +146,7 @@ def update(state, args):
     if tasks is None or summary is None:
         raise ValueError("Expected an existing board and handoff")
     table, rows = board(tasks)
+    active = set(rows)
     if args.row:
         task = key(args.row[0])
         if not task or any("|" in cell or not cell.strip() for cell in args.row):
@@ -147,7 +154,7 @@ def update(state, args):
         rows[task] = "| " + " | ".join([*args.row, now]) + " |\n"
     if args.remove:
         del rows[key(args.remove)]
-    record = dict(rows=list(rows.values()), views=[table, handoff(summary, now, args)],
+    record = dict(rows=list(rows.values()), views=[table, handoff(summary, now, args, active)],
                   previous=list(map(digest, old)))
     atomic(state / RECORD, json.dumps(record, ensure_ascii=False))
     publish(state, record)
