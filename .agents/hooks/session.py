@@ -5,12 +5,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from tempfile import NamedTemporaryFile
 from zoneinfo import ZoneInfo
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MARKER = "<!-- auto-cutoff-snapshot -->"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "tool"))
+from tv_checkpoint import END, MARKER, atomic, checkpoint, without_snapshot
+
 REMINDER = (
     ".agents/state/TASKS.md changed after HANDOFF.md. Update HANDOFF.md "
     "with what just happened, TV state, blockers and the exact next step "
@@ -47,7 +49,10 @@ def startup(provider, handoff, tasks, lock):
         parts.append("Current .agents/state/TASKS.md:\n" + read(tasks))
     if lock.is_file():
         parts.append("The devices are locked (.agents/state/DEVICE_LOCK):\n" + read(lock))
-    message = "\n---\n".join(parts)
+    return startup_message(provider, "\n---\n".join(parts))
+
+
+def startup_message(provider, message):
     if provider == "antigravity":
         return {"injectSteps": [{"systemMessage": {"systemMessage": message}}]}
     if provider == "codex":
@@ -67,18 +72,14 @@ def git(root, *args):
 
 
 def snapshot(root, handoff, tasks, lock, reason, error, stale):
-    # Only the main checkout owns the live handoff. Never write through a
-    # worker's linked state directory or replace a symlink.
-    if handoff.resolve() != handoff.absolute() or git(root, "branch", "--show-current") != "main":
-        return
     existing = read(handoff)
-    base = existing.split(MARKER, 1)[0].rstrip()
+    base = without_snapshot(existing)
     head = git(root, "rev-parse", "--short", "HEAD") or "unknown"
     now = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M:%S %Z")
     rows = [line for line in read(tasks).splitlines() if line.startswith("|")]
     owner = read(lock).strip() if lock.is_file() else ""
     lines = [
-        base, "", MARKER,
+        base, MARKER,
         f"## Auto Cutoff Snapshot ({now})",
         f"- **Termination reason**: `{reason}`",
     ]
@@ -88,22 +89,31 @@ def snapshot(root, handoff, tasks, lock, reason, error, stale):
         f"- **Git**: `main` @ `{head}`",
         f"- **DEVICE_LOCK**: {owner or 'none'}",
         f"- **TASKS.md newer**: {'yes' if stale else 'no'}",
-        "", *rows,
+        "", *rows, END,
     ])
     # A cutoff during the write must leave the previous handoff readable.
-    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=handoff.parent, delete=False) as tmp:
-        try:
-            tmp.write("\n".join(lines) + "\n")
-            tmp.close()
-            if read(handoff) == existing:
-                os.replace(tmp.name, handoff)
-        finally:
-            Path(tmp.name).unlink(missing_ok=True)
+    if read(handoff) == existing:
+        atomic(handoff, "\n".join(lines) + "\n")
 
 
 def run(provider, event, data):
     root = project(provider, data)
     state = root / ".agents" / "state"
+    # Recover a split publication before reading either file or taking
+    # a cutoff snapshot. Workers never publish the coordinator's views.
+    if not state.is_dir() or not (root / ".git").is_dir():
+        return
+    branch = git(root, "branch", "--show-current")
+    if not branch and event == "SessionStart":
+        return startup_message(provider, "Could not verify the current branch. "
+                               "Retry startup on main to recover the checkpoint before reading state.")
+    if branch != "main":
+        return
+    with checkpoint(state):
+        return handle(provider, event, data, root, state)
+
+
+def handle(provider, event, data, root, state):
     handoff, tasks, lock = (state / name for name in ("HANDOFF.md", "TASKS.md", "DEVICE_LOCK"))
     if not handoff.is_file():
         return
@@ -138,7 +148,7 @@ if __name__ == "__main__":
             data = {}
         event = data.get("hook_event_name") if provider == "codex" else sys.argv[2]
         result = run(provider, event, data)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, TypeError, IndexError, KeyError) as exc:
         result = None
         if provider == "codex":
             result = {"systemMessage": f"Could not process the project handoff ({type(exc).__name__}). Check .agents/state manually."}
