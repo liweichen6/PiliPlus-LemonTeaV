@@ -248,6 +248,33 @@ class CheckpointTests(unittest.TestCase):
                 self.assertEqual(cp.current(self.state), before)
                 self.assertFalse((self.state / cp.RECORD).exists())
 
+    def test_blank_separated_task_rows_stop_before_removal(self):
+        separated = ROW + "  \n\n" + ROW.replace("`A`", "`B`")
+        board, summary = cp.current(self.state)
+        for tasks, handoff in ((ROW, separated), (separated, ROW), (separated, separated)):
+            with self.subTest(tasks=tasks, handoff=handoff):
+                self.board.write_text(board.replace(ROW, tasks))
+                self.summary.write_text(summary.replace(ROW, handoff, 1))
+                before = cp.current(self.state)
+                self.cli("update", "--remove", "A", ok=False)
+                self.assertEqual(cp.current(self.state), before)
+                self.assertFalse((self.state / cp.RECORD).exists())
+
+    def test_rendered_fields_round_trip_beside_evidence(self):
+        evidence = "\n| Sample | Result |\n|---|---|\n| Check | passed |\n"
+        for path in (self.board, self.summary):
+            path.write_text(path.read_text().replace(ROW, ROW + evidence, 1))
+        self.cli("update", "--remove", "A", "--note", "**Devices**: evidence",
+                 "--devices", "idle", "--next", "Check")
+        self.cli("update", "--row", "Task", "worker", "Codex", "branch", "tree", "#1", "ready")
+        self.cli("update", "--remove", "Task", "--devices", "busy", "--next", "Review")
+        for text in cp.current(self.state):
+            self.assertEqual(text.count(evidence), 1)
+        summary = self.summary.read_text()
+        self.assertIn("- Note: **Devices**: evidence", summary)
+        self.assertIn("- **Devices**: busy", summary)
+        self.assertIn("- **Next step**: Review", summary)
+
     def test_invalid_update_leaves_files_alone(self):
         before = cp.current(self.state)
         self.cli("update", "--note", "bad\ntext", ok=False)

@@ -98,6 +98,28 @@ def task_id(line):
     return key(cells[1])
 
 
+def task_rows(lines, start):
+    rows = {}
+    end = start
+    while end < len(lines):
+        candidate = end
+        while candidate < len(lines) and not lines[candidate].strip():
+            candidate += 1
+        if candidate == len(lines) or not lines[candidate].lstrip().startswith("|"):
+            break
+        # A table with its own separator belongs to the surrounding evidence.
+        if candidate + 1 < len(lines) and SEPARATOR.fullmatch(lines[candidate+1]):
+            break
+        if candidate != end:
+            raise ValueError("Reconcile headerless rows after a blank line before updating")
+        task = task_id(lines[end])
+        if task in rows:
+            raise ValueError("Duplicate task ID")
+        rows[task] = lines[end].rstrip("\n") + "\n"
+        end += 1
+    return end, rows
+
+
 def board(text):
     lines = text.splitlines(keepends=True)
     headers = [i for i, line in enumerate(lines[:-1])
@@ -105,15 +127,7 @@ def board(text):
     if len(headers) != 1:
         raise ValueError("Expected one Task table")
     start = headers[0] + 2
-    rows = {}
-    end = start
-    while end < len(lines) and lines[end].startswith("|"):
-        line = lines[end]
-        task = task_id(line)
-        if task in rows:
-            raise ValueError("Duplicate task ID")
-        rows[task] = line.rstrip("\n") + "\n"
-        end += 1
+    end, rows = task_rows(lines, start)
     return ("".join(lines[:start]).rstrip("\n") + "\n", "".join(lines[end:])), rows
 
 
@@ -127,19 +141,9 @@ def handoff(text, now, args, active):
     prefix = "".join(lines[:start-1]) + f"Updated {now}\n\n"
     while start < len(lines) and not lines[start].strip():
         start += 1
-    # A separate Markdown table belongs to the surrounding evidence.
-    # All headerless rows must match the board before applying this edit.
-    remaining = set(active)
-    while start < len(lines) and lines[start].startswith("|"):
-        if start + 1 < len(lines) and SEPARATOR.fullmatch(lines[start+1]):
-            break
-        task = task_id(lines[start])
-        if task not in remaining:
-            raise ValueError("Unknown or duplicate handoff task. Reconcile the board and handoff")
-        remaining.remove(task)
-        start += 1
-    if remaining:
-        raise ValueError("Missing handoff task. Reconcile the board and handoff")
+    start, rows = task_rows(lines, start)
+    if rows.keys() != active.keys():
+        raise ValueError("Task IDs differ. Reconcile the board and handoff")
     suffix = "\n" + "".join(lines[start:]).lstrip("\n")
     for label, value in (("Next step", args.next), ("Devices", args.devices)):
         if not value:
