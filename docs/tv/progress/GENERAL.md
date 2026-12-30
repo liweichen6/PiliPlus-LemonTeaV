@@ -525,3 +525,9 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * **Covers**. MIUI Gallery and Google Photos both requested an HDR ratio of 5 for isolated PQ and HLG covers. This measures the display request. It does not establish the brightness of the moving picture.
 * **Playback**. Two independent readings of 24 captures confirmed that the SDR cover settled and both galleries played the 1080p moving picture. Google Photos also played the standalone MP4. MIUI Gallery offered no handler for standalone MP4 on this phone.
 * **Open**. Compare brightness and colour during actual 4K HDR motion playback against the matching standalone MP4. The Xiaomi phone lacks the video-plane signals used by the TV playback guard. The 1080p captures leave 4K HDR playback unverified.
+
+### [2026-12-30] Not Scheduled (`NS-6`, `NS-7`) — 动态照片 picture quality
+
+* The user closed `NS-6` with PR #255 and requested a separate follow-up. The appearance of 4K HDR motion remains unverified.
+* `NS-7` will compare the cover and moving picture separately with both the standalone MP4 and the original video at matching timestamps. It will distinguish file differences from how each gallery displays them.
+* Only the plan and progress records changed. No device was used.
