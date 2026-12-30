@@ -10,12 +10,15 @@ from urllib.parse import unquote, urlsplit
 def prose(path):
     fence = None
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        # A tab in the first four columns reaches the indentation for code.
+        if line.expandtabs(4).startswith("    "):
+            continue
         if fence:
-            if line.strip().startswith(fence) and not line.strip().strip(fence[0]):
+            if re.fullmatch(rf" {{0,3}}{fence}{fence[0]}*[ \t]*", line):
                 fence = None
-        elif match := re.match(r"^\s*(`{3,}|~{3,})", line):
+        elif match := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
             fence = match[1]
-        elif not line.startswith(("    ", "\t")):
+        else:
             yield number, line
 
 
@@ -74,6 +77,17 @@ class RoadmapTests(unittest.TestCase):
             path.write_text("[broken](./missing.md)")
             with self.assertRaisesRegex(AssertionError, "missing.md"):
                 self.check_links(path)
+
+    def test_indented_markers_do_not_open_or_close_fences(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "example.md"
+            for indent in ("    ", "\t", "  \t"):
+                with self.subTest(indent=indent):
+                    path.write_text(f"[self](example.md)\n\n{indent}~~~\n\n[broken](missing.md)")
+                    with self.assertRaisesRegex(AssertionError, "missing.md"):
+                        self.check_links(path)
+                    path.write_text(f"   ~~~\n{indent}~~~\n[code](missing.md)\n   ~~~\n[self](example.md)")
+                    self.assertEqual(self.check_links(path), 1)
 
     def test_task_examples(self):
         with TemporaryDirectory() as folder:
