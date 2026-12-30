@@ -29,12 +29,18 @@ private_ip="(10\.${octet}|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9]
 local_path="(^|[^A-Za-z0-9._/-])/(Users|Volumes|home)/[A-Za-z0-9._-]+"
 pattern="(^|[^0-9.])${private_ip}([^0-9]|$)|${local_path}|[A-Za-z]:\\\\Users\\\\|file:/{3}"
 
-common_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || git -C "$(dirname "$0")/.." rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
-deny="$(mktemp)"
+cwd_common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+script_common="$(git -C "$(dirname "$0")/.." rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+deny="$(mktemp)" || exit 1
 trap 'rm -f "${deny}"' EXIT
-if [[ -n "${common_dir}" && -f "${common_dir}/info/privacy-denylist" ]]; then
-  grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "${common_dir}/info/privacy-denylist" >"${deny}"
-fi
+{
+  if [[ -n "${cwd_common}" && -f "${cwd_common}/info/privacy-denylist" ]]; then
+    grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "${cwd_common}/info/privacy-denylist" || true
+  fi
+  if [[ -n "${script_common}" && "${script_common}" != "${cwd_common}" && -f "${script_common}/info/privacy-denylist" ]]; then
+    grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "${script_common}/info/privacy-denylist" || true
+  fi
+} | awk '!seen[$0]++' >"${deny}"
 
 # The lines of stdin that match a pattern or a denied string.
 scan() {

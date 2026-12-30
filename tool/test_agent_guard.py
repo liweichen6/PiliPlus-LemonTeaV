@@ -1,6 +1,7 @@
 """Exercise hook JSON contracts and shared parser parity. No sample command is executed."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -29,18 +30,19 @@ def load_module(name, path):
     return mod
 
 
-def run_hook(name, event, *, hooks_dir=HOOKS, cwd=ROOT):
+def run_hook(name, event, *, hooks_dir=HOOKS, cwd=ROOT, env=None):
+    payload = event if isinstance(event, str) else json.dumps(event)
     result = subprocess.run(
-        [str(hooks_dir / name)], cwd=cwd, input=json.dumps(event),
+        [str(hooks_dir / name)], cwd=cwd, input=payload, env=env,
         text=True, capture_output=True, check=True, timeout=20,
     )
     return json.loads(result.stdout)
 
 
-def run_claude_hook(event, *, hook_path=CLAUDE_HOOK, cwd=ROOT):
+def run_claude_hook(event, *, hook_path=CLAUDE_HOOK, cwd=ROOT, env=None):
     payload = event if isinstance(event, str) else json.dumps(event)
     return subprocess.run(
-        [str(hook_path)], cwd=cwd, input=payload,
+        [str(hook_path)], cwd=cwd, input=payload, env=env,
         text=True, capture_output=True, timeout=20,
     )
 
@@ -60,12 +62,23 @@ def make_hook_sandbox(dest):
     return dest
 
 
+def init_git_repo(repo_dir, *, branch="main"):
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", "-b", branch], cwd=repo_dir, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo_dir, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo_dir, check=True)
+    (repo_dir / "README.md").write_text("init\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo_dir, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo_dir, check=True)
+    return repo_dir
+
+
 class AgentGuard(unittest.TestCase):
-    def codex(self, tool, *, hooks_dir=HOOKS, cwd=ROOT, event_cwd=None, **args):
+    def codex(self, tool, *, hooks_dir=HOOKS, cwd=ROOT, event_cwd=None, env=None, **args):
         payload = {"tool_name": tool, "tool_input": args}
         if event_cwd is not None:
             payload["cwd"] = event_cwd
-        result = run_hook("codex_guard.sh", payload, hooks_dir=hooks_dir, cwd=cwd)
+        result = run_hook("codex_guard.sh", payload, hooks_dir=hooks_dir, cwd=cwd, env=env)
         if not result:
             return None
         output = result["hookSpecificOutput"]
@@ -73,29 +86,40 @@ class AgentGuard(unittest.TestCase):
         self.assertEqual(output["permissionDecision"], "deny")
         return output["permissionDecisionReason"]
 
-    def command(self, cmd, expected, *, cwd=None):
+    def command(self, cmd, expected, *, cwd=None, hooks_dir=HOOKS, os_cwd=ROOT, env=None):
         event_cwd = str(cwd) if cwd is not None else None
         ag_event = {"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}}
         if event_cwd is not None:
             ag_event["cwd"] = event_cwd
-        result = run_hook("pre_tool_use.sh", ag_event)
+        result = run_hook("pre_tool_use.sh", ag_event, hooks_dir=hooks_dir, cwd=os_cwd, env=env)
         self.assertEqual(result.get("decision"), expected)
-        reason = self.codex("Bash", command=cmd, event_cwd=event_cwd)
+        reason = self.codex("Bash", command=cmd, hooks_dir=hooks_dir, cwd=os_cwd, event_cwd=event_cwd, env=env)
         if expected:
             self.assertTrue(reason)
             self.assertEqual("manually" in reason, expected == "force_ask")
         else:
             self.assertIsNone(reason)
 
-    def assert_all_three_privacy(self, cmd, *, expect_block, cwd=None):
+    def assert_all_three_privacy(
+        self, cmd, *, expect_block, cwd=None, sandbox=None, os_cwd=None, env=None,
+    ):
         """Assert identical allow/block decision across Antigravity, Codex, and Claude hooks."""
-        event_cwd = str(cwd) if cwd is not None else str(ROOT)
+        hooks_dir = (sandbox / ".agents" / "hooks") if sandbox is not None else HOOKS
+        claude_hook = (sandbox / ".claude" / "hooks" / "privacy_check.sh") if sandbox is not None else CLAUDE_HOOK
+        proc_cwd = os_cwd if os_cwd is not None else (sandbox if sandbox is not None else ROOT)
+        event_cwd = str(cwd) if cwd is not None else str(proc_cwd)
+
         ag = run_hook("pre_tool_use.sh", {
             "cwd": event_cwd,
             "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
-        })
-        codex_reason = self.codex("Bash", command=cmd, event_cwd=event_cwd)
-        claude = run_claude_hook({"cwd": event_cwd, "tool_input": {"command": cmd}})
+        }, hooks_dir=hooks_dir, cwd=proc_cwd, env=env)
+        codex_reason = self.codex(
+            "Bash", command=cmd, hooks_dir=hooks_dir, cwd=proc_cwd, event_cwd=event_cwd, env=env,
+        )
+        claude = run_claude_hook(
+            {"cwd": event_cwd, "tool_input": {"command": cmd}},
+            hook_path=claude_hook, cwd=proc_cwd, env=env,
+        )
 
         if expect_block:
             self.assertEqual(ag.get("decision"), "deny", f"Antigravity did not deny: {cmd}")
@@ -213,7 +237,6 @@ class AgentGuard(unittest.TestCase):
     def test_command_policy_direct(self):
         policy = load_module("command_policy", HOOKS / "command_policy.py")
 
-        # Valid 5-value outcome enum checks.
         self.assertEqual(
             policy.OUTCOMES,
             ("NO_SCAN", "SCAN_COMMIT", "SCAN_POST", "UNSUPPORTED", "ERROR"),
@@ -276,7 +299,7 @@ class AgentGuard(unittest.TestCase):
         self.assertTrue(res_both["needs_commit"])
         self.assertTrue(res_both["needs_post"])
 
-        # Command substitution extraction (unquoted, double-quoted, backticks) vs single-quoted literal.
+        # Command substitution extraction vs single-quoted literal.
         for cmd in (
             "echo $(gh -R o/r pr create --body " + PRIVATE + ")",
             'echo "$(gh -R o/r pr create --body ' + PRIVATE + ')"',
@@ -298,13 +321,14 @@ class AgentGuard(unittest.TestCase):
         self.assertEqual(stdin_res["commit_files"], [])
         self.assertEqual(stdin_res["post_files"], [])
 
-        # Strict hook JSON validation.
+        # Strict hook JSON validation (including missing/null command).
         for bad_json in (
             "{bad",
             "[]",
             '"text"',
             "{}",
             '{"tool_input": "not-a-dict"}',
+            '{"tool_input": {}}',
             '{"tool_input": {"command": 123}}',
             '{"tool_input": {"command": null}}',
             '{"tool_input": {"command": "ls"}, "cwd": 42}',
@@ -313,6 +337,402 @@ class AgentGuard(unittest.TestCase):
                 out = policy.classify_hook_payload(bad_json)
                 self.assertEqual(out["outcome"], "ERROR")
                 self.assertTrue(out["reason"])
+
+        # Empty string command remains NO_SCAN.
+        self.assertEqual(policy.classify_hook_payload('{"tool_input": {"command": ""}}')["outcome"], "NO_SCAN")
+
+    def test_defect_1_unmappable_child_masks_do_not_corrupt_outer_command(self):
+        policy = load_module("command_policy", HOOKS / "command_policy.py")
+        cases = (
+            f'gh pr create --body "{PRIVATE}" && eval cd relative_dir_padding_12345678901234567',
+            f"gh pr comment 1 --body {PRIVATE}; eval git -C aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa status",
+            f'gh pr create --body "{PRIVATE}" && env -S"cd relative_dir_padding_12345678901234567" true',
+        )
+        for cmd in cases:
+            with self.subTest(cmd=cmd):
+                res = policy.classify_command(cmd)
+                self.assertEqual(res["outcome"], "SCAN_POST")
+                self.assertIn(PRIVATE, res["masked_command"])
+                self.assert_all_three_privacy(cmd, expect_block=True)
+
+        # Also check with a synthetic denylist mark in a sandboxed repo.
+        with tempfile.TemporaryDirectory() as folder:
+            sb = init_git_repo(Path(folder) / "repo")
+            make_hook_sandbox(sb)
+            mark = "SYNTHETIC-EVAL-MARK-4A91"
+            (sb / ".git/info/privacy-denylist").write_text(mark + "\n", encoding="utf-8")
+            cmd = f"gh pr comment 1 --body {mark}; eval git -C aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa status"
+            self.assert_all_three_privacy(cmd, expect_block=True, sandbox=sb)
+
+    def test_defect_2_redirections_and_herestrings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            secret = base / "secret.md"
+            secret.write_text("body: " + PRIVATE + "\n", encoding="utf-8")
+
+            for cmd in (
+                f"git commit>/dev/null -m {PRIVATE}",
+                f"gh>/dev/null pr create --body {PRIVATE}",
+                f"gh&>/dev/null pr create --body {PRIVATE}",
+                f"git 2>/dev/null commit -m {PRIVATE}",
+                f"gh 2>/dev/null pr create --body {PRIVATE}",
+                f"gh pr 2>/dev/null create --body {PRIVATE}",
+                f"gh pr create --title ok --body-file {secret.name}>/dev/null",
+                f'grep OPEN <<<"$(gh pr create --body {PRIVATE})"',
+                "gh pr create --body-file - <<'EOF'\nunterminated heredoc",
+            ):
+                with self.subTest(blocked_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=True, cwd=base)
+
+            for cmd in ("git>/dev/null push origin main", "git 2>/dev/null push origin main"):
+                with self.subTest(push_cmd=cmd):
+                    self.command(cmd, "deny", cwd=base)
+            self.command("gh workflow 2>/dev/null run tv-release.yml", "force_ask", cwd=base)
+
+            for cmd in (
+                "git status>/dev/null",
+                'grep OPEN <<<"$(gh pr list --json state)"',
+            ):
+                with self.subTest(allow_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=False, cwd=base)
+
+    def test_defect_3_and_16_target_vs_hook_denylist_and_outside_cwd(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            repo_a = init_git_repo(base / "repo-a")
+            make_hook_sandbox(repo_a)
+            repo_b = init_git_repo(base / "repo-b")
+            other_repo = init_git_repo(base / "other-repo")
+            outside = base / "outside"
+            outside.mkdir()
+
+            mark_b = "SYNTHETIC-REPO-B-MARK-7E21"
+            mark_a = "SYNTHETIC-REPO-A-MARK-4C19"
+            (repo_b / ".git/info/privacy-denylist").write_text(mark_b + "\n", encoding="utf-8")
+            (repo_a / ".git/info/privacy-denylist").write_text(mark_a + "\n", encoding="utf-8")
+
+            # (a) Repo A commits into Repo B via -C ../repo-b: B's denylist blocks MARK_B, clean passes.
+            self.assert_all_three_privacy(
+                f"git -C ../repo-b commit -m {mark_b}",
+                expect_block=True, cwd=repo_a, sandbox=repo_a, os_cwd=repo_a,
+            )
+            self.assert_all_three_privacy(
+                'git -C ../repo-b commit -m "clean commit"',
+                expect_block=False, cwd=repo_a, sandbox=repo_a, os_cwd=repo_a,
+            )
+
+            # (b) tool/privacy_check.sh --text and all 3 hooks invoked with OS cwd=other_repo and outside:
+            # repo_a's denylist STILL applies.
+            payload_a = base / "payload_a.txt"
+            payload_a.write_text("leaks " + mark_a + "\n", encoding="utf-8")
+            for label, proc_cwd in (("other-git-repo", other_repo), ("outside-dir", outside)):
+                with self.subTest(location=label):
+                    res = subprocess.run(
+                        [str(repo_a / "tool/privacy_check.sh"), "--text", str(payload_a)],
+                        cwd=proc_cwd, text=True, capture_output=True, timeout=15,
+                    )
+                    self.assertEqual(res.returncode, 1, f"Hook-repo denylist missed in {label}")
+                    self.assert_all_three_privacy(
+                        f"gh -R example/project pr create --body {mark_a}",
+                        expect_block=True, cwd=proc_cwd, sandbox=repo_a, os_cwd=proc_cwd,
+                    )
+                    self.assert_all_three_privacy(
+                        f"gh -R example/project pr create --body {PRIVATE}",
+                        expect_block=True, cwd=proc_cwd, sandbox=repo_a, os_cwd=proc_cwd,
+                    )
+                    self.assert_all_three_privacy(
+                        "gh -R example/project pr create --body clean",
+                        expect_block=False, cwd=proc_cwd, sandbox=repo_a, os_cwd=proc_cwd,
+                    )
+
+    def test_defect_4_fail_closed_payload_construction_and_single_python_call(self):
+        # Verify .claude/hooks/privacy_check.sh invokes python3 only once.
+        hook_text = CLAUDE_HOOK.read_text(encoding="utf-8")
+        python_calls = [
+            line for line in hook_text.splitlines()
+            if not line.lstrip().startswith("#") and "python3" in line
+        ]
+        self.assertEqual(len(python_calls), 1, f"Expected single python3 call, found: {python_calls}")
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            sb = make_hook_sandbox(base / "sb")
+            fake_bin = base / "fake_bin"
+            fake_bin.mkdir()
+            bad_cp = fake_bin / "cp"
+            bad_cp.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+            bad_cp.chmod(0o755)
+            bad_env = os.environ.copy()
+            bad_env["PATH"] = f"{fake_bin}:{bad_env.get('PATH', '')}"
+
+            for cmd in (
+                'git commit -m "clean"',
+                f'git commit -m "{PRIVATE}"',
+                'gh -R example/project pr create --body "clean"',
+                f'gh -R example/project pr create --body "{PRIVATE}"',
+            ):
+                with self.subTest(failing_cp_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=True, sandbox=sb, env=bad_env)
+
+            # Unreadable referenced file must also fail closed across all three hooks.
+            unreadable = base / "unreadable.md"
+            unreadable.write_text("clean\n", encoding="utf-8")
+            unreadable.chmod(0o000)
+            try:
+                self.assert_all_three_privacy(
+                    f"gh -R example/project pr create --body-file {unreadable}",
+                    expect_block=True, cwd=base, sandbox=sb,
+                )
+            finally:
+                unreadable.chmod(0o600)
+
+    def test_defect_5_git_commit_untracked_files_does_not_swallow_file_flag(self):
+        policy = load_module("command_policy", HOOKS / "command_policy.py")
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            secret = base / "secret.txt"
+            secret.write_text("leak " + PRIVATE + "\n", encoding="utf-8")
+            for cmd in (
+                f"git commit --untracked-files -F {secret.name}",
+                f"git commit --untracked-files --file={secret.name}",
+            ):
+                with self.subTest(cmd=cmd):
+                    res = policy.classify_command(cmd, cwd=str(base))
+                    self.assertEqual(res["outcome"], "SCAN_COMMIT")
+                    self.assertEqual(res["commit_files"], [str(secret)])
+                    self.assert_all_three_privacy(cmd, expect_block=True, cwd=base)
+
+    def test_defect_6_gh_api_raw_field_does_not_mask_at_path(self):
+        policy = load_module("command_policy", HOOKS / "command_policy.py")
+        with tempfile.TemporaryDirectory() as folder:
+            sb = init_git_repo(Path(folder) / "repo")
+            make_hook_sandbox(sb)
+            mark = "SYNTHETIC-RAW-MARK-8B10"
+            (sb / ".git/info/privacy-denylist").write_text(mark + "\n", encoding="utf-8")
+            # Existing clean file whose name itself is denylisted.
+            (sb / mark).write_text("clean content\n", encoding="utf-8")
+            secret = sb / "secret.md"
+            secret.write_text("secret: " + PRIVATE + "\n", encoding="utf-8")
+
+            for cmd in (
+                f"gh api repos/o/r/issues/1/comments --raw-field body=@{mark}",
+                f"gh api repos/o/r/issues/1/comments -f body=@{mark}",
+            ):
+                with self.subTest(raw_cmd=cmd):
+                    res = policy.classify_command(cmd, cwd=str(sb))
+                    self.assertEqual(res["outcome"], "SCAN_POST")
+                    self.assertEqual(res["post_files"], [])
+                    self.assertIn(f"@{mark}", res["masked_command"])
+                    self.assert_all_three_privacy(cmd, expect_block=True, cwd=sb, sandbox=sb)
+
+            for cmd in (
+                f"gh api repos/o/r/issues/1/comments --field body=@{secret.name}",
+                f"gh api repos/o/r/issues/1/comments -F body=@{secret.name}",
+            ):
+                with self.subTest(typed_field_cmd=cmd):
+                    res = policy.classify_command(cmd, cwd=str(sb))
+                    self.assertEqual(res["outcome"], "SCAN_POST")
+                    self.assertEqual(res["post_files"], [str(secret)])
+                    self.assert_all_three_privacy(cmd, expect_block=True, cwd=sb, sandbox=sb)
+
+    def test_defect_7_subshell_unset_android_serial_does_not_leak_to_parent(self):
+        env = os.environ.copy()
+        env["ANDROID_SERIAL"] = "example:5555"
+        for cmd in (
+            "sh -c 'unset ANDROID_SERIAL'; adb shell input swipe 0 0 1 1",
+            "(unset ANDROID_SERIAL); adb shell input swipe 0 0 1 1",
+            'echo "$(unset ANDROID_SERIAL)"; adb shell input swipe 0 0 1 1',
+        ):
+            with self.subTest(subshell_cmd=cmd):
+                self.command(cmd, "deny", env=env)
+        self.command("unset ANDROID_SERIAL; adb shell input swipe 0 0 1 1", None, env=env)
+
+    def test_defect_8_relative_git_dir_before_dash_C_and_inline_env(self):
+        policy = load_module("command_policy", HOOKS / "command_policy.py")
+        with tempfile.TemporaryDirectory() as folder:
+            parent = init_git_repo(Path(folder) / "parent", branch="feature")
+            child = init_git_repo(parent / "child", branch="main")
+            expected_git_dir = str(child / ".git")
+
+            for cmd in (
+                "git --git-dir=.git -C child push origin HEAD",
+                "GIT_DIR=child/.git git push origin HEAD",
+            ):
+                with self.subTest(cmd=cmd):
+                    analysis = policy.analyze_command(cmd, cwd=str(parent))
+                    git_cmds = [c.git_info for c in analysis.commands if c.git_info is not None]
+                    self.assertEqual(len(git_cmds), 1)
+                    self.assertEqual(git_cmds[0].git_dir, expected_git_dir)
+                    self.command(cmd, "deny", cwd=parent, os_cwd=parent)
+
+            # Control: parent checkout is on `feature`, so pushing HEAD there is allowed.
+            self.command("git push origin HEAD", None, cwd=parent, os_cwd=parent)
+
+    def test_defect_9_gh_post_files_flag_parsing(self):
+        policy = load_module("command_policy", HOOKS / "command_policy.py")
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            secret = base / "secret.md"
+            clean = base / "clean.md"
+            secret.write_text("leaks " + PRIVATE + "\n", encoding="utf-8")
+            clean.write_text("clean\n", encoding="utf-8")
+
+            # -lR consumes R as label value, then -F extracts secret.md.
+            self.assert_all_three_privacy(
+                f"gh pr create --title ok -lR -F {secret.name}",
+                expect_block=True, cwd=base,
+            )
+
+            # Value-taking flags must NOT treat embedded --body-file= / F<clean> as post files.
+            for cmd in (
+                f'gh pr close 1 --comment "--body-file={clean.name}"',
+                f"gh pr close 1 -cF{clean.name}",
+                f"gh pr create --title ok --body ok -lF{clean.name}",
+            ):
+                with self.subTest(unmasked_cmd=cmd):
+                    res = policy.classify_command(cmd, cwd=str(base))
+                    self.assertEqual(res["outcome"], "SCAN_POST")
+                    self.assertEqual(res["post_files"], [])
+                    self.assertIn(clean.name, res["masked_command"])
+
+            # Attached values ending in F or arbitrary letters remain SCAN_POST (not UNSUPPORTED).
+            for cmd in (
+                "gh pr close 1 -cWTF",
+                "gh pr create --title ok --body ok -lF",
+            ):
+                with self.subTest(scan_post_cmd=cmd):
+                    self.assertEqual(policy.classify_command(cmd, cwd=str(base))["outcome"], "SCAN_POST")
+                    self.assert_all_three_privacy(cmd, expect_block=False, cwd=base)
+
+    def test_defect_10_env_split_string_and_combined_flags(self):
+        for cmd in (
+            f'env -S "gh -R example/project" pr create --body {PRIVATE}',
+            f'env -S "git" commit -m {PRIVATE}',
+            f'env -iS "gh pr create --body {PRIVATE}"',
+        ):
+            with self.subTest(privacy_cmd=cmd):
+                self.assert_all_three_privacy(cmd, expect_block=True)
+
+        for cmd in (
+            'env -S "git" push origin main',
+            'env -iS "git push origin main"',
+        ):
+            with self.subTest(push_cmd=cmd):
+                self.command(cmd, "deny")
+
+    def test_defect_11_signing_credentials_attached_and_dir_resolved(self):
+        guard = load_module("guard", HOOKS / "guard.py")
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base / "android").mkdir()
+            # Clean content (no privacy patterns) so ONLY signing-credential guard denies it.
+            (base / "android/key.properties").write_text("storePassword=clean\n", encoding="utf-8")
+
+            cases = (
+                "gh pr create --title ok -Fandroid/key.properties",
+                "git commit -tandroid/key.properties",
+                "cd android && gh pr create --title ok -F key.properties",
+                "git -C android commit -F key.properties",
+            )
+            for cmd in cases:
+                with self.subTest(cmd=cmd):
+                    ag = run_hook("pre_tool_use.sh", {
+                        "cwd": str(base),
+                        "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                    })
+                    self.assertEqual(ag.get("decision"), "deny")
+                    self.assertEqual(ag.get("reason"), "Using signing credentials is blocked.")
+
+                    codex_reason = self.codex("Bash", command=cmd, event_cwd=str(base))
+                    self.assertEqual(codex_reason, "Using signing credentials is blocked.")
+
+                    # Confirm check_privacy is never invoked for these commands.
+                    with mock.patch.object(guard, "check_privacy", side_effect=AssertionError("check_privacy called")):
+                        dec = guard.evaluate("antigravity", {
+                            "cwd": str(base),
+                            "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                        })
+                        self.assertEqual(dec["decision"], "deny")
+                        self.assertEqual(dec["reason"], "Using signing credentials is blocked.")
+
+    def test_defect_12_dynamic_file_arguments_fail_closed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            clean = base / "clean.md"
+            clean.write_text("all clear\n", encoding="utf-8")
+
+            for cmd in (
+                'gh pr comment 1 --body-file "$BODY_FILE"',
+                'git commit -F "$MSG"',
+                'gh api repos/o/r/issues --field body=@"$BODY_FILE"',
+            ):
+                with self.subTest(dynamic_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=True, cwd=base)
+
+            for cmd in (
+                f"gh pr comment 1 --body-file {clean.name}",
+                f"git commit -F {clean.name}",
+                f"gh api repos/o/r/issues --field body=@{clean.name}",
+            ):
+                with self.subTest(literal_cmd=cmd):
+                    self.assert_all_three_privacy(cmd, expect_block=False, cwd=base)
+
+    def test_defect_13_missing_and_null_command_fields_deny_all_three_hosts(self):
+        for ag_args in ({}, {"CommandLine": None}):
+            with self.subTest(ag_args=ag_args):
+                res = run_hook("pre_tool_use.sh", {"toolCall": {"name": "run_command", "args": ag_args}})
+                self.assertEqual(res.get("decision"), "deny")
+                self.assertTrue(res.get("reason"))
+
+        for codex_input in ({}, {"command": None}):
+            with self.subTest(codex_input=codex_input):
+                res = run_hook("codex_guard.sh", {"tool_name": "Bash", "tool_input": codex_input})
+                out = res["hookSpecificOutput"]
+                self.assertEqual(out["hookEventName"], "PreToolUse")
+                self.assertEqual(out["permissionDecision"], "deny")
+                self.assertTrue(out["permissionDecisionReason"])
+
+        for claude_input in ({"tool_input": {}}, {"tool_input": {"command": None}}):
+            with self.subTest(claude_input=claude_input):
+                proc = run_claude_hook(claude_input)
+                self.assertEqual(proc.returncode, 2)
+                self.assertTrue(proc.stderr.strip())
+
+        self.assert_all_three_privacy("ls -la", expect_block=False)
+
+    def test_defect_14_posix_reserved_word_prefixes(self):
+        for cmd in (
+            f'{{ git commit -m "{PRIVATE}"; }}',
+            f"! gh -R example/project pr create --body {PRIVATE}",
+            f"if true; then gh pr create --body {PRIVATE}; fi",
+            f"time gh pr create --body {PRIVATE}",
+        ):
+            with self.subTest(blocked_cmd=cmd):
+                self.assert_all_three_privacy(cmd, expect_block=True)
+
+        self.command("for _ in 1; do git push origin main; done", "deny")
+
+        for cmd in (
+            "{ git status; }",
+            "if true; then gh pr list; fi",
+        ):
+            with self.subTest(allow_cmd=cmd):
+                self.assert_all_three_privacy(cmd, expect_block=False)
+
+    def test_defect_15_arithmetic_case_and_nested_param_expansion(self):
+        for cmd in (
+            f'''echo "$(case x in a) echo "'"; gh pr create --body {PRIVATE}; echo "'";; esac)"''',
+            f'''echo "${{x:-"'"}} $(gh pr create --body {PRIVATE}) ${{y:-"'"}}"''',
+        ):
+            with self.subTest(bypass_cmd=cmd):
+                self.assert_all_three_privacy(cmd, expect_block=True)
+
+        for cmd in (
+            "n=$((1 << 2)); gh pr list",
+            'case "$x" in a) gh pr list;; esac',
+        ):
+            with self.subTest(allow_cmd=cmd):
+                self.assert_all_three_privacy(cmd, expect_block=False)
 
     def test_gh_bypass_parity_all_three_hooks(self):
         bypasses = (
@@ -341,7 +761,6 @@ class AgentGuard(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assert_all_three_privacy(cmd, expect_block=True)
 
-        # Clean multiline heredoc body (with apostrophe and parens) must pass all three hooks.
         clean_heredoc = (
             'gh -R example/project pr create --title "ok" --body "$(cat <<\'EOF\'\n'
             "It's a clean summary (with parens).\n"
@@ -357,7 +776,6 @@ class AgentGuard(unittest.TestCase):
             secret.write_text("details: " + PRIVATE + "\n", encoding="utf-8")
             clean.write_text("all clear\n", encoding="utf-8")
 
-            # Run with cwd OUTSIDE any git repository to verify cwd independence.
             for cmd in (
                 f"gh -R example/project pr create --title ok --body-file {secret.name}",
                 f"gh -R example/project pr create --title ok --body-file={secret}",
@@ -365,7 +783,6 @@ class AgentGuard(unittest.TestCase):
                 f"gh -R example/project release create v1 --notes-file {secret.name}",
                 f"gh -R example/project api --input {secret.name} repos/o/r/issues",
                 f"gh -R example/project api -X POST repos/o/r/issues -F body=@{secret.name}",
-                f"gh -R example/project api -X POST repos/o/r/issues -f body=@{secret.name}",
                 f"gh -R example/project api -iFbody=@{secret.name} repos/o/r/issues",
             ):
                 with self.subTest(cmd=cmd):
@@ -379,7 +796,6 @@ class AgentGuard(unittest.TestCase):
                 with self.subTest(clean_cmd=cmd):
                     self.assert_all_three_privacy(cmd, expect_block=False, cwd=base)
 
-            # Non-existent local path must NOT be masked.
             self.assert_all_three_privacy(
                 f"gh -R example/project pr create --body-file {LOCAL_FILE}",
                 expect_block=True,
@@ -394,7 +810,6 @@ class AgentGuard(unittest.TestCase):
             secret_msg.write_text("commit msg: " + PRIVATE + "\n", encoding="utf-8")
             clean_msg.write_text("feat(tv): clean commit message\n", encoding="utf-8")
 
-            # Position-aware masking: clean passes, repeated path in -m still blocks.
             for cmd in (
                 f'git -C {LOCAL_REPO} commit -m "clean"',
                 f'git -C{LOCAL_REPO} commit -m "clean"',
@@ -419,7 +834,6 @@ class AgentGuard(unittest.TestCase):
                 with self.subTest(blocked_cmd=cmd):
                     self.assert_all_three_privacy(cmd, expect_block=True, cwd=base)
 
-            # Compound command with both git commit and gh pr create --body-file <secret>.
             pr_secret = base / "pr_secret.md"
             pr_clean = base / "pr_clean.md"
             pr_secret.write_text("PR body: " + PRIVATE + "\n", encoding="utf-8")
@@ -441,15 +855,7 @@ class AgentGuard(unittest.TestCase):
                 cwd=base,
             )
 
-            # Dirty worktree leak caught via git -C <repo> commit.
-            repo = base / "dirty-repo"
-            repo.mkdir()
-            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
-            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
-            (repo / "README.md").write_text("init\n", encoding="utf-8")
-            subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
-            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+            repo = init_git_repo(base / "dirty-repo")
             (repo / "leak.txt").write_text(PRIVATE + "\n", encoding="utf-8")
             self.assert_all_three_privacy(
                 f'git -C "{repo}" commit -m "clean"',
@@ -571,16 +977,11 @@ class AgentGuard(unittest.TestCase):
     def test_privacy_check_denylist_resolution_worktree_and_subdirs(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
-            main_repo = base / "main-repo"
-            main_repo.mkdir()
-            subprocess.run(["git", "init", "-q"], cwd=main_repo, check=True)
-            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=main_repo, check=True)
-            subprocess.run(["git", "config", "user.name", "Test"], cwd=main_repo, check=True)
-            (main_repo / "README.md").write_text("init\n", encoding="utf-8")
+            main_repo = init_git_repo(base / "main-repo")
             (main_repo / "tool").mkdir()
             script = shutil.copy2(ROOT / "tool/privacy_check.sh", main_repo / "tool/privacy_check.sh")
-            subprocess.run(["git", "add", "README.md", "tool/privacy_check.sh"], cwd=main_repo, check=True)
-            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=main_repo, check=True)
+            subprocess.run(["git", "add", "tool/privacy_check.sh"], cwd=main_repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "add script"], cwd=main_repo, check=True)
 
             secret_token = "SYNTHETIC-DENY-TOKEN-9F3A"
             denylist = main_repo / ".git" / "info" / "privacy-denylist"

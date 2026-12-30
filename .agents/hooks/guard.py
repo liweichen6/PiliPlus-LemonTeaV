@@ -61,6 +61,30 @@ def skip_env_prefix(tokens):
     return tokens[i:]
 
 
+def _is_secret_path(path_str, base_dir=""):
+    if not path_str:
+        return False
+    if SECRET_PATH_RE.search(path_str) or SECRET_PATH_RE.search(os.path.normpath(path_str)):
+        return True
+    if base_dir:
+        resolved = command_policy.resolve_dir(base_dir, path_str)
+        if SECRET_PATH_RE.search(resolved):
+            return True
+    return False
+
+
+def _token_secret_candidates(tok):
+    cands = [tok]
+    rhs = tok.split("=", 1)[-1].lstrip("@")
+    cands.append(rhs)
+    if tok.startswith("-") and not tok.startswith("--") and len(tok) > 2:
+        attached = tok[2:].lstrip("=@")
+        cands.append(attached)
+        if "=" in attached:
+            cands.append(attached.split("=", 1)[-1].lstrip("@"))
+    return cands
+
+
 def current_git_branch(check_dir, git_dir=""):
     try:
         argv = ["git"]
@@ -283,13 +307,19 @@ def check_tool(tool_name, args, cwd, *, codex=False):
     if tool_name != "run_command":
         return {}
 
-    cmd = args.get("CommandLine")
-    if cmd is None or (isinstance(cmd, str) and not cmd.strip()):
+    if not isinstance(args, dict) or "CommandLine" not in args or not isinstance(args["CommandLine"], str):
+        return {"decision": "deny", "reason": "Missing or invalid CommandLine for run_command."}
+    cmd = args["CommandLine"]
+    if not cmd.strip():
         return {}
-    if not isinstance(cmd, str):
-        raise ValueError("Invalid command")
 
     analysis = command_policy.analyze_command(cmd, cwd)
+
+    # Block signing-credential file candidates before check_privacy can ever read them.
+    for file_path in analysis.all_file_paths:
+        if _is_secret_path(file_path):
+            return {"decision": "deny", "reason": "Using signing credentials is blocked."}
+
     if analysis.outcome in (command_policy.UNSUPPORTED, command_policy.ERROR):
         return {
             "decision": "deny",
@@ -298,8 +328,18 @@ def check_tool(tool_name, args, cwd, *, codex=False):
 
     ask_reason = None
     tracked_serial = os.environ.get("ANDROID_SERIAL", "")
+    serial_stack = []
 
     for parsed in analysis.commands:
+        if parsed.scope_op == "push":
+            serial_stack.append(tracked_serial)
+            if "ANDROID_SERIAL" in parsed.seg_env:
+                tracked_serial = parsed.seg_env["ANDROID_SERIAL"]
+            continue
+        if parsed.scope_op == "pop":
+            if serial_stack:
+                tracked_serial = serial_stack.pop()
+            continue
         if parsed.is_lookup:
             continue
         if parsed.is_pure_env:
@@ -321,11 +361,12 @@ def check_tool(tool_name, args, cwd, *, codex=False):
             tracked_serial = ""
             continue
 
-        # Block file arguments before the privacy scanner can read their contents.
+        # Block file arguments (including attached flags, dir-resolved paths, and redirections)
+        # before the privacy scanner can read their contents.
         if prog in ("gh", "git"):
-            for tok in tokens[1:]:
-                path = tok.split("=", 1)[-1].lstrip("@")
-                if SECRET_PATH_RE.search(os.path.normpath(path)):
+            target_dir = parsed.git_info.repo_dir if (prog == "git" and parsed.git_info) else parsed.effective_dir
+            for tok in list(tokens[1:]) + list(parsed.redir_targets):
+                if any(_is_secret_path(cand, target_dir) for cand in _token_secret_candidates(tok)):
                     return {"decision": "deny", "reason": "Using signing credentials is blocked."}
 
         if prog == "git":
@@ -352,9 +393,9 @@ def check_tool(tool_name, args, cwd, *, codex=False):
                 if ask_reason is None:
                     ask_reason = reason
         elif prog in READERS:
-            for tok in tokens[1:]:
-                stripped = os.path.normpath(tok.lstrip("<>").removeprefix("if="))
-                if SECRET_PATH_RE.search(stripped) or SECRET_PATH_RE.search(tok):
+            for tok in list(tokens[1:]) + list(parsed.redir_targets):
+                stripped = tok.lstrip("<>").removeprefix("if=")
+                if _is_secret_path(stripped, parsed.effective_dir) or _is_secret_path(tok, parsed.effective_dir):
                     return {
                         "decision": "deny",
                         "reason": "Reading android/key.properties, *.jks, or *.keystore via shell is blocked.",
@@ -427,7 +468,7 @@ def evaluate(provider, data):
     tool = data["tool_name"]
     args = data["tool_input"]
     if tool == "Bash":
-        if not isinstance(args["command"], str):
+        if not isinstance(args, dict) or "command" not in args or not isinstance(args["command"], str):
             raise ValueError("Invalid command")
         return check_tool("run_command", {"CommandLine": args["command"]}, cwd or REPO_ROOT,
                           codex=provider == "codex" and bool(cwd))
