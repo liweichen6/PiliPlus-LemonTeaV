@@ -92,14 +92,30 @@ class TvClipSource {
   final bool ripper;
 }
 
+typedef TvClipWebpDialog = Future<void> Function(bool? played, Set<int> ids);
+
 abstract final class TvClipDialog {
+  static Future<void> _openWebp(
+    VideoDetailController page,
+    bool? played,
+    TvClipWebpDialog show,
+  ) async {
+    final ids = page.data.dash?.video?.availableVideoQualities;
+    if (ids == null || ids.isEmpty) {
+      // Only a switch from the clip dialog can have paused playback here.
+      if (played == true) await page.plPlayerController.play();
+      return;
+    }
+    return show(played, ids);
+  }
+
   /// Each long press starts fresh. The first dialog alone pauses playback.
   static Future<void> start(
     BuildContext context,
     VideoDetailController page,
-    Future<void> Function(bool? played) webp,
+    TvClipWebpDialog webp,
   ) {
-    if (!TvExoChoice.offered) return webp(null);
+    if (!TvExoChoice.offered) return _openWebp(page, null, webp);
     final player = page.plPlayerController;
     final resume = player.playerStatus.isPlaying;
     if (resume) player.pause();
@@ -107,10 +123,9 @@ abstract final class TvClipDialog {
       context,
       TvClipSource.of(page),
       resume: resume,
-      webp: () => webp(resume),
+      webp: () => _openWebp(page, resume, webp),
     );
   }
-
 
   /// The hook in upstream's dialog: 格式, whose MP4 and 动态照片 open this one
   /// over the page's [context]; nothing where there's no MP4. [webp] is
@@ -119,7 +134,7 @@ abstract final class TvClipDialog {
     BuildContext context,
     VideoDetailController page, {
     required bool resume,
-    required ValueChanged<bool> webp,
+    required TvClipWebpDialog webp,
     required VoidCallback onSwitch,
   }) => [
     if (TvExoChoice.offered)
@@ -133,7 +148,7 @@ abstract final class TvClipDialog {
             TvClipSource.of(page),
             initial: next,
             resume: resume,
-            webp: () => webp(resume),
+            webp: () => _openWebp(page, resume, webp),
           );
         },
       ),

@@ -511,3 +511,8 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * The user chose the MP4-first implementation on `claude/tv-ns6-sol`. This follow-up changes only tests and documentation.
 * All 10 `TvClipMotionTest` tests passed. A synthetic JPEG with ISO 21496-1 and ICC segments and no primary XMP exercises insertion of the motion photo directory. The test checks both MPF image sizes, the gain map offset and the directory lengths. It compares the metadata, gain map and HDR movie byte for byte.
 * Phone and gallery checks remain open. The JVM test checks packing only.
+
+### [2026-12-29] Not Scheduled (`NS-6`) — Restore playback when WebP has no video track
+
+* Switching to WebP could leave playback paused if the DASH data or video list was missing or empty. Check the available qualities before opening WebP. Resume once if 动态截图 paused playback. A direct WebP request leaves playback alone when no video is available.
+* All 58 focused Dart tests passed. Widget tests selected WebP with missing DASH data, a missing video list and an empty list, both playing and paused. They checked for exceptions, unwanted exports and extra play calls. Phone checks remain open.

@@ -510,7 +510,8 @@ void main() {
       page.currentVideoQa.value = VideoQuality.fromCode(watched);
       webp = 0;
       late BuildContext context;
-      Future<void> upstream(bool? played) {
+      Future<void> upstream(bool? played, Set<int> ids) {
+        expectSync(ids, isNotEmpty);
         webp++;
         return showDialog<bool>(
           context: context,
@@ -558,6 +559,47 @@ void main() {
       await tester.tap(find.text('动态照片'));
       await tester.pumpAndSettle();
     }
+
+    for (final missing in ['dash', 'video', 'empty']) {
+      for (final playing in [true, false]) {
+        testWidgets('WebP with $missing and playing=$playing', (tester) async {
+          final data = _data();
+          switch (missing) {
+            case 'dash':
+              data.dash = null;
+            case 'video':
+              data.dash!.video = null;
+            case 'empty':
+              data.dash!.video = [];
+          }
+          await show(tester, data: data, resume: playing);
+          await tester.tap(format('MP4'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('WebP'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(webp, 0);
+          expect(page.plPlayerController.paused, playing ? 1 : 0);
+          expect(page.plPlayerController.played, playing ? 1 : 0);
+          expect(calls.where((call) => call.method == 'start'), isEmpty);
+          expect(saved, isEmpty);
+        });
+      }
+    }
+
+    testWidgets('direct WebP without video leaves playback alone', (
+      tester,
+    ) async {
+      TvExoChoice.androidForTesting = false;
+      await show(tester, data: _data()..dash = null);
+      expect(tester.takeException(), isNull);
+      expect(webp, 0);
+      expect(page.plPlayerController.paused, 0);
+      expect(page.plPlayerController.played, 0);
+      expect(calls, isEmpty);
+      expect(saved, isEmpty);
+    });
 
     testWidgets('MP4 on each long press, WebP still available', (tester) async {
       await show(tester);

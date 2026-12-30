@@ -2094,11 +2094,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   // [played] carries the original state through 格式 changes (NS-6).
-  Future<void> _screenshotWebp([bool? played]) async {
+  Future<void> _screenshotWebp(bool? played, Set<int> ids) async {
     final ctr = plPlayerController;
     final isPlay = played ?? ctr.playerStatus.isPlaying;
     final videoInfo = videoDetailController.data;
-    final ids = videoInfo.dash!.video!.availableVideoQualities;
     var selectedVideo = videoDetailController.findVideoByQa(ids.min);
 
     if (selectedVideo.baseUrl == null) {
