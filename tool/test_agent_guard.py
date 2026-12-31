@@ -101,6 +101,7 @@ class AgentGuard(unittest.TestCase):
 
             for payload, code in (
                 ("{", 2), ("{}", 2),
+                (event("git status\n# don't skip checks\ngit commit -m " + PRIVATE), 2),
                 (event("gh -R example/project pr review 1 -a -F review.md"), 2),
                 (event("gh -R example/project pr comment 1 --body-file  review.md"), 2),
                 (event("gh api issues --field body=@review.md"), 2),

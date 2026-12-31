@@ -40,8 +40,7 @@ inspect_segments() {
   python3 -c '
 import os, re, shlex, sys
 
-# A quote in a leading shell comment must not swallow the command.
-cmd = re.sub(r"\A(?:[ \t]*(?:#[^\n]*)?\n)+", "", sys.stdin.read())
+cmd = sys.stdin.read()
 ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SHORT_VALUE_FLAGS = set("Hqtp")
 LONG_VALUE_FLAGS = {"--header", "--jq", "--template", "--preview", "--cache", "--hostname"}
@@ -103,6 +102,11 @@ def extract_segments(text):
             if ch == "\"":
                 in_double = False
         else:
+            # A quote in a standalone comment must not swallow the next command.
+            if ch == "#" and not "".join(buf).strip():
+                while i < n and text[i] != "\n":
+                    i += 1
+                continue
             if ch == "\\":
                 buf.append(ch)
                 escaped = True
