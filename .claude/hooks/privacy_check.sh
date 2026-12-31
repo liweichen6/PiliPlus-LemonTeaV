@@ -234,7 +234,7 @@ fi
 dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
 msg_text="${cmd}"
 # Only a leading cd changes where a relative file is found.
-cd_target="$(printf '%s\n' "${cmd}" | sed -nE "/^[[:space:]]*$/d; s/^[[:space:]]*cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p; q")"
+cd_target="$(printf '%s\n' "${cmd}" | sed -nE "/^[[:space:]]*(#.*)?$/d; s/^[[:space:]]*cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p; q")"
 git_target="$(printf '%s\n' "${commit_prefix}" | sed -nE "s/.*[[:space:]]-C[[:space:]]+${arg}[[:space:]]+.*/\1/p")"
 for target in "${cd_target}" "${git_target}"; do
   [[ -n "${target}" ]] || continue
@@ -285,8 +285,10 @@ else
     if [[ -f "${path}" ]]; then
       cat "${path}" >>"${file_body}"
       printf '\n' >>"${file_body}"
-      # Mask only local absolute paths. A filename may also be public text.
-      [[ "${f}" == /* ]] && msg_text="${msg_text/"${file_arg}"/ <file>}"
+      # Keep attached -F text visible. It can also appear in public prose.
+      if [[ "${f}" == /* && ! "${file_arg}" =~ ^[[:space:]]*-F[^=[:space:]] ]]; then
+        msg_text="${msg_text/"${file_arg}"/ <file>}"
+      fi
     fi
   done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${field_prefix}${arg}")
 fi
