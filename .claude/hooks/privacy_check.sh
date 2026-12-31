@@ -40,7 +40,8 @@ inspect_segments() {
   python3 -c '
 import os, re, shlex, sys
 
-cmd = sys.stdin.read()
+# A quote in a leading shell comment must not swallow the command.
+cmd = re.sub(r"\A(?:[ \t]*(?:#[^\n]*)?\n)+", "", sys.stdin.read())
 ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SHORT_VALUE_FLAGS = set("Hqtp")
 LONG_VALUE_FLAGS = {"--header", "--jq", "--template", "--preview", "--cache", "--hostname"}
@@ -199,9 +200,22 @@ def segment_is_write_gh_api(seg):
 for seg in extract_segments(cmd):
     if sys.argv[1] == "starts":
         print(seg.split("\n", 1)[0])
+    elif sys.argv[1] == "attached":
+        # Only complete shell tokens can name attached files. Ignore prose.
+        words = shlex.split(seg)
+        while words and ENV_RE.match(words[0]):
+            words.pop(0)
+        if words[:1] != ["gh"]:
+            continue
+        for word in words[1:]:
+            if word.startswith("-F") and len(word) > 2 and not word.startswith("-F="):
+                path = os.path.expanduser(word[2:].split("=@", 1)[-1])
+                if "\n" in word or os.path.realpath(path).lower().endswith(("/android/key.properties", ".jks", ".keystore")):
+                    sys.exit(2)
+                print(word)
     elif segment_is_write_gh_api(seg):
         sys.exit(0)
-sys.exit(0 if sys.argv[1] == "starts" else 1)
+sys.exit(1 if sys.argv[1] == "api" else 0)
 ' "$1" <<< "${cmd}"
 }
 
@@ -271,10 +285,15 @@ if [[ "${mode}" == commit ]]; then
     fi
   done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--file[ =]|-F[ =]?)("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--file|-F)[ =]?//')
 else
-  post_file='((--body-file|--notes-file|--input|--field|-f)(=|[[:space:]]+)|-F(=|[[:space:]]+)?)'
+  post_file='(--body-file|--notes-file|--input|--field|-f|-F)(=|[[:space:]]+)'
   field_prefix='([^[:space:]=;&|]+=@)?'
+  attached=''
+  if [[ "${cmd}" == *-F* ]]; then
+    attached="$(inspect_segments attached)" || cannot_check
+  fi
   while IFS= read -r file_arg; do
-    f="$(printf '%s\n' "${file_arg}" | sed -E "s/^[[:space:]]*${post_file}//")"
+    [[ -n "${file_arg}" ]] || continue
+    f="$(printf '%s\n' "${file_arg}" | sed -E "s/^[[:space:]]*(${post_file}|-F)//")"
     if [[ "${f}" =~ ^[^=]+=@(.*)$ ]]; then
       f="${BASH_REMATCH[1]}"
     fi
@@ -290,7 +309,8 @@ else
         msg_text="${msg_text/"${file_arg}"/ <file>}"
       fi
     fi
-  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${field_prefix}${arg}")
+  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${field_prefix}${arg}"
+           printf '%s\n' "${attached}")
 fi
 
 printf '%s\n' "${msg_text}" >"${msg}"

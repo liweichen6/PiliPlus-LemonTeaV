@@ -90,6 +90,8 @@ class AgentGuard(unittest.TestCase):
             (Path(tmp) / "my review.md").write_text("private-marker")
             (Path(tmp) / "private-marker").write_text("safe")
             (repo / "inside.md").write_text("private-marker")
+            (Path(tmp) / "android").mkdir()
+            (Path(tmp) / "android/key.properties").write_text("private-marker")
             self.assertEqual(subprocess.run([scanner, "--text", body], cwd=tmp,
                                             capture_output=True).returncode, 1)
             def event(cmd, cwd=tmp):
@@ -102,6 +104,9 @@ class AgentGuard(unittest.TestCase):
                 (event("gh api issues --field body=@review.md"), 2),
                 (event("gh pr comment 1 -Freview.md"), 2),
                 (event("gh pr review 1 -a -Freview.md"), 2),
+                (event('gh pr comment 1 --body "Use -Fandroid/key.properties here"'), 0),
+                (event("gh pr comment 1 -Fandroid/key.properties"), 2),
+                (event('gh pr comment 1 --body "Use -Freview.md here"'), 0),
                 (event("gh api issues -Fbody=@review.md"), 2),
                 (event('gh api issues -F body=@"my review.md"'), 2),
                 (event('gh pr create --title "fix\ncd repo; done" --body-file review.md'), 2),
@@ -122,6 +127,8 @@ class AgentGuard(unittest.TestCase):
                 result = subprocess.run([hook], cwd=tmp, input=payload, text=True,
                                         capture_output=True)
                 self.assertEqual(result.returncode, code, payload)
+                if "android/key.properties" in payload:
+                    self.assertNotIn("private-marker", result.stderr)
 
     def test_quoted_commit_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -131,7 +138,7 @@ class AgentGuard(unittest.TestCase):
                             "commit", "--allow-empty", "--no-gpg-sign", "-qm", "fixture"],
                            cwd=repo, check=True)
             payload = json.dumps({"cwd": tmp, "tool_input": {
-                "command": 'git -C "test repo" commit -m "See git -C missing commit"'}})
+                "command": '# don\'t skip checks\ngit -C "test repo" commit -m "See git -C missing commit"'}})
             for body, code in (("safe", 0), (PRIVATE, 2)):
                 (repo / "file").write_text(body)
                 result = subprocess.run([ROOT / ".claude/hooks/privacy_check.sh"],
