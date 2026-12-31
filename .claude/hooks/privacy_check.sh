@@ -33,9 +33,7 @@ field() {
 cmd="$(field 'd["tool_input"]["command"]')" || cannot_check
 cwd="$(field '"" if d.get("cwd") is None else d["cwd"]')" || cannot_check
 
-# Print command starts for commit checks, or return 0 for API writes (method other than
-# GET/HEAD case-insensitively, or -f/-F/--raw-field/--field/--input).
-# Fails closed (returns 0) when a candidate `gh api` segment cannot be parsed.
+# Print command starts (excluding read-only API calls) or attached file options.
 inspect_segments() {
   python3 -c '
 import os, re, shlex, sys
@@ -107,6 +105,9 @@ def extract_segments(text):
                 while i < n and text[i] != "\n":
                     i += 1
                 continue
+            if ch == "\\" and text[i + 1:i + 2] == "\n":
+                i += 2
+                continue
             if ch == "\\":
                 buf.append(ch)
                 escaped = True
@@ -139,21 +140,22 @@ def extract_segments(text):
     return segments
 
 def segment_is_write_gh_api(seg):
+    # Only a recognized read-only API command returns False.
     try:
         tokens = shlex.split(seg, posix=True)
     except ValueError:
-        return bool(re.search(r"\bgh\s+.*\bapi\b", seg))
+        return None
     i = 0
     while i < len(tokens) and ENV_RE.match(tokens[i]):
         i += 1
     tokens = tokens[i:]
     if not tokens or os.path.basename(tokens[0]) != "gh":
-        return False
+        return None
     tokens = tokens[1:]
     while tokens and (tokens[0] == "--repo" or tokens[0].startswith(("-R", "--repo="))):
         tokens = tokens[2:] if tokens[0] in ("-R", "--repo") else tokens[1:]
     if tokens[:1] != ["api"]:
-        return False
+        return None
     j = 1
     while j < len(tokens):
         tok = tokens[j]
@@ -203,7 +205,8 @@ def segment_is_write_gh_api(seg):
 
 for seg in extract_segments(cmd):
     if sys.argv[1] == "starts":
-        print(seg.split("\n", 1)[0])
+        if segment_is_write_gh_api(seg) is not False:
+            print(seg.split("\n", 1)[0])
     elif sys.argv[1] == "attached":
         # Only complete shell tokens can name attached files. Ignore prose.
         words = shlex.split(seg)
@@ -216,9 +219,6 @@ for seg in extract_segments(cmd):
                 if "\n" in word:
                     sys.exit(2)
                 print(word)
-    elif segment_is_write_gh_api(seg):
-        sys.exit(0)
-sys.exit(1 if sys.argv[1] == "api" else 0)
 ' "$1" <<< "${cmd}"
 }
 
@@ -242,7 +242,7 @@ if [[ -n "${commit_prefix}" ]]; then
 elif printf '%s\n' "${starts}" | grep -Eq -- "${post_re}"; then
   mode=post
   stop="${post_re}"
-elif printf '%s\n' "${starts}" | grep -Eq -- "${api_re}" && inspect_segments api; then
+elif printf '%s\n' "${starts}" | grep -Eq -- "${api_re}"; then
   mode=post
   stop="${api_re}"
 else

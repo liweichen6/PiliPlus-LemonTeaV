@@ -124,6 +124,8 @@ class AgentGuard(unittest.TestCase):
                 (event('\n  \ncd repo && gh pr comment 1 -F inside.md'), 2),
                 (event('# publish review\ncd repo && gh pr comment 1 --body-file inside.md'), 2),
                 (event('git status\ncd repo && gh pr comment 1 --body-file inside.md'), 2),
+                (event('gh api user\ncd repo && gh api repos/example/project/issues/1/comments -F body=@inside.md'), 2),
+                (event('cd repo && \\\n  gh pr comment 1 --body-file inside.md'), 2),
                 (event('gh pr comment 1 --body-file review.md && cd repo'), 2),
                 (event('gh pr create --title private-marker --body "Use -Fprivate-marker here"'), 2),
                 (event('gh pr create --title ok --body "Use -Fprivate-marker here"'), 2),
