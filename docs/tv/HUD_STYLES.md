@@ -136,9 +136,9 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | :--- | :--- |
 | Card | Solid `#191C26`, 48 px from the sides, 27 px from the bottom, corners 24 px |
 | Buttons | Material 3's connected buttons, 42 px high on `#343A4B`, corners 7 px, the row's ends round, 3 px between |
-| Focus | A full pill in the accent `#AFC6FF`, text `#122D5F`, half as wide again |
+| Focus | A full pill in the accent `#AFC6FF`, text `#122D5F`, fixed slot width |
 | On | `#2F4578` with `#DAE2FF` |
-| Seeking | The bar's row becomes a pill in the accent; the time, 43, takes the title's place |
+| Seeking | The bar glows in the accent on focus. Only seeking replaces the title with the 43 px target time. |
 | Menu | A card at the right, 350 px wide, that scrolls; grouped rows of 41 px |
 | Choice list | The same card, 450 px wide |
 

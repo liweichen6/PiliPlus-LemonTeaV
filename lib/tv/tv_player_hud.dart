@@ -73,6 +73,7 @@ part 'tv_hud_style.dart';
 part 'tv_hud_style_cinema.dart';
 part 'tv_hud_style_timeline.dart';
 part 'tv_hud_style_islands.dart';
+part 'tv_hud_style_dock.dart';
 part 'tv_hud_style_classic.dart';
 part 'tv_hud_style_picker.dart';
 part 'tv_hud_widgets.dart';
@@ -956,8 +957,9 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     final totalDuration = state.duration.inSeconds > 0
         ? state.duration
         : Duration(seconds: _pl.duration.value);
-    final Duration? activeVirtual =
-        identical(_virtualSeekSource, source) ? _virtualSeekTarget : null;
+    final Duration? activeVirtual = identical(_virtualSeekSource, source)
+        ? _virtualSeekTarget
+        : null;
     if (activeVirtual == null) {
       _virtualSeekOrigin = state.position;
     }
@@ -1346,7 +1348,9 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     try {
       result = await showDialog<T>(
         context: context,
-        barrierColor: options && _style.usesOptionGrid ? Colors.transparent : null,
+        barrierColor: options && _style.usesOptionGrid
+            ? Colors.transparent
+            : null,
         builder: builder,
       );
     } finally {
@@ -1686,7 +1690,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
           Row(
             mainAxisSize: MainAxisSize.min,
             spacing: style.topRightSpacing,
-            children: row,
+            children: style == TvHudStyle.dock ? _dockGroup(row) : row,
           ),
       ],
     );
@@ -1713,26 +1717,26 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       );
       Widget cell(Widget button) =>
           width == null ? button : SizedBox(width: width, child: button);
+      final buttons = <Widget>[
+        for (final TvHudAction action in actions)
+          cell(
+            _buildActionButton(
+              action,
+              style: style,
+              iconOnly: style != TvHudStyle.islands && iconOnly,
+              // Above the time bar, a label under the button would cover
+              // the bar's position; styles whose bottom row sits near the
+              // screen edge also place it above (`HUD_STYLES.md` §2).
+              labelAbove:
+                  _groups.value.buttonsAboveBar || style.bottomFocusLabelAbove,
+              focusNode: nodes[action.buttonId],
+            ),
+          ),
+      ];
       final row = Row(
         key: TvPlayerHud.bottomGroupKey,
         spacing: style.bottomRowSpacing(showLabels: !iconOnly),
-        children: [
-          for (final TvHudAction action in actions)
-            cell(
-              _buildActionButton(
-                action,
-                style: style,
-                iconOnly: style != TvHudStyle.islands && iconOnly,
-                // Above the time bar, a label under the button would cover
-                // the bar's position; styles whose bottom row sits near the
-                // screen edge also place it above (`HUD_STYLES.md` §2).
-                labelAbove:
-                    _groups.value.buttonsAboveBar ||
-                    style.bottomFocusLabelAbove,
-                focusNode: nodes[action.buttonId],
-              ),
-            ),
-        ],
+        children: style == TvHudStyle.dock ? _dockGroup(buttons) : buttons,
       );
       final scroll = SingleChildScrollView(
         scrollDirection: Axis.horizontal,

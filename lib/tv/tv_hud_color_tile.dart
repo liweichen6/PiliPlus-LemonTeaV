@@ -23,6 +23,7 @@ String tvHudStyleNameFor(String? id) => switch (id) {
   'classic' => '经典',
   'timeline' => '监看',
   'islands' => '浮岛',
+  'dock' => '质感',
   _ => '无界',
 };
 
@@ -287,6 +288,31 @@ class _TvHudMiniPainter extends CustomPainter {
       _paintClassic(canvas);
     } else if (styleId == 'timeline') {
       _paintTimeline(canvas);
+    } else if (styleId == 'dock') {
+      final paint = Paint();
+      canvas
+        ..drawRRect(
+          RRect.fromLTRBR(16, 112, 304, 171, const Radius.circular(8)),
+          paint..color = const Color(0xFF191C26),
+        )
+        ..drawRect(
+          const Rect.fromLTWH(23, 119, 134, 6),
+          paint..color = Colors.white,
+        )
+        ..drawRect(
+          const Rect.fromLTWH(23, 134, 274, 3),
+          paint..color = Colors.white54,
+        )
+        ..drawRect(const Rect.fromLTWH(23, 134, 110, 3), paint..color = accent);
+      for (int i = 0; i < 4; i++) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(23.0 + i * 69, 146, 67, 17),
+            Radius.circular(i == 1 ? 9 : 2),
+          ),
+          paint..color = i == 1 ? accent : const Color(0xFF343A4B),
+        );
+      }
     } else if (styleId == 'islands') {
       final paint = Paint();
       canvas
@@ -531,7 +557,8 @@ class TvHudColorTile extends StatefulWidget {
   static const Key previewKey = ValueKey<String>('tvHudColor:preview');
   static const Key customPickerKey = ValueKey<String>('tvHudColor:custom');
 
-  static Key swatchKey(int index) => ValueKey<String>('tvHudColor:swatch:$index');
+  static Key swatchKey(int index) =>
+      ValueKey<String>('tvHudColor:swatch:$index');
 
   @override
   State<TvHudColorTile> createState() => _TvHudColorTileState();
@@ -664,9 +691,7 @@ class _TvHudColorTileState extends State<TvHudColorTile> {
                 '自定义',
                 style: TextStyle(
                   fontSize: 12,
-                  color: isCustom
-                      ? null
-                      : theme.colorScheme.onSurfaceVariant,
+                  color: isCustom ? null : theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ],
