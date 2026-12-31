@@ -163,7 +163,7 @@ The HUD opens like this, so it is the state seen most. It is drawn for A (`A13`)
 
 * **Prerequisite**: before starting `M28.4` (`C 监看`) or any later style, render updated concept drawings first (kept outside the repository with the other concept drawings) showing the tweaks below for the user to review before coding.
 * **Proposed build order tweak (to confirm when revisiting)**: move **`B 质感`** ahead of **`D 浮岛`** (`A 无界` → `C 监看` → `B 质感` → `D 浮岛` → `J 波普`) so the three lowest-risk daily drivers ship first.
-* **`A 无界` option dialogs (design/dev deferred)**: the resting HUD and `更多` (`⋮`) stay anchored at the bottom, whereas most other pickers (`画质`, `音质`, `倍速`, `画面比例`, `字幕`, `选集`, `切换路线`, etc.) still slide in from the side as top-to-bottom lists, pulling visual focus toward the top. Give these option dialogs a bottom-anchored style matching `更多` — needs layout design work first (to handle short option sets vs. longer or two-line lists like `画质`/`音质`/`选集`/`切换路线`), with concept drawings when revisiting.
+* **`A 无界` option dialogs (`M28.11`, next as of 2026-12-31)**: the resting HUD and `更多` (`⋮`) stay anchored at the bottom, whereas most other pickers (`画质`, `音质`, `倍速`, `画面比例`, `字幕`, `选集`, `切换路线`, etc.) still slide in from the side as top-to-bottom lists, pulling visual focus toward the top. Give these option dialogs a bottom-anchored style matching `更多` — needs layout design work first (to handle short option sets vs. longer or two-line lists like `画质`/`音质`/`选集`/`切换路线`), with concept drawings when revisiting. Scroll crowded lists to keep the D-pad focus visible, including 3× and custom speeds in 倍速 and every episode in 选集.
 * **`C 监看`**: keep opaque `#0D1017` deck + fixed-size cells; borrow a compact 1-line live tech readout from unchosen `H 取景器` (e.g., `HEVC · 4K · 59.9fps · DV · 192K` beside the timecode).
 * **`B 质感`**: keep glowing seek pill (`B02`) and right-docked `⋮` card (`B03`, ~68% video visible); replace 1.5× focus width expansion with fixed button widths + corner-radius (`7 px → full pill`) and color morphing (true Material 3 Expressive, zero row relayout on 32-bit MediaTek).
 * **`D 浮岛`**: give every circular icon a fixed `70 px` layout slot and animate focus via `Transform.scale` (zero horizontal reflow); evaluate moving `浮岛` to all-at-bottom (3 stacked dark capsules) so top pills don't collide with top-half scrolling danmaku.
@@ -238,7 +238,7 @@ In shares of one week's Claude limit, from recent player tasks (about 8 % each, 
 | `M28.7` J 波普 | 12–16 % |
 | `M28.8` C's preview picture | about 8 %, only if the user wants it after its measurement |
 | `M28.9` The end: `经典` goes, one pass over all styles, docs | 5–6 % |
-| **All, without `M28.8`** | **about 90–115 %** |
+| **Original estimates excluding `M28.8`, `M28.11` and `M28.10`** | **about 90–115 %** |
 
 The first stop is after `M28.3`, at about 33–41 %: A, the switching and the colours, ready for a release.
 
