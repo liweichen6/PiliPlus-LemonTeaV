@@ -234,7 +234,7 @@ fi
 dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
 msg_text="${cmd}"
 # Only a leading cd changes where a relative file is found.
-cd_target="$(printf '%s\n' "${cmd}" | sed -nE "1s/^[[:space:]]*cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p")"
+cd_target="$(printf '%s\n' "${cmd}" | sed -nE "/^[[:space:]]*$/d; s/^[[:space:]]*cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p; q")"
 git_target="$(printf '%s\n' "${commit_prefix}" | sed -nE "s/.*[[:space:]]-C[[:space:]]+${arg}[[:space:]]+.*/\1/p")"
 for target in "${cd_target}" "${git_target}"; do
   [[ -n "${target}" ]] || continue
@@ -273,21 +273,22 @@ if [[ "${mode}" == commit ]]; then
 else
   post_file='((--body-file|--notes-file|--input|--field|-f)(=|[[:space:]]+)|-F(=|[[:space:]]+)?)'
   field_prefix='([^[:space:]=;&|]+=@)?'
-  while IFS= read -r tok; do
-    [[ -z "${tok}" ]] && continue
-    f="${tok}"
+  while IFS= read -r file_arg; do
+    f="$(printf '%s\n' "${file_arg}" | sed -E "s/^[[:space:]]*${post_file}//")"
     if [[ "${f}" =~ ^[^=]+=@(.*)$ ]]; then
       f="${BASH_REMATCH[1]}"
     fi
     f="${f%\"}"; f="${f#\"}"; f="${f%\'}"; f="${f#\'}"
     f="${f/#\~/${HOME}}"
-    [[ "${f}" == /* ]] || f="${dir}/${f}"
-    if [[ -f "${f}" ]]; then
-      cat "${f}" >>"${file_body}"
+    path="${f}"
+    [[ "${path}" == /* ]] || path="${dir}/${path}"
+    if [[ -f "${path}" ]]; then
+      cat "${path}" >>"${file_body}"
       printf '\n' >>"${file_body}"
-      msg_text="${msg_text//"${tok}"/<file>}"
+      # Mask only local absolute paths. A filename may also be public text.
+      [[ "${f}" == /* ]] && msg_text="${msg_text/"${file_arg}"/ <file>}"
     fi
-  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${field_prefix}${arg}" | sed -E "s/^[[:space:]]*${post_file}//")
+  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${field_prefix}${arg}")
 fi
 
 printf '%s\n' "${msg_text}" >"${msg}"

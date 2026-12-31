@@ -88,6 +88,8 @@ class AgentGuard(unittest.TestCase):
             body = Path(tmp) / "review.md"
             body.write_text("private-marker")
             (Path(tmp) / "my review.md").write_text("private-marker")
+            (Path(tmp) / "private-marker").write_text("safe")
+            (repo / "inside.md").write_text("private-marker")
             self.assertEqual(subprocess.run([scanner, "--text", body], cwd=tmp,
                                             capture_output=True).returncode, 1)
             def event(cmd, cwd=tmp):
@@ -107,6 +109,9 @@ class AgentGuard(unittest.TestCase):
                 (event('gh pr create --body "See git -C missing commit example"'), 0),
                 (event('gh pr create --body "Steps:\ngit -C missing commit"'), 0),
                 (event('cd repo && gh pr create --body-file ../review.md'), 2),
+                (event('\n  \ncd repo && gh pr comment 1 -F inside.md'), 2),
+                (event('gh pr create --title private-marker --body "Use -Fprivate-marker here"'), 2),
+                (event('gh pr create --title ok --body "Use -Fprivate-marker here"'), 2),
                 (event("gh pr comment 1 --body ok", cwd=str(repo / "missing")), 2),
                 (event("echo hi", cwd=None), 0),
                 (event("gh -R example/project pr comment 1 --body ok"), 0),
