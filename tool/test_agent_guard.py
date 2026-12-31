@@ -92,6 +92,8 @@ class AgentGuard(unittest.TestCase):
             (repo / "inside.md").write_text("private-marker")
             (Path(tmp) / "android").mkdir()
             (Path(tmp) / "android/key.properties").write_text("private-marker")
+            (Path(tmp) / "sample keys.JKS").write_text("private-marker")
+            (Path(tmp) / "alias.md").symlink_to("sample keys.JKS")
             self.assertEqual(subprocess.run([scanner, "--text", body], cwd=tmp,
                                             capture_output=True).returncode, 1)
             def event(cmd, cwd=tmp):
@@ -106,6 +108,9 @@ class AgentGuard(unittest.TestCase):
                 (event("gh pr review 1 -a -Freview.md"), 2),
                 (event('gh pr comment 1 --body "Use -Fandroid/key.properties here"'), 0),
                 (event("gh pr comment 1 -Fandroid/key.properties"), 2),
+                (event('gh api issues -F body=@"sample keys.JKS"'), 2),
+                (event('gh api issues --field body=@"sample keys.JKS"'), 2),
+                (event("gh api issues --field body=@alias.md"), 2),
                 (event('gh pr comment 1 --body "Use -Freview.md here"'), 0),
                 (event("gh api issues -Fbody=@review.md"), 2),
                 (event('gh api issues -F body=@"my review.md"'), 2),
@@ -127,8 +132,8 @@ class AgentGuard(unittest.TestCase):
                 result = subprocess.run([hook], cwd=tmp, input=payload, text=True,
                                         capture_output=True)
                 self.assertEqual(result.returncode, code, payload)
-                if "android/key.properties" in payload:
-                    self.assertNotIn("private-marker", result.stderr)
+                if any(name in payload for name in ("android/key.properties", "sample keys.JKS", "alias.md")):
+                    self.assertNotIn("private-marker", result.stderr + result.stdout)
 
     def test_quoted_commit_directory(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -209,8 +209,7 @@ for seg in extract_segments(cmd):
             continue
         for word in words[1:]:
             if word.startswith("-F") and len(word) > 2 and not word.startswith("-F="):
-                path = os.path.expanduser(word[2:].split("=@", 1)[-1])
-                if "\n" in word or os.path.realpath(path).lower().endswith(("/android/key.properties", ".jks", ".keystore")):
+                if "\n" in word:
                     sys.exit(2)
                 print(word)
     elif segment_is_write_gh_api(seg):
@@ -269,6 +268,18 @@ msg="$(mktemp)"
 file_body="$(mktemp)"
 trap 'rm -f "${msg}" "${file_body}"' EXIT
 
+# Reject signing files before reading them or reporting any matched content.
+append_file() {
+  python3 -c '
+import os, sys
+paths = (os.path.abspath(sys.argv[1]), os.path.realpath(sys.argv[1]))
+if any(p.lower().endswith(("/android/key.properties", ".jks", ".keystore")) for p in paths):
+    sys.exit(2)
+' "$1" || cannot_check
+  cat "$1" >>"${file_body}" || cannot_check
+  printf '\n' >>"${file_body}"
+}
+
 status=0
 if [[ "${mode}" == commit ]]; then
   git rev-parse --verify -q HEAD >/dev/null && { "${check}" --worktree || status=1; }
@@ -279,8 +290,7 @@ if [[ "${mode}" == commit ]]; then
     f="${f/#\~/${HOME}}"
     [[ "${f}" == /* ]] || f="${dir}/${f}"
     if [[ -f "${f}" ]]; then
-      cat "${f}" >>"${file_body}"
-      printf '\n' >>"${file_body}"
+      append_file "${f}"
       msg_text="${msg_text//"${tok}"/<file>}"
     fi
   done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--file[ =]|-F[ =]?)("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--file|-F)[ =]?//')
@@ -302,8 +312,7 @@ else
     path="${f}"
     [[ "${path}" == /* ]] || path="${dir}/${path}"
     if [[ -f "${path}" ]]; then
-      cat "${path}" >>"${file_body}"
-      printf '\n' >>"${file_body}"
+      append_file "${path}"
       # Keep attached -F text visible. It can also appear in public prose.
       if [[ "${f}" == /* && ! "${file_arg}" =~ ^[[:space:]]*-F[^=[:space:]] ]]; then
         msg_text="${msg_text/"${file_arg}"/ <file>}"
