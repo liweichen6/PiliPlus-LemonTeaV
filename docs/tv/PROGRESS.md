@@ -39,12 +39,14 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M22: mpv Picture Quality** | — | `M22.4` | Docs | ⏳ Planned (the TV's preset moved into `M21.5` on 2026-12-10) | `docs/tv/*` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.1` | What the HUD Does, Apart From How It Looks | ✅ Done 2026-12-26 (PR #207; `<physical-tv>` 9/9 panels crisp, paired `F4` ABBA passed, guarded 4K DV seek passed; includes `M27.4` seek-rebuild item and `M27.15` widget-split item) | `tv_player_hud.dart`, `tv_hud_*.dart`, `test/tv_player_hud_test.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.2` | A 无界 | ✅ Done 2026-12-26 (PR #215; `F4`/`F8` TV gate passed; approved by user as base 2026-12-28) | `tv_hud_style_cinema.dart`, `tv_navigation.dart`, `<physical-tv>` |
-| **M28: New Looks for the TV Player's HUD** | — | `M28.3` | `播控样式` and `播控配色` | ✅ Done 2026-12-28 (PR #216; `ea93474a4` TV check + `f9c4ea220` plain `画质` captures verified; user approved `A 无界` as base; `M28.4+` & `HUD_STYLES.md` §4.1 deferred) | `tv_hud_style_picker.dart`, `tv_hud_color_tile.dart`, `color_select.dart` (a hook) |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.3` | `播控样式` and `播控配色` | ✅ Done 2026-12-28 (PR #216; `ea93474a4` TV check + `f9c4ea220` plain `画质` captures verified; user approved `A 无界` as base; §4.1 option dialogs tracked in `M28.11`) | `tv_hud_style_picker.dart`, `tv_hud_color_tile.dart`, `color_select.dart` (a hook) |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.11` | Bottom option dialogs for A 无界 | ⏳ Next (2026-12-31). Layout open. | `HUD_STYLES.md` §4.1, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.4` | C 监看 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_timeline.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.5` | D 浮岛 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_islands.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.6` | B 质感 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_dock.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.7` | J 波普 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_stickers.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.8` | A Preview Picture While Seeking | ⏳ Planned (added 2026-12-25; measured first, then the user's yes) | `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.10` | 云视听小电视 HUD in 播控样式 | ⏳ Planned 2026-12-31, tentatively after the other styles and before closeout. | `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.9` | The End | ⏳ Planned (added 2026-12-25; ask the user before `经典` goes) | `lib/tv/`, `docs/tv/`, the READMEs |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.1` | Pin releases and check workflow commands | ✅ Done 2026-12-28. Archive options fixed 2026-12-29. | [Queued release rehearsal and hook tests](progress/M30.md) |
 | **M30: Agent Quality, Review and Repository Automation** | — | `M30.2` | Independent code review | ✅ Done 2026-12-29 | [Required review scope and revision checks](progress/M30.md) |
@@ -74,7 +76,7 @@ Archived Phase 6 milestones (status rows and logs moved together under `M27.14` 
 | Task | Status | Log |
 | :--- | :--- | :--- |
 | `NS-6` | ✅ Done by user decision 2026-12-30 (PR #255). All eight 动态照片 exports matched the standalone MP4 video and AAC tracks. Six HDR gain maps decoded. | [General](progress/GENERAL.md) |
-| `NS-7` | In progress 2026-12-31. All 2,142 decoded 动态照片 video frames match standalone MP4. PQ covers differ. Source comparison remains open. | [General](progress/GENERAL.md) |
+| `NS-7` | Paused 2026-12-31 for `M28` while the phones are unavailable. All 2,142 decoded 动态照片 video frames match standalone MP4. PQ covers differ. Source comparison remains open. | [General](progress/GENERAL.md) |
 
 ## Milestone Logs
 
