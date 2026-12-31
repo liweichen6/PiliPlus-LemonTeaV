@@ -508,7 +508,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   TvHudStyle get _style;
   List<({String label, BaseEpisodeItem item, bool isCurrent})>
   _collectEpisodes();
-  Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder);
+  Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder, {bool options = true});
   Future<void> _openEditor();
   Future<void> _openStylePicker();
   void _hideHud({bool restoreFocus = true});
@@ -799,7 +799,12 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
             _TvDialogOptionItem.header(group.header),
             for (final _TvLiveRoute route in group.routes)
               _TvDialogOptionItem(
-                title: route.label,
+                title: _style.usesOptionGrid
+                      ? route.label.substring(0, route.label.lastIndexOf(' · '))
+                      : route.label,
+                  subtitle: _style.usesOptionGrid
+                      ? route.label.split(' · ').last
+                      : null,
                 selected: route.current,
                 onSelect: () {
                   Navigator.of(dialogContext).pop();
@@ -847,6 +852,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
         style: _style,
+        layout: _OptionLayout.speed,
         title: '选择播放倍速',
         items: [
           for (final s in speeds)
@@ -1150,6 +1156,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
         style: _style,
+        layout: _OptionLayout.episodes,
         title: '${list ? '播放列表' : '选集'} (${episodes.length})',
         items: [
           for (final ep in episodes)

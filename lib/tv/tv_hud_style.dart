@@ -294,6 +294,8 @@ abstract class TvHudStyle {
   /// Spacing between bottom-row buttons.
   double bottomRowSpacing({required bool showLabels}) => 10.0;
 
+  bool get usesOptionGrid => false;
+
   /// Option-list sizing hooks used by `_TvOptionListDialog` so lazy lists
   /// measure rows accurately at every text scale.
   double optionMinItemExtent({required bool info}) => 52.0;

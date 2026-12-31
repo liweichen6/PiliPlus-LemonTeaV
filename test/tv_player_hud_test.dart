@@ -35,6 +35,148 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpHudTestEnvironment();
 
+  group('无界 bottom option grids (M28.11)', () {
+    Future<TvHudActionSource> pumpGrid(
+      WidgetTester tester,
+      ActionScene scene,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(960, 540));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        buildHudTestApp(
+          style: TvHudStyle.cinema,
+          plPlayerController: scene.pl,
+          introController: scene.withIntro ? scene.intro : null,
+          liveRoom: scene.liveRoom,
+          upstream: scene.upstream,
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester.state(find.byType(TvPlayerHud)) as TvHudActionSource;
+    }
+
+    void visible(WidgetTester tester, int index) {
+      expect(
+        hudFocusOn(TvPlayerHud.optionItemKey(index)),
+        isTrue,
+        reason: 'focus on $index',
+      );
+      final viewport = tester.getRect(
+        find.descendant(of: hudOptionList, matching: find.byType(ListView)),
+      );
+      final rect = tester.getRect(hudOptionRow(index));
+      expect(rect.top, greaterThanOrEqualTo(viewport.top - 3.01));
+      expect(rect.bottom, lessThanOrEqualTo(viewport.bottom + 3.01));
+    }
+
+    testWidgets('倍速 anchors one row and selects 3x with Right', (tester) async {
+      final scene = ActionScene();
+      scene.pl.speedList = const [0.5, .75, 1, 1.25, 1.5, 1.75, 2, 3];
+      final source = await pumpGrid(tester, scene);
+      hudOne(source, TvHudActionId.speed).onPressed();
+      await tester.pumpAndSettle();
+      visible(tester, 2);
+      expect(tester.getCenter(hudOptionRow(0)).dy, greaterThan(480));
+      expect(
+        tester.getCenter(hudOptionRow(7)).dy,
+        tester.getCenter(hudOptionRow(0)).dy,
+      );
+      for (int i = 3; i < 8; i++) {
+        await hudPress(tester, dpadRight);
+        visible(tester, i);
+      }
+      await hudPress(tester, dpadSelect);
+      expect(scene.pl.playbackSpeed, 3);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('倍速 scrolls to the last custom speed', (tester) async {
+      final scene = ActionScene();
+      scene.pl.speedList = [for (int i = 0; i < 41; i++) 1 + i / 10];
+      final source = await pumpGrid(tester, scene);
+      hudOne(source, TvHudActionId.speed).onPressed();
+      await tester.pumpAndSettle();
+      visible(tester, 0);
+      for (int i = 8; i <= 40; i += 8) {
+        await hudPress(tester, dpadDown);
+        visible(tester, i);
+      }
+      hudExpectOption(40, '5.0x');
+    });
+
+    testWidgets('选集 opens deep and scrolls through a partial last row', (
+      tester,
+    ) async {
+      final scene = ActionScene();
+      scene.pl.cid = scene.vdc.cid.value = 1044;
+      scene.intro.videoDetail.value = VideoDetailData(
+        title: '长剧集',
+        pages: [
+          for (var i = 1; i <= 62; i++)
+            Part(cid: 1000 + i, page: i, part: '第$i集'),
+        ],
+      );
+      final source = await pumpGrid(tester, scene);
+      source
+          .resolveAction(TvHudActionId.episodes)
+          .singleWhere((a) => a.buttonId == 'episodes.list')
+          .onPressed();
+      await tester.pumpAndSettle();
+      expect(hudOptionRow(0), findsNothing);
+      visible(tester, 43);
+      for (int i = 46; i <= 61; i += 3) {
+        await hudPress(tester, dpadDown);
+        visible(tester, i);
+      }
+      hudExpectOption(61, 'P62  第62集');
+      await hudPress(tester, dpadLeft);
+      visible(tester, 60);
+      for (int i = 57; i >= 0; i -= 3) {
+        await hudPress(tester, dpadUp);
+        visible(tester, i);
+      }
+    });
+
+    testWidgets('切换路线 skips headers and scrolls with the group', (tester) async {
+      final scene = hudLiveScene();
+      hudLiveOf(scene)
+        ..codecIndex = 0
+        ..liveUrlIndex = 1;
+      final source = await pumpGrid(tester, scene);
+      hudOne(source, TvHudActionId.liveRoute).onPressed();
+      await tester.pumpAndSettle();
+      visible(tester, 2);
+      await hudPress(tester, dpadLeft);
+      visible(tester, 1);
+      await hudPress(tester, dpadDown);
+      visible(tester, 5);
+      await hudPress(tester, dpadUp);
+      visible(tester, 1);
+    });
+
+    testWidgets('画质 keeps refused detail rows reachable above the grid', (
+      tester,
+    ) async {
+      final scene = ActionScene();
+      hudMockExoBridge();
+      scene.vdc
+        ..data = hudExoData()
+        ..currentVideoQa.value = VideoQuality.high108060;
+      final source = await pumpGrid(tester, scene);
+      final exo = await hudExoOn(scene);
+      addTearDown(exo.dispose);
+      hudOne(source, TvHudActionId.quality).onPressed();
+      await tester.pumpAndSettle();
+      visible(tester, 2);
+      await hudPress(tester, dpadUp);
+      visible(tester, 1);
+      await hudPress(tester, dpadUp);
+      visible(tester, 0);
+      expect(hudRowTexts(tester, 0).last, contains('HEVC'));
+    });
+  });
+
   group('TvPlayerHud Transport Controls & Focus Traversal (F15)', () {
     testWidgets(
       'fullscreen surface opens HUD via the Up key and focuses the time bar',
