@@ -31,12 +31,12 @@ field() {
   printf '%s' "${input}" | python3 -c "import json, sys; d = json.load(sys.stdin); v = $1; isinstance(v, str) or sys.exit(2); print(v)" 2>/dev/null
 }
 cmd="$(field 'd["tool_input"]["command"]')" || cannot_check
-cwd="$(field 'd.get("cwd", "")')" || cannot_check
+cwd="$(field '"" if d.get("cwd") is None else d["cwd"]')" || cannot_check
 
-# Return 0 if any `gh api` invocation in cmd can write (method other than
+# Print command starts for commit checks, or return 0 for API writes (method other than
 # GET/HEAD case-insensitively, or -f/-F/--raw-field/--field/--input).
 # Fails closed (returns 0) when a candidate `gh api` segment cannot be parsed.
-gh_api_is_write() {
+inspect_segments() {
   python3 -c '
 import os, re, shlex, sys
 
@@ -197,10 +197,12 @@ def segment_is_write_gh_api(seg):
     return False
 
 for seg in extract_segments(cmd):
-    if segment_is_write_gh_api(seg):
+    if sys.argv[1] == "starts":
+        print(seg.split("\n", 1)[0])
+    elif segment_is_write_gh_api(seg):
         sys.exit(0)
-sys.exit(1)
-' <<< "${cmd}"
+sys.exit(0 if sys.argv[1] == "starts" else 1)
+' "$1" <<< "${cmd}"
 }
 
 # Only where a command starts (a line's start, or after ; & && | || or (),
@@ -212,12 +214,18 @@ repo_flags='[[:space:]]+((-R[[:space:]]*|--repo(=|[[:space:]]+))[^[:space:];&|]+
 gh_start="${start}${env_prefix}gh${repo_flags}"
 arg='("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)'
 git_flag="(-C[[:space:]]+${arg}|-c[[:space:]]+[^ ;&|]+|--no-pager|--git-dir[= ][^ ;&|]+|--work-tree[= ][^ ;&|]+)"
-if printf '%s\n' "${cmd}" | grep -Eq -- "${start}${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit"; then
+# Limit -C lookup to the command prefix, never the message or post body.
+commit_prefix=''
+if [[ "${cmd}" == *git*commit* ]]; then
+  starts="$(inspect_segments starts)" || cannot_check
+  commit_prefix="$(printf '%s\n' "${starts}" | grep -Eo -- "^${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit" | head -n 1)"
+fi
+if [[ -n "${commit_prefix}" ]]; then
   mode=commit
 elif printf '%s\n' "${cmd}" | grep -Eq -- \
   "${gh_start}(pr${repo_flags}(create|edit|comment|review|merge)|issue${repo_flags}(create|edit|comment)|release${repo_flags}(create|edit))([[:space:]]|$)"; then
   mode=post
-elif printf '%s\n' "${cmd}" | grep -Eq -- "${gh_start}api([[:space:]]|$)" && gh_api_is_write; then
+elif printf '%s\n' "${cmd}" | grep -Eq -- "${gh_start}api([[:space:]]|$)" && inspect_segments api; then
   mode=post
 else
   exit 0
@@ -225,14 +233,17 @@ fi
 
 dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
 msg_text="${cmd}"
-target="$(printf '%s\n' "${cmd}" | sed -nE "s/.*git([[:space:]]+[^ ;&|]+)*[[:space:]]+-C[[:space:]]+${arg}[[:space:]]+.*commit.*/\2/p; s/^cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p" | head -n 1)"
-if [[ -n "${target}" ]]; then
-  msg_text="${cmd//"${target}"/<dir>}"
+# Only a leading cd changes where a relative file is found.
+cd_target="$(printf '%s\n' "${cmd}" | sed -nE "1s/^[[:space:]]*cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p")"
+git_target="$(printf '%s\n' "${commit_prefix}" | sed -nE "s/.*[[:space:]]-C[[:space:]]+${arg}[[:space:]]+.*/\1/p")"
+for target in "${cd_target}" "${git_target}"; do
+  [[ -n "${target}" ]] || continue
+  msg_text="${msg_text/"${target}"/<dir>}"
   target="${target%\"}"; target="${target#\"}"; target="${target%\'}"; target="${target#\'}"
   target="${target/#\~/${HOME}}"
   [[ "${target}" == /* ]] || target="${dir}/${target}"
   dir="${target}"
-fi
+done
 # Posts can originate outside Git. Always use the hook checkout's scanner.
 root="$(cd "$(dirname "$0")/../.." && pwd)" || cannot_check
 check="${root}/tool/privacy_check.sh"
@@ -260,7 +271,8 @@ if [[ "${mode}" == commit ]]; then
     fi
   done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--file[ =]|-F[ =]?)("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--file|-F)[ =]?//')
 else
-  post_file='(--body-file|--notes-file|--input|--field|-F|-f)(=|[[:space:]]+)'
+  post_file='((--body-file|--notes-file|--input|--field|-f)(=|[[:space:]]+)|-F(=|[[:space:]]+)?)'
+  field_prefix='([^[:space:]=;&|]+=@)?'
   while IFS= read -r tok; do
     [[ -z "${tok}" ]] && continue
     f="${tok}"
@@ -275,7 +287,7 @@ else
       printf '\n' >>"${file_body}"
       msg_text="${msg_text//"${tok}"/<file>}"
     fi
-  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${arg}" | sed -E "s/^[[:space:]]*${post_file}//")
+  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${field_prefix}${arg}" | sed -E "s/^[[:space:]]*${post_file}//")
 fi
 
 printf '%s\n' "${msg_text}" >"${msg}"

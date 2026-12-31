@@ -87,16 +87,28 @@ class AgentGuard(unittest.TestCase):
             (repo / ".git/info/privacy-denylist").write_text("private-marker")
             body = Path(tmp) / "review.md"
             body.write_text("private-marker")
+            (Path(tmp) / "my review.md").write_text("private-marker")
             self.assertEqual(subprocess.run([scanner, "--text", body], cwd=tmp,
                                             capture_output=True).returncode, 1)
-            def event(cmd):
-                return json.dumps({"cwd": tmp, "tool_input": {"command": cmd}})
+            def event(cmd, cwd=tmp):
+                return json.dumps({"cwd": cwd, "tool_input": {"command": cmd}})
 
             for payload, code in (
                 ("{", 2), ("{}", 2),
                 (event("gh -R example/project pr review 1 -a -F review.md"), 2),
                 (event("gh -R example/project pr comment 1 --body-file  review.md"), 2),
                 (event("gh api issues --field body=@review.md"), 2),
+                (event("gh pr comment 1 -Freview.md"), 2),
+                (event("gh pr review 1 -a -Freview.md"), 2),
+                (event("gh api issues -Fbody=@review.md"), 2),
+                (event('gh api issues -F body=@"my review.md"'), 2),
+                (event('gh pr create --title "fix\ncd repo; done" --body-file review.md'), 2),
+                (event('gh pr create --body "Steps:\ncd missing; ls"'), 0),
+                (event('gh pr create --body "See git -C missing commit example"'), 0),
+                (event('gh pr create --body "Steps:\ngit -C missing commit"'), 0),
+                (event('cd repo && gh pr create --body-file ../review.md'), 2),
+                (event("gh pr comment 1 --body ok", cwd=str(repo / "missing")), 2),
+                (event("echo hi", cwd=None), 0),
                 (event("gh -R example/project pr comment 1 --body ok"), 0),
             ):
                 result = subprocess.run([hook], cwd=tmp, input=payload, text=True,
@@ -111,7 +123,7 @@ class AgentGuard(unittest.TestCase):
                             "commit", "--allow-empty", "--no-gpg-sign", "-qm", "fixture"],
                            cwd=repo, check=True)
             payload = json.dumps({"cwd": tmp, "tool_input": {
-                "command": 'git -C "test repo" commit -m ok'}})
+                "command": 'git -C "test repo" commit -m "See git -C missing commit"'}})
             for body, code in (("safe", 0), (PRIVATE, 2)):
                 (repo / "file").write_text(body)
                 result = subprocess.run([ROOT / ".claude/hooks/privacy_check.sh"],
@@ -190,12 +202,18 @@ class AgentGuard(unittest.TestCase):
         })
         self.assertEqual(result["decision"], "deny")
         self.assertTrue(self.codex("apply_patch", command="*** Move to: sample.keystore"))
+        self.assertTrue(self.codex("apply_patch", command="*** Update File: sample keys.jks"))
+        self.assertTrue(self.codex(GITHUB + "get_file_contents", path="sample keys.jks"))
+        for cmd in ('cat "sample keys.jks"', 'gh pr create --body-file "sample keys.keystore"',
+                    'git commit -F "sample keys.jks"', 'gh pr comment 1 -Fandroid/key.properties'):
+            self.command(cmd, "deny")
         self.assertIsNone(self.codex("apply_patch", command="*** Update File: README.md"))
 
     def test_antigravity_file_guard(self):
         groups = json.loads((ROOT / ".agents/hooks.json").read_text())
         rules = groups["piliplus-tv-guardrails"]["PreToolUse"]
-        for tool, key in (("edit_file", "TargetFile"), ("write_file", "TargetFile"),
+        for tool, key in (("edit_file", "Path"), ("write_file", "Path"),
+                          ("edit_file", "TargetFile"), ("write_file", "TargetFile"),
                           ("read_file", "Path"), ("view_file", "AbsolutePath")):
             self.assertTrue(any(tool in rule["matcher"].split("|") and
                                 rule["hooks"][0]["command"] == "./hooks/pre_tool_use.sh"

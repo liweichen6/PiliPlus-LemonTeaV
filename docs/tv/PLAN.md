@@ -87,6 +87,8 @@
 
 ### Repository maintenance
 
+* `Hook follow-up` ✅ Done 2026-12-30. Check attached post files and signing paths with spaces. Keep quoted prose out of directory selection.
+
 * `Antigravity roles` — Explicit tool lists and signing file checks. The user applies the grants. Verify Desktop behavior separately.
 
 * `Review workflow` ✅ Done 2026-12-30. Use one native reviewer for covered changes. See [review routing](DEV_NOTES.md#review-routing).
