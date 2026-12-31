@@ -674,7 +674,7 @@ void main() {
     });
   });
 
-  for (final TvHudStyle style in [TvHudStyle.classic, TvHudStyle.cinema]) {
+  for (final TvHudStyle style in TvHudStyle.values) {
     group('shared behavior (${style.id} / ${style.arrangement.name})', () {
       testWidgets('first focus is time bar; menu opens/closes; Back hides HUD', (
         tester,
@@ -738,6 +738,117 @@ void main() {
       });
     });
   }
+
+  group('监看 (M28.4)', () {
+    test('style and colour tile agree on the saved name and warm focus', () {
+      expect(TvHudStyle.byId('timeline'), TvHudStyle.timeline);
+      expect(tvHudStyleNameFor('timeline'), '监看');
+      for (final accent in [
+        Colors.orange,
+        Colors.amber,
+        Colors.yellow,
+        Colors.lime,
+      ]) {
+        expect(TvHudColorResolver.timelineFocus(accent), Colors.white);
+      }
+      expect(
+        TvHudColorResolver.timelineFocus(const Color(0xFFAFC6FF)),
+        const Color(0xFFFFD166),
+      );
+    });
+
+    testWidgets(
+      'readout updates while the resting bar and chapter stay visible',
+      (tester) async {
+        final scene = _CinemaScene(style: TvHudStyle.timeline);
+        final exo = _FakeExoPassthroughPlayer();
+        scene.pl.exoPlayer = exo;
+        scene.vdc!.currentAudioQa = AudioQuality.k192;
+        await scene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(find.text('HEVC · 4K · 45 fps · SDR · 192K'), findsOneWidget);
+        expect(find.text('能效测试'), findsOneWidget);
+        expect(find.byKey(TvPlayerHud.seekPreviewKey), findsNothing);
+        expect(tester.getSize(find.byKey(TvPlayerHud.dmChartKey)).height, 60);
+        expect(
+          tester.getSize(find.byKey(TvPlayerHud.segmentMarksKey)).height,
+          7,
+        );
+        expect(find.byKey(TvPlayerHud.chapterMarksKey), findsOneWidget);
+        final title = tester.widget(find.byKey(TvPlayerHud.titleKey));
+        exo.facts.setVideo({
+          'codecs': 'dvhe.08.07',
+          'height': 2160,
+          'frameRate': 59.9,
+          'hdr': 'dolbyVision',
+        });
+        await tester.pump();
+        expect(find.text('HEVC · 4K · 59.9 fps · DV · 192K'), findsOneWidget);
+        await _press(tester, LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        final flag = find.byKey(TvPlayerHud.seekPreviewKey);
+        expect(tester.widget<Container>(flag).color, const Color(0xFFFFD166));
+        expect(find.text('+10 秒'), findsOneWidget);
+        expect(tester.widget(find.byKey(TvPlayerHud.titleKey)), same(title));
+        await tester.pump(const Duration(seconds: 2));
+      },
+    );
+
+    testWidgets('倍速 uses three columns and keeps D-pad selection', (
+      tester,
+    ) async {
+      final scene = _CinemaScene(style: TvHudStyle.timeline);
+      await scene.pump(tester, textScale: 1.6);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvHudAction.keyOf('speed')));
+      await tester.pumpAndSettle();
+      double top(int i) =>
+          tester.getTopLeft(find.byKey(TvPlayerHud.optionItemKey(i))).dy;
+      expect(top(2), top(0));
+      expect(top(3), greaterThan(top(2)));
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(_focusOn(TvPlayerHud.optionItemKey(5)), isTrue);
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(scene.pl.playbackSpeed, 2);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('按钮在进度条上方 halves the curve below icon-only buttons', (
+      tester,
+    ) async {
+      await const TvHudGroups(
+        topRight: [],
+        bottom: [TvHudActionId.speed, TvHudActionId.videoFit],
+        showLabels: false,
+        buttonsAboveBar: true,
+      ).save(GStorage.setting);
+      final scene = _CinemaScene(style: TvHudStyle.timeline);
+      await scene.pump(tester, textScale: 1.6);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final curve = tester.getRect(find.byKey(TvPlayerHud.dmChartKey));
+      expect(curve.height, 30);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(
+        tester.getBottomLeft(find.byKey(TvPlayerHud.seekPreviewKey)).dy,
+        lessThan(tester.getTopLeft(find.byKey(TvPlayerHud.titleKey)).dy),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        tester.getBottomLeft(find.byKey(TvPlayerHud.bottomGroupKey)).dy,
+        lessThan(curve.top),
+      );
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(_focusOn(TvPlayerHud.timeBarKey), isFalse);
+    });
+  });
 
   group('A 无界 layout and behavior (M28.2)', () {
     testWidgets('allAtBottom places title above time bar and buttons below', (
@@ -936,7 +1047,9 @@ void main() {
       expect(dec.color, Colors.white);
       await tester.pump(const Duration(seconds: 2));
     });
+  });
 
+  void checkControls(TvHudStyle style) {
     testWidgets('D-pad reaches every button with 2, 5, and 24 buttons', (
       tester,
     ) async {
@@ -975,7 +1088,7 @@ void main() {
           bottom: bottom,
           showLabels: true,
         ).save(GStorage.setting);
-        final scene = _CinemaScene(withTranslate: true);
+        final scene = _CinemaScene(style: style, withTranslate: true);
         await scene.pump(tester);
         await _press(tester, LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
@@ -1022,6 +1135,7 @@ void main() {
         // Video with parts, translate, chapters, segments -> 11 entries in 播放
         // (画质, 倍速, 画面比例, 字幕, 翻译, 上集, 下集, 选集, 章节, 空降助手, 播放顺序).
         final videoScene = _CinemaScene(
+          style: style,
           withChaptersAndSegments: true,
           withTranslate: true,
           pageCount: 3,
@@ -1045,7 +1159,7 @@ void main() {
         _expectInsideSafeZone(
           tester,
           find.byKey(TvPlayerHud.menuPanelKey),
-          'cinema video menu',
+          '${style.id} video menu',
         );
 
         // Scroll down the 播放 column to verify all 11 entries are reachable.
@@ -1076,7 +1190,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Live room menu has 4 columns (no `互动`).
-        final liveScene = _CinemaScene(live: true);
+        final liveScene = _CinemaScene(style: style, live: true);
         await liveScene.pump(tester);
         await _press(tester, LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
@@ -1105,7 +1219,7 @@ void main() {
     testWidgets('greyed 音量均衡 row still takes focus and explains on Select', (
       tester,
     ) async {
-      final scene = _CinemaScene();
+      final scene = _CinemaScene(style: style);
       final exo = _FakeExoPassthroughPlayer();
       scene.pl.exoPlayer = exo;
       await scene.pump(tester);
@@ -1163,6 +1277,7 @@ void main() {
 
         for (final double scale in [1.0, 1.2, 1.4, 1.6]) {
           final scene = _CinemaScene(
+            style: style,
             title:
                 '超长三行标题测试：这是一个用来检验在超大字体缩放下以及右上角塞满十七个图标时无界样式是否依然稳稳留出百分之五安全边距的标题',
             withChaptersAndSegments: true,
@@ -1179,12 +1294,18 @@ void main() {
           _expectInsideSafeZone(
             tester,
             find.byType(TvPlayerHud),
-            'cinema HUD scale=$scale',
+            '${style.id} HUD scale=$scale',
           );
         }
       },
     );
+  }
 
+  for (final style in [TvHudStyle.cinema, TvHudStyle.timeline]) {
+    group('${style.name} controls', () => checkControls(style));
+  }
+
+  group('A 无界 panels (M28.2)', () {
     testWidgets('编辑按钮 renders full-screen near-black and scales carried pill', (
       tester,
     ) async {
@@ -1330,7 +1451,10 @@ void main() {
         expect(pickerRect.top, closeTo(93.0, 0.5));
         expect(pickerRect.left, closeTo(48.0, 0.5));
         expect(pickerRect.right, closeTo(912.0, 0.5));
-        expect(find.byType(TvHudStyleMiniDrawing), findsNWidgets(2));
+        expect(
+          find.byType(TvHudStyleMiniDrawing),
+          findsNWidgets(TvHudStyle.values.length),
+        );
 
         // Barrier is transparent so HUD underneath is not darkened.
         final ModalRoute<dynamic>? route = ModalRoute.of(
@@ -1350,8 +1474,10 @@ void main() {
 
         // Preview 经典 with ▶: title jumps to top, HUD shows classic, while
         // the picker strip keeps its own card highlight (no yellow ring).
-        await _press(tester, LogicalKeyboardKey.arrowRight);
-        await tester.pumpAndSettle();
+        for (final _ in TvHudStyle.values.skip(1)) {
+          await _press(tester, LogicalKeyboardKey.arrowRight);
+          await tester.pumpAndSettle();
+        }
         expect(_focusOn(TvPlayerHud.stylePickerItemKey('classic')), isTrue);
         final double classicTitleY = tester
             .getTopLeft(find.byKey(TvPlayerHud.titleKey))
@@ -1393,8 +1519,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to 经典 and confirm with OK.
-      await _press(tester, LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
+      for (final _ in TvHudStyle.values.skip(1)) {
+        await _press(tester, LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+      }
       await _press(tester, LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
 
@@ -1456,8 +1584,10 @@ void main() {
         expect(_ringPainter(tester).visible, isFalse);
 
         // ◀ moves to 无界 and starts live preview.
-        await _press(tester, LogicalKeyboardKey.arrowLeft);
-        await tester.pumpAndSettle();
+        for (final _ in TvHudStyle.values.skip(1)) {
+          await _press(tester, LogicalKeyboardKey.arrowLeft);
+          await tester.pumpAndSettle();
+        }
         expect(_focusOn(TvPlayerHud.stylePickerItemKey('cinema')), isTrue);
         expect(
           tester.getTopLeft(find.byKey(TvPlayerHud.titleKey)).dy,
@@ -1884,8 +2014,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(TvPlayerHud.menuEntryKey('hudStyle')));
         await tester.pumpAndSettle();
-        await _press(tester, LogicalKeyboardKey.arrowRight);
-        await tester.pumpAndSettle();
+        for (final _ in TvHudStyle.values.skip(1)) {
+          await _press(tester, LogicalKeyboardKey.arrowRight);
+          await tester.pumpAndSettle();
+        }
         expect(scene.pl.subtitlePaddingB, 140);
 
         // Back restores `无界` -> lifts back to 236.

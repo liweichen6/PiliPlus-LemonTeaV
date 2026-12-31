@@ -71,6 +71,7 @@ part 'tv_hud_groups.dart';
 part 'tv_hud_menu.dart';
 part 'tv_hud_style.dart';
 part 'tv_hud_style_cinema.dart';
+part 'tv_hud_style_timeline.dart';
 part 'tv_hud_style_classic.dart';
 part 'tv_hud_style_picker.dart';
 part 'tv_hud_widgets.dart';
@@ -1432,6 +1433,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         children: [
           _TvHudPillButton(
             key: TvPlayerHud.quickFullscreenKey,
+            surface: TvHudButtonSurface.quick,
             style: style,
             focusNode: _quickFullscreenFocusNode,
             autofocus: true,
@@ -1448,6 +1450,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
           ),
           _TvHudPillButton(
             key: TvPlayerHud.quickPlayPauseKey,
+            surface: TvHudButtonSurface.quick,
             style: style,
             compact: true,
             iconOnly: true,
@@ -1481,6 +1484,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       if (action == null) return const SizedBox.shrink();
       return _TvHudPillButton(
         key: TvPlayerHud.quickSuperChatKey,
+        surface: TvHudButtonSurface.quick,
         style: style,
         compact: true,
         iconOnly: true,
@@ -1703,22 +1707,31 @@ class _TvPlayerHudState extends State<TvPlayerHud>
           actions,
         );
         _firstBottomNode = nodes[actions.firstOrNull?.buttonId];
+        final width = style.bottomCellWidth(
+          MediaQuery.sizeOf(context).width - 96,
+          actions.length,
+          iconOnly,
+        );
+        Widget cell(Widget button) =>
+            width == null ? button : SizedBox(width: width, child: button);
         return Row(
           key: TvPlayerHud.bottomGroupKey,
           spacing: style.bottomRowSpacing(showLabels: !iconOnly),
           children: [
             for (final TvHudAction action in actions)
-              _buildActionButton(
-                action,
-                style: style,
-                iconOnly: iconOnly,
-                // Above the time bar, a label under the button would cover
-                // the bar's position; styles whose bottom row sits near the
-                // screen edge also place it above (`HUD_STYLES.md` §2).
-                labelAbove:
-                    _groups.value.buttonsAboveBar ||
-                    style.bottomFocusLabelAbove,
-                focusNode: nodes[action.buttonId],
+              cell(
+                _buildActionButton(
+                  action,
+                  style: style,
+                  iconOnly: iconOnly,
+                  // Above the time bar, a label under the button would cover
+                  // the bar's position; styles whose bottom row sits near the
+                  // screen edge also place it above (`HUD_STYLES.md` §2).
+                  labelAbove:
+                      _groups.value.buttonsAboveBar ||
+                      style.bottomFocusLabelAbove,
+                  focusNode: nodes[action.buttonId],
+                ),
               ),
           ],
         );
@@ -1734,6 +1747,10 @@ class _TvPlayerHudState extends State<TvPlayerHud>
         ? null
         : _TvTimeBar(
             key: TvPlayerHud.timeBarKey,
+            buttonsAboveBar: _groups.value.buttonsAboveBar,
+            readout: style == TvHudStyle.timeline
+                ? _timelineReadout(_exo?.facts, videoDetailCtr, colors)
+                : null,
             style: style,
             focusNode: _timeBarFocusNode,
             plPlayerController: _pl,
@@ -1779,7 +1796,16 @@ class _TvPlayerHudState extends State<TvPlayerHud>
                 colors,
                 TvHudOverlayData(
                   title: _buildTitle(style, colors),
-                  subtitle: _buildSubtitle(style, colors),
+                  subtitle: _pl.isLive && style == TvHudStyle.timeline
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ?_buildSubtitle(style, colors),
+                            ?_timelineReadout(_exo?.facts, null, colors),
+                          ],
+                        )
+                      : _buildSubtitle(style, colors),
                   // One Obx for the group: the actions' labels and availability
                   // read the controllers' Rx values.
                   topRightGroup: Obx(() => _buildTopRightGroup(style)),

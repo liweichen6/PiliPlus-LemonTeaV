@@ -21,6 +21,7 @@ const String tvHudStyleKey = 'tvHudStyle';
 /// library (keeps `color_select.dart` free of circular imports).
 String tvHudStyleNameFor(String? id) => switch (id) {
   'classic' => '经典',
+  'timeline' => '监看',
   _ => '无界',
 };
 
@@ -206,6 +207,14 @@ abstract final class TvHudColorResolver {
     }
   }
 
+  /// Keep 监看 focus distinct from a warm progress bar, including custom seeds.
+  static Color timelineFocus(Color accent) {
+    final hsv = HSVColor.fromColor(accent);
+    return hsv.saturation > .08 && hsv.hue >= 15 && hsv.hue <= 85
+        ? Colors.white
+        : const Color(0xFFFFD166);
+  }
+
   /// Convenience helper for the accent colour used by mini previews.
   static Color previewAccentFor({
     BuildContext? context,
@@ -280,11 +289,48 @@ class _TvHudMiniPainter extends CustomPainter {
 
     if (styleId == 'classic') {
       _paintClassic(canvas);
+    } else if (styleId == 'timeline') {
+      _paintTimeline(canvas);
     } else {
       _paintCinema(canvas);
     }
 
     canvas.restore();
+  }
+
+  void _paintTimeline(Canvas canvas) {
+    final paint = Paint();
+    void box(double x, double y, double w, double h, Color color) =>
+        canvas.drawRect(Rect.fromLTWH(x, y, w, h), paint..color = color);
+    box(0, 119, 320, 61, const Color(0xFF0D1017));
+    canvas.drawPath(
+      Path()
+        ..moveTo(16, 119)
+        ..quadraticBezierTo(24, 88, 43, 108)
+        ..quadraticBezierTo(52, 115, 95, 119)
+        ..close(),
+      paint..color = accent,
+    );
+    box(16, 119, 288, 3, const Color(0xFF444854));
+    box(16, 119, 80, 3, accent);
+    box(95, 98, 1, 24, Colors.white);
+    box(16, 125, 66, 2, accent);
+    box(267, 125, 37, 2, Colors.white);
+    box(16, 135, 160, 5, Colors.white);
+    for (int i = 0; i < 4; i++) {
+      final x = 16.0 + 72 * i;
+      box(
+        x,
+        149,
+        71,
+        21,
+        i == 1
+            ? TvHudColorResolver.timelineFocus(accent)
+            : const Color(0xFF181C27),
+      );
+      box(x + 5, 153, 16, 3, i == 1 ? Colors.black : Colors.white60);
+      box(x + 5, 161, 42, 4, i == 1 ? Colors.black : Colors.white);
+    }
   }
 
   void _paintCinema(Canvas canvas) {

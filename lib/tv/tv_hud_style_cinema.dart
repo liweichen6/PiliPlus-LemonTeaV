@@ -291,7 +291,8 @@ class _TvHudCinemaStyle extends TvHudStyle {
       TvHudButtonSurface.optionList => _buildOptionRow(colors, look),
       TvHudButtonSurface.infoRow => _buildInfoRow(colors, look),
       TvHudButtonSurface.dialog => _buildDialogPill(colors, look),
-      TvHudButtonSurface.hud => _buildHudButton(colors, look),
+      TvHudButtonSurface.hud ||
+      TvHudButtonSurface.quick => _buildHudButton(colors, look),
     };
   }
 
@@ -1530,10 +1531,12 @@ class _CinemaDmCurvePainter extends CustomPainter {
   const _CinemaDmCurvePainter({
     required this.samples,
     required this.progress,
+    this.background,
     required this.color,
   });
 
   final List<double> samples;
+  final Color? background;
   final double progress;
   final Color color;
 
@@ -1571,7 +1574,7 @@ class _CinemaDmCurvePainter extends CustomPainter {
     canvas.drawPath(
       areaPath,
       Paint()
-        ..color = const Color(0x29FFFFFF)
+        ..color = background ?? const Color(0x29FFFFFF)
         ..style = PaintingStyle.fill,
     );
 
@@ -1600,6 +1603,7 @@ class _CinemaDmCurvePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CinemaDmCurvePainter oldDelegate) =>
+      oldDelegate.background != background ||
       oldDelegate.progress != progress ||
       oldDelegate.color != color ||
       !identical(oldDelegate.samples, samples);

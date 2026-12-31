@@ -108,6 +108,8 @@ class _TvTimeBar extends StatefulWidget {
     this.style = TvHudStyle.classic,
     required this.focusNode,
     required this.plPlayerController,
+    required this.buttonsAboveBar,
+    this.readout,
     this.videoDetailController,
     required this.seekListenable,
     required this.isPlaying,
@@ -121,6 +123,8 @@ class _TvTimeBar extends StatefulWidget {
   final TvHudStyle style;
   final FocusNode focusNode;
   final PlPlayerController plPlayerController;
+  final bool buttonsAboveBar;
+  final Widget? readout;
   final VideoDetailController? videoDetailController;
   final ValueListenable<TvHudSeekState?> seekListenable;
   final bool isPlaying;
@@ -182,6 +186,8 @@ class _TvTimeBarState extends State<_TvTimeBar> {
             context,
             colors,
             TvHudBarLook(
+              buttonsAboveBar: widget.buttonsAboveBar,
+              readout: widget.readout,
               position: pl.position.value,
               duration: pl.duration.value,
               buffered: pl.buffered.value,
@@ -689,10 +695,13 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
   void _packRows(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width - 96;
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-    final (limit, minWidth) = switch (widget.layout) {
-      _OptionLayout.speed => (8, 87.0),
-      _OptionLayout.quality => (4, 170.0),
-      _ => (3, 210.0),
+    final (limit, minWidth) = switch (widget.style.optionColumns) {
+      final int n => (n, 170.0),
+      null => switch (widget.layout) {
+        _OptionLayout.speed => (8, 87.0),
+        _OptionLayout.quality => (4, 170.0),
+        _ => (3, 210.0),
+      },
     };
     final columns = _grid
         ? (width / (minWidth * scale)).floor().clamp(1, limit)
@@ -701,6 +710,7 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
     final items = widget.items;
     bool fullWidth(int i) =>
         items[i].isHeader ||
+        (widget.style.optionColumns != null && items[i].dimmed) ||
         (items[i].subtitle?.length ?? 0) > 22 ||
         (widget.layout == _OptionLayout.quality && items[i].subtitle != null);
     for (int start = 0; start < items.length;) {
