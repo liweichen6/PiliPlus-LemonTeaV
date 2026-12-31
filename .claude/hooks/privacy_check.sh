@@ -102,8 +102,8 @@ def extract_segments(text):
             if ch == "\"":
                 in_double = False
         else:
-            # A quote in a standalone comment must not swallow the next command.
-            if ch == "#" and not "".join(buf).strip():
+            # A quote in a comment must not swallow the next command.
+            if ch == "#" and (not buf or buf[-1].isspace()):
                 while i < n and text[i] != "\n":
                     i += 1
                 continue
@@ -222,36 +222,37 @@ sys.exit(1 if sys.argv[1] == "api" else 0)
 ' "$1" <<< "${cmd}"
 }
 
-# Only where a command starts (a line's start, or after ; & && | || or (),
-# not where the words sit inside other text, such as a file being written.
-start='(^|[;&|(]|&&|\|\|)[[:space:]]*'
+# Look only at command starts, outside quotes and comments.
+[[ "${cmd}" == *git*commit* || "${cmd}" == *gh* ]] || exit 0
+starts="$(inspect_segments starts)" || cannot_check
 env_prefix='([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]+[[:space:]]+)*'
 # Repository options may precede the subcommand or its verb.
 repo_flags='[[:space:]]+((-R[[:space:]]*|--repo(=|[[:space:]]+))[^[:space:];&|]+[[:space:]]+)*'
-gh_start="${start}${env_prefix}gh${repo_flags}"
+gh_start="^${env_prefix}gh${repo_flags}"
 arg='("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)'
 git_flag="(-C[[:space:]]+${arg}|-c[[:space:]]+[^ ;&|]+|--no-pager|--git-dir[= ][^ ;&|]+|--work-tree[= ][^ ;&|]+)"
 # Limit -C lookup to the command prefix, never the message or post body.
-commit_prefix=''
-if [[ "${cmd}" == *git*commit* ]]; then
-  starts="$(inspect_segments starts)" || cannot_check
-  commit_prefix="$(printf '%s\n' "${starts}" | grep -Eo -- "^${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit" | head -n 1)"
-fi
+commit_re="^${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit"
+post_re="${gh_start}(pr${repo_flags}(create|edit|comment|review|merge)|issue${repo_flags}(create|edit|comment)|release${repo_flags}(create|edit))([[:space:]]|$)"
+api_re="${gh_start}api([[:space:]]|$)"
+commit_prefix="$(printf '%s\n' "${starts}" | grep -Eo -- "${commit_re}" | head -n 1)"
 if [[ -n "${commit_prefix}" ]]; then
   mode=commit
-elif printf '%s\n' "${cmd}" | grep -Eq -- \
-  "${gh_start}(pr${repo_flags}(create|edit|comment|review|merge)|issue${repo_flags}(create|edit|comment)|release${repo_flags}(create|edit))([[:space:]]|$)"; then
+  stop="${commit_re}"
+elif printf '%s\n' "${starts}" | grep -Eq -- "${post_re}"; then
   mode=post
-elif printf '%s\n' "${cmd}" | grep -Eq -- "${gh_start}api([[:space:]]|$)" && inspect_segments api; then
+  stop="${post_re}"
+elif printf '%s\n' "${starts}" | grep -Eq -- "${api_re}" && inspect_segments api; then
   mode=post
+  stop="${api_re}"
 else
   exit 0
 fi
 
 dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
 msg_text="${cmd}"
-# Only a leading cd changes where a relative file is found.
-cd_target="$(printf '%s\n' "${cmd}" | sed -nE "/^[[:space:]]*(#.*)?$/d; s/^[[:space:]]*cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p; q")"
+# Only consider a directory change before the command being checked.
+cd_target="$(printf '%s\n' "${starts}" | sed -nE "/${stop}/q; s/^cd[[:space:]]+${arg}$/\1/p" | tail -n 1)"
 git_target="$(printf '%s\n' "${commit_prefix}" | sed -nE "s/.*[[:space:]]-C[[:space:]]+${arg}[[:space:]]+.*/\1/p")"
 for target in "${cd_target}" "${git_target}"; do
   [[ -n "${target}" ]] || continue

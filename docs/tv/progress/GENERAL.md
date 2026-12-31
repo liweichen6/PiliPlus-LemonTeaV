@@ -552,7 +552,7 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 
 ### [2026-12-30] Repository maintenance (`Hook follow-up`)
 
-* The privacy hook uses the existing command splitter to distinguish Git prefixes from quoted prose. Only a leading `cd` changes where the hook looks for post files. It handles attached `-F` arguments and quoted API field filenames.
+* The privacy hook uses the existing command splitter to distinguish Git prefixes from quoted prose. The hook looks for a `cd` command before the post, including after a status check or a comment. It handles attached `-F` arguments and quoted API field filenames.
 * Signing file checks now cover spaces in filenames across shell and file tools. Tests use synthetic markers and exercise Antigravity’s `Path` key. Local TV checks cover the full change. No device was used.
 * Moved three status rows to repository maintenance and aligned the worker setup instructions with the linked worktree procedure.
 * Regression tests also cover blank lines and comments before a directory change and post text that repeats a filename. Attached `-F` arguments are checked as shell tokens so examples within prose do not cause file reads. The hook checks both the named path and its resolved target before reading a message or post file.

@@ -102,6 +102,7 @@ class AgentGuard(unittest.TestCase):
             for payload, code in (
                 ("{", 2), ("{}", 2),
                 (event("git status\n# don't skip checks\ngit commit -m " + PRIVATE), 2),
+                (event("git status # don't skip checks\ngit commit -m " + PRIVATE), 2),
                 (event("gh -R example/project pr review 1 -a -F review.md"), 2),
                 (event("gh -R example/project pr comment 1 --body-file  review.md"), 2),
                 (event("gh api issues --field body=@review.md"), 2),
@@ -122,6 +123,8 @@ class AgentGuard(unittest.TestCase):
                 (event('cd repo && gh pr create --body-file ../review.md'), 2),
                 (event('\n  \ncd repo && gh pr comment 1 -F inside.md'), 2),
                 (event('# publish review\ncd repo && gh pr comment 1 --body-file inside.md'), 2),
+                (event('git status\ncd repo && gh pr comment 1 --body-file inside.md'), 2),
+                (event('gh pr comment 1 --body-file review.md && cd repo'), 2),
                 (event('gh pr create --title private-marker --body "Use -Fprivate-marker here"'), 2),
                 (event('gh pr create --title ok --body "Use -Fprivate-marker here"'), 2),
                 (event(f'gh pr create --title ok --body "Use -F{tmp}/private-marker here"'), 2),
