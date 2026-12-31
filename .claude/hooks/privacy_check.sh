@@ -31,12 +31,10 @@ field() {
   printf '%s' "${input}" | python3 -c "import json, sys; d = json.load(sys.stdin); v = $1; isinstance(v, str) or sys.exit(2); print(v)" 2>/dev/null
 }
 cmd="$(field 'd["tool_input"]["command"]')" || cannot_check
-cwd="$(field 'd.get("cwd", "")')" || cannot_check
+cwd="$(field '"" if d.get("cwd") is None else d["cwd"]')" || cannot_check
 
-# Return 0 if any `gh api` invocation in cmd can write (method other than
-# GET/HEAD case-insensitively, or -f/-F/--raw-field/--field/--input).
-# Fails closed (returns 0) when a candidate `gh api` segment cannot be parsed.
-gh_api_is_write() {
+# Print command starts (excluding read-only API calls) or attached file options.
+inspect_segments() {
   python3 -c '
 import os, re, shlex, sys
 
@@ -102,6 +100,14 @@ def extract_segments(text):
             if ch == "\"":
                 in_double = False
         else:
+            # A quote in a comment must not swallow the next command.
+            if ch == "#" and (not buf or buf[-1].isspace()):
+                while i < n and text[i] != "\n":
+                    i += 1
+                continue
+            if ch == "\\" and text[i + 1:i + 2] == "\n":
+                i += 2
+                continue
             if ch == "\\":
                 buf.append(ch)
                 escaped = True
@@ -134,21 +140,22 @@ def extract_segments(text):
     return segments
 
 def segment_is_write_gh_api(seg):
+    # Only a recognized read-only API command returns False.
     try:
         tokens = shlex.split(seg, posix=True)
     except ValueError:
-        return bool(re.search(r"\bgh\s+.*\bapi\b", seg))
+        return None
     i = 0
     while i < len(tokens) and ENV_RE.match(tokens[i]):
         i += 1
     tokens = tokens[i:]
     if not tokens or os.path.basename(tokens[0]) != "gh":
-        return False
+        return None
     tokens = tokens[1:]
     while tokens and (tokens[0] == "--repo" or tokens[0].startswith(("-R", "--repo="))):
         tokens = tokens[2:] if tokens[0] in ("-R", "--repo") else tokens[1:]
     if tokens[:1] != ["api"]:
-        return False
+        return None
     j = 1
     while j < len(tokens):
         tok = tokens[j]
@@ -197,42 +204,64 @@ def segment_is_write_gh_api(seg):
     return False
 
 for seg in extract_segments(cmd):
-    if segment_is_write_gh_api(seg):
-        sys.exit(0)
-sys.exit(1)
-' <<< "${cmd}"
+    if sys.argv[1] == "starts":
+        if segment_is_write_gh_api(seg) is not False:
+            print(seg.split("\n", 1)[0])
+    elif sys.argv[1] == "attached":
+        # Only complete shell tokens can name attached files. Ignore prose.
+        words = shlex.split(seg)
+        while words and ENV_RE.match(words[0]):
+            words.pop(0)
+        if words[:1] != ["gh"]:
+            continue
+        for word in words[1:]:
+            if word.startswith("-F") and len(word) > 2 and not word.startswith("-F="):
+                if "\n" in word:
+                    sys.exit(2)
+                print(word)
+' "$1" <<< "${cmd}"
 }
 
-# Only where a command starts (a line's start, or after ; & && | || or (),
-# not where the words sit inside other text, such as a file being written.
-start='(^|[;&|(]|&&|\|\|)[[:space:]]*'
+# Look only at command starts, outside quotes and comments.
+[[ "${cmd}" == *git*commit* || "${cmd}" == *gh* ]] || exit 0
+starts="$(inspect_segments starts)" || cannot_check
 env_prefix='([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]+[[:space:]]+)*'
 # Repository options may precede the subcommand or its verb.
 repo_flags='[[:space:]]+((-R[[:space:]]*|--repo(=|[[:space:]]+))[^[:space:];&|]+[[:space:]]+)*'
-gh_start="${start}${env_prefix}gh${repo_flags}"
+gh_start="^${env_prefix}gh${repo_flags}"
 arg='("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)'
 git_flag="(-C[[:space:]]+${arg}|-c[[:space:]]+[^ ;&|]+|--no-pager|--git-dir[= ][^ ;&|]+|--work-tree[= ][^ ;&|]+)"
-if printf '%s\n' "${cmd}" | grep -Eq -- "${start}${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit"; then
+# Limit -C lookup to the command prefix, never the message or post body.
+commit_re="^${env_prefix}git([[:space:]]+${git_flag})*[[:space:]]+commit"
+post_re="${gh_start}(pr${repo_flags}(create|edit|comment|review|merge)|issue${repo_flags}(create|edit|comment)|release${repo_flags}(create|edit))([[:space:]]|$)"
+api_re="${gh_start}api([[:space:]]|$)"
+commit_prefix="$(printf '%s\n' "${starts}" | grep -Eo -- "${commit_re}" | head -n 1)"
+if [[ -n "${commit_prefix}" ]]; then
   mode=commit
-elif printf '%s\n' "${cmd}" | grep -Eq -- \
-  "${gh_start}(pr${repo_flags}(create|edit|comment|review|merge)|issue${repo_flags}(create|edit|comment)|release${repo_flags}(create|edit))([[:space:]]|$)"; then
+  stop="${commit_re}"
+elif printf '%s\n' "${starts}" | grep -Eq -- "${post_re}"; then
   mode=post
-elif printf '%s\n' "${cmd}" | grep -Eq -- "${gh_start}api([[:space:]]|$)" && gh_api_is_write; then
+  stop="${post_re}"
+elif printf '%s\n' "${starts}" | grep -Eq -- "${api_re}"; then
   mode=post
+  stop="${api_re}"
 else
   exit 0
 fi
 
 dir="${cwd:-${CLAUDE_PROJECT_DIR:-.}}"
 msg_text="${cmd}"
-target="$(printf '%s\n' "${cmd}" | sed -nE "s/.*git([[:space:]]+[^ ;&|]+)*[[:space:]]+-C[[:space:]]+${arg}[[:space:]]+.*commit.*/\2/p; s/^cd[[:space:]]+${arg}[[:space:]]*(&&|;).*/\1/p" | head -n 1)"
-if [[ -n "${target}" ]]; then
-  msg_text="${cmd//"${target}"/<dir>}"
+# Only consider a directory change before the command being checked.
+cd_target="$(printf '%s\n' "${starts}" | sed -nE "/${stop}/q; s/^cd[[:space:]]+${arg}$/\1/p" | tail -n 1)"
+git_target="$(printf '%s\n' "${commit_prefix}" | sed -nE "s/.*[[:space:]]-C[[:space:]]+${arg}[[:space:]]+.*/\1/p")"
+for target in "${cd_target}" "${git_target}"; do
+  [[ -n "${target}" ]] || continue
+  msg_text="${msg_text/"${target}"/<dir>}"
   target="${target%\"}"; target="${target#\"}"; target="${target%\'}"; target="${target#\'}"
   target="${target/#\~/${HOME}}"
   [[ "${target}" == /* ]] || target="${dir}/${target}"
   dir="${target}"
-fi
+done
 # Posts can originate outside Git. Always use the hook checkout's scanner.
 root="$(cd "$(dirname "$0")/../.." && pwd)" || cannot_check
 check="${root}/tool/privacy_check.sh"
@@ -244,6 +273,18 @@ msg="$(mktemp)"
 file_body="$(mktemp)"
 trap 'rm -f "${msg}" "${file_body}"' EXIT
 
+# Reject signing files before reading them or reporting any matched content.
+append_file() {
+  python3 -c '
+import os, sys
+paths = (os.path.abspath(sys.argv[1]), os.path.realpath(sys.argv[1]))
+if any(p.lower().endswith(("/android/key.properties", ".jks", ".keystore")) for p in paths):
+    sys.exit(2)
+' "$1" || cannot_check
+  cat "$1" >>"${file_body}" || cannot_check
+  printf '\n' >>"${file_body}"
+}
+
 status=0
 if [[ "${mode}" == commit ]]; then
   git rev-parse --verify -q HEAD >/dev/null && { "${check}" --worktree || status=1; }
@@ -254,28 +295,36 @@ if [[ "${mode}" == commit ]]; then
     f="${f/#\~/${HOME}}"
     [[ "${f}" == /* ]] || f="${dir}/${f}"
     if [[ -f "${f}" ]]; then
-      cat "${f}" >>"${file_body}"
-      printf '\n' >>"${file_body}"
+      append_file "${f}"
       msg_text="${msg_text//"${tok}"/<file>}"
     fi
   done < <(printf '%s\n' "${cmd}" | grep -oE -- '(^|[[:space:]])(--file[ =]|-F[ =]?)("[^"]+"|'\''[^'\'']+'\''|[^ ;&|]+)' | sed -E 's/^[[:space:]]*(--file|-F)[ =]?//')
 else
-  post_file='(--body-file|--notes-file|--input|--field|-F|-f)(=|[[:space:]]+)'
-  while IFS= read -r tok; do
-    [[ -z "${tok}" ]] && continue
-    f="${tok}"
+  post_file='(--body-file|--notes-file|--input|--field|-f|-F)(=|[[:space:]]+)'
+  field_prefix='([^[:space:]=;&|]+=@)?'
+  attached=''
+  if [[ "${cmd}" == *-F* ]]; then
+    attached="$(inspect_segments attached)" || cannot_check
+  fi
+  while IFS= read -r file_arg; do
+    [[ -n "${file_arg}" ]] || continue
+    f="$(printf '%s\n' "${file_arg}" | sed -E "s/^[[:space:]]*(${post_file}|-F)//")"
     if [[ "${f}" =~ ^[^=]+=@(.*)$ ]]; then
       f="${BASH_REMATCH[1]}"
     fi
     f="${f%\"}"; f="${f#\"}"; f="${f%\'}"; f="${f#\'}"
     f="${f/#\~/${HOME}}"
-    [[ "${f}" == /* ]] || f="${dir}/${f}"
-    if [[ -f "${f}" ]]; then
-      cat "${f}" >>"${file_body}"
-      printf '\n' >>"${file_body}"
-      msg_text="${msg_text//"${tok}"/<file>}"
+    path="${f}"
+    [[ "${path}" == /* ]] || path="${dir}/${path}"
+    if [[ -f "${path}" ]]; then
+      append_file "${path}"
+      # Keep attached -F text visible. It can also appear in public prose.
+      if [[ "${f}" == /* && ! "${file_arg}" =~ ^[[:space:]]*-F[^=[:space:]] ]]; then
+        msg_text="${msg_text/"${file_arg}"/ <file>}"
+      fi
     fi
-  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${arg}" | sed -E "s/^[[:space:]]*${post_file}//")
+  done < <(printf '%s\n' "${cmd}" | grep -oE -- "(^|[[:space:]])${post_file}${field_prefix}${arg}"
+           printf '%s\n' "${attached}")
 fi
 
 printf '%s\n' "${msg_text}" >"${msg}"

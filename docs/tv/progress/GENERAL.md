@@ -549,3 +549,10 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * Four subagents declare their tools. The worker can edit files and run commands in its assigned linked worktree. The reviewer requests only file reads. The analyst and device runner request reads and shell access.
 * The file hook checks signing paths on reads, views, edits and writes. Tests cover ordinary files, missing paths, normalized paths and a symbolic link. Role sync and local TV checks cover the remaining changes. No device was used.
 * Antigravity CLI 1.6.6 listed only the coordinator. A disposable copy without `mainAgent: false` listed all five roles. The user applies the grants. Desktop discovery, actual tool access and hook enforcement still need verification.
+
+### [2026-12-30] Repository maintenance (`Hook follow-up`)
+
+* The privacy hook uses the existing command splitter to distinguish Git prefixes from quoted prose. The hook looks for a `cd` command before the post, including after a status check or a comment. It handles attached `-F` arguments and quoted API field filenames.
+* Signing file checks now cover spaces in filenames across shell and file tools. Tests use synthetic markers and exercise Antigravity’s `Path` key. Local TV checks cover the full change. No device was used.
+* Moved three status rows to repository maintenance and aligned the worker setup instructions with the linked worktree procedure.
+* Regression tests also cover blank lines and comments before a directory change and post text that repeats a filename. Attached `-F` arguments are checked as shell tokens so examples within prose do not cause file reads. The hook checks both the named path and its resolved target before reading a message or post file.

@@ -351,11 +351,15 @@ def codex_dispatch(cmd, cwd):
     }
 
 
+def signing_path(path):
+    return bool(SECRET_PATH_RE.search(path)) or path.lower().endswith((".jks", ".keystore"))
+
+
 def check_tool(tool_name, args, cwd, *, codex=False):
     if tool_name == "apply_patch":
         paths = re.findall(r"^\*\*\* (?:(?:Update|Add|Delete) File|Move to): (.+)$",
                            args["command"], re.MULTILINE)
-        if any(SECRET_PATH_RE.search(os.path.normpath(path.strip())) for path in paths):
+        if any(signing_path(os.path.normpath(path.strip())) for path in paths):
             return {"decision": "deny", "reason": "Editing signing credentials is blocked."}
         return {}
 
@@ -368,7 +372,7 @@ def check_tool(tool_name, args, cwd, *, codex=False):
         for path in paths:
             target = os.path.join(cwd, path)
             for candidate in (path, os.path.normpath(target), os.path.realpath(target)):
-                if SECRET_PATH_RE.search(candidate) or candidate.lower().endswith((".jks", ".keystore")):
+                if signing_path(candidate):
                     return {"decision": "deny", "reason": "Access to signing credentials is blocked."}
         return {}
 
@@ -418,8 +422,8 @@ def check_tool(tool_name, args, cwd, *, codex=False):
         # Block file arguments before the privacy scanner can read their contents.
         if prog in ("gh", "git"):
             for tok in tokens[1:]:
-                path = tok.split("=", 1)[-1].lstrip("@")
-                if SECRET_PATH_RE.search(os.path.normpath(path)):
+                path = tok.removeprefix("-F").split("=", 1)[-1].lstrip("@")
+                if signing_path(os.path.normpath(path)):
                     return {"decision": "deny", "reason": "Using signing credentials is blocked."}
 
         if prog == "git":
@@ -446,7 +450,7 @@ def check_tool(tool_name, args, cwd, *, codex=False):
         elif prog in READERS:
             for tok in tokens[1:]:
                 stripped = os.path.normpath(tok.lstrip("<>").removeprefix("if="))
-                if SECRET_PATH_RE.search(stripped) or SECRET_PATH_RE.search(tok):
+                if signing_path(stripped) or signing_path(tok):
                     return {
                         "decision": "deny",
                         "reason": "Reading android/key.properties, *.jks, or *.keystore via shell is blocked.",
@@ -477,7 +481,7 @@ def public_values(value):
 def check_github(operation, args):
     """Check public fields even when the connector never invokes gh."""
     if operation.startswith(("get_", "fetch", "search", "list_", "compare_")):
-        if SECRET_PATH_RE.search(str(args.get("path", ""))):
+        if signing_path(str(args.get("path", ""))):
             return {"decision": "deny", "reason": "Reading signing credentials is blocked."}
         return {}
     if operation in {
