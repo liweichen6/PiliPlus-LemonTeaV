@@ -1044,6 +1044,26 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
+    testWidgets('质感 tints the focused curve and buffer with the played ink', (
+      tester,
+    ) async {
+      final scene = _CinemaScene(style: TvHudStyle.dock);
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final layers = find.descendant(
+        of: find.byKey(TvPlayerHud.timeBarKey),
+        matching: find.byType(ColoredBox),
+      );
+      final ink = tester.widget<ColoredBox>(layers.last).color;
+      final buffer = tester.widget<ColoredBox>(layers.at(1)).color;
+      expect(buffer, ink.withValues(alpha: .45));
+      expect(
+        find.byKey(TvPlayerHud.dmChartKey),
+        paints..path(color: ink.withValues(alpha: .2)),
+      );
+    });
+
     for (final style in [TvHudStyle.cinema, TvHudStyle.islands, TvHudStyle.dock]) {
       testWidgets('${style.name} 高能进度条 meets the rail with and without focus', (tester) async {
         final scene = _CinemaScene(style: style);

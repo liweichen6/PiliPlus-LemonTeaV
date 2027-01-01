@@ -858,6 +858,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
                       samples: dmTrend,
                       progress: ratio,
                       color: progressColor,
+                      background: inverted
+                          ? progressColor.withValues(alpha: .2)
+                          : null,
                     ),
                   ),
                 ),
@@ -903,8 +906,10 @@ class _TvHudCinemaStyle extends TvHudStyle {
                                   FractionallySizedBox(
                                     alignment: Alignment.centerLeft,
                                     widthFactor: bufRatio,
-                                    child: const ColoredBox(
-                                      color: Color(0x4DFFFFFF),
+                                    child: ColoredBox(
+                                      color: inverted
+                                          ? progressColor.withValues(alpha: .45)
+                                          : const Color(0x4DFFFFFF),
                                     ),
                                   ),
                                   FractionallySizedBox(
