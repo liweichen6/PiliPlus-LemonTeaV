@@ -207,13 +207,7 @@ abstract final class TvHudColorResolver {
     }
   }
 
-  /// Keep 监看 focus distinct from a warm progress bar, including custom seeds.
-  static Color timelineFocus(Color accent) {
-    final hsv = HSVColor.fromColor(accent);
-    return hsv.saturation > .08 && hsv.hue >= 15 && hsv.hue <= 85
-        ? Colors.white
-        : const Color(0xFFFFD166);
-  }
+  static const timelineAccent = Color(0xFFFFD166);
 
   /// Convenience helper for the accent colour used by mini previews.
   static Color previewAccentFor({
@@ -233,6 +227,7 @@ abstract final class TvHudColorResolver {
     if (styleId == 'classic' && context != null) {
       return Theme.of(context).colorScheme.primary;
     }
+    if (styleId == 'timeline') return timelineAccent;
     return const Color(0xFFAFC6FF);
   }
 }
@@ -309,7 +304,7 @@ class _TvHudMiniPainter extends CustomPainter {
         ..quadraticBezierTo(24, 88, 43, 108)
         ..quadraticBezierTo(52, 115, 95, 119)
         ..close(),
-      paint..color = accent,
+      paint..color = accent.withValues(alpha: .36),
     );
     box(16, 119, 288, 3, const Color(0xFF444854));
     box(16, 119, 80, 3, accent);
@@ -319,17 +314,17 @@ class _TvHudMiniPainter extends CustomPainter {
     box(16, 135, 160, 5, Colors.white);
     for (int i = 0; i < 4; i++) {
       final x = 16.0 + 72 * i;
-      box(
-        x,
-        149,
-        71,
-        21,
-        i == 1
-            ? TvHudColorResolver.timelineFocus(accent)
-            : const Color(0xFF181C27),
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, 149, 70, 21),
+          const Radius.circular(2),
+        ),
+        paint..color = i == 1 ? accent : const Color(0xFF1C2230),
       );
-      box(x + 5, 153, 16, 3, i == 1 ? Colors.black : Colors.white60);
-      box(x + 5, 161, 42, 4, i == 1 ? Colors.black : Colors.white);
+      final ink = i == 1 ? Colors.black : Colors.white;
+      box(x + 5, 156, 7, 7, ink);
+      box(x + 16, 153, 16, 3, ink.withValues(alpha: .7));
+      box(x + 16, 161, 42, 4, ink);
     }
   }
 

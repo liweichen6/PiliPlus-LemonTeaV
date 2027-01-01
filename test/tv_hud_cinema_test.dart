@@ -743,18 +743,42 @@ void main() {
     test('style and colour tile agree on the saved name and warm focus', () {
       expect(TvHudStyle.byId('timeline'), TvHudStyle.timeline);
       expect(tvHudStyleNameFor('timeline'), '监看');
-      for (final accent in [
-        Colors.orange,
-        Colors.amber,
-        Colors.yellow,
-        Colors.lime,
-      ]) {
-        expect(TvHudColorResolver.timelineFocus(accent), Colors.white);
-      }
       expect(
-        TvHudColorResolver.timelineFocus(const Color(0xFFAFC6FF)),
-        const Color(0xFFFFD166),
+        TvHudColorResolver.previewAccentFor(
+          styleId: 'timeline',
+          mode: TvHudColorMode.styleDefault,
+        ),
+        TvHudColorResolver.timelineAccent,
       );
+    });
+
+    testWidgets('监看 leaves even gutters between rounded controls', (
+      tester,
+    ) async {
+      final scene = _CinemaScene(style: TvHudStyle.timeline);
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final controls = find.descendant(
+        of: find.byKey(TvPlayerHud.bottomGroupKey),
+        matching: find.byWidgetPredicate(
+          (w) => w is Container && w.decoration is BoxDecoration,
+        ),
+      );
+      expect(controls.evaluate().length, greaterThan(1));
+      for (var i = 0; i < controls.evaluate().length; ++i) {
+        final cell = tester.widget<Container>(controls.at(i));
+        final decoration = cell.decoration! as BoxDecoration;
+        expect(decoration.border, isNull);
+        expect(decoration.borderRadius, isNotNull);
+        if (i > 0) {
+          expect(
+            tester.getRect(controls.at(i)).left -
+                tester.getRect(controls.at(i - 1)).right,
+            closeTo(6, .01),
+          );
+        }
+      }
     });
 
     testWidgets(
@@ -775,7 +799,15 @@ void main() {
           tester.getSize(find.byKey(TvPlayerHud.segmentMarksKey)).height,
           7,
         );
-        expect(find.byKey(TvPlayerHud.chapterMarksKey), findsOneWidget);
+        final marks = find.descendant(
+          of: find.byKey(TvPlayerHud.segmentMarksKey),
+          matching: find.byType(SegmentProgressBar),
+        );
+        expect(tester.getSize(marks).height, 2);
+        expect(
+          tester.getBottomRight(marks),
+          tester.getBottomRight(find.byKey(TvPlayerHud.chapterMarksKey)),
+        );
         final title = tester.widget(find.byKey(TvPlayerHud.titleKey));
         exo.facts.setVideo({
           'codecs': 'dvhe.08.07',
@@ -1012,6 +1044,30 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
+    testWidgets('高能进度条 meets the rail with and without focus', (tester) async {
+      final scene = _CinemaScene();
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final chart = find.byKey(TvPlayerHud.dmChartKey);
+      final rail = find.byKey(TvPlayerHud.segmentMarksKey);
+      final center = tester.getCenter(rail);
+      expect(tester.getBottomLeft(chart).dy, tester.getTopLeft(rail).dy);
+      final marks = find.descendant(
+        of: rail,
+        matching: find.byType(SegmentProgressBar),
+      );
+      expect(tester.getSize(marks).height, 2);
+      expect(tester.getBottomRight(marks), tester.getBottomRight(rail));
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(_focusOn(TvPlayerHud.timeBarKey), isFalse);
+      expect(tester.getCenter(rail), center);
+      expect(tester.getSize(marks).height, 1.5);
+      expect(tester.getBottomRight(marks), tester.getBottomRight(rail));
+      expect(tester.getBottomLeft(chart).dy, tester.getTopLeft(rail).dy);
+    });
+
     testWidgets('SponsorBlock segments sit on the time bar track itself', (
       tester,
     ) async {
@@ -1050,6 +1106,32 @@ void main() {
   });
 
   void checkControls(TvHudStyle style) {
+    testWidgets('选集 aligns the long selection beside 取消 at large text', (
+      tester,
+    ) async {
+      final scene = _CinemaScene(style: style);
+      scene.intro!.videoDetail.value.pages!.first.part = '超长标题' * 30;
+      await scene.pump(tester, textScale: 1.6);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvHudAction.keyOf('episodes.list')));
+      await tester.pumpAndSettle();
+
+      final selected = find.textContaining('正在播放 · ');
+      final label = tester.widget<Text>(selected);
+      expect(label.maxLines, 1);
+      expect(label.overflow, TextOverflow.ellipsis);
+      expect(label.textAlign, TextAlign.right);
+      final cancel = tester.getRect(find.text('取消'));
+      expect(cancel.right, greaterThan(840));
+      expect(tester.getRect(selected).right, lessThan(cancel.left));
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(_focusOn(TvPlayerHud.optionItemKey(1)), isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('D-pad reaches every button with 2, 5, and 24 buttons', (
       tester,
     ) async {
@@ -1140,7 +1222,10 @@ void main() {
           withTranslate: true,
           pageCount: 3,
         );
-        await videoScene.pump(tester);
+        await videoScene.pump(
+          tester,
+          textScale: style == TvHudStyle.timeline ? 1.2 : 1,
+        );
         await _press(tester, LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
@@ -1161,6 +1246,18 @@ void main() {
           find.byKey(TvPlayerHud.menuPanelKey),
           '${style.id} video menu',
         );
+
+        if (style == TvHudStyle.timeline) {
+          final sixth = find.byKey(TvPlayerHud.menuEntryKey('episodes.prev'));
+          final viewport = find.ancestor(
+            of: sixth,
+            matching: find.byType(SingleChildScrollView),
+          ).first;
+          expect(
+            tester.getBottomRight(sixth).dy,
+            lessThanOrEqualTo(tester.getBottomRight(viewport).dy),
+          );
+        }
 
         // Scroll down the 播放 column to verify all 11 entries are reachable.
         final List<String> playIds = [

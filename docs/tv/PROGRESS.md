@@ -41,7 +41,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M28: New Looks for the TV Player's HUD** | — | `M28.2` | A 无界 | ✅ Done 2026-12-26 (PR #215; `F4`/`F8` TV gate passed; approved by user as base 2026-12-28) | `tv_hud_style_cinema.dart`, `tv_navigation.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.3` | `播控样式` and `播控配色` | ✅ Done 2026-12-28 (PR #216; `ea93474a4` TV check + `f9c4ea220` plain `画质` captures verified; user approved `A 无界` as base; §4.1 option dialogs tracked in `M28.11`) | `tv_hud_style_picker.dart`, `tv_hud_color_tile.dart`, `color_select.dart` (a hook) |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.11` | Bottom option dialogs for A 无界 | ✅ Done 2026-12-31 (PR #263, `17da9c6ad` TV check passed) | `HUD_STYLES.md` §4.1, `<physical-tv>` |
-| **M28: New Looks for the TV Player's HUD** | — | `M28.4` | C 监看 | 🔄 Implemented 2026-12-31. TV check and user review pending. | `tv_hud_style_timeline.dart`, `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.4` | C 监看 | 🔄 Revised 2027-01-01 after the first TV comparison. TV recheck and user review pending. | `tv_hud_style_timeline.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.5` | D 浮岛 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_islands.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.6` | B 质感 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_dock.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.7` | J 波普 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_stickers.dart`, `<physical-tv>` |

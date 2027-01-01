@@ -57,10 +57,26 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
   const _TvHudTimelineStyle();
 
   static const _deck = Color(0xFF0D1017);
-  static const _cell = Color(0xFF181C27);
+  static const _cell = Color(0xFF1C2230);
   static const _line = Color(0xFF2A303D);
   static const _muted = Color(0xFFA9B0C0);
-  static const _ink = Color(0xFF1A1403);
+  static const _radius = BorderRadius.all(Radius.circular(7));
+  static const _gap = 6.0;
+
+  @override
+  TvHudColors colorsFor(BuildContext context) {
+    final scheme = TvHudColorResolver.resolveScheme(context: context);
+    if (scheme != null) return TvHudColors.fromColorScheme(scheme);
+    return const TvHudColors(
+      primary: TvHudColorResolver.timelineAccent,
+      onPrimary: Color(0xFF1A1403),
+      primaryContainer: Color(0xFF574419),
+      onPrimaryContainer: Color(0xFFFFE4A5),
+      surface: _deck,
+      onSurface: Colors.white,
+      onSurfaceMuted: _muted,
+    );
+  }
 
   static const time = TextStyle(
     color: Colors.white,
@@ -74,12 +90,15 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
   @override
   String get name => '监看';
   @override
-  double get topRightSpacing => 0;
+  double get topRightSpacing => _gap;
   @override
-  double bottomRowSpacing({required bool showLabels}) => 0;
+  double bottomRowSpacing({required bool showLabels}) => _gap;
   @override
-  double bottomCellWidth(double available, int count, bool iconOnly) =>
-      available / count.clamp(1, iconOnly ? 12 : 5);
+  double bottomCellWidth(double available, int count, bool iconOnly) {
+    final columns = count.clamp(1, iconOnly ? 12 : 5);
+    return (available - _gap * (columns - 1)) / columns;
+  }
+
   @override
   int get optionColumns => 3;
   @override
@@ -157,9 +176,6 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                           ? seek.target.inMilliseconds / duration
                           : 0.0;
                       final pos = seek.target.inSeconds;
-                      final focus = TvHudColorResolver.timelineFocus(
-                        colors.primary,
-                      );
                       return CustomSingleChildLayout(
                         delegate: _SeekPillPositionDelegate(
                           fraction: progress,
@@ -167,7 +183,7 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                         ),
                         child: Container(
                           key: TvPlayerHud.seekPreviewKey,
-                          color: focus,
+                          color: colors.primary,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 15,
                             vertical: 5,
@@ -180,13 +196,13 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                                 seek.forward
                                     ? Icons.fast_forward_rounded
                                     : Icons.fast_rewind_rounded,
-                                color: _ink,
+                                color: colors.onPrimary,
                               ),
                               Text(
                                 DurationUtils.formatDuration(pos),
                                 style: time.copyWith(
                                   fontSize: 22.5,
-                                  color: _ink,
+                                  color: colors.onPrimary,
                                 ),
                               ),
                               if (seek.delta case final delta?)
@@ -194,7 +210,7 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                                   _TvHudCinemaStyle._formatSeekDelta(delta),
                                   style: time.copyWith(
                                     fontSize: 14,
-                                    color: _ink,
+                                    color: colors.onPrimary,
                                   ),
                                 ),
                             ],
@@ -225,16 +241,15 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
       return super.buildButton(context, colors, look);
     }
     final fg = look.focused
-        ? _ink
+        ? colors.onPrimary
         : look.dimmed
         ? Colors.white54
         : Colors.white;
     final muted = look.focused
-        ? const Color(0xFF4A3A08)
+        ? colors.onPrimary.withValues(alpha: .78)
         : look.active
         ? colors.primary
         : _muted;
-    final focus = TvHudColorResolver.timelineFocus(colors.primary);
     final icon = switch (look.tripleProgress) {
       final double p? => SizedBox.square(
         dimension: 18,
@@ -246,11 +261,7 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
             : Icon(
                 look.icon,
                 color: muted,
-                size: look.iconOnly
-                    ? 22
-                    : look.value == null
-                    ? 19
-                    : 15,
+                size: menu || option ? 19 : 22,
               ),
     };
     Widget label(
@@ -270,7 +281,7 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
       ),
     );
     Widget row(Widget text) => Row(
-      spacing: 6,
+      spacing: menu ? 8 : 10,
       children: [
         ?icon,
         Expanded(child: text),
@@ -307,16 +318,18 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
     } else if (look.iconOnly && icon != null) {
       child = Center(child: icon);
     } else if (look.value case final value?) {
-      child = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          row(label(look.name, 12.5, small: true)),
-          label(value, 17.5),
-        ],
+      child = row(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            label(look.name, 12.5, small: true),
+            label(value, 17.5),
+          ],
+        ),
       );
     } else {
-      child = row(label(look.label, 16));
+      child = row(label(look.label, 16.5));
     }
     return Container(
       width: hud && look.compact ? 46 : null,
@@ -335,15 +348,8 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
               vertical: look.surface == TvHudButtonSurface.dialog ? 6 : 0,
             ),
       decoration: BoxDecoration(
-        color: look.focused
-            ? focus
-            : hud && look.compact
-            ? _deck
-            : _cell,
-        border: Border(
-          left: BorderSide(color: look.focused ? focus : _line),
-          bottom: BorderSide(color: look.focused ? focus : _line),
-        ),
+        color: look.focused ? colors.primary : _cell,
+        borderRadius: _radius,
       ),
       child: child,
     );
@@ -363,7 +369,6 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
         duration > 0 ? (seconds / duration).clamp(0.0, 1.0) : 0;
     final progress = fraction(pos);
     final focused = look.focused || seek != null;
-    final focus = TvHudColorResolver.timelineFocus(colors.primary);
     final chapter = _TvHudCinemaStyle._chapterTitleAt(
       look.chapterList,
       progress,
@@ -392,7 +397,7 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                     samples: samples,
                     progress: progress,
                     color: colors.primary,
-                    background: _deck,
+                    background: above ? null : const Color(0xDF151924),
                   ),
                 ),
               ),
@@ -418,14 +423,10 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                     clipBehavior: Clip.none,
                     children: [
                       const ColoredBox(color: _line),
-                      fill(fraction(look.buffered), Colors.white30),
+                      fill(fraction(look.buffered), const Color(0xFF646D80)),
                       fill(progress, colors.primary),
                       if (look.segmentList case final segments?)
-                        SegmentProgressBar(
-                          key: TvPlayerHud.segmentMarksKey,
-                          height: 7,
-                          segments: segments,
-                        ),
+                        _TvHudCinemaStyle._segmentMarks(segments, 7),
                       if (look.chapterList case final chapters?)
                         CustomPaint(
                           key: TvPlayerHud.chapterMarksKey,
@@ -433,28 +434,21 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                             segments: chapters,
                           ),
                         ),
-                      if (focused && seek == null)
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: focus,
-                              width: 2,
-                              strokeAlign: BorderSide.strokeAlignOutside,
-                            ),
-                          ),
-                        ),
                       Positioned(
-                        top: samples != null ? -curveHeight - 5 : -6,
-                        bottom: 0,
+                        top: samples != null ? -curveHeight - 4 : -6,
+                        bottom: -2,
                         left: 0,
                         right: 0,
                         child: Align(
                           alignment: Alignment(progress * 2 - 1, 0),
-                          child: ColoredBox(
-                            color: focused ? focus : Colors.white,
-                            child: SizedBox(
-                              width: focused ? 4 : 3,
-                              height: double.infinity,
+                          child: Container(
+                            width: focused ? 8 : 3,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(3),
+                              border: focused
+                                  ? Border.all(color: _deck, width: 1.5)
+                                  : null,
                             ),
                           ),
                         ),
@@ -523,7 +517,7 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
   }) => _panel(
     TvPlayerHud.menuPanelKey,
     SizedBox(
-      height: 374,
+      height: 392,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 6,
@@ -550,6 +544,7 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                     child: SingleChildScrollView(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: _gap,
                         children: entries,
                       ),
                     ),
@@ -610,7 +605,10 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
   }) {
     final active = focused || carried;
     return Container(
-      color: active ? TvHudColorResolver.timelineFocus(colors.primary) : _cell,
+      decoration: BoxDecoration(
+        color: active ? colors.primary : _cell,
+        borderRadius: _radius,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -619,12 +617,12 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
           Icon(
             carried ? Icons.open_with_rounded : icon,
             size: 20,
-            color: active ? _ink : colors.primary,
+            color: active ? colors.onPrimary : colors.primary,
           ),
           Text(
             title,
             style: TextStyle(
-              color: active ? _ink : Colors.white,
+              color: active ? colors.onPrimary : Colors.white,
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),

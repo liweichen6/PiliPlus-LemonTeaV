@@ -953,11 +953,12 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
         content: listBody,
         actions: [
           if (_grid && items.any((item) => item.selected))
-            Flexible(
+            Expanded(
               child: Text(
                 widget.layout == _OptionLayout.episodes
                     ? '正在播放 · ${items[autofocusIndex].title}'
                     : '当前 · ${items[autofocusIndex].title}',
+                textAlign: TextAlign.right,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: colors.primary, fontSize: 15),
