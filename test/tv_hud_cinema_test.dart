@@ -1044,29 +1044,31 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
-    testWidgets('高能进度条 meets the rail with and without focus', (tester) async {
-      final scene = _CinemaScene();
-      await scene.pump(tester);
-      await _press(tester, LogicalKeyboardKey.arrowUp);
-      await tester.pumpAndSettle();
-      final chart = find.byKey(TvPlayerHud.dmChartKey);
-      final rail = find.byKey(TvPlayerHud.segmentMarksKey);
-      final center = tester.getCenter(rail);
-      expect(tester.getBottomLeft(chart).dy, tester.getTopLeft(rail).dy);
-      final marks = find.descendant(
-        of: rail,
-        matching: find.byType(SegmentProgressBar),
-      );
-      expect(tester.getSize(marks).height, 2);
-      expect(tester.getBottomRight(marks), tester.getBottomRight(rail));
-      await _press(tester, LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      expect(_focusOn(TvPlayerHud.timeBarKey), isFalse);
-      expect(tester.getCenter(rail), center);
-      expect(tester.getSize(marks).height, 1.5);
-      expect(tester.getBottomRight(marks), tester.getBottomRight(rail));
-      expect(tester.getBottomLeft(chart).dy, tester.getTopLeft(rail).dy);
-    });
+    for (final style in [TvHudStyle.cinema, TvHudStyle.islands]) {
+      testWidgets('${style.name} 高能进度条 meets the rail with and without focus', (tester) async {
+        final scene = _CinemaScene(style: style);
+        await scene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        final chart = find.byKey(TvPlayerHud.dmChartKey);
+        final rail = find.byKey(TvPlayerHud.segmentMarksKey);
+        final center = tester.getCenter(rail);
+        expect(tester.getBottomLeft(chart).dy, tester.getTopLeft(rail).dy);
+        final marks = find.descendant(
+          of: rail,
+          matching: find.byType(SegmentProgressBar),
+        );
+        expect(tester.getSize(marks).height, 2);
+        expect(tester.getBottomRight(marks), tester.getBottomRight(rail));
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(_focusOn(TvPlayerHud.timeBarKey), isFalse);
+        expect(tester.getCenter(rail), center);
+        expect(tester.getSize(marks).height, 1.5);
+        expect(tester.getBottomRight(marks), tester.getBottomRight(rail));
+        expect(tester.getBottomLeft(chart).dy, tester.getTopLeft(rail).dy);
+      });
+    }
 
     testWidgets('SponsorBlock segments sit on the time bar track itself', (
       tester,
@@ -1103,6 +1105,78 @@ void main() {
       expect(dec.color, Colors.white);
       await tester.pump(const Duration(seconds: 2));
     });
+  });
+
+  testWidgets('浮岛 avoids naming an unfocused button without chapters', (
+    tester,
+  ) async {
+    for (final showLabels in [true, false]) {
+      await TvHudGroups(
+        topRight: const [],
+        bottom: const [TvHudActionId.quality],
+        showLabels: showLabels,
+      ).save(GStorage.setting);
+      final scene = _CinemaScene(
+        style: TvHudStyle.islands,
+        withChaptersAndSegments: false,
+      );
+      await scene.pump(tester);
+      final quality = find.byKey(TvHudAction.keyOf('quality'));
+      Rect? slot;
+      for (final key in [TvPlayerHud.timeBarKey, TvPlayerHud.menuButtonKey]) {
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(_focusOn(key), isTrue);
+        expect(find.text('画质'), findsNothing);
+        expect(find.text('播放控制'), showLabels ? findsOneWidget : findsNothing);
+        slot ??= tester.getRect(quality);
+        expect(tester.getRect(quality), slot);
+      }
+      await _press(tester, LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('浮岛 keeps a centered pill and fixed slots while focus moves', (
+    tester,
+  ) async {
+    expect(tvHudStyleNameFor('islands'), '浮岛');
+    await const TvHudGroups(
+      topRight: [],
+      bottom: [TvHudActionId.quality, TvHudActionId.speed],
+      showLabels: false,
+    ).save(GStorage.setting);
+    final scene = _CinemaScene(style: TvHudStyle.byId('islands'));
+    await scene.pump(tester);
+    await _press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(find.text('当前章节'), findsOneWidget);
+    expect(find.text('能效测试'), findsOneWidget);
+    final quality = find.byKey(TvHudAction.keyOf('quality'));
+    final speed = find.byKey(TvHudAction.keyOf('speed'));
+    final rect = tester.getRect(quality);
+    expect(rect.size, const Size.square(70));
+    expect(tester.getRect(speed).left, rect.right);
+    expect(tester.getBottomLeft(find.byKey(TvPlayerHud.timeBarKey)).dy,
+        lessThan(rect.top));
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('画质'), findsOneWidget);
+    expect(tester.getRect(quality), rect);
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    // The first painted frame after the step must already be at final size.
+    double iconWidth(Finder button) {
+      final icon = find.descendant(of: button, matching: find.byType(Icon));
+      return tester.getTopRight(icon).dx - tester.getTopLeft(icon).dx;
+    }
+
+    expect(iconWidth(speed), closeTo(28, .01));
+    expect(iconWidth(quality), closeTo(20.8, .01));
+    await tester.pumpAndSettle();
+    expect(find.text('倍速'), findsOneWidget);
+    expect(tester.getRect(quality), rect);
   });
 
   void checkControls(TvHudStyle style) {
@@ -1211,8 +1285,7 @@ void main() {
     });
 
     testWidgets(
-      'five-column menu in video reaches 11 播放 entries; live room shows 4 '
-      'columns',
+      'menu reaches 11 播放 entries in video and shows 4 groups in live',
       (tester) async {
         // Video with parts, translate, chapters, segments -> 11 entries in 播放
         // (画质, 倍速, 画面比例, 字幕, 翻译, 上集, 下集, 选集, 章节, 空降助手, 播放顺序).
@@ -1259,7 +1332,7 @@ void main() {
           );
         }
 
-        // Scroll down the 播放 column to verify all 11 entries are reachable.
+        // Traverse the 播放 group to verify all 11 entries are reachable.
         final List<String> playIds = [
           'quality',
           'speed',
@@ -1278,7 +1351,12 @@ void main() {
           for (final String id in playIds) {
             if (_focusOn(TvPlayerHud.menuEntryKey(id))) seen.add(id);
           }
-          await _press(tester, LogicalKeyboardKey.arrowDown);
+          await _press(
+            tester,
+            style.menuForm == TvHudMenuForm.groupRows
+                ? LogicalKeyboardKey.arrowRight
+                : LogicalKeyboardKey.arrowDown,
+          );
           await tester.pump();
         }
         expect(seen, containsAll(playIds));
@@ -1398,7 +1476,7 @@ void main() {
     );
   }
 
-  for (final style in [TvHudStyle.cinema, TvHudStyle.timeline]) {
+  for (final style in [TvHudStyle.cinema, TvHudStyle.timeline, TvHudStyle.islands]) {
     group('${style.name} controls', () => checkControls(style));
   }
 

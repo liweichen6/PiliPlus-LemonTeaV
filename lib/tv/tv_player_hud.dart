@@ -72,6 +72,7 @@ part 'tv_hud_menu.dart';
 part 'tv_hud_style.dart';
 part 'tv_hud_style_cinema.dart';
 part 'tv_hud_style_timeline.dart';
+part 'tv_hud_style_islands.dart';
 part 'tv_hud_style_classic.dart';
 part 'tv_hud_style_picker.dart';
 part 'tv_hud_widgets.dart';
@@ -1693,50 +1694,80 @@ class _TvPlayerHudState extends State<TvPlayerHud>
 
   Widget _buildBottomRow(TvHudStyle style) {
     final bool iconOnly = !_groups.value.showLabels;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      // One Obx for the row: the actions' labels and availability read the
-      // controllers' Rx values.
-      child: Obx(() {
-        final List<TvHudAction> actions = [
-          for (final TvHudActionId id in _groups.value.bottom)
-            ...resolveAction(id),
-        ];
-        final Map<String, FocusNode> nodes = _syncFocusNodes(
-          _bottomNodes,
-          actions,
-        );
-        _firstBottomNode = nodes[actions.firstOrNull?.buttonId];
-        final width = style.bottomCellWidth(
-          MediaQuery.sizeOf(context).width - 96,
-          actions.length,
-          iconOnly,
-        );
-        Widget cell(Widget button) =>
-            width == null ? button : SizedBox(width: width, child: button);
-        return Row(
-          key: TvPlayerHud.bottomGroupKey,
-          spacing: style.bottomRowSpacing(showLabels: !iconOnly),
-          children: [
-            for (final TvHudAction action in actions)
-              cell(
-                _buildActionButton(
-                  action,
-                  style: style,
-                  iconOnly: iconOnly,
-                  // Above the time bar, a label under the button would cover
-                  // the bar's position; styles whose bottom row sits near the
-                  // screen edge also place it above (`HUD_STYLES.md` §2).
-                  labelAbove:
-                      _groups.value.buttonsAboveBar ||
-                      style.bottomFocusLabelAbove,
-                  focusNode: nodes[action.buttonId],
-                ),
+    // One Obx for the row: the actions' labels and availability read the
+    // controllers' Rx values.
+    return Obx(() {
+      final List<TvHudAction> actions = [
+        for (final TvHudActionId id in _groups.value.bottom)
+          ...resolveAction(id),
+      ];
+      final Map<String, FocusNode> nodes = _syncFocusNodes(
+        _bottomNodes,
+        actions,
+      );
+      _firstBottomNode = nodes[actions.firstOrNull?.buttonId];
+      final width = style.bottomCellWidth(
+        MediaQuery.sizeOf(context).width - 96,
+        actions.length,
+        iconOnly,
+      );
+      Widget cell(Widget button) =>
+          width == null ? button : SizedBox(width: width, child: button);
+      final row = Row(
+        key: TvPlayerHud.bottomGroupKey,
+        spacing: style.bottomRowSpacing(showLabels: !iconOnly),
+        children: [
+          for (final TvHudAction action in actions)
+            cell(
+              _buildActionButton(
+                action,
+                style: style,
+                iconOnly: style != TvHudStyle.islands && iconOnly,
+                // Above the time bar, a label under the button would cover
+                // the bar's position; styles whose bottom row sits near the
+                // screen edge also place it above (`HUD_STYLES.md` §2).
+                labelAbove:
+                    _groups.value.buttonsAboveBar ||
+                    style.bottomFocusLabelAbove,
+                focusNode: nodes[action.buttonId],
               ),
-          ],
-        );
-      }),
-    );
+            ),
+        ],
+      );
+      final scroll = SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: row,
+      );
+      if (style != TvHudStyle.islands) return scroll;
+      if (actions.isEmpty) return const SizedBox.shrink();
+      final idle = iconOnly
+          ? const SizedBox.shrink()
+          : const _IslandCaption('播放控制', null);
+      final vdc = _isVideo ? _videoDetailCtr : null;
+      return _IslandControls(
+        actions: actions,
+        nodes: nodes,
+        scroll: scroll,
+        idle: vdc == null || !_pl.showViewPoints
+            ? idle
+            : Obx(() {
+                if (!vdc.showVP.value || vdc.viewPointList.isEmpty) return idle;
+                final chapters = vdc.viewPointList.toList();
+                final position = _pl.position.value;
+                final duration = math.max(1, _pl.duration.value);
+                return ValueListenableBuilder<TvHudSeekState?>(
+                  valueListenable: _seekState,
+                  builder: (_, seek, _) {
+                    final title = _TvHudCinemaStyle._chapterTitleAt(
+                      chapters,
+                      (seek?.target.inSeconds ?? position) / duration,
+                    );
+                    return title == null ? idle : _IslandCaption('当前章节', title);
+                  },
+                );
+              }),
+      );
+    });
   }
 
   Widget _buildFullHudOverlay(TvHudStyle style, TvHudColors colors) {

@@ -42,7 +42,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M28: New Looks for the TV Player's HUD** | — | `M28.3` | `播控样式` and `播控配色` | ✅ Done 2026-12-28 (PR #216; `ea93474a4` TV check + `f9c4ea220` plain `画质` captures verified; user approved `A 无界` as base; §4.1 option dialogs tracked in `M28.11`) | `tv_hud_style_picker.dart`, `tv_hud_color_tile.dart`, `color_select.dart` (a hook) |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.11` | Bottom option dialogs for A 无界 | ✅ Done 2026-12-31 (PR #263, `17da9c6ad` TV check passed) | `HUD_STYLES.md` §4.1, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.4` | C 监看 | ✅ Done 2027-01-02 (PR #264, revised 监看 passed on `<physical-tv>` and the user approved it) | `tv_hud_style_timeline.dart`, `<physical-tv>` |
-| **M28: New Looks for the TV Player's HUD** | — | `M28.5` | D 浮岛 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_islands.dart`, `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.5` | D 浮岛 | 🔄 Implemented 2026-12-31. TV retry passed 2027-01-01 after the caption and focus fixes. The user approved D1 on 2027-01-01. Shared curve TV recheck pending. | `tv_hud_style_islands.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.6` | B 质感 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_dock.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.7` | J 波普 | ⏳ Planned (added 2026-12-25) | `tv_hud_style_stickers.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.8` | A Preview Picture While Seeking | ⏳ Planned (added 2026-12-25; measured first, then the user's yes) | `<physical-tv>` |
