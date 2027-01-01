@@ -74,6 +74,7 @@ part 'tv_hud_style_cinema.dart';
 part 'tv_hud_style_timeline.dart';
 part 'tv_hud_style_islands.dart';
 part 'tv_hud_style_dock.dart';
+part 'tv_hud_style_stickers.dart';
 part 'tv_hud_style_classic.dart';
 part 'tv_hud_style_picker.dart';
 part 'tv_hud_widgets.dart';
