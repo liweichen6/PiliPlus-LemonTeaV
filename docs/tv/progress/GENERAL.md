@@ -566,3 +566,9 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * **Galleries.** The user approved a 4K exception only for these local clips on `<phone>`. MIUI Gallery and Google Photos played moving 3840×2160 video in all three HDR pairs. The video layers reported PQ or HLG, matching standalone playback in Google Photos. MIUI Gallery had no standalone MP4 handler. Both galleries requested an HDR ratio of 5 for settled HDR covers. Google Photos autoplayed on open. The PQ cover looked darker after the video layer disappeared. Layer metadata cannot establish displayed brightness or color parity.
 * **SDR and cleanup.** Google Photos played the standalone SDR video. Its 动态照片 briefly showed a video layer. MIUI Gallery's SDR result was inconclusive this time. The run kept media muted, removed all eight test entries and restored the phone afterward.
 * **Open.** Public playback data confirmed the source IDs but offered only lower resolutions. No segments were downloaded through the public API. An authenticated comparison of the same renditions at matching times remains open. Keep standalone MP4 unchanged.
+
+### [2027-01-01] Not Scheduled (`NS-8`) — Phone playback briefly lags behind 弹幕 on speed changes
+
+* **User report.** While playing at 1×, long-press the screen. The 3× indicator appears at the top and 弹幕 speeds up right away. Video and audio take a moment to reach 3×. Release the screen and 弹幕 returns to 1× immediately. Video and audio stay fast for a split second before returning to 1×.
+* **Open.** The phone model, player backend and cause are unknown. The delay is unmeasured. TV behavior is unverified.
+* **Next.** Compare when the speed indicator, 弹幕, audio and video change on both press and release. Check TV separately if it offers an equivalent control.
