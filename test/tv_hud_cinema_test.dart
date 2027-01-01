@@ -1044,7 +1044,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
-    for (final style in [TvHudStyle.cinema, TvHudStyle.islands]) {
+    for (final style in [TvHudStyle.cinema, TvHudStyle.islands, TvHudStyle.dock]) {
       testWidgets('${style.name} 高能进度条 meets the rail with and without focus', (tester) async {
         final scene = _CinemaScene(style: style);
         await scene.pump(tester);
@@ -1242,7 +1242,7 @@ void main() {
   });
 
   void checkControls(TvHudStyle style) {
-    testWidgets('选集 aligns the long selection beside 取消 at large text', (
+    testWidgets('选集 keeps long titles clear of 取消 at large text', (
       tester,
     ) async {
       final scene = _CinemaScene(style: style);
@@ -1254,14 +1254,22 @@ void main() {
       await tester.pumpAndSettle();
 
       final selected = find.textContaining('正在播放 · ');
-      final label = tester.widget<Text>(selected);
-      expect(label.maxLines, 1);
-      expect(label.overflow, TextOverflow.ellipsis);
-      expect(label.textAlign, TextAlign.right);
       final cancel = tester.getRect(find.text('取消'));
       expect(cancel.right, greaterThan(840));
-      expect(tester.getRect(selected).right, lessThan(cancel.left));
-      await _press(tester, LogicalKeyboardKey.arrowRight);
+      if (style.usesOptionGrid) {
+        final label = tester.widget<Text>(selected);
+        expect(label.maxLines, 1);
+        expect(label.overflow, TextOverflow.ellipsis);
+        expect(label.textAlign, TextAlign.right);
+        expect(tester.getRect(selected).right, lessThan(cancel.left));
+        await _press(tester, LogicalKeyboardKey.arrowRight);
+      } else {
+        expect(selected, findsNothing);
+        final first = find.byKey(TvPlayerHud.optionItemKey(0));
+        expect(tester.getTopLeft(first).dy, greaterThan(cancel.bottom));
+        expect(_focusOn(TvPlayerHud.optionItemKey(0)), isTrue);
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+      }
       await tester.pumpAndSettle();
       expect(_focusOn(TvPlayerHud.optionItemKey(1)), isTrue);
       await tester.binding.handlePopRoute();
