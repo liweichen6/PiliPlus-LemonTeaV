@@ -34,6 +34,7 @@ extension _TvHudExo on _TvHudActionTable {
     await _showTvDialog((dialogContext) {
       return _TvOptionListDialog(
         style: _style,
+        layout: _OptionLayout.quality,
         title: '选择画质',
         items: [
           for (final FormatItem f in formats)
@@ -307,6 +308,7 @@ extension _TvHudExo on _TvHudActionTable {
       final String? typed = await _showTvDialog<String>(
         (_) =>
             TvExoSettings.customFilterDialog(TvExoSettings.customStart(stored)),
+        options: false,
       );
       if (typed == null || typed.isEmpty || !mounted) return;
       next = typed;
@@ -339,7 +341,7 @@ extension _TvHudExo on _TvHudActionTable {
             ),
         ],
       );
-    });
+    }, options: false);
   }
 
   // A fresh play link, its deadline, the CDN host and 降低画质 on the

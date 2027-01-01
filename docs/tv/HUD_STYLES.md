@@ -11,7 +11,7 @@ Nothing here is built, and nothing was measured on the TV unless a line says so.
 * Five looks for the TV player's HUD: **A 无界**, **C 监看**, **D 浮岛**, **B 质感**, **J 波普**, built in this order.
 * `播控样式` in the `⋮` menu switches them, with a live preview. `播控配色` in 应用主题 picks the colours.
 * What the HUD does stays exactly as it is: buttons, keys, holds, timers, `编辑按钮`, seeking. Only how it looks changes.
-* The first task splits today's HUD into what it does and how it looks, with no visible change. Today's look becomes the first style, `经典`. It is there to compare against on the same build, and goes at the end if the user agrees.
+* The first task splits today's HUD into what it does and how it looks, with no visible change. Today's look becomes the first style, `经典`. It is the comparison on the same build. The user decides its future after the assessment in `M28.9`.
 * Each style goes in only when it is no slower on `<physical-tv>` than `经典` in the same build (§7 says what that means).
 
 ## 2. What stays the same in every style
@@ -102,7 +102,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Bar | 3 px, 8 px while focused, with a white 20 px knob; the curve over it |
 | Seeking | A white pill over the target: time 26.5, `+30 秒`, the chapter's name under the bar; title hidden, buttons at half strength |
 | Menu | Five columns on a fade covering the lower 480 px (`A04`, `#04060A` at 92 % → 86 % → 45 % → 0 %); resting HUD hidden behind it via `Opacity(0.0)` (`M28.3`) |
-| Choice list | At the right on a fade, rows of 44 px; 播放信息 in the same place, 12 rows on one screen |
+| Choice list | Bottom grid on the menu fade (§4.1). 播放信息 stays on the right with 12 rows on one screen |
 | 编辑按钮 | Full screen, almost black; a carried button is the white pill, 12 % larger; resting HUD hidden behind it via `Opacity(0.0)` (`M28.3`) |
 
 ### C 监看 (second)
@@ -122,11 +122,11 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 
 | Part | Look |
 | :--- | :--- |
-| Capsules | Solid `#14161E`, fully round: title, icons, bar, buttons |
+| Layout | One floating control pill below the title and full-width timeline (`D1`, §4.1) |
 | Buttons | Icons in 52 px circles; the caption at the left of the row shows the focused one's name and value |
 | Focus | A 70 px circle in the accent `#AFC6FF`, icon `#122D5F`, with a 4 px dark edge |
 | 显示按钮文字 | With it on, the caption stays; the other names don't fit. The editor says so in its hint |
-| Seeking | The bar's capsule grows to 86 px, the time 30, and the circle sits on the bar |
+| Seeking | Time 30, with the circle on the bar |
 | Menu | Rows of round icons with names, one row per group, caption at the top |
 | Choice list | Rows with a small circle; the focused one 50 px and its text larger |
 
@@ -161,12 +161,11 @@ The HUD opens like this, so it is the state seen most. It is drawn for A (`A13`)
 
 ### 4.1 Revisit for A 无界 and before building C, B, D, J (saved 2026-12-27)
 
-* **Prerequisite**: before starting `M28.4` (`C 监看`) or any later style, render updated concept drawings first (kept outside the repository with the other concept drawings) showing the tweaks below for the user to review before coding.
-* **Proposed build order tweak (to confirm when revisiting)**: move **`B 质感`** ahead of **`D 浮岛`** (`A 无界` → `C 监看` → `B 质感` → `D 浮岛` → `J 波普`) so the three lowest-risk daily drivers ship first.
-* **`A 无界` option dialogs (`M28.11`, next as of 2026-12-31)**: the resting HUD and `更多` (`⋮`) stay anchored at the bottom, whereas most other pickers (`画质`, `音质`, `倍速`, `画面比例`, `字幕`, `选集`, `切换路线`, etc.) still slide in from the side as top-to-bottom lists, pulling visual focus toward the top. Give these option dialogs a bottom-anchored style matching `更多` — needs layout design work first (to handle short option sets vs. longer or two-line lists like `画质`/`音质`/`选集`/`切换路线`), with concept drawings when revisiting. Scroll crowded lists to keep the D-pad focus visible, including 3× and custom speeds in 倍速 and every episode in 选集.
+* The user reviewed the updated concepts on 2026-12-31 and confirmed the order **无界 → 监看 → 浮岛 (`D1`) → 质感 → 波普**.
+* **`A 无界` option dialogs (`M28.11`)** use the bottom fade from 更多. 倍速 fits up to eight pills per row. 画质 fits four choices across and gives decoder explanations a full row. 选集 and other lists use up to three columns. 切换路线 keeps each group heading above its choices and shows the host on a second line. The grid opens on the current choice. Larger type reduces the column count. The user approved scrolling as long as the D-pad can reach every choice.
 * **`C 监看`**: keep opaque `#0D1017` deck + fixed-size cells; borrow a compact 1-line live tech readout from unchosen `H 取景器` (e.g., `HEVC · 4K · 59.9fps · DV · 192K` beside the timecode).
 * **`B 质感`**: keep glowing seek pill (`B02`) and right-docked `⋮` card (`B03`, ~68% video visible); replace 1.5× focus width expansion with fixed button widths + corner-radius (`7 px → full pill`) and color morphing (true Material 3 Expressive, zero row relayout on 32-bit MediaTek).
-* **`D 浮岛`**: give every circular icon a fixed `70 px` layout slot and animate focus via `Transform.scale` (zero horizontal reflow); evaluate moving `浮岛` to all-at-bottom (3 stacked dark capsules) so top pills don't collide with top-half scrolling danmaku.
+* **`D 浮岛`** uses the user's `D1` choice from 2026-12-31. Draw the title and full-width timeline directly over the picture above a single floating control pill. Give every circular icon a fixed `70 px` slot and animate focus via `Transform.scale` to avoid horizontal reflow.
 * **`J 波普`**: soften cream paper fill ~10–15% (e.g., `#DDD6C4` instead of `#F3EEDF`) to tame dark-room HDR/DV glare; keep multi-line titles at `0°` for crisp Chinese legibility and reserve `2°` tilt strictly for the focused sticker and pink seek speech bubble.
 
 ## 5. `播控配色`
@@ -237,7 +236,7 @@ In shares of one week's Claude limit, from recent player tasks (about 8 % each, 
 | `M28.6` B 质感 | 10–14 % |
 | `M28.7` J 波普 | 12–16 % |
 | `M28.8` C's preview picture | about 8 %, only if the user wants it after its measurement |
-| `M28.9` The end: `经典` goes, one pass over all styles, docs | 5–6 % |
+| `M28.9` Assess `经典`, check all styles and update docs | 5–6 % |
 | **Original estimates excluding `M28.8`, `M28.11` and `M28.10`** | **about 90–115 %** |
 
 The first stop is after `M28.3`, at about 33–41 %: A, the switching and the colours, ready for a release.

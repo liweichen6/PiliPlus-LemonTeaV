@@ -623,16 +623,20 @@ class _TvDialogOptionItem {
   final VoidCallback onSelect;
 }
 
+enum _OptionLayout { standard, speed, episodes, quality }
+
 class _TvOptionListDialog extends StatefulWidget {
   const _TvOptionListDialog({
     this.style = TvHudStyle.classic,
     this.isInfoList = false,
+    this.layout = _OptionLayout.standard,
     required this.title,
     required this.items,
   });
 
   final TvHudStyle style;
   final bool isInfoList;
+  final _OptionLayout layout;
   final String title;
   final List<_TvDialogOptionItem> items;
 
@@ -675,6 +679,43 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
   bool get _compactInfo =>
       widget.isInfoList && widget.style.optionUsesCompactInfoRows;
 
+  bool get _grid => widget.style.usesOptionGrid && !widget.isInfoList;
+  bool get _speed => _grid && widget.layout == _OptionLayout.speed;
+
+  // Pack only indices. The ListView still builds just the visible rows.
+  final _rows = <({int start, int end, int columns, double height})>[];
+  int _initialRow = 0;
+
+  void _packRows(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width - 96;
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final (limit, minWidth) = switch (widget.layout) {
+      _OptionLayout.speed => (8, 87.0),
+      _OptionLayout.quality => (4, 170.0),
+      _ => (3, 210.0),
+    };
+    final columns = _grid
+        ? (width / (minWidth * scale)).floor().clamp(1, limit)
+        : 1;
+    final at = _autofocusIndex;
+    final items = widget.items;
+    bool fullWidth(int i) =>
+        items[i].isHeader ||
+        (items[i].subtitle?.length ?? 0) > 22 ||
+        (widget.layout == _OptionLayout.quality && items[i].subtitle != null);
+    for (int start = 0; start < items.length;) {
+      final count = fullWidth(start) ? 1 : columns;
+      var end = start + 1;
+      var height = _extentOf(start);
+      while (end < items.length && end < start + count && !fullWidth(end)) {
+        height = math.max(height, _extentOf(end++));
+      }
+      if (start <= at && at < end) _initialRow = _rows.length;
+      _rows.add((start: start, end: end, columns: count, height: height));
+      start = end;
+    }
+  }
+
   double _extentOf(int index) {
     if (_compactInfo) return _itemExtent;
     final String? subtitle = widget.items[index].subtitle;
@@ -687,7 +728,7 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
   double _offsetOf(int index) {
     var offset = 0.0;
     for (var i = 0; i < index; i++) {
-      offset += _extentOf(i);
+      offset += _rows[i].height;
     }
     return offset;
   }
@@ -696,7 +737,7 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
   /// section's heading shows when focus reaches its first row from below
   /// (切换路线's first section, M17.10).
   void _revealHeaderAbove(int index) {
-    if (index < 1 || !widget.items[index - 1].isHeader) return;
+    if (index < 1 || !widget.items[_rows[index - 1].start].isHeader) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ScrollController? controller = _scrollController;
       if (!mounted || controller == null || !controller.hasClients) return;
@@ -752,8 +793,9 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
       style.optionMinItemExtent(info: info),
       (style.optionRowChrome(info: info) + labelHeight).ceilToDouble(),
     );
+    _packRows(contentContext);
     return _listHeight = math.min(
-      _offsetOf(widget.items.length),
+      _offsetOf(_rows.length),
       style.optionMaxListHeight,
     );
   }
@@ -765,13 +807,15 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
   ScrollController _ensureController(double viewport) {
     final ScrollController? existing = _scrollController;
     if (existing != null) return existing;
-    final double total = _offsetOf(widget.items.length);
+    final double total = _offsetOf(_rows.length);
     final double maxOffset = math.max(0.0, total - viewport);
-    final int at = _autofocusIndex;
+    final int at = _initialRow;
     // A section's first row opens with its heading in view.
-    final int top = at > 0 && widget.items[at - 1].isHeader ? at - 1 : at;
+    final int top = at > 0 && widget.items[_rows[at - 1].start].isHeader
+        ? at - 1
+        : at;
     final double span =
-        _offsetOf(math.min(at + 1, widget.items.length)) - _offsetOf(top);
+        _offsetOf(math.min(at + 1, _rows.length)) - _offsetOf(top);
     final double centered = _offsetOf(top) - (viewport - span) / 2;
     return _scrollController = ScrollController(
       initialScrollOffset: centered.clamp(0.0, maxOffset),
@@ -797,6 +841,45 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
         ? TvHudButtonSurface.infoRow
         : TvHudButtonSurface.optionList;
 
+    Widget cell(int index, int row) {
+      final item = items[index];
+      if (item.isHeader) {
+        return KeyedSubtree(
+          key: TvPlayerHud.optionItemKey(index),
+          child: style.buildOptionHeader(context, colors, item.title),
+        );
+      }
+      return Padding(
+        key: TvPlayerHud.optionItemKey(index),
+        padding: EdgeInsets.symmetric(vertical: info ? 0.0 : 3.0),
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onFocusChange: (hasFocus) {
+            if (hasFocus) _revealHeaderAbove(row);
+          },
+          child: _TvHudPillButton(
+            style: style,
+            surface: rowSurface,
+            compact: _speed,
+            focusNode: index == autofocusIndex ? _initialFocusNode : null,
+            autofocus: index == autofocusIndex,
+            active: item.selected,
+            dimmed: item.dimmed,
+            subtitle: item.subtitle,
+            alignment: Alignment.centerLeft,
+            icon:
+                item.icon ??
+                (item.selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded),
+            label: item.title,
+            onPressed: item.onSelect,
+          ),
+        ),
+      );
+    }
+
     final Widget listBody = Builder(
       builder: (BuildContext contentContext) {
         final double measuredHeight = _ensureLayout(contentContext);
@@ -804,49 +887,40 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
           builder: (_, BoxConstraints constraints) => ListView.builder(
             controller: _ensureController(constraints.maxHeight),
             itemExtentBuilder: (index, _) =>
-                index < items.length ? _extentOf(index) : null,
-            itemCount: items.length,
+                index < _rows.length ? _rows[index].height : null,
+            itemCount: _rows.length,
             itemBuilder: (context, index) {
-              final item = items[index];
-              if (item.isHeader) {
-                return KeyedSubtree(
-                  key: TvPlayerHud.optionItemKey(index),
-                  child: style.buildOptionHeader(context, colors, item.title),
-                );
-              }
-              return Padding(
-                key: TvPlayerHud.optionItemKey(index),
-                padding: EdgeInsets.symmetric(vertical: info ? 0.0 : 3.0),
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onFocusChange: (hasFocus) {
-                    if (hasFocus) _revealHeaderAbove(index);
-                  },
-                  child: _TvHudPillButton(
-                    style: style,
-                    surface: rowSurface,
-                    focusNode: index == autofocusIndex
-                        ? _initialFocusNode
-                        : null,
-                    autofocus: index == autofocusIndex,
-                    active: item.selected,
-                    dimmed: item.dimmed,
-                    subtitle: item.subtitle,
-                    alignment: Alignment.centerLeft,
-                    icon:
-                        item.icon ??
-                        (item.selected
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_off_rounded),
-                    label: item.title,
-                    onPressed: item.onSelect,
-                  ),
-                ),
+              final row = _rows[index];
+              if (row.columns == 1) return cell(row.start, index);
+              return Row(
+                spacing: 6,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (int i = row.start; i < row.start + row.columns; i++)
+                    Expanded(
+                      child: i < row.end
+                          ? cell(i, index)
+                          : const SizedBox.shrink(),
+                    ),
+                ],
               );
             },
           ),
         );
+        if (_grid) {
+          return SizedBox(
+            height: math.min(
+              measuredHeight,
+              widget.layout == _OptionLayout.episodes || _speed
+                  ? 3 * _itemExtent
+                  : math.max(
+                      3 * _itemExtent,
+                      MediaQuery.sizeOf(context).height * .38,
+                    ),
+            ),
+            child: listView,
+          );
+        }
         if (style.optionUsesExpandedHeight) {
           return listView;
         }
@@ -868,6 +942,17 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
         info: info,
         content: listBody,
         actions: [
+          if (_grid && items.any((item) => item.selected))
+            Flexible(
+              child: Text(
+                widget.layout == _OptionLayout.episodes
+                    ? '正在播放 · ${items[autofocusIndex].title}'
+                    : '当前 · ${items[autofocusIndex].title}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: colors.primary, fontSize: 15),
+              ),
+            ),
           _TvHudPillButton(
             style: style,
             surface: TvHudButtonSurface.dialog,

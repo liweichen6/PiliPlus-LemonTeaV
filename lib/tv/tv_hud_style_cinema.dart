@@ -100,10 +100,13 @@ class _TvHudCinemaStyle extends TvHudStyle {
       showLabels ? 6.0 : 11.0;
 
   @override
-  double optionMinItemExtent({required bool info}) => info ? 35.5 : 44.0;
+  bool get usesOptionGrid => true;
 
   @override
-  double optionRowChrome({required bool info}) => info ? 10.0 : 14.0;
+  double optionMinItemExtent({required bool info}) => info ? 35.5 : 51.0;
+
+  @override
+  double optionRowChrome({required bool info}) => info ? 10.0 : 21.0;
 
   @override
   double get optionMaxListHeight => 440.0;
@@ -582,6 +585,8 @@ class _TvHudCinemaStyle extends TvHudStyle {
         look.icon != Icons.radio_button_off_rounded;
     final Color fg = look.focused
         ? _onFocus
+        : look.active
+        ? colors.primary
         : (look.dimmed ? const Color(0x80FFFFFF) : const Color(0xEBFFFFFF));
     final Color subColor = look.focused
         ? _onFocusSub
@@ -592,13 +597,16 @@ class _TvHudCinemaStyle extends TvHudStyle {
       constraints: BoxConstraints(
         minHeight: look.subtitle != null ? 62.0 : 44.0,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 15.0, vertical: 6.0),
+      padding: EdgeInsets.symmetric(
+        horizontal: look.compact ? 4 : 15.0,
+        vertical: 6.0,
+      ),
       decoration: BoxDecoration(
         color: look.focused ? Colors.white : Colors.transparent,
         borderRadius: BorderRadius.circular(22.0),
       ),
       child: Row(
-        spacing: 10.0,
+        spacing: look.compact ? 0 : 10.0,
         children: [
           if (hasCustomIcon)
             Icon(
@@ -609,7 +617,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: look.compact
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
               children: [
                 Text(
                   look.name,
@@ -642,7 +652,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
           if (look.active)
             Icon(
               Icons.check_rounded,
-              size: 20.0,
+              size: look.compact ? 14 : 20.0,
               color: look.focused ? _onFocus : colors.primary,
             ),
         ],
@@ -760,7 +770,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
     final bool activeBar = look.focused || seeking;
     final double trackHeight = activeBar ? 8.0 : 3.0;
     final int durSec = seeking
-        ? (seek.duration.inSeconds > 0 ? seek.duration.inSeconds : look.duration)
+        ? (seek.duration.inSeconds > 0
+              ? seek.duration.inSeconds
+              : look.duration)
         : look.duration;
     final int posSec = seeking ? seek.target.inSeconds : look.position;
     final double ratio = durSec > 0 ? (posSec / durSec).clamp(0.0, 1.0) : 0.0;
@@ -1164,10 +1176,60 @@ class _TvHudCinemaStyle extends TvHudStyle {
     required Widget content,
     required List<Widget> actions,
   }) {
+    final header = Padding(
+      padding: EdgeInsets.only(left: info ? 10 : 15, bottom: 9),
+      child: Row(
+        spacing: 12,
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 21.7,
+                height: 1.25,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          ...actions,
+        ],
+      ),
+    );
+    if (!info) {
+      return _CinemaFadeIn(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: Material(
+            key: TvPlayerHud.optionListKey,
+            color: Colors.transparent,
+            child: Container(
+              decoration: const BoxDecoration(gradient: _menuScrimGradient),
+              padding: const EdgeInsets.fromLTRB(
+                _sideInset,
+                90,
+                _sideInset,
+                _bottomInset,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  Flexible(child: content),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final double screenWidth = MediaQuery.sizeOf(context).width;
     final double scrimWidth = math.min(
       screenWidth,
-      info ? 850.0 : 750.0,
+      850.0,
     );
     final double contentWidth = math.min(
       optionWidth(wide: wide, info: info),
@@ -1206,33 +1268,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          info ? 10.0 : 15.0,
-                          0.0,
-                          0.0,
-                          9.0,
-                        ),
-                        child: Row(
-                          spacing: 12.0,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 21.7,
-                                  height: 1.25,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            ...actions,
-                          ],
-                        ),
-                      ),
+                      header,
                       Expanded(child: content),
                     ],
                   ),

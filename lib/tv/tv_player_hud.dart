@@ -1333,7 +1333,10 @@ class _TvPlayerHudState extends State<TvPlayerHud>
   /// A dialog over the player, with the HUD hidden and focus put back on
   /// the player after it closes. Returns what the dialog popped with.
   @override
-  Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder) async {
+  Future<T?> _showTvDialog<T>(
+    Widget Function(BuildContext) builder, {
+    bool options = true,
+  }) async {
     _hideHud(restoreFocus: false);
     _tvDialogOpen++;
     _syncOverlayOpen();
@@ -1341,6 +1344,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     try {
       result = await showDialog<T>(
         context: context,
+        barrierColor: options && _style.usesOptionGrid ? Colors.transparent : null,
         builder: builder,
       );
     } finally {

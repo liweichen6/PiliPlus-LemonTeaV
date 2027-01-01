@@ -640,6 +640,7 @@ class FakePgcIntroController extends Fake implements PgcIntroController {
 }
 
 Widget buildHudTestApp({
+  TvHudStyle style = TvHudStyle.classic,
   required FakePlPlayerController plPlayerController,
   CommonIntroController? introController,
   Widget? child,
@@ -674,7 +675,7 @@ Widget buildHudTestApp({
           onSkipSegment: onSkipSegment,
           debugUpstream: upstream,
           debugLiveRoom: liveRoom,
-          debugStyle: TvHudStyle.classic,
+          debugStyle: style,
           child: child ?? Container(color: Colors.black),
         ),
       ),
