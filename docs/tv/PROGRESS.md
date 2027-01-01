@@ -77,6 +77,7 @@ Archived Phase 6 milestones (status rows and logs moved together under `M27.14` 
 | :--- | :--- | :--- |
 | `NS-6` | ✅ Done by user decision 2026-12-30 (PR #255). All eight 动态照片 exports matched the standalone MP4 video and AAC tracks. Six HDR gain maps decoded. | [General](progress/GENERAL.md) |
 | `NS-7` | Paused 2026-12-31 for `M28` while the phones are unavailable. All 2,142 decoded 动态照片 video frames match standalone MP4. PQ covers differ. Source comparison remains open. | [General](progress/GENERAL.md) |
+| `NS-8` | Reported 2027-01-01. On a phone, video and audio lag briefly behind 弹幕 on long press to 3× and on release to 1×. TV behavior is unknown. | [General](progress/GENERAL.md) |
 
 ## Milestone Logs
 
