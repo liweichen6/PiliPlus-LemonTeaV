@@ -900,5 +900,259 @@ void main() {
         expect(created.single.debugDisposed, isTrue);
       },
     );
+
+    testWidgets(
+      'M28.8 Low #1: clear() + new seek does not overlap an in-flight download or decode',
+      (WidgetTester tester) async {
+        final List<Completer<String?>> downloads = <Completer<String?>>[];
+        final List<String> downloadUrls = <String>[];
+        final List<String> decodedPaths = <String>[];
+        int activeWorkers = 0;
+        int maxActiveWorkers = 0;
+
+        TvHudSeekPreview.debugFetcher =
+            ({required String bvid, required int cid}) async =>
+                Success<VideoShotData>(
+                  _makeShot(
+                    image: [
+                      'https://example.com/$bvid-sheet0.jpg',
+                      'https://example.com/$bvid-sheet1.jpg',
+                    ],
+                  ),
+                );
+        TvHudSeekPreview.debugDownloader = (String url) {
+          activeWorkers++;
+          if (activeWorkers > maxActiveWorkers) {
+            maxActiveWorkers = activeWorkers;
+          }
+          downloadUrls.add(url);
+          final Completer<String?> c = Completer<String?>();
+          downloads.add(c);
+          return c.future.whenComplete(() => activeWorkers--);
+        };
+        TvHudSeekPreview.debugDecoder =
+            (
+              String path, {
+              required int imgXLen,
+              required int imgYLen,
+              required double imgXSize,
+              required double imgYSize,
+            }) {
+              decodedPaths.add(path);
+              return _makeSheet(imgXLen: imgXLen, imgYLen: imgYLen);
+            };
+
+        final TvHudSeekPreview preview = TvHudSeekPreview();
+        addTearDown(preview.dispose);
+        preview.attachVideo(bvid: 'BV1first', cid: 1);
+        await tester.pump();
+
+        // Start download #1 and leave it in flight.
+        preview.onSeek(0);
+        await tester.pump();
+        expect(downloadUrls, ['https://example.com/BV1first-sheet0.jpg']);
+        expect(activeWorkers, 1);
+
+        // Switch videos (calls clear()) and seek immediately while #1 is still
+        // in flight: a second worker must NOT start until #1 finishes.
+        preview.attachVideo(bvid: 'BV1second', cid: 2);
+        await tester.pump();
+        preview.onSeek(0);
+        await tester.pump();
+        expect(downloadUrls, ['https://example.com/BV1first-sheet0.jpg']);
+        expect(activeWorkers, 1);
+        expect(maxActiveWorkers, 1);
+
+        // Complete stale download #1 -> discarded without decoding, and finally
+        // re-kicks the queued request for BV1second with zero overlap.
+        downloads[0].complete('disk://first-sheet0');
+        await tester.pump();
+        expect(decodedPaths, isEmpty);
+        expect(downloadUrls, [
+          'https://example.com/BV1first-sheet0.jpg',
+          'https://example.com/BV1second-sheet0.jpg',
+        ]);
+        expect(activeWorkers, 1);
+        expect(maxActiveWorkers, 1);
+
+        // Complete download #2 -> decodes and caches BV1second cleanly.
+        downloads[1].complete('disk://second-sheet0');
+        await tester.pump();
+        expect(activeWorkers, 0);
+        expect(maxActiveWorkers, 1);
+        expect(decodedPaths, ['disk://second-sheet0']);
+        expect(preview.cachedPages, [0]);
+        expect(preview.frameFor(0), isNotNull);
+
+        // Also verify non-overlap when a decode (not download) is in flight
+        // across clear() + new seek, and that the stale decoded image disposes.
+        final List<Completer<TvDecodedPreviewSheet?>> decodes =
+            <Completer<TvDecodedPreviewSheet?>>[];
+        int activeDecodes = 0;
+        int maxActiveDecodes = 0;
+        TvHudSeekPreview.debugDownloader = null;
+        TvHudSeekPreview.debugDecoder =
+            (
+              String url, {
+              required int imgXLen,
+              required int imgYLen,
+              required double imgXSize,
+              required double imgYSize,
+            }) {
+              activeDecodes++;
+              if (activeDecodes > maxActiveDecodes) {
+                maxActiveDecodes = activeDecodes;
+              }
+              final Completer<TvDecodedPreviewSheet?> c =
+                  Completer<TvDecodedPreviewSheet?>();
+              decodes.add(c);
+              return c.future.whenComplete(() => activeDecodes--);
+            };
+
+        preview.attachVideo(bvid: 'BV1decA', cid: 3);
+        await tester.pump();
+        preview.onSeek(0);
+        await tester.pump();
+        expect(decodes, hasLength(1));
+        expect(activeDecodes, 1);
+
+        // clear() + re-attach + seek while decode #1 is still awaiting.
+        preview.attachVideo(bvid: 'BV1decB', cid: 4);
+        await tester.pump();
+        preview.onSeek(0);
+        await tester.pump();
+        expect(decodes, hasLength(1));
+        expect(maxActiveDecodes, 1);
+
+        final TvDecodedPreviewSheet staleSheet = await _makeSheet();
+        decodes[0].complete(staleSheet);
+        await tester.pump();
+        expect(staleSheet.image.debugDisposed, isTrue);
+        expect(decodes, hasLength(2));
+        expect(activeDecodes, 1);
+        expect(maxActiveDecodes, 1);
+
+        final TvDecodedPreviewSheet freshSheet = await _makeSheet();
+        decodes[1].complete(freshSheet);
+        await tester.pump();
+        expect(activeDecodes, 0);
+        expect(maxActiveDecodes, 1);
+        expect(freshSheet.image.debugDisposed, isFalse);
+        expect(preview.cachedPages, [0]);
+      },
+    );
+
+    testWidgets(
+      'M28.8 Low #2: failed sprite-sheet page collapses its blank bordered box',
+      (WidgetTester tester) async {
+        final Map<String, Completer<String?>> downloads =
+            <String, Completer<String?>>{};
+        TvHudSeekPreview.debugFetcher =
+            ({required String bvid, required int cid}) async =>
+                Success<VideoShotData>(_makeShot());
+        TvHudSeekPreview.debugDownloader = (String url) {
+          final Completer<String?> c = Completer<String?>();
+          downloads[url] = c;
+          return c.future;
+        };
+        TvHudSeekPreview.debugDecoder =
+            (
+              String path, {
+              required int imgXLen,
+              required int imgYLen,
+              required double imgXSize,
+              required double imgYSize,
+            }) => _makeSheet(imgXLen: imgXLen, imgYLen: imgYLen);
+
+        // Unit check on shouldReserveSpaceFor + listener notification.
+        final TvHudSeekPreview controller = TvHudSeekPreview();
+        addTearDown(controller.dispose);
+        expect(controller.shouldReserveSpaceFor(0), isFalse);
+        controller.attachVideo(bvid: 'BV1failunit', cid: 1);
+        await tester.pump();
+        expect(controller.shouldReserveSpaceFor(0), isTrue);
+        expect(controller.shouldReserveSpaceFor(505), isTrue);
+
+        int notifications = 0;
+        controller
+          ..addListener(() => notifications++)
+          ..onSeek(0);
+        await tester.pump();
+        downloads['https://example.com/sheet0.jpg']!.complete(null);
+        await tester.pump();
+        expect(notifications, greaterThanOrEqualTo(1));
+        expect(controller.shouldReserveSpaceFor(0), isFalse);
+        // Healthy sibling page still reserves space.
+        expect(controller.shouldReserveSpaceFor(505), isTrue);
+
+        // Widget check in cinema HUD (hidden-HUD seek + open-HUD on-bar seek):
+        // failing page 0 collapses the 121.5 px placeholder and its outer bezel.
+        downloads.clear();
+        final FakePlPlayerController pl = FakePlPlayerController()
+          ..duration.value = 1500
+          ..fakePlayer.playerState.duration = const Duration(seconds: 1500)
+          ..isFullScreen.value = true;
+        final _SeekPreviewVideoDetailController vdc =
+            _SeekPreviewVideoDetailController(
+              plPlayerController: pl,
+              customBvid: 'BV1failhud',
+            );
+        final FakeUgcIntroController intro = FakeUgcIntroController(
+          videoDetailCtr: vdc,
+        );
+        await _pumpStyledVideoHud(
+          tester,
+          style: TvHudStyle.cinema,
+          pl: pl,
+          vdc: vdc,
+          intro: intro,
+        );
+
+        final Finder placeholderBoxes = find.byWidgetPredicate(
+          (Widget w) =>
+              w is Container &&
+              w.constraints?.minHeight == TvHudSeekPreview.previewHeight &&
+              w.constraints?.maxHeight == TvHudSeekPreview.previewHeight,
+        );
+        final Finder outerBezel = find.byWidgetPredicate(
+          (Widget w) =>
+              w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color == const Color(0xCC04060A),
+        );
+
+        // Seek while HUD is hidden -> sheet0 download pending -> placeholder
+        // box (121.5 px tall) is reserved above the seek pill.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        expect(find.byKey(TvPlayerHud.seekPreviewKey), findsOneWidget);
+        expect(placeholderBoxes, findsOneWidget);
+        expect(outerBezel, findsOneWidget);
+        expect(find.byKey(TvPlayerHud.seekPreviewImageKey), findsNothing);
+
+        // Fail sheet0 -> notifyListeners fires and the blank box + outer bezel
+        // collapse completely while the seek pill stays visible.
+        downloads['https://example.com/sheet0.jpg']!.complete(null);
+        await tester.pump();
+        await tester.pump();
+        expect(placeholderBoxes, findsNothing);
+        expect(outerBezel, findsNothing);
+        expect(find.byKey(TvPlayerHud.seekPreviewImageKey), findsNothing);
+        expect(find.byKey(TvPlayerHud.seekPreviewKey), findsOneWidget);
+
+        // Let hidden-HUD seek expire, open HUD, and seek on-bar on the failed
+        // page: neither placeholder box nor 2x2 outer bezel renders.
+        await tester.pump(const Duration(seconds: 2));
+        await tester.sendKeyEvent(menuKey);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        expect(find.byKey(TvPlayerHud.seekPreviewKey), findsOneWidget);
+        expect(placeholderBoxes, findsNothing);
+        expect(outerBezel, findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

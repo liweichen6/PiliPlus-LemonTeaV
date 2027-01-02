@@ -133,6 +133,16 @@ class TvHudSeekPreview extends ChangeNotifier {
   VideoShotData? get data => _data;
   bool get shouldReserveSpace => _enabled && _data != null && !_apiFailed;
 
+  /// Whether space should be reserved for the preview frame at [targetSeconds].
+  /// Returns `false` when disabled, metadata is unavailable/failed, or the
+  /// target sprite-sheet page previously failed to download or decode.
+  bool shouldReserveSpaceFor(int targetSeconds) {
+    if (!shouldReserveSpace) return false;
+    final loc = frameLocation(_data!, targetSeconds);
+    if (loc == null) return false;
+    return !_failedPages.contains(loc.page);
+  }
+
   @visibleForTesting
   int get cachedSheetCount => _sheets.length;
 
@@ -239,6 +249,7 @@ class TvHudSeekPreview extends ChangeNotifier {
   }
 
   void _requestPage(int page) {
+    if (_disposed) return;
     final VideoShotData? data = _data;
     if (data == null || page < 0 || page >= data.image.length) return;
     if (_sheets.containsKey(page)) {
@@ -251,6 +262,17 @@ class TvHudSeekPreview extends ChangeNotifier {
     _wantedPage = page;
     if (!_workerRunning) {
       unawaited(_pumpDecodeQueue(_generation));
+    }
+  }
+
+  void _markPageFailed(int target) {
+    final bool wasWanted = _wantedPage == target;
+    _failedPages.add(target);
+    if (wasWanted) {
+      _wantedPage = null;
+      if (!_disposed) {
+        notifyListeners();
+      }
     }
   }
 
@@ -282,8 +304,7 @@ class TvHudSeekPreview extends ChangeNotifier {
         // Superseded while downloading: keep file in disk cache, skip decode.
         if (_wantedPage != target) continue;
         if (decodeInput == null) {
-          _failedPages.add(target);
-          if (_wantedPage == target) _wantedPage = null;
+          _markPageFailed(target);
           continue;
         }
 
@@ -306,8 +327,7 @@ class TvHudSeekPreview extends ChangeNotifier {
                 );
         } catch (_) {
           if (gen != _generation || _disposed) return;
-          _failedPages.add(target);
-          if (_wantedPage == target) _wantedPage = null;
+          _markPageFailed(target);
           continue;
         }
         if (gen != _generation || _disposed) {
@@ -315,8 +335,7 @@ class TvHudSeekPreview extends ChangeNotifier {
           return;
         }
         if (sheet == null) {
-          _failedPages.add(target);
-          if (_wantedPage == target) _wantedPage = null;
+          _markPageFailed(target);
           continue;
         }
         _storeSheet(target, sheet);
@@ -326,8 +345,12 @@ class TvHudSeekPreview extends ChangeNotifier {
         notifyListeners();
       }
     } finally {
-      if (gen == _generation) {
-        _workerRunning = false;
+      _workerRunning = false;
+      if (!_disposed &&
+          _wantedPage != null &&
+          !_sheets.containsKey(_wantedPage) &&
+          !_failedPages.contains(_wantedPage)) {
+        unawaited(_pumpDecodeQueue(_generation));
       }
     }
   }
@@ -476,7 +499,6 @@ class TvHudSeekPreview extends ChangeNotifier {
 
   void clear() {
     _generation++;
-    _workerRunning = false;
     _data = null;
     _videoKey = null;
     _apiLoading = false;
@@ -545,7 +567,7 @@ class _TvSeekPreviewImage extends StatelessWidget {
     return ListenableBuilder(
       listenable: preview,
       builder: (BuildContext _, Widget? _) {
-        if (!preview.shouldReserveSpace) {
+        if (!preview.shouldReserveSpaceFor(targetSeconds)) {
           return const SizedBox.shrink();
         }
         final frame = preview.frameFor(targetSeconds);

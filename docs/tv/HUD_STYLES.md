@@ -235,9 +235,10 @@ In shares of one week's Claude limit, from recent player tasks (about 8 % each, 
 | `M28.5` D 浮岛 | 16–20 % |
 | `M28.6` B 质感 | 10–14 % |
 | `M28.7` J 波普 | 12–16 % |
-| `M28.8` Seek-preview thumbnail across all styles + `缩略图预览` toggle | `🔄 In code` 2027-01-02 (`SettingBoxKey.showSeekPreview`, 2-sheet LRU, `240 px` cell width cap) |
+| `M28.8` Seek-preview thumbnail across all styles + `缩略图预览` toggle | `✅ Done` 2027-01-02 (`SettingBoxKey.showSeekPreview`, 2-sheet LRU, `240 px` cell width cap) |
+| `M28.13` Aesthetic pass across the five new styles + picker + `M28.8` Low follow-ups | `✅ Done` 2027-01-02 (`无界`, `监看`, `浮岛`, `质感`, `波普`, picker rim/mini-drawings verified on `<physical-tv>`; `经典` untouched pending `M28.9`) |
 | `M28.9` Assess `经典`, check all styles and update docs | 5–6 % |
-| **Original estimates excluding `M28.8`, `M28.11` and `M28.10`** | **about 90–115 %** |
+| **Original estimates excluding `M28.8`, `M28.11`, `M28.10` and `M28.13`** | **about 90–115 %** |
 
 The first stop is after `M28.3`, at about 33–41 %: A, the switching and the colours, ready for a release.
 

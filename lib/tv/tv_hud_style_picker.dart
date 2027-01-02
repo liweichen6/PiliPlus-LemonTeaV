@@ -25,7 +25,7 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
   static const double _topOffset = 93.0;
   static const double _sideInset = 48.0;
   static const Color _panelBg = Color(0xFF191C26);
-  static const Color _cardBg = Color(0xFF343A4B);
+  static const Color _cardBg = Color(0xFF252A36);
   static const Color _cardFg = Color(0xFFE6E9F6);
   static const Color _onFocus = Color(0xFF0B0D12);
 
@@ -100,7 +100,7 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
   Widget build(BuildContext context) {
     final TvHudStyle selected = _selected;
     final TvHudColors colors = selected.colorsFor(context);
-    final Color hintColor = Colors.white.withValues(alpha: 0.72);
+    const Color hintColor = Color(0xA6FFFFFF);
 
     // The picker cards always draw their own solid highlight, so keep the
     // global focus ring off unconditionally (including while previewing `经典`).
@@ -116,18 +116,21 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
             child: Material(
               key: TvPlayerHud.stylePickerKey,
               color: _panelBg,
-              borderRadius: BorderRadius.circular(24.0),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24.0),
+                side: const BorderSide(color: Color(0x24FFFFFF), width: 1.0),
+              ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(18.0, 13.0, 18.0, 16.0),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
+                    const Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       spacing: 12.0,
                       children: [
-                        const Text(
+                        Text(
                           '播控样式',
                           style: TextStyle(
                             color: Colors.white,
@@ -136,22 +139,38 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const Spacer(),
+                        Spacer(),
                         Flexible(
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.arrow_left_rounded,
-                                size: 20.0,
-                                color: hintColor,
+                              SizedBox(
+                                width: 12.0,
+                                height: 18.0,
+                                child: OverflowBox(
+                                  maxWidth: 18.0,
+                                  maxHeight: 18.0,
+                                  child: Icon(
+                                    Icons.arrow_left_rounded,
+                                    size: 18.0,
+                                    color: hintColor,
+                                  ),
+                                ),
                               ),
-                              Icon(
-                                Icons.arrow_right_rounded,
-                                size: 20.0,
-                                color: hintColor,
+                              SizedBox(
+                                width: 12.0,
+                                height: 18.0,
+                                child: OverflowBox(
+                                  maxWidth: 18.0,
+                                  maxHeight: 18.0,
+                                  child: Icon(
+                                    Icons.arrow_right_rounded,
+                                    size: 18.0,
+                                    color: hintColor,
+                                  ),
+                                ),
                               ),
-                              const SizedBox(width: 2.0),
+                              SizedBox(width: 4.0),
                               Flexible(
                                 child: Text(
                                   '预览 · OK 使用 · 返回 取消',
@@ -159,7 +178,7 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: hintColor,
-                                    fontSize: 15.0,
+                                    fontSize: 14.2,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
@@ -224,6 +243,11 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
     final Color fg = isSelected
         ? (style.showsOwnFocus ? _onFocus : colors.onPrimary)
         : _cardFg;
+    final Color badgeColor = isSelected
+        ? (style.showsOwnFocus
+              ? const Color(0xFF4A5060)
+              : colors.onPrimary.withValues(alpha: 0.78))
+        : const Color(0x9EFFFFFF);
     final double miniHeight = (width - 12.0) * 9.0 / 16.0;
 
     return SizedBox(
@@ -250,6 +274,12 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
               decoration: BoxDecoration(
                 color: bg,
                 borderRadius: BorderRadius.circular(14.0),
+                border: Border.all(
+                  color: isSelected
+                      ? Colors.transparent
+                      : const Color(0x18FFFFFF),
+                  width: 1.0,
+                ),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -286,7 +316,7 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: fg.withValues(alpha: 0.85),
+                              color: badgeColor,
                               fontSize: 13.5,
                               fontWeight: FontWeight.w500,
                             ),

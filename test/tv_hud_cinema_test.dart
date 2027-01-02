@@ -773,7 +773,10 @@ void main() {
       for (var i = 0; i < controls.evaluate().length; ++i) {
         final cell = tester.widget<Container>(controls.at(i));
         final decoration = cell.decoration! as BoxDecoration;
-        expect(decoration.border, isNull);
+        expect(
+          decoration.border,
+          Border.all(color: const Color(0xFF273042), width: 1.0),
+        );
         expect(decoration.borderRadius, isNotNull);
         if (i > 0) {
           expect(
@@ -955,7 +958,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(TvPlayerHud.seekPreviewKey),
-          matching: find.text('+10 秒'),
+          matching: find.textContaining('+10 秒'),
         ),
         findsOneWidget,
       );
@@ -967,7 +970,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(TvPlayerHud.seekPreviewKey),
-          matching: find.text('+20 秒'),
+          matching: find.textContaining('+20 秒'),
         ),
         findsOneWidget,
       );
@@ -1127,8 +1130,110 @@ void main() {
       final BoxDecoration dec =
           tester.widget<Container>(preview).decoration! as BoxDecoration;
       expect(dec.color, Colors.white);
+      // Two-tone target / duration text keeps exact plain text for matchers.
+      expect(
+        find.descendant(
+          of: preview,
+          matching: find.text('06:21 / 19:52'),
+        ),
+        findsOneWidget,
+      );
       await tester.pump(const Duration(seconds: 2));
     });
+
+    testWidgets(
+      '无界 optical left bleed aligns first bottom icon to 48px axis in labeled and icon-only modes',
+      (tester) async {
+        for (final bool showLabels in const [true, false]) {
+          await TvHudGroups.defaults
+              .copyWith(showLabels: showLabels)
+              .save(GStorage.setting);
+          final scene = _CinemaScene();
+          await scene.pump(tester);
+          await _press(tester, LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+
+          final double titleLeft = tester
+              .getTopLeft(find.byKey(TvPlayerHud.titleKey))
+              .dx;
+          expect(titleLeft, closeTo(48.0, 0.5));
+          final Finder firstBtn = find.byKey(
+            TvHudAction.keyOf('episodes.prev'),
+          );
+          final Finder firstIcon = find.descendant(
+            of: firstBtn,
+            matching: find.byType(Icon),
+          );
+          expect(
+            tester.getTopLeft(firstIcon).dx,
+            closeTo(48.0, 0.5),
+            reason: 'showLabels=$showLabels first bottom icon aligns to 48px',
+          );
+          // Down from the time bar still lands on the very first bottom button.
+          await _press(tester, LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(
+            _focusOn(TvHudAction.keyOf('episodes.prev')),
+            isTrue,
+            reason:
+                'showLabels=$showLabels Down from time bar lands on first button',
+          );
+          await _press(tester, LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+
+    testWidgets(
+      '无界 compact 倍速 pill centers active checkmark cleanly across text scales 1.0–1.6',
+      (tester) async {
+        for (final double scale in const [1.0, 1.2, 1.6]) {
+          final scene = _CinemaScene();
+          await scene.pump(tester, textScale: scale);
+          await _press(tester, LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(TvHudAction.keyOf('speed')));
+          await tester.pumpAndSettle();
+
+          final Finder activeRow = find.byKey(TvPlayerHud.optionItemKey(2));
+          expect(
+            find.descendant(of: activeRow, matching: find.text('1.0x')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: activeRow,
+              matching: find.byIcon(Icons.check_rounded),
+            ),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+
+    testWidgets(
+      '无界 ⋮ menu locks 1-line and 2-line cells to uniform 54px grid height',
+      (tester) async {
+        final scene = _CinemaScene();
+        await scene.pump(tester);
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+        await tester.pumpAndSettle();
+
+        final double twoLineH = tester
+            .getSize(find.byKey(TvPlayerHud.menuEntryKey('quality')))
+            .height;
+        final double oneLineH = tester
+            .getSize(find.byKey(TvPlayerHud.menuEntryKey('reload')))
+            .height;
+        expect(twoLineH, closeTo(54.0, 0.5));
+        expect(oneLineH, closeTo(54.0, 0.5));
+      },
+    );
   });
 
   testWidgets('浮岛 avoids naming an unfocused button without chapters', (
@@ -1895,13 +2000,19 @@ void main() {
         await tester.tap(hudStyleEntry);
         await tester.pumpAndSettle();
 
-        // Strip positioned 93 px from top, 48 px horizontal safe zone.
-        final Rect pickerRect = tester.getRect(
-          find.byKey(TvPlayerHud.stylePickerKey),
-        );
+        // Strip positioned 93 px from top, 48 px horizontal safe zone, with
+        // a 1 px hairline rim lifting the panel off dark surfaces.
+        final Finder pickerFinder = find.byKey(TvPlayerHud.stylePickerKey);
+        final Rect pickerRect = tester.getRect(pickerFinder);
         expect(pickerRect.top, closeTo(93.0, 0.5));
         expect(pickerRect.left, closeTo(48.0, 0.5));
         expect(pickerRect.right, closeTo(912.0, 0.5));
+        final Material pickerMaterial = tester.widget<Material>(pickerFinder);
+        expect(pickerMaterial.shape, isA<RoundedRectangleBorder>());
+        final RoundedRectangleBorder pickerShape =
+            pickerMaterial.shape! as RoundedRectangleBorder;
+        expect(pickerShape.side.color, const Color(0x24FFFFFF));
+        expect(pickerShape.side.width, 1.0);
         expect(
           find.byType(TvHudStyleMiniDrawing),
           findsNWidgets(TvHudStyle.values.length),
@@ -2289,7 +2400,7 @@ void main() {
         final Text subtitle = tester.widget<Text>(
           find.byKey(TvPlayerHud.viewersKey),
         );
-        expect(subtitle.style?.color, appDark.primary);
+        expect(subtitle.style?.color, appDark.primary.withValues(alpha: 0.92));
 
         // Move focus onto bottom button -> white pill!
         await _press(tester, LogicalKeyboardKey.arrowDown);
