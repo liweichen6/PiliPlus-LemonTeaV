@@ -159,7 +159,8 @@ class TvHudSeekPreview extends ChangeNotifier {
   }
 
   void attachVideo({required String? bvid, required int? cid}) {
-    final String? key = (bvid == null || bvid.isEmpty || cid == null)
+    final String? key =
+        (bvid == null || bvid.isEmpty || cid == null || cid <= 0)
         ? null
         : '$bvid:$cid';
     if (key != _videoKey) {
@@ -198,9 +199,10 @@ class TvHudSeekPreview extends ChangeNotifier {
             shot.imgXLen > 0 &&
             shot.imgYLen > 0) {
           _data = shot;
-          onMetadataReady?.call();
           if (_lastSeekSeconds case final int sec?) {
             onSeek(sec);
+          } else {
+            onMetadataReady?.call();
           }
         } else {
           _apiFailed = true;
@@ -483,10 +485,23 @@ class TvHudSeekPreview extends ChangeNotifier {
     _wantedPage = null;
     _activePage = null;
     _lastSeekSeconds = null;
-    _disposeAllImages();
-    if (!_disposed) {
-      notifyListeners();
+    final List<TvDecodedPreviewSheet> sheets = _sheets.values.toList();
+    _sheets.clear();
+    if (_disposed) {
+      for (final TvDecodedPreviewSheet sheet in sheets) {
+        sheet.image.dispose();
+      }
+      final List<ui.Image> pending = List<ui.Image>.from(_pendingDispose);
+      _pendingDispose.clear();
+      for (final ui.Image image in pending) {
+        image.dispose();
+      }
+      return;
     }
+    for (final TvDecodedPreviewSheet sheet in sheets) {
+      _scheduleDispose(sheet.image);
+    }
+    notifyListeners();
   }
 
   @override

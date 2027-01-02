@@ -79,10 +79,15 @@ Future<TvDecodedPreviewSheet> _makeSheet({
 }
 
 class _SeekPreviewVideoDetailController extends FakeVideoDetailController {
-  _SeekPreviewVideoDetailController({required super.plPlayerController});
+  _SeekPreviewVideoDetailController({
+    required super.plPlayerController,
+    this.customBvid = 'BV1test0001',
+  });
+
+  final String customBvid;
 
   @override
-  String get bvid => 'BV1test0001';
+  String get bvid => customBvid;
 }
 
 Future<TvHudActionSource> _pumpStyledVideoHud(
@@ -681,6 +686,218 @@ void main() {
           same(bottomBefore),
         );
         expect(find.byKey(TvPlayerHud.seekPreviewImageKey), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'R1-1: didUpdateWidget with new video while seek preview is mounted does not notify during build and clears stale sheet post-frame',
+      (WidgetTester tester) async {
+        final List<ui.Image> images = <ui.Image>[];
+        TvHudSeekPreview.debugFetcher =
+            ({required String bvid, required int cid}) async =>
+                bvid == 'BV1test0001'
+                ? Success<VideoShotData>(_makeShot())
+                : const Error('no preview');
+        TvHudSeekPreview.debugDecoder =
+            (
+              String url, {
+              required int imgXLen,
+              required int imgYLen,
+              required double imgXSize,
+              required double imgYSize,
+            }) async {
+              final TvDecodedPreviewSheet sheet = await _makeSheet(
+                imgXLen: imgXLen,
+                imgYLen: imgYLen,
+              );
+              images.add(sheet.image);
+              return sheet;
+            };
+
+        final FakePlPlayerController pl = FakePlPlayerController()
+          ..duration.value = 1500
+          ..fakePlayer.playerState.duration = const Duration(seconds: 1500)
+          ..isFullScreen.value = true;
+        final _SeekPreviewVideoDetailController vdc1 =
+            _SeekPreviewVideoDetailController(
+              plPlayerController: pl,
+              customBvid: 'BV1test0001',
+            );
+        final FakeUgcIntroController intro1 = FakeUgcIntroController(
+          videoDetailCtr: vdc1,
+        );
+        final _SeekPreviewVideoDetailController vdc2 =
+            _SeekPreviewVideoDetailController(
+              plPlayerController: pl,
+              customBvid: 'BV1test0002',
+            )..cid.value = 2;
+        final FakeUgcIntroController intro2 = FakeUgcIntroController(
+          videoDetailCtr: vdc2,
+        );
+
+        await _pumpStyledVideoHud(
+          tester,
+          style: TvHudStyle.cinema,
+          pl: pl,
+          vdc: vdc1,
+          intro: intro1,
+        );
+
+        // Seek so _TvSeekPreviewImage is mounted and listening.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(TvPlayerHud.seekPreviewImageKey), findsOneWidget);
+        expect(images, hasLength(1));
+
+        // Rebuild TvPlayerHud with a new video while seek banner is still visible.
+        await _pumpStyledVideoHud(
+          tester,
+          style: TvHudStyle.cinema,
+          pl: pl,
+          vdc: vdc2,
+          intro: intro2,
+        );
+        expect(tester.takeException(), isNull);
+        // Pump post-frame so deferred attachVideo/clear and image disposal run.
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(TvPlayerHud.seekPreviewImageKey), findsNothing);
+        expect(images.single.debugDisposed, isTrue);
+      },
+    );
+
+    testWidgets(
+      'R1-2: 监看 seek flag sizes naturally when preview metadata fails',
+      (WidgetTester tester) async {
+        TvHudSeekPreview.debugFetcher =
+            ({required String bvid, required int cid}) async =>
+                const Error('no preview');
+
+        final FakePlPlayerController pl = FakePlPlayerController()
+          ..duration.value = 1500
+          ..fakePlayer.playerState.duration = const Duration(seconds: 1500)
+          ..isFullScreen.value = true;
+        final _SeekPreviewVideoDetailController vdc =
+            _SeekPreviewVideoDetailController(plPlayerController: pl);
+        final FakeUgcIntroController intro = FakeUgcIntroController(
+          videoDetailCtr: vdc,
+        );
+        await _pumpStyledVideoHud(
+          tester,
+          style: TvHudStyle.timeline,
+          pl: pl,
+          vdc: vdc,
+          intro: intro,
+          textScale: 1.4,
+        );
+
+        await tester.sendKeyEvent(menuKey);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(TvPlayerHud.seekPreviewImageKey), findsNothing);
+        final Size flagSize = tester.getSize(
+          find.byKey(TvPlayerHud.seekPreviewKey),
+        );
+        expect(flagSize.width, isNot(TvHudSeekPreview.maxPreviewWidth));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('R1-3: attachVideo ignores non-positive cid', (
+      WidgetTester tester,
+    ) async {
+      int fetchCalls = 0;
+      TvHudSeekPreview.debugFetcher =
+          ({required String bvid, required int cid}) async {
+            fetchCalls++;
+            return Success<VideoShotData>(_makeShot());
+          };
+
+      final TvHudSeekPreview preview = TvHudSeekPreview();
+      addTearDown(preview.dispose);
+      preview.attachVideo(bvid: 'BV1zero', cid: 0);
+      await tester.pump();
+      expect(fetchCalls, 0);
+
+      preview.attachVideo(bvid: 'BV1neg', cid: -5);
+      await tester.pump();
+      expect(fetchCalls, 0);
+    });
+
+    testWidgets(
+      'R1-4: prefetchMetadata replays pending seek before onMetadataReady',
+      (WidgetTester tester) async {
+        final Completer<LoadingState<VideoShotData>> fetcher =
+            Completer<LoadingState<VideoShotData>>();
+        final List<String> downloadedUrls = <String>[];
+        TvHudSeekPreview.debugFetcher =
+            ({required String bvid, required int cid}) => fetcher.future;
+        TvHudSeekPreview.debugDownloader = (String url) {
+          downloadedUrls.add(url);
+          return Completer<String?>().future;
+        };
+
+        final TvHudSeekPreview preview = TvHudSeekPreview();
+        addTearDown(preview.dispose);
+        preview.onMetadataReady = () {
+          preview.warmAt(0); // page 0
+        };
+        preview
+          ..attachVideo(bvid: 'BV1replay', cid: 1)
+          ..onSeek(1005); // page 2
+
+        fetcher.complete(Success<VideoShotData>(_makeShot()));
+        await tester.pump();
+
+        expect(downloadedUrls, ['https://example.com/sheet2.jpg']);
+      },
+    );
+
+    testWidgets(
+      'R1-5: clear() defers disposing displayed sheet images until post-frame',
+      (WidgetTester tester) async {
+        final List<ui.Image> created = <ui.Image>[];
+        TvHudSeekPreview.debugFetcher =
+            ({required String bvid, required int cid}) async =>
+                Success<VideoShotData>(_makeShot());
+        TvHudSeekPreview.debugDecoder =
+            (
+              String url, {
+              required int imgXLen,
+              required int imgYLen,
+              required double imgXSize,
+              required double imgYSize,
+            }) async {
+              final TvDecodedPreviewSheet sheet = await _makeSheet(
+                imgXLen: imgXLen,
+                imgYLen: imgYLen,
+              );
+              created.add(sheet.image);
+              return sheet;
+            };
+
+        final TvHudSeekPreview preview = TvHudSeekPreview();
+        addTearDown(preview.dispose);
+        preview.attachVideo(bvid: 'BV1defer', cid: 1);
+        await tester.pump();
+        preview.onSeek(0);
+        await tester.pump();
+
+        expect(created, hasLength(1));
+        expect(preview.cachedSheetCount, 1);
+
+        preview.clear();
+        expect(preview.cachedSheetCount, 0);
+        expect(created.single.debugDisposed, isFalse);
+
+        await tester.pump();
+        expect(created.single.debugDisposed, isTrue);
       },
     );
   });

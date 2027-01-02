@@ -514,7 +514,9 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       oldWidget.plPlayerController.removeStatusLister(_onPlayerStatusChanged);
       _pl.addStatusLister(_onPlayerStatusChanged);
     }
-    _syncSeekPreviewVideo();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncSeekPreviewVideo();
+    });
   }
 
   @override

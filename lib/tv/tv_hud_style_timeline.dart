@@ -177,9 +177,9 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                           : 0.0;
                       final pos = seek.target.inSeconds;
                       final preview = data.seekPreview;
-                      final flag = Container(
+                      Widget buildFlag({required bool fixedWidth}) => Container(
                         key: TvPlayerHud.seekPreviewKey,
-                        width: preview != null
+                        width: fixedWidth
                             ? TvHudSeekPreview.maxPreviewWidth
                             : null,
                         color: colors.primary,
@@ -224,33 +224,42 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                           gapAbove: 6,
                         ),
                         child: preview == null
-                            ? flag
-                            : Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  _TvSeekPreviewImage(
-                                    preview: preview,
-                                    targetSeconds: pos,
-                                    fixedWidth:
-                                        TvHudSeekPreview.maxPreviewWidth,
-                                    borderOverride: Border(
-                                      top: BorderSide(
-                                        color: colors.primary,
-                                        width: 3,
-                                      ),
-                                      left: BorderSide(
-                                        color: colors.primary,
-                                        width: 3,
-                                      ),
-                                      right: BorderSide(
-                                        color: colors.primary,
-                                        width: 3,
-                                      ),
-                                    ),
-                                  ),
-                                  flag,
-                                ],
+                            ? buildFlag(fixedWidth: false)
+                            : ListenableBuilder(
+                                listenable: preview,
+                                builder: (_, _) {
+                                  final bool showPreview =
+                                      preview.shouldReserveSpace;
+                                  return Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      if (showPreview)
+                                        _TvSeekPreviewImage(
+                                          preview: preview,
+                                          targetSeconds: pos,
+                                          fixedWidth:
+                                              TvHudSeekPreview.maxPreviewWidth,
+                                          borderOverride: Border(
+                                            top: BorderSide(
+                                              color: colors.primary,
+                                              width: 3,
+                                            ),
+                                            left: BorderSide(
+                                              color: colors.primary,
+                                              width: 3,
+                                            ),
+                                            right: BorderSide(
+                                              color: colors.primary,
+                                              width: 3,
+                                            ),
+                                          ),
+                                        ),
+                                      buildFlag(fixedWidth: showPreview),
+                                    ],
+                                  );
+                                },
                               ),
                       );
                     },
