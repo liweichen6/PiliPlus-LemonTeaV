@@ -89,9 +89,9 @@
 
 * `Hook follow-up` ✅ Done 2026-12-30. Check attached post files and signing paths with spaces. Keep quoted prose out of directory selection.
 
-* `Antigravity roles` — Explicit tool lists and signing file checks. The user applies the grants. Verify Desktop behavior separately.
+* `Antigravity roles` ✅ Done 2027-01-02. Desktop discovery and explicit `tools:` enforcement verified on `main` @ `89f101ed8` (`tv-worker` edits/shell worked; `tv-reviewer` lacked write/shell/web/schedule/image/subagent and signing-file reads were denied by hook; caveat: platform-injected MCP/`manage_task`/`send_message` tools and `SessionStart` injection remain on `Workspace: "inherit"`). See [Agent setup](DEV_NOTES.md#agent-setup).
 
-* `Review workflow` ✅ Done 2026-12-30. Use one native reviewer for covered changes. See [review routing](DEV_NOTES.md#review-routing).
+* `Review workflow` ✅ Done 2026-12-30; refined 2027-01-02. Use one native reviewer for covered changes; High/Medium findings block merge, Low findings need recorded disposition in `REVIEWS.md`, 2-round escalation cap, dynamic model/effort sizing, and `--clear-notes`/`--keep-notes` handoff note pruning. See [review routing](DEV_NOTES.md#review-routing).
 
 * `Post privacy` ✅ Done 2026-12-30. Check GitHub posts with explicit repository flags and from outside a checkout.
 

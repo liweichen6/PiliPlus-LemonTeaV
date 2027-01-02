@@ -302,3 +302,59 @@ class CheckpointTests(unittest.TestCase):
             self.cli("update", "--row", "B", "worker", "Codex", "branch", "tree", "#1", marker, ok=False)
         self.assertEqual(cp.current(self.state), before)
         self.assertFalse((self.state / cp.RECORD).exists())
+
+    def test_clear_notes_preserves_fields_evidence_and_history(self):
+        evidence = "| Sample | Result |\n|---|---|\n| Check | passed |\n"
+        history_body = "\n- Note: Historical note\n"
+        self.summary.write_text(
+            "# Live\n\nUpdated yesterday\n\n" + ROW +
+            "\n- **Devices**: asleep\n- **Next step**: old\n" +
+            evidence +
+            "- Note: First live\n- Note: Second live\n" +
+            cp.HISTORY + history_body
+        )
+        self.cli("update", "--clear-notes")
+        live, heading, tail = self.summary.read_text().partition(cp.HISTORY)
+        self.assertTrue(heading)
+        self.assertEqual(tail, history_body)
+        self.assertNotIn("- Note: First live", live)
+        self.assertNotIn("- Note: Second live", live)
+        for kept in ("- **Devices**: asleep", "- **Next step**: old", evidence):
+            self.assertIn(kept, live)
+
+    def test_clear_notes_with_new_note_replaces_live_notes(self):
+        self.cli("update", "--note", "Old one")
+        self.cli("update", "--note", "Old two")
+        self.cli("update", "--clear-notes", "--note", "Fresh")
+        text = self.summary.read_text()
+        self.assertNotIn("Old one", text)
+        self.assertNotIn("Old two", text)
+        self.assertEqual(text.count("- Note: Fresh"), 1)
+
+    def test_keep_notes_retains_most_recent_in_order(self):
+        for label in ("One", "Two", "Three"):
+            self.cli("update", "--note", label)
+        self.cli("update", "--keep-notes", "2")
+        notes = [line for line in self.summary.read_text().splitlines() if line.startswith("- Note:")]
+        self.assertEqual(notes, ["- Note: Two", "- Note: Three"])
+        self.cli("update", "--keep-notes", "2", "--note", "Fresh")
+        notes = [line for line in self.summary.read_text().splitlines() if line.startswith("- Note:")]
+        self.assertEqual(notes, ["- Note: Three", "- Note: Fresh"])
+
+    def test_keep_notes_zero_removes_all_live_notes(self):
+        for label in ("One", "Two"):
+            self.cli("update", "--note", label)
+        self.cli("update", "--keep-notes", "0")
+        notes = [line for line in self.summary.read_text().splitlines() if line.startswith("- Note:")]
+        self.assertEqual(notes, [])
+        self.assertIn("- **Devices**: asleep", self.summary.read_text())
+
+    def test_invalid_note_pruning_combinations_rejected(self):
+        self.cli("update", "--note", "Keep me")
+        before = cp.current(self.state)
+        record_before = (self.state / cp.RECORD).read_bytes()
+        self.cli("update", "--keep-notes", "0", "--note", "Fresh", ok=False)
+        self.cli("update", "--keep-notes", "-1", ok=False)
+        self.cli("update", "--clear-notes", "--keep-notes", "1", ok=False)
+        self.assertEqual(cp.current(self.state), before)
+        self.assertEqual((self.state / cp.RECORD).read_bytes(), record_before)

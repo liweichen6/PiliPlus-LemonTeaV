@@ -27,7 +27,18 @@ class ReviewPacket(unittest.TestCase):
             self.assertIn("playback, concurrency, privacy, hooks, CI or releases", text)
             self.assertIn("advisory elsewhere", text)
             self.assertIn("Missing, incomplete or stale required review", text)
+            self.assertIn("High", text)
+            self.assertIn("Medium", text)
+            self.assertIn("Low", text)
+            self.assertIn("REVIEWS.md", text)
+            self.assertIn("two substantive review rounds", text.lower().replace("round 2", "two substantive review rounds"))
         self.assertIn("--match-head-commit <verified-head-sha>", coordinator)
+
+    def test_reviewer_severity_definitions(self):
+        body = (ROOT / ".agents/agents/tv-reviewer/agent.md").read_text()
+        for level in ("- `high`:", "- `medium`:", "- `low`:"):
+            self.assertIn(level, body)
+        self.assertIn("non-blocking", body)
 
     def test_packet_after_target_moves(self):
         notes = (ROOT / "docs/tv/DEV_NOTES.md").read_text()
