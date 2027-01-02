@@ -24,6 +24,7 @@ String tvHudStyleNameFor(String? id) => switch (id) {
   'timeline' => '监看',
   'islands' => '浮岛',
   'dock' => '质感',
+  'stickers' => '波普',
   _ => '无界',
 };
 
@@ -230,6 +231,7 @@ abstract final class TvHudColorResolver {
       return Theme.of(context).colorScheme.primary;
     }
     if (styleId == 'timeline') return timelineAccent;
+    if (styleId == 'stickers') return const Color(0xFFFF86A8);
     return const Color(0xFFAFC6FF);
   }
 }
@@ -288,6 +290,32 @@ class _TvHudMiniPainter extends CustomPainter {
       _paintClassic(canvas);
     } else if (styleId == 'timeline') {
       _paintTimeline(canvas);
+    } else if (styleId == 'stickers') {
+      const ink = Color(0xFF10131C);
+      const paper = Color(0xFFDDD6C4);
+      final paint = Paint();
+      void sticker(Rect rect, Color fill) {
+        final shape = RRect.fromRectAndRadius(rect, const Radius.circular(5));
+        canvas
+          ..drawRRect(
+            shape.inflate(1).shift(const Offset(0, 1)),
+            paint..color = ink,
+          )
+          ..drawRRect(shape, paint..color = fill);
+      }
+
+      sticker(const Rect.fromLTWH(16, 10, 164, 15), paper);
+      canvas.drawRect(const Rect.fromLTWH(24, 16, 140, 3), paint..color = ink);
+      for (int i = 0; i < 4; i++) {
+        sticker(Rect.fromLTWH(242.0 + i * 17, 10, 12, 12), paper);
+        sticker(
+          Rect.fromLTWH(16.0 + i * 68, 153, 61, 16),
+          i == 1 ? accent : paper,
+        );
+      }
+      sticker(const Rect.fromLTWH(16, 138, 288, 5), paper);
+      sticker(const Rect.fromLTWH(16, 138, 116, 5), accent);
+      sticker(const Rect.fromLTWH(126, 135, 11, 11), accent);
     } else if (styleId == 'dock') {
       final paint = Paint();
       canvas

@@ -243,6 +243,8 @@ abstract class TvHudStyle {
 
   static const TvHudStyle dock = _TvHudDockStyle();
 
+  static const TvHudStyle stickers = _TvHudStickersStyle();
+
   /// Settings-box key holding the selected style's [id].
   static const String styleKey = tvHudStyleKey;
 
@@ -252,6 +254,7 @@ abstract class TvHudStyle {
     timeline,
     islands,
     dock,
+    stickers,
     classic,
   ];
 
@@ -263,6 +266,7 @@ abstract class TvHudStyle {
     'timeline' => timeline,
     'islands' => islands,
     'dock' => dock,
+    'stickers' => stickers,
     _ => cinema,
   };
 

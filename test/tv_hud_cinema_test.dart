@@ -1566,7 +1566,121 @@ void main() {
     );
   }
 
-  for (final style in [TvHudStyle.cinema, TvHudStyle.timeline, TvHudStyle.islands, TvHudStyle.dock]) {
+  for (final custom in [false, true]) {
+    testWidgets(
+      '波普 curve touches the ink frame and uses the played accent (custom $custom)',
+      (tester) async {
+        if (custom) {
+          await GStorage.setting.put(TvHudColorResolver.modeKey, 'customList');
+          await GStorage.setting.put(
+            TvHudColorResolver.customColorKey,
+            0xFF007A64,
+          );
+        }
+        final scene = _CinemaScene(style: TvHudStyle.stickers);
+        await scene.pump(tester);
+        final chart = find.byKey(TvPlayerHud.dmChartKey);
+        final rail = find.byKey(TvPlayerHud.segmentMarksKey);
+        final frame = find.ancestor(
+          of: rail,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.decoration is BoxDecoration &&
+                w.constraints?.maxHeight == 16,
+          ),
+        );
+        final marks = find.descendant(
+          of: rail,
+          matching: find.byType(SegmentProgressBar),
+        );
+        final accent = custom
+            ? TvHudColorResolver.resolveScheme()!.primary
+            : const Color(0xFFFF86A8);
+        for (final key in [
+          LogicalKeyboardKey.arrowUp,
+          LogicalKeyboardKey.arrowDown,
+        ]) {
+          await _press(tester, key);
+          await tester.pumpAndSettle();
+          expect(tester.getBottomLeft(chart).dy, tester.getTopLeft(frame).dy);
+          expect(tester.getSize(marks).height, 2);
+          expect(tester.getBottomRight(marks), tester.getBottomRight(rail));
+          final fills = tester.widgetList<ColoredBox>(
+            find.descendant(of: frame, matching: find.byType(ColoredBox)),
+          );
+          expect(fills.last.color, accent);
+          expect(fills.first.color, isNot(accent));
+        }
+      },
+    );
+  }
+
+  testWidgets('波普 keeps the title level and tilts only the focused sticker', (
+    tester,
+  ) async {
+    expect(tvHudStyleNameFor('stickers'), '波普');
+    final scene = _CinemaScene(style: TvHudStyle.byId('stickers'));
+    await scene.pump(tester);
+    await _press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    final title = find.byKey(TvPlayerHud.titleKey);
+    final row = find.byKey(TvPlayerHud.bottomGroupKey);
+    final bar = find.byKey(TvPlayerHud.timeBarKey);
+    expect(tester.getRect(title).bottom, lessThan(tester.getRect(bar).top));
+    expect(
+      tester.getRect(row).top,
+      greaterThanOrEqualTo(tester.getRect(bar).bottom),
+    );
+    expect(find.byKey(TvPlayerHud.seekPreviewKey), findsNothing);
+    final rect = tester.getRect(row);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(row), rect);
+    expect(
+      find.ancestor(of: title, matching: find.byType(AnimatedRotation)),
+      findsNothing,
+    );
+    final rotations = tester.widgetList<AnimatedRotation>(
+      find.descendant(of: row, matching: find.byType(AnimatedRotation)),
+    );
+    expect(
+      rotations.where((r) => r.turns != 0).single.turns,
+      closeTo(-2 / 360, .0001),
+    );
+  });
+
+  for (final above in [true, false]) {
+    testWidgets('波普 seek bubble clears controls with 按钮在进度条上方 $above', (
+      tester,
+    ) async {
+      await TvHudGroups.defaults
+          .copyWith(buttonsAboveBar: above)
+          .save(GStorage.setting);
+      final scene = _CinemaScene(style: TvHudStyle.stickers);
+      await scene.pump(tester, textScale: 1.6);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final row = find.byKey(TvPlayerHud.bottomGroupKey);
+      final bubble = find.byKey(TvPlayerHud.seekPreviewKey);
+      expect(row.hitTestable(), findsOneWidget);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(bubble, findsOneWidget);
+      expect(row.hitTestable(), above ? findsNothing : findsOneWidget);
+      expect(
+        tester.getRect(bubble).bottom,
+        lessThan(tester.getRect(find.byKey(TvPlayerHud.timeBarKey)).top),
+      );
+      expect(find.text('+10 秒\n能效测试'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(bubble, findsNothing);
+      expect(row.hitTestable(), findsOneWidget);
+    });
+  }
+
+  for (final style in TvHudStyle.values.where((s) => s != TvHudStyle.classic)) {
     group('${style.name} controls', () => checkControls(style));
   }
 

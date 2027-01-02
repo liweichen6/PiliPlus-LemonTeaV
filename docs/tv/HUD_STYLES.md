@@ -146,18 +146,18 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 
 | Part | Look |
 | :--- | :--- |
-| Stickers | Cream `#F3EEDF`, text and 3 px outline `#10131C`, a hard 4 px edge below (no blur), corners 14 to 16 px |
+| Stickers | Cream `#DDD6C4`, text and 3 px outline `#10131C`, a hard 4 px edge below (no blur), corners 14 to 16 px |
 | Focus | Pink `#FF86A8`, 14 % larger, turned 2° |
 | On | Blue `#8FB0FF` |
-| Bar | 16 px with an outline; a round marker shows playing or paused |
+| Bar | 16 px including the ink outline. 高能进度条 touches the outline. The played fill, curve, round play marker and bubble use pink or the selected accent. Buffering lightens the unplayed track. Segment colours occupy the bottom 2 px inside the outline. |
 | Seeking | A pink speech bubble with the time, 42 |
-| Menu | A dark sheet `#262C40`; five columns in five colours: `#8FB0FF`, `#FFD166`, `#8FE0B4`, `#CDB4FF`, `#F3EEDF` |
+| Menu | A dark sheet `#262C40`; five columns in five colours: `#8FB0FF`, `#FFD166`, `#8FE0B4`, `#CDB4FF`, `#DDD6C4` |
 | 按钮在进度条上方 | While seeking, the buttons hide: the bubble needs the room |
-| Turned text | The title, the focused sticker and the bubble only |
+| Turned text | Only the focused sticker and seek bubble tilt. The title stays level. |
 
-### Not drawn: the bar focused, not seeking
+### Bar focused before seeking
 
-The HUD opens like this, so it is the state seen most. It is drawn for A (`A13`). The rule for the others: the bar looks as it does while seeking, but the title stays, the buttons keep full strength, and there is no big time. Draw it from the first build of each style and show the user.
+The HUD opens like this, so it is the state seen most. The user reviewed this state on 2026-12-31. The bar looks as it does while seeking, but the title stays, the buttons keep full strength, and there is no big time. Show the user this state on the TV.
 
 ### 4.1 Revisit for A 无界 and before building C, B, D, J (saved 2026-12-27)
 
