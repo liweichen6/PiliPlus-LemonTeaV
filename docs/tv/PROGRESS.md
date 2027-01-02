@@ -16,8 +16,8 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | Task | Status | Log |
 | :--- | :--- | :--- |
 | `Hook follow-up` | ✅ Done 2026-12-30. Check quoted prose, file arguments and signing paths. | [General](progress/GENERAL.md) |
-| `Antigravity roles` | Role definitions and guard tests prepared 2026-12-30. Desktop verification pending. | [General](progress/GENERAL.md) |
-| `Review workflow` | ✅ Done 2026-12-30. Retired the model routing helper. | [General](progress/GENERAL.md) |
+| `Antigravity roles` | ✅ Done 2027-01-02. Desktop discovery and explicit `tools:` verified (caveat: platform-injected MCP/`manage_task`/`send_message` tools and `SessionStart` injection on `Workspace: "inherit"`). | [General](progress/GENERAL.md) |
+| `Review workflow` | ✅ Done 2026-12-30; refined 2027-01-02. High/Medium block, Low disposition in `REVIEWS.md`, 2-round cap, dynamic sizing, and handoff note pruning. | [General](progress/GENERAL.md) |
 | `Post privacy` | ✅ Done 2026-12-30. Check explicit repository flags and posts outside Git. | [General](progress/GENERAL.md) |
 | `Codex dispatch` | Checks on demand and releases on explicit request only. | [General](progress/GENERAL.md) |
 | `Codex port` | ✅ Done 2026-12-28. Review the hooks locally to activate them. | [General](progress/GENERAL.md) |

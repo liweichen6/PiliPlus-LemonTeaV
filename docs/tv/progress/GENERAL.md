@@ -572,3 +572,23 @@ Split from [`PROGRESS.md`](../PROGRESS.md) on 2026-12-28 by `M27.14`. Holds cros
 * **User report.** While playing at 1×, long-press the screen. The 3× indicator appears at the top and 弹幕 speeds up right away. Video and audio take a moment to reach 3×. Release the screen and 弹幕 returns to 1× immediately. Video and audio stay fast for a split second before returning to 1×.
 * **Open.** The phone model, player backend and cause are unknown. The delay is unmeasured. TV behavior is unverified.
 * **Next.** Compare when the speed indicator, 弹幕, audio and video change on both press and release. Check TV separately if it offers an equivalent control.
+
+### [2027-01-02] Repository maintenance (`Antigravity roles`) — Desktop verification — Done
+
+* **Status**: ✅ Done 2027-01-02 on `main` @ `89f101ed8`. No device was used.
+* **Canary findings (`Workspace: "inherit"`)**:
+  * Auto-discovered `tv-worker` declared `read_file`, `edit_file`, `write_file`, and `run_command`, plus platform-injected `send_message`, `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task` (and lazy `rea` MCP tools). Confirmed `read_file`, `write_file`, `edit_file`, and `run_command` all worked on a disposable `.scratch/agy-canary/` folder (verified on disk, then deleted).
+  * Auto-discovered `tv-reviewer` declared only `read_file`, plus platform-injected `send_message`, `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task` (and lazy `rea` MCP tools). `edit_file`, `write_file`, `run_command`, `search_web`, `schedule`, `generate_image`, and `invoke_subagent` were NOT declared. `read_file` succeeded on a normal disposable file and `.agents/hooks/pre_tool_use.sh` denied `read_file` on a synthetic `*.keystore` file (`Access to signing credentials is blocked.`).
+  * `SessionStart` still injected `HANDOFF.md` and `TASKS.md` into both subagents on `Workspace: "inherit"`, so review verdicts and raw run figures must remain out of `HANDOFF.md`.
+* **Docs updated**: `AGENTS.md`, `.agents/agents/coordinator/agent.md`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, and `docs/tv/PROGRESS.md`.
+
+### [2027-01-02] Repository maintenance (`Review workflow`) — Severity gate, dynamic sizing, and handoff pruning — Done
+
+* **Status**: ✅ Done 2027-01-02, on `claude/tv-review-gate-and-prune`. No device was used.
+* **Files Changed**: `AGENTS.md`, `.agents/agents/coordinator/agent.md`, `.agents/agents/tv-reviewer/agent.md`, generated `.claude/agents/*.md` and `.codex/agents/*.toml`, `.agents/skills/tv-task/SKILL.md`, `tool/tv_checkpoint.py`, `tool/test_agent_checkpoint.py`, `tool/test_agent_review.py`, `docs/tv/DEV_NOTES.md`, `docs/tv/PLAN.md`, `docs/tv/PROGRESS.md`, `docs/tv/progress/GENERAL.md`.
+* **What changed and why**:
+  * **Rule 3 severity gate** (the user, 2027-01-02): confirmed **High** and **Medium** findings block merge (requiring fix, regression test, renewed checks, and fresh `tv-reviewer` pass on updated revisions). **Low** findings do not block merge on their own, but require an explicit verified coordinator disposition (`fixed`, `deferred to Not Scheduled`, or `accepted risk` with rationale) in `.agents/state/REVIEWS.md`; reclassifying severity requires concrete code/test evidence in `REVIEWS.md`. After two substantive review rounds with confirmed High/Medium findings remaining, stop mechanical patch-and-rereview loops and reassess design/scope or escalate to the user. Added explicit `high`, `medium`, and `low` definitions to `.agents/agents/tv-reviewer/agent.md`.
+  * **Dynamic subagent model and effort selection** (the user, 2027-01-02): pick model and reasoning effort matching task difficulty/risk via active harness runtime options (keeping required `tv-reviewer` reviews at full strength), falling back to inherit when unavailable.
+  * **Checkpoint note pruning**: added mutually exclusive `--clear-notes` and `--keep-notes N` (non-negative integer; rejects `--keep-notes 0 --note`) to `tool/tv_checkpoint.py update` to prune only live `- Note:` lines above `## Historical cutoff evidence (not current state)` while preserving managed fields, evidence tables, and history.
+* **Verification**: `./tool/agents_sync.sh --check`, `python3 -B -m unittest discover -s tool -p 'test_agent_*.py'`, `./tool/privacy_check.sh --worktree`, and `python3 -B tool/tv_checks.py run` (full counts recorded in the PR description).
+* **Next**: Resume `M28` (`M28.8` preview picture while seeking, then `M28.9` closeout).

@@ -17,6 +17,7 @@ MARKER = "<!-- auto-cutoff-snapshot -->"
 END = "<!-- end-cutoff-snapshot -->"
 HISTORY = "## Historical cutoff evidence (not current state)"
 SEPARATOR = re.compile(r"\s*\|(?:\s*:?-+:?\s*\|)+\s*")
+NOTE_LINE = re.compile(r"^- Note:(?: |$)")
 BOARD_HEADER = ("", "Task", "Agent / session", "Harness", "Branch", "Worktree", "PR",
                 "State", "Updated (ET)", "")
 FILES = ("TASKS.md", "HANDOFF.md")
@@ -134,6 +135,16 @@ def board(text):
     return ("".join(lines[:start]).rstrip("\n") + "\n", "".join(lines[end:])), rows
 
 
+def nonneg_int(value):
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Expected a non-negative integer") from exc
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("Expected a non-negative integer")
+    return parsed
+
+
 def handoff(text, now, args, active):
     live, heading, history = without_snapshot(text).partition(HISTORY)
     lines = live.splitlines(keepends=True)
@@ -160,8 +171,25 @@ def handoff(text, now, args, active):
         suffix, count = re.subn(pattern, lambda _: line, suffix)
         if not count:
             suffix = suffix.rstrip() + "\n" + line + "\n"
+    clear_notes = getattr(args, "clear_notes", False)
+    keep_notes = getattr(args, "keep_notes", None)
+    if clear_notes:
+        suffix = "".join(line for line in suffix.splitlines(keepends=True) if not NOTE_LINE.match(line))
     if args.note:
         suffix = suffix.rstrip() + "\n- Note: " + args.note + "\n"
+    if keep_notes is not None:
+        note_lines = suffix.splitlines(keepends=True)
+        indices = [i for i, line in enumerate(note_lines) if NOTE_LINE.match(line)]
+        if keep_notes == 0:
+            drop = set(indices)
+        elif len(indices) > keep_notes:
+            drop = set(indices[:-keep_notes])
+        else:
+            drop = set()
+        if drop:
+            suffix = "".join(line for i, line in enumerate(note_lines) if i not in drop)
+    if suffix and not suffix.endswith("\n"):
+        suffix += "\n"
     return prefix, suffix + heading + history
 
 
@@ -198,7 +226,12 @@ def main():
     edit.add_argument("--devices")
     edit.add_argument("--next")
     edit.add_argument("--note")
+    notes = edit.add_mutually_exclusive_group()
+    notes.add_argument("--clear-notes", action="store_true")
+    notes.add_argument("--keep-notes", type=nonneg_int, metavar="N")
     args = parser.parse_args()
+    if args.mode == "update" and args.keep_notes == 0 and args.note:
+        parser.error("Cannot combine --keep-notes 0 with --note; use --clear-notes --note")
     root = Path.cwd()
     if not (root / ".git").is_dir() or subprocess.check_output(
             ["git", "branch", "--show-current"], text=True).strip() != "main":
