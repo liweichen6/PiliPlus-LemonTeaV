@@ -45,7 +45,7 @@ This document holds the task status matrix for the unarchived milestones in [`do
 | **M28: New Looks for the TV Player's HUD** | — | `M28.5` | D 浮岛 | ✅ Done 2027-01-01 (PR #265). The user approved D1. Performance and the 1080p curve recheck passed. | `tv_hud_style_islands.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.6` | B 质感 | ✅ Done 2027-01-01. TV comparison, visual approval and curve and buffer recheck passed. PR #266. | `tv_hud_style_dock.dart`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.7` | J 波普 | ✅ Done 2027-01-02 (PR #267, TV check passed 2027-01-01 and the user approved 波普) | `tv_hud_style_stickers.dart`, `<physical-tv>` |
-| **M28: New Looks for the TV Player's HUD** | — | `M28.12` | Polish TV option lists | ⏳ Next (2027-01-02, 音质 sorting, alignment and wording) | `lib/tv/`, `<physical-tv>` |
+| **M28: New Looks for the TV Player's HUD** | — | `M28.12` | Polish TV option lists | ✅ Done 2027-01-02 (PR #269, D-pad check passed in 质感 and 无界) | `lib/tv/`, `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.8` | A Preview Picture While Seeking | ⏳ Planned (added 2026-12-25; measured first, then the user's yes) | `<physical-tv>` |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.10` | 云视听小电视 HUD | Dropped by the user 2027-01-02 as redundant | — |
 | **M28: New Looks for the TV Player's HUD** | — | `M28.9` | The End | ⏳ Planned (added 2026-12-25; ask the user before `经典` goes) | `lib/tv/`, `docs/tv/`, the READMEs |

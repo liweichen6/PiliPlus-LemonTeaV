@@ -629,7 +629,7 @@ class _TvDialogOptionItem {
   final VoidCallback onSelect;
 }
 
-enum _OptionLayout { standard, speed, episodes, quality }
+enum _OptionLayout { standard, speed, episodes, quality, confirmation }
 
 class _TvOptionListDialog extends StatefulWidget {
   const _TvOptionListDialog({
@@ -810,6 +810,18 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
     );
   }
 
+  bool _gridScrolls = false;
+
+  // Flexible can give a three-row grid less than its requested height.
+  // Listen for layout changes, including the first layout, not focus moves.
+  bool _onGridMetrics(ScrollMetricsNotification event) {
+    final scrolls = event.metrics.maxScrollExtent > event.metrics.minScrollExtent;
+    if (event.depth == 0 && scrolls != _gridScrolls) {
+      setState(() => _gridScrolls = scrolls);
+    }
+    return false;
+  }
+
   /// Starts the list scrolled so the autofocus row is in the middle of the
   /// [viewport] the list really got. On the TV at 界面缩放 1.0 with the 1.2
   /// text scale, [AlertDialog]'s `Flexible` leaves it about 300–350 dp, and a
@@ -918,17 +930,16 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
           ),
         );
         if (_grid) {
-          return SizedBox(
-            height: math.min(
-              measuredHeight,
-              widget.layout == _OptionLayout.episodes || _speed
-                  ? 3 * _itemExtent
-                  : math.max(
-                      3 * _itemExtent,
-                      MediaQuery.sizeOf(context).height * .38,
-                    ),
+          final threeRows = 3 * _itemExtent;
+          final limit = widget.layout == _OptionLayout.episodes || _speed
+              ? threeRows
+              : math.max(threeRows, MediaQuery.sizeOf(context).height * .38);
+          return NotificationListener<ScrollMetricsNotification>(
+            onNotification: _onGridMetrics,
+            child: SizedBox(
+              height: math.min(measuredHeight, limit),
+              child: listView,
             ),
-            child: listView,
           );
         }
         if (style.optionUsesExpandedHeight) {
@@ -942,6 +953,12 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
       },
     );
 
+    String? current;
+    if (_gridScrolls && items.isNotEmpty && items[autofocusIndex].selected) {
+      final prefix = widget.layout == _OptionLayout.episodes ? '正在播放' : '当前';
+      current = '$prefix：${items[autofocusIndex].title}';
+    }
+
     return TvOwnFocusHighlight(
       enabled: style.showsOwnFocus,
       child: style.buildOptionListPanel(
@@ -952,13 +969,12 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
         info: info,
         content: listBody,
         actions: [
-          if (_grid && items.any((item) => item.selected))
+          if (style.usesOptionGrid && current == null) const Spacer(),
+          if (current != null)
             Expanded(
               child: Text(
-                widget.layout == _OptionLayout.episodes
-                    ? '正在播放 · ${items[autofocusIndex].title}'
-                    : '当前 · ${items[autofocusIndex].title}',
-                textAlign: TextAlign.right,
+                current,
+                textAlign: TextAlign.left,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: colors.primary, fontSize: 15),
@@ -968,7 +984,7 @@ class _TvOptionListDialogState extends State<_TvOptionListDialog> {
             style: style,
             surface: TvHudButtonSurface.dialog,
             compact: true,
-            label: '取消',
+            label: widget.layout == _OptionLayout.confirmation ? '取消' : '返回',
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],

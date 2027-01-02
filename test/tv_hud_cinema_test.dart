@@ -497,11 +497,15 @@ class _CinemaScene {
   _FakeUgcIntroController? intro;
   _FakeLiveRoomController? liveCtr;
 
-  Future<void> pump(WidgetTester tester, {double textScale = 1.0}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    double textScale = 1.0,
+    Size size = const Size(960, 540),
+  }) async {
     TvPlatform.setTvModeForTesting(true);
     addTearDown(() => TvPlatform.setTvModeForTesting(false));
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(960, 540);
+    tester.view.physicalSize = size;
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -514,7 +518,7 @@ class _CinemaScene {
         builder: FlutterSmartDialog.init(
           builder: (_, Widget? child) => MediaQuery(
             data: MediaQueryData(
-              size: const Size(960, 540),
+              size: size,
               textScaler: TextScaler.linear(textScale),
             ),
             child: TvNavigation(child: child!),
@@ -1261,11 +1265,76 @@ void main() {
     expect(_focusOn(TvPlayerHud.optionItemKey(3)), isTrue);
   });
 
+  for (final size in const [Size(640, 260), Size(592, 333)]) {
+    testWidgets('选集 follows the actual viewport at $size', (
+      tester,
+    ) async {
+      final scene = _CinemaScene(style: TvHudStyle.cinema, pageCount: 3);
+      await scene.pump(tester, textScale: 1.6, size: size);
+      final source =
+          tester.state(find.byType(TvPlayerHud)) as TvHudActionSource;
+      source
+          .resolveAction(TvHudActionId.episodes)
+          .singleWhere((a) => a.buttonId == 'episodes.list')
+          .onPressed();
+      await tester.pumpAndSettle();
+      final scroll = find.descendant(
+        of: find.byKey(TvPlayerHud.optionListKey),
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scroll).position;
+      final row = tester
+          .getSize(find.byKey(TvPlayerHud.optionItemKey(0)))
+          .height;
+      expect(position.viewportDimension, lessThan(3 * row));
+      expect(position.maxScrollExtent, greaterThan(0));
+      expect(_focusOn(TvPlayerHud.optionItemKey(0)), isTrue);
+      final playing = find.textContaining('正在播放：');
+      final label = tester.widget<Text>(playing).data;
+      for (final index in [1, 2]) {
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(_focusOn(TvPlayerHud.optionItemKey(index)), isTrue);
+        expect(tester.widget<Text>(playing).data, label);
+      }
+      expect(position.pixels, greaterThan(0));
+      if (position.maxScrollExtent > row) {
+        expect(position.pixels, greaterThanOrEqualTo(row));
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    });
+  }
+
   void checkControls(TvHudStyle style) {
-    testWidgets('选集 keeps long titles clear of 取消 at large text', (
+    testWidgets('short 选集 shows the selection once as focus moves', (
       tester,
     ) async {
       final scene = _CinemaScene(style: style);
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TvHudAction.keyOf('episodes.list')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('正在播放'), findsNothing);
+      expect(_focusOn(TvPlayerHud.optionItemKey(0)), isTrue);
+      await _press(
+        tester,
+        style.usesOptionGrid
+            ? LogicalKeyboardKey.arrowRight
+            : LogicalKeyboardKey.arrowDown,
+      );
+      await tester.pumpAndSettle();
+      expect(_focusOn(TvPlayerHud.optionItemKey(1)), isTrue);
+      await tester.tap(find.text('返回'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(TvPlayerHud.optionListKey), findsNothing);
+    });
+
+    testWidgets('选集 keeps long titles clear of 返回 at large text', (
+      tester,
+    ) async {
+      final scene = _CinemaScene(style: style, pageCount: 32);
       scene.intro!.videoDetail.value.pages!.first.part = '超长标题' * 30;
       await scene.pump(tester, textScale: 1.6);
       await _press(tester, LogicalKeyboardKey.arrowUp);
@@ -1273,14 +1342,16 @@ void main() {
       await tester.tap(find.byKey(TvHudAction.keyOf('episodes.list')));
       await tester.pumpAndSettle();
 
-      final selected = find.textContaining('正在播放 · ');
-      final cancel = tester.getRect(find.text('取消'));
+      final selected = find.textContaining('正在播放：');
+      final cancel = tester.getRect(find.text('返回'));
       expect(cancel.right, greaterThan(840));
       if (style.usesOptionGrid) {
         final label = tester.widget<Text>(selected);
         expect(label.maxLines, 1);
         expect(label.overflow, TextOverflow.ellipsis);
-        expect(label.textAlign, TextAlign.right);
+        expect(label.textAlign, TextAlign.left);
+        final heading = tester.getRect(find.text('选集 (32)'));
+        expect(tester.getRect(selected).left, greaterThan(heading.right));
         expect(tester.getRect(selected).right, lessThan(cancel.left));
         await _press(tester, LogicalKeyboardKey.arrowRight);
       } else {
@@ -1292,6 +1363,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(_focusOn(TvPlayerHud.optionItemKey(1)), isTrue);
+      if (style.usesOptionGrid) expect(selected, findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
     });

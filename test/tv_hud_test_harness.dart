@@ -151,6 +151,9 @@ class FakePlPlayerController extends Fake implements PlPlayerController {
   bool tempPlayerConf = false;
 
   @override
+  int cacheAudioQa = AudioQuality.k192.code;
+
+  @override
   int? cid = 1001;
 
   final Set<ValueChanged<PlayerStatus>> statusListeners = {};
