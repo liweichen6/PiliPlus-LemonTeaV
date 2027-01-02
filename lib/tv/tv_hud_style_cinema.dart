@@ -1228,7 +1228,10 @@ class _TvHudCinemaStyle extends TvHudStyle {
       child: Row(
         spacing: 12,
         children: [
-          Expanded(
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .45,
+            ),
             child: Text(
               title,
               maxLines: 1,

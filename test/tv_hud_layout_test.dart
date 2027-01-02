@@ -622,7 +622,7 @@ void _recordedPaths() {
       (dpadDown, '4K 超高清（仅 AVC）'),
       (dpadDown, '1080P 60帧'),
       (dpadDown, '1080P 高清'),
-      (dpadDown, '取消'),
+      (dpadDown, '返回'),
       (dpadBack, '全屏'),
       (menuKey, '00:30'),
       (dpadUp, '弹幕: 开'),

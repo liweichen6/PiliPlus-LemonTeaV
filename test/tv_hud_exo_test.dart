@@ -355,9 +355,66 @@ void _exoTests() {
     final TvExoPlayer exo = await hudExoOn(scene);
     hudOne(source, TvHudActionId.audioQuality).onPressed();
     await tester.pumpAndSettle();
-    expect(hudRowTexts(tester, 0)[1], 'mp4a.40.2 · 电视解码，做音量均衡');
-    expect(hudRowTexts(tester, 1)[1], 'ec-3 · 直通电视音频输出，不解码，不做音量均衡');
+    expect(hudRowTexts(tester, 0)[1], 'ec-3 · 直通电视音频输出，不解码，不做音量均衡');
+    expect(hudRowTexts(tester, 1)[1], 'mp4a.40.2 · 电视解码，做音量均衡');
     Navigator.of(tester.element(hudOptionList)).pop();
+    await tester.pumpAndSettle();
+    await exo.dispose();
+  });
+
+  testWidgets('音质 sorts the view and selects the track under the D-pad', (
+    tester,
+  ) async {
+    final calls = hudMockExoBridge();
+    final scene = ActionScene();
+    scene.pl.tempPlayerConf = true;
+    scene.vdc
+      ..data = hudExoData()
+      ..currentAudioQa = AudioQuality.k132;
+    final tracks = scene.vdc.data.dash!.audio!
+      ..clear()
+      ..addAll([
+        for (final (id, codecs) in [
+          (30280, 'mp4a.40.2'),
+          (30216, 'mp4a.40.5'),
+          (30232, 'mp4a.40.29'),
+          (31001, null),
+          (30250, 'ec-3'),
+          (30255, 'ec-3.1'),
+          (31000, 'other'),
+        ])
+          play_url.AudioItem.fromJson({'id': id, 'codecs': codecs}),
+      ]);
+    final original = tracks.toList();
+    final source = await scene.pump(tester);
+    final exo = await hudExoOn(scene);
+    hudOne(source, TvHudActionId.audioQuality).onPressed();
+    await tester.pumpAndSettle();
+    expect(tracks, orderedEquals(original));
+    expect(calls.singleWhere((c) => c.method == 'audioSupport').arguments, [
+      'ec-3',
+      'ec-3.1',
+      'mp4a.40.2',
+      'mp4a.40.29',
+      'mp4a.40.5',
+      'other',
+    ]);
+    expect(hudRowTexts(tester, 0).last, startsWith('ec-3 · 直通'));
+    expect(hudRowTexts(tester, 1).last, startsWith('ec-3.1 · 直通'));
+    expect(hudRowTexts(tester, 2).first, '192K');
+    expect(hudRowTexts(tester, 3), ['132K', 'mp4a.40.29 · 电视解码，做音量均衡']);
+    expect(hudRowTexts(tester, 4).first, '64K');
+    expect(hudRowTexts(tester, 5), ['31001', '电视解码，做音量均衡']);
+    expect(hudRowTexts(tester, 6).first, '31000');
+    expect(hudFocusOn(TvPlayerHud.optionItemKey(3)), isTrue);
+    await hudPress(tester, dpadDown);
+    expect(hudFocusOn(TvPlayerHud.optionItemKey(4)), isTrue);
+    expect(scene.vdc.currentAudioQa, AudioQuality.k132);
+    await hudPress(tester, dpadSelect);
+    expect(scene.vdc.currentAudioQa, AudioQuality.k64);
+    expect(scene.pl.cacheAudioQa, AudioQuality.k64.code);
+    expect(scene.vdc.updatePlayerCount, 1);
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     await exo.dispose();
   });
@@ -393,7 +450,7 @@ void _exoTests() {
     hudOne(source, TvHudActionId.audioQuality).onPressed();
     await tester.pumpAndSettle();
     expect(audioQueries, 1);
-    expect(hudRowTexts(tester, 1)[1], 'ec-3 · 直通电视音频输出，不解码，不做音量均衡');
+    expect(hudRowTexts(tester, 0)[1], 'ec-3 · 直通电视音频输出，不解码，不做音量均衡');
     Navigator.of(tester.element(hudOptionList)).pop();
     await tester.pumpAndSettle();
 
@@ -402,7 +459,7 @@ void _exoTests() {
     hudOne(source, TvHudActionId.audioQuality).onPressed();
     await tester.pumpAndSettle();
     expect(audioQueries, 2);
-    expect(hudRowTexts(tester, 1)[1], 'ec-3 · 电视解码，做音量均衡');
+    expect(hudRowTexts(tester, 0)[1], 'ec-3 · 电视解码，做音量均衡');
     Navigator.of(tester.element(hudOptionList)).pop();
     await tester.pumpAndSettle();
     await exo.dispose();

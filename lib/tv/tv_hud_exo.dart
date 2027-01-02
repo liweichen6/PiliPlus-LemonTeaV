@@ -116,6 +116,7 @@ extension _TvHudExo on _TvHudActionTable {
       return _TvOptionListDialog(
         style: _style,
         title: TvExoPicks.tryAnywayTitle(refusal),
+        layout: _OptionLayout.confirmation,
         items: [
           _TvDialogOptionItem(
             title: '取消',
@@ -204,9 +205,12 @@ extension _TvHudExo on _TvHudActionTable {
   /// to the TV's output undecoded (so not balanced), or decoded here and
   /// balanced — from the bridge's `audioSupport`.
   Future<void> _showExoAudioDialog(VideoDetailController ctr) async {
-    final List<AudioItem>? audio = ctr.data.dash?.audio;
+    final tracks = ctr.data.dash?.audio;
     final AudioQuality? current = ctr.currentAudioQa;
-    if (audio == null || audio.isEmpty || current == null) return;
+    if (tracks == null || tracks.isEmpty || current == null) return;
+    // Stable view copy. Keep ties in service order and ask about the output
+    // in display order so each answer stays with its track.
+    final audio = tracks.sortedBy((a) => -AudioQuality.fromCode(a.id).rank);
     final List<String?> support = await TvExoPlayer.audioSupport([
       for (final a in audio) a.codecs,
     ], fresh: true);
@@ -219,8 +223,10 @@ extension _TvHudExo on _TvHudActionTable {
           for (final (int i, AudioItem a) in audio.indexed)
             _TvDialogOptionItem(
               title: a.quality,
-              subtitle:
-                  '${a.codecs ?? ''} · ${TvExoHudText.audioPlays(a.codecs, support[i])}',
+              subtitle: [
+                if (a.codecs?.isNotEmpty == true) a.codecs!,
+                TvExoHudText.audioPlays(a.codecs, support[i]),
+              ].join(' · '),
               selected: current.code == a.id,
               dimmed: support[i] == 'no',
               onSelect: () async {

@@ -575,7 +575,10 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
         Row(
           spacing: 10,
           children: [
-            Expanded(
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * .45,
+              ),
               child: Text(
                 title,
                 maxLines: 1,
