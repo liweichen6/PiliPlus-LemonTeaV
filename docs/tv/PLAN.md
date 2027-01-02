@@ -318,8 +318,8 @@ Ideas weighed and left out of the milestones, each with what would bring it back
   * **Task M28.12 (`✅ Done 2027-01-02`, PR #269) — Polish TV option lists**
     * **Result** — 音质 lists tracks from highest to lowest quality. Grids that fit mark the current choice once. Scrolling grids show it beside the title. The D-pad check passed on `<physical-tv>` in 质感 and 无界.
     * **Depends on**: `M28.7`. The user put this first on 2027-01-02.
-  * **Task M28.8 (`⏳ Planned`, needs the user's yes after its measurement) — A Preview Picture While Seeking**
-    * Bilibili's own preview pictures, which the app already loads for touch on phones (`滑动跳转预览视频缩略图`) and the TV never shows. First a measurement on `<physical-tv>`: memory, loading time, and a held seek at 4K, through the guard. Then the numbers to the user. For C as drawn; any style could use it.
+  * **Task M28.8 (`🔄 In code 2027-01-02`, device check pending) — A Preview Picture While Seeking**
+    * Bilibili's own preview pictures, which the app already loads for touch on phones (`滑动跳转预览视频缩略图`) and the TV never shows. Measured on `<physical-tv>` (`2027-01-02`); the user picked Option 2 with a toggle (`缩略图预览` in `⋮` under `其他`, sharing `SettingBoxKey.showSeekPreview`). Implemented across all six styles and hidden-HUD seek with a serialized single-slot decode queue, `imgXLen × 240 px` decode width cap, 2-sheet LRU cache, and `imgXLen` stride fix.
     * **Size**: medium. **Depends on**: `M28.4` and `M28.12`.
   * **Task M28.9 (`⏳ Planned`) — The End**: After the TV option lists and the seek preview decision and any approved preview work, assess what `经典` still offers that the others lack and how much work it takes to maintain. Recommend whether to keep it as is or refresh it. The user decides its future. Check all styles on `<physical-tv>` in videos, 番剧 and live rooms. Update `ARCHITECTURE.md`, the READMEs' pictures and words, and `INDEX.md`. **Size**: medium. **Depends on**: `M28.12` and `M28.8`.
 * **Not in this milestone**: lifting the subtitles while the HUD is open (it covers them today, too), upstream's own panels, and the five styles not picked. Each needs the user's word.

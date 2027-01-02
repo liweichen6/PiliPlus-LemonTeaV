@@ -112,6 +112,7 @@ class _TvTimeBar extends StatefulWidget {
     this.readout,
     this.videoDetailController,
     required this.seekListenable,
+    this.seekPreview,
     required this.isPlaying,
     required this.onKeyEvent,
     required this.onFocusLost,
@@ -127,6 +128,7 @@ class _TvTimeBar extends StatefulWidget {
   final Widget? readout;
   final VideoDetailController? videoDetailController;
   final ValueListenable<TvHudSeekState?> seekListenable;
+  final TvHudSeekPreview? seekPreview;
   final bool isPlaying;
   final FocusOnKeyEventCallback onKeyEvent;
   final VoidCallback onFocusLost;
@@ -194,6 +196,7 @@ class _TvTimeBarState extends State<_TvTimeBar> {
               isPlaying: widget.isPlaying,
               focused: _focused,
               seek: seek,
+              seekPreview: widget.seekPreview,
               chart: widget.chart,
               segments: widget.segments,
               chapters: widget.chapters,

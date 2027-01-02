@@ -449,13 +449,37 @@ class _TvHudStickersStyle extends _TvHudCinemaStyle {
                             fraction: ratio,
                             gapAbove: 21,
                           ),
-                          child: _bubble(
-                            colors,
-                            seek,
-                            _TvHudCinemaStyle._chapterTitleAt(
-                              look.chapterList,
-                              ratio,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              if (look.seekPreview case final preview?)
+                                Transform.rotate(
+                                  angle: _tilt,
+                                  child: _TvSeekPreviewImage(
+                                    preview: preview,
+                                    targetSeconds: seek.target.inSeconds,
+                                    borderColor: _ink,
+                                    borderWidth: 3.0,
+                                    borderRadius: BorderRadius.circular(14.0),
+                                    shadows: const [
+                                      BoxShadow(
+                                        color: _ink,
+                                        offset: Offset(0, 4),
+                                      ),
+                                    ],
+                                    bottomSpacing: 8.0,
+                                  ),
+                                ),
+                              _bubble(
+                                colors,
+                                seek,
+                                _TvHudCinemaStyle._chapterTitleAt(
+                                  look.chapterList,
+                                  ratio,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
