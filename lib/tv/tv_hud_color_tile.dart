@@ -21,6 +21,7 @@ const String tvHudStyleKey = 'tvHudStyle';
 /// library (keeps `color_select.dart` free of circular imports).
 String tvHudStyleNameFor(String? id) => switch (id) {
   'classic' => '经典',
+  'timeline' => '监看',
   _ => '无界',
 };
 
@@ -206,6 +207,8 @@ abstract final class TvHudColorResolver {
     }
   }
 
+  static const timelineAccent = Color(0xFFFFD166);
+
   /// Convenience helper for the accent colour used by mini previews.
   static Color previewAccentFor({
     BuildContext? context,
@@ -224,6 +227,7 @@ abstract final class TvHudColorResolver {
     if (styleId == 'classic' && context != null) {
       return Theme.of(context).colorScheme.primary;
     }
+    if (styleId == 'timeline') return timelineAccent;
     return const Color(0xFFAFC6FF);
   }
 }
@@ -280,11 +284,48 @@ class _TvHudMiniPainter extends CustomPainter {
 
     if (styleId == 'classic') {
       _paintClassic(canvas);
+    } else if (styleId == 'timeline') {
+      _paintTimeline(canvas);
     } else {
       _paintCinema(canvas);
     }
 
     canvas.restore();
+  }
+
+  void _paintTimeline(Canvas canvas) {
+    final paint = Paint();
+    void box(double x, double y, double w, double h, Color color) =>
+        canvas.drawRect(Rect.fromLTWH(x, y, w, h), paint..color = color);
+    box(0, 119, 320, 61, const Color(0xFF0D1017));
+    canvas.drawPath(
+      Path()
+        ..moveTo(16, 119)
+        ..quadraticBezierTo(24, 88, 43, 108)
+        ..quadraticBezierTo(52, 115, 95, 119)
+        ..close(),
+      paint..color = accent.withValues(alpha: .36),
+    );
+    box(16, 119, 288, 3, const Color(0xFF444854));
+    box(16, 119, 80, 3, accent);
+    box(95, 98, 1, 24, Colors.white);
+    box(16, 125, 66, 2, accent);
+    box(267, 125, 37, 2, Colors.white);
+    box(16, 135, 160, 5, Colors.white);
+    for (int i = 0; i < 4; i++) {
+      final x = 16.0 + 72 * i;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, 149, 70, 21),
+          const Radius.circular(2),
+        ),
+        paint..color = i == 1 ? accent : const Color(0xFF1C2230),
+      );
+      final ink = i == 1 ? Colors.black : Colors.white;
+      box(x + 5, 156, 7, 7, ink);
+      box(x + 16, 153, 16, 3, ink.withValues(alpha: .7));
+      box(x + 16, 161, 42, 4, ink);
+    }
   }
 
   void _paintCinema(Canvas canvas) {

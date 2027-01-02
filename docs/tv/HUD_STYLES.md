@@ -99,7 +99,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Buttons | No box. 42 px high; name in white at 72 %, value white and bold, 15.5 |
 | Focus | One solid white pill, 42 px high, text `#0B0D12` |
 | On | A short line under the icon in the accent `#AFC6FF` |
-| Bar | 3 px, 8 px while focused, with a white 20 px knob; the curve over it |
+| Bar | 3 px, 8 px while focused, with a white 20 px knob; the curve meets the top of the track |
 | Seeking | A white pill over the target: time 26.5, `+30 秒`, the chapter's name under the bar; title hidden, buttons at half strength |
 | Menu | Five columns on a fade covering the lower 480 px (`A04`, `#04060A` at 92 % → 86 % → 45 % → 0 %); resting HUD hidden behind it via `Opacity(0.0)` (`M28.3`) |
 | Choice list | Bottom grid on the menu fade (§4.1). 播放信息 stays on the right with 12 rows on one screen |
@@ -110,11 +110,11 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Part | Look |
 | :--- | :--- |
 | Panel | Edge to edge, 182 px high, solid `#0D1017`; its top edge is the curve, 60 px tall. Without a curve (off, no data, live rooms) the edge is a 2 px line in the accent |
-| Buttons | Equal cells 58 px high on `#181C27`, hairlines between; name 12.5 over value 17.5 bold |
+| Buttons | Equal cells 58 px high on `#1C2230`, with 7 px corners and 6 px gaps; name 12.5 over value 17.5 bold |
 | Focus | The cell filled with `#FFD166`, text `#1A1403`; no change in size |
 | On | The icon in the accent |
 | Seeking | A yellow flag on the bar with the time, 22.5; chapter names under the bar. **No preview picture in this task**: that is its own (`M28.8`) |
-| Menu | Five columns of cells, 53 px each, 419 px high in all |
+| Menu | Five columns of cells, 53 px each, 437 px high in all |
 | Choice list | Three columns of cells; a row that can't play spans all three |
 | 按钮在进度条上方 | The curve is about half as tall |
 
@@ -182,7 +182,7 @@ The HUD opens like this, so it is the state seen most. It is drawn for A (`A13`)
 With the last two, each style keeps what makes it itself:
 
 * **A** keeps the white focus; the bar, the curve and the "on" marks follow.
-* **C** keeps the yellow focus; the curve, the bar and the "on" icons follow. When the accent is itself yellow or orange (橙色, 琥珀色, 黄色, 酸橙色, or a picked colour of about that hue), the focus turns white.
+* **C** uses the accent on the focused cell, curve, played bar and active icons. The focused text uses the scheme’s foreground for that accent. A white marker outlined in dark ink shows focus on the bar.
 * **D** and **B** follow entirely, panels too.
 * **J**: the focus, the "on" state and the bar follow; the menu's five group colours don't.
 

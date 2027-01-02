@@ -100,7 +100,6 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
   Widget build(BuildContext context) {
     final TvHudStyle selected = _selected;
     final TvHudColors colors = selected.colorsFor(context);
-    final Color accent = colors.primary;
     final Color hintColor = Colors.white.withValues(alpha: 0.72);
 
     // The picker cards always draw their own solid highlight, so keep the
@@ -191,7 +190,6 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
                                 index: i,
                                 width: cardWidth,
                                 style: TvHudStyle.values[i],
-                                accent: accent,
                                 colors: colors,
                               ),
                           ],
@@ -213,7 +211,6 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
     required int index,
     required double width,
     required TvHudStyle style,
-    required Color accent,
     required TvHudColors colors,
   }) {
     final bool isSelected = index == _selectedIndex;
@@ -262,7 +259,7 @@ class _TvHudStylePickerState extends State<_TvHudStylePicker> {
                     width: double.infinity,
                     child: TvHudStyleMiniDrawing(
                       styleId: style.id,
-                      accent: accent,
+                      accent: style.colorsFor(context).primary,
                     ),
                   ),
                   Padding(

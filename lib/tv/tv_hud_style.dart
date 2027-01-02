@@ -33,6 +33,7 @@ enum TvHudMenuForm {
 /// and `播放信息` rows can render each accurately.
 enum TvHudButtonSurface {
   hud,
+  quick,
   menu,
   optionList,
   infoRow,
@@ -153,8 +154,12 @@ class TvHudBarLook {
     this.dmTrend,
     this.segmentList,
     this.chapterList,
+    this.buttonsAboveBar = false,
+    this.readout,
   });
 
+  final bool buttonsAboveBar;
+  final Widget? readout;
   final int position;
   final int duration;
   final int buffered;
@@ -229,17 +234,21 @@ abstract class TvHudStyle {
   /// **A 无界** (`M28.2`, `HUD_STYLES.md` §4), the default style since `M28.3`.
   static const TvHudStyle cinema = _TvHudCinemaStyle();
 
+  /// C 监看, with a fixed-cell control deck.
+  static const TvHudStyle timeline = _TvHudTimelineStyle();
+
   /// Settings-box key holding the selected style's [id].
   static const String styleKey = tvHudStyleKey;
 
   /// All available styles.
-  static const List<TvHudStyle> values = [cinema, classic];
+  static const List<TvHudStyle> values = [cinema, timeline, classic];
 
   /// Looks up a style by its persisted [id]. Unknown or null ids fall back
   /// to [cinema] (`M28.3`, `HUD_STYLES.md` §6).
   static TvHudStyle byId(String? id) => switch (id) {
     'classic' => classic,
     'cinema' => cinema,
+    'timeline' => timeline,
     _ => cinema,
   };
 
@@ -293,6 +302,11 @@ abstract class TvHudStyle {
 
   /// Spacing between bottom-row buttons.
   double bottomRowSpacing({required bool showLabels}) => 10.0;
+
+  /// Null leaves each control at its natural width.
+  double? bottomCellWidth(double available, int count, bool iconOnly) => null;
+
+  int? get optionColumns => null;
 
   bool get usesOptionGrid => false;
 

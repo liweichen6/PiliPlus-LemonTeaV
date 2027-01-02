@@ -291,7 +291,8 @@ class _TvHudCinemaStyle extends TvHudStyle {
       TvHudButtonSurface.optionList => _buildOptionRow(colors, look),
       TvHudButtonSurface.infoRow => _buildInfoRow(colors, look),
       TvHudButtonSurface.dialog => _buildDialogPill(colors, look),
-      TvHudButtonSurface.hud => _buildHudButton(colors, look),
+      TvHudButtonSurface.hud ||
+      TvHudButtonSurface.quick => _buildHudButton(colors, look),
     };
   }
 
@@ -759,6 +760,19 @@ class _TvHudCinemaStyle extends TvHudStyle {
     return rem == 0 ? '$sign$mins 分' : '$sign$mins 分 $rem 秒';
   }
 
+  // Keep the played colour visible even inside a long SponsorBlock segment.
+  static Widget _segmentMarks(List<Segment> segments, double trackHeight) =>
+      Align(
+        key: TvPlayerHud.segmentMarksKey,
+        alignment: Alignment.bottomCenter,
+        child: RepaintBoundary(
+          child: SegmentProgressBar(
+            height: math.min(2.0, trackHeight / 2),
+            segments: segments,
+          ),
+        ),
+      );
+
   @override
   Widget buildTimeBar(
     BuildContext context,
@@ -768,6 +782,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
     final TvHudSeekState? seek = look.seek;
     final bool seeking = seek != null;
     final bool activeBar = look.focused || seeking;
+    const slotHeight = 20.0;
     final double trackHeight = activeBar ? 8.0 : 3.0;
     final int durSec = seeking
         ? (seek.duration.inSeconds > 0
@@ -804,16 +819,20 @@ class _TvHudCinemaStyle extends TvHudStyle {
       children: [
         // 高能进度条 curve directly above the track (30 px tall).
         if (dmTrend != null && dmTrend.isNotEmpty)
-          KeyedSubtree(
-            key: TvPlayerHud.dmChartKey,
-            child: RepaintBoundary(
-              child: SizedBox(
-                height: 30.0,
-                child: CustomPaint(
-                  painter: _CinemaDmCurvePainter(
-                    samples: dmTrend,
-                    progress: ratio,
-                    color: colors.primary,
+          // Meet the painted rail inside the fixed knob slot.
+          Transform.translate(
+            offset: Offset(0, (slotHeight - trackHeight) / 2),
+            child: KeyedSubtree(
+              key: TvPlayerHud.dmChartKey,
+              child: RepaintBoundary(
+                child: SizedBox(
+                  height: 30.0,
+                  child: CustomPaint(
+                    painter: _CinemaDmCurvePainter(
+                      samples: dmTrend,
+                      progress: ratio,
+                      color: colors.primary,
+                    ),
                   ),
                 ),
               ),
@@ -836,7 +855,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                     // Track slot: constant 20 px height so the 20 px knob
                     // never shifts surrounding layout when focused.
                     SizedBox(
-                      height: 20.0,
+                      height: slotHeight,
                       child: Stack(
                         alignment: Alignment.center,
                         children: [
@@ -866,15 +885,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                                   // SponsorBlock segments drawn ON the bar.
                                   if (segmentList != null &&
                                       segmentList.isNotEmpty)
-                                    KeyedSubtree(
-                                      key: TvPlayerHud.segmentMarksKey,
-                                      child: RepaintBoundary(
-                                        child: SegmentProgressBar(
-                                          height: trackHeight,
-                                          segments: segmentList,
-                                        ),
-                                      ),
-                                    ),
+                                    _segmentMarks(segmentList, trackHeight),
                                   // Chapter divider ticks drawn ON the bar.
                                   if (chapterList != null &&
                                       chapterList.isNotEmpty)
@@ -1530,10 +1541,12 @@ class _CinemaDmCurvePainter extends CustomPainter {
   const _CinemaDmCurvePainter({
     required this.samples,
     required this.progress,
+    this.background,
     required this.color,
   });
 
   final List<double> samples;
+  final Color? background;
   final double progress;
   final Color color;
 
@@ -1571,7 +1584,7 @@ class _CinemaDmCurvePainter extends CustomPainter {
     canvas.drawPath(
       areaPath,
       Paint()
-        ..color = const Color(0x29FFFFFF)
+        ..color = background ?? const Color(0x29FFFFFF)
         ..style = PaintingStyle.fill,
     );
 
@@ -1584,7 +1597,7 @@ class _CinemaDmCurvePainter extends CustomPainter {
         ..drawPath(
           areaPath,
           Paint()
-            ..color = color.withValues(alpha: 0.42)
+            ..color = color.withValues(alpha: 0.32)
             ..style = PaintingStyle.fill,
         )
         ..drawPath(
@@ -1600,6 +1613,7 @@ class _CinemaDmCurvePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CinemaDmCurvePainter oldDelegate) =>
+      oldDelegate.background != background ||
       oldDelegate.progress != progress ||
       oldDelegate.color != color ||
       !identical(oldDelegate.samples, samples);
