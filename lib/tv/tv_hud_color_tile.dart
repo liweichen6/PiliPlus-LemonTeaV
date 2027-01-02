@@ -22,6 +22,7 @@ const String tvHudStyleKey = 'tvHudStyle';
 String tvHudStyleNameFor(String? id) => switch (id) {
   'classic' => '经典',
   'timeline' => '监看',
+  'islands' => '浮岛',
   _ => '无界',
 };
 
@@ -286,6 +287,30 @@ class _TvHudMiniPainter extends CustomPainter {
       _paintClassic(canvas);
     } else if (styleId == 'timeline') {
       _paintTimeline(canvas);
+    } else if (styleId == 'islands') {
+      final paint = Paint();
+      canvas
+        ..drawRect(
+          const Rect.fromLTWH(16, 111, 134, 6),
+          paint..color = Colors.white,
+        )
+        ..drawRect(
+          const Rect.fromLTWH(16, 128, 288, 2),
+          paint..color = Colors.white54,
+        )
+        ..drawRect(const Rect.fromLTWH(16, 128, 116, 2), paint..color = accent)
+        ..drawRRect(
+          RRect.fromLTRBR(72, 141, 248, 165, const Radius.circular(12)),
+          paint..color = const Color(0xFF14161E),
+        )
+        ..drawRect(const Rect.fromLTWH(84, 151, 42, 4), paint..color = accent);
+      for (int i = 0; i < 4; i++) {
+        canvas.drawCircle(
+          Offset(149.0 + i * 27, 153),
+          i == 1 ? 10 : 4,
+          paint..color = i == 1 ? accent : Colors.white,
+        );
+      }
     } else {
       _paintCinema(canvas);
     }

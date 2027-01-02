@@ -11,11 +11,11 @@ part of 'tv_player_hud.dart';
 /// How a style arranges the HUD's main parts.
 enum TvHudArrangement {
   /// Title and top-right icons, time bar and bottom row all at the bottom
-  /// (A 无界, B 质感, C 监看).
+  /// (A 无界, B 质感, C 监看, D 浮岛).
   allAtBottom,
 
   /// Title and top-right icons at the top, time bar and bottom row at the
-  /// bottom (D 浮岛, J 波普, `经典`).
+  /// bottom (J 波普, `经典`).
   splitTopBottom,
 }
 
@@ -23,6 +23,7 @@ enum TvHudArrangement {
 enum TvHudMenuForm {
   /// Five columns (four in a live room), one per group, all entries visible.
   fiveColumns,
+  groupRows,
 
   /// A scrolling list docked at the right edge (`经典`, B 质感).
   rightList,
@@ -237,11 +238,14 @@ abstract class TvHudStyle {
   /// C 监看, with a fixed-cell control deck.
   static const TvHudStyle timeline = _TvHudTimelineStyle();
 
+  /// D 浮岛, with a single floating row of controls.
+  static const TvHudStyle islands = _TvHudIslandsStyle();
+
   /// Settings-box key holding the selected style's [id].
   static const String styleKey = tvHudStyleKey;
 
   /// All available styles.
-  static const List<TvHudStyle> values = [cinema, timeline, classic];
+  static const List<TvHudStyle> values = [cinema, timeline, islands, classic];
 
   /// Looks up a style by its persisted [id]. Unknown or null ids fall back
   /// to [cinema] (`M28.3`, `HUD_STYLES.md` §6).
@@ -249,6 +253,7 @@ abstract class TvHudStyle {
     'classic' => classic,
     'cinema' => cinema,
     'timeline' => timeline,
+    'islands' => islands,
     _ => cinema,
   };
 

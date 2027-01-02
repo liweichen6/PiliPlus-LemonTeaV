@@ -773,6 +773,8 @@ class _TvHudCinemaStyle extends TvHudStyle {
         ),
       );
 
+  bool get inlineTimes => false;
+
   @override
   Widget buildTimeBar(
     BuildContext context,
@@ -813,7 +815,23 @@ class _TvHudCinemaStyle extends TvHudStyle {
       fontFeatures: [FontFeature.tabularFigures()],
     );
 
-    return Column(
+    final elapsed = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Icon(
+          look.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          color: Colors.white,
+          size: 18,
+        ),
+        Text(DurationUtils.formatDuration(look.position), style: timeStyle),
+      ],
+    );
+    final duration = Text(
+      DurationUtils.formatDuration(durSec),
+      style: timeStyle.copyWith(color: const Color(0xBDFFFFFF)),
+    );
+    final track = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -917,56 +935,36 @@ class _TvHudCinemaStyle extends TvHudStyle {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 2.0),
-                    // Timestamps row beneath the bar.
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 6.0,
-                          children: [
-                            Icon(
-                              look.isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              color: Colors.white,
-                              size: 18.0,
-                            ),
-                            Text(
-                              DurationUtils.formatDuration(look.position),
-                              style: timeStyle,
-                            ),
-                          ],
-                        ),
-                        if (activeChapter != null)
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12.0,
-                              ),
-                              child: Text(
-                                activeChapter,
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: colors.primary,
-                                  fontSize: 14.2,
-                                  height: 1.24,
-                                  fontWeight: FontWeight.w500,
+                    if (!inlineTimes) ...[
+                      const SizedBox(height: 2.0),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          elapsed,
+                          if (activeChapter != null)
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12.0,
+                                ),
+                                child: Text(
+                                  activeChapter,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: colors.primary,
+                                    fontSize: 14.2,
+                                    height: 1.24,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        Text(
-                          DurationUtils.formatDuration(durSec),
-                          style: timeStyle.copyWith(
-                            color: const Color(0xBDFFFFFF),
-                          ),
-                        ),
-                      ],
-                    ),
+                          duration,
+                        ],
+                      ),
+                    ],
                   ],
                 ),
                 // Floating white seek pill over target, clamped inside track
@@ -1000,11 +998,13 @@ class _TvHudCinemaStyle extends TvHudStyle {
                               ),
                               Text(
                                 DurationUtils.formatDuration(posSec),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: _onFocus,
-                                  fontSize: 26.5,
+                                  fontSize: inlineTimes ? 30 : 26.5,
                                   fontWeight: FontWeight.w700,
-                                  fontFeatures: [FontFeature.tabularFigures()],
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                   decoration: TextDecoration.none,
                                 ),
                               ),
@@ -1027,6 +1027,22 @@ class _TvHudCinemaStyle extends TvHudStyle {
               ],
             );
           },
+        ),
+      ],
+    );
+    if (!inlineTimes) return track;
+    final top = dmTrend != null && dmTrend.isNotEmpty ? 30.0 : 0.0;
+    return Row(
+      spacing: 12,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: top),
+          child: elapsed,
+        ),
+        Expanded(child: track),
+        Padding(
+          padding: EdgeInsets.only(top: top),
+          child: duration,
         ),
       ],
     );

@@ -499,10 +499,12 @@ class _TvHudEditorState extends State<_TvHudEditor> {
             ),
             const SizedBox(height: 10),
             if (carried == null)
-              const Text(
-                'OK 拿起按钮 · 返回 关闭',
+              Text(
+                style == TvHudStyle.islands
+                    ? 'OK 拿起按钮 · 返回 关闭 · 浮岛仅显示焦点按钮文字'
+                    : 'OK 拿起按钮 · 返回 关闭',
                 key: TvPlayerHud.editorHintKey,
-                style: TextStyle(color: Colors.white54, fontSize: 13),
+                style: const TextStyle(color: Colors.white54, fontSize: 13),
               )
             else
               Wrap(
