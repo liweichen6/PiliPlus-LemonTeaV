@@ -241,11 +241,19 @@ abstract class TvHudStyle {
   /// D 浮岛, with a single floating row of controls.
   static const TvHudStyle islands = _TvHudIslandsStyle();
 
+  static const TvHudStyle dock = _TvHudDockStyle();
+
   /// Settings-box key holding the selected style's [id].
   static const String styleKey = tvHudStyleKey;
 
   /// All available styles.
-  static const List<TvHudStyle> values = [cinema, timeline, islands, classic];
+  static const List<TvHudStyle> values = [
+    cinema,
+    timeline,
+    islands,
+    dock,
+    classic,
+  ];
 
   /// Looks up a style by its persisted [id]. Unknown or null ids fall back
   /// to [cinema] (`M28.3`, `HUD_STYLES.md` §6).
@@ -254,6 +262,7 @@ abstract class TvHudStyle {
     'cinema' => cinema,
     'timeline' => timeline,
     'islands' => islands,
+    'dock' => dock,
     _ => cinema,
   };
 

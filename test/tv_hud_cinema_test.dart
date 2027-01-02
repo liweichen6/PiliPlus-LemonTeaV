@@ -1044,7 +1044,27 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
-    for (final style in [TvHudStyle.cinema, TvHudStyle.islands]) {
+    testWidgets('质感 tints the focused curve and buffer with the played ink', (
+      tester,
+    ) async {
+      final scene = _CinemaScene(style: TvHudStyle.dock);
+      await scene.pump(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final layers = find.descendant(
+        of: find.byKey(TvPlayerHud.timeBarKey),
+        matching: find.byType(ColoredBox),
+      );
+      final ink = tester.widget<ColoredBox>(layers.last).color;
+      final buffer = tester.widget<ColoredBox>(layers.at(1)).color;
+      expect(buffer, ink.withValues(alpha: .45));
+      expect(
+        find.byKey(TvPlayerHud.dmChartKey),
+        paints..path(color: ink.withValues(alpha: .2)),
+      );
+    });
+
+    for (final style in [TvHudStyle.cinema, TvHudStyle.islands, TvHudStyle.dock]) {
       testWidgets('${style.name} 高能进度条 meets the rail with and without focus', (tester) async {
         final scene = _CinemaScene(style: style);
         await scene.pump(tester);
@@ -1179,8 +1199,70 @@ void main() {
     expect(tester.getRect(quality), rect);
   });
 
+  testWidgets('质感 keeps fixed slots and shows the target only during a seek', (
+    tester,
+  ) async {
+    expect(tvHudStyleNameFor('dock'), '质感');
+    await const TvHudGroups(
+      topRight: [],
+      bottom: [TvHudActionId.quality, TvHudActionId.speed],
+      showLabels: true,
+    ).save(GStorage.setting);
+    final scene = _CinemaScene(style: TvHudStyle.byId('dock'));
+    await scene.pump(tester);
+    await _press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    final title = find.byKey(TvPlayerHud.titleKey);
+    final target = find.byKey(TvPlayerHud.seekPreviewKey);
+    expect(title, findsOneWidget);
+    expect(target, findsNothing);
+    final bar = find.byKey(TvPlayerHud.timeBarKey);
+    final quality = find.byKey(TvHudAction.keyOf('quality'));
+    final speed = find.byKey(TvHudAction.keyOf('speed'));
+    final slot = tester.getRect(quality);
+    expect(slot.height, 42);
+    expect(tester.getRect(speed).left, slot.right + 3);
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(title, findsNothing);
+    expect(tester.getRect(target).bottom, lessThan(tester.getRect(bar).top));
+    expect(find.text('+10 秒'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(title, findsOneWidget);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(_focusOn(TvHudAction.keyOf('quality')), isTrue);
+    expect(tester.getRect(quality), slot);
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(_focusOn(TvHudAction.keyOf('speed')), isTrue);
+    expect(tester.getRect(quality), slot);
+  });
+
+  testWidgets('质感 docks ⋮ and 倍速 at the right safe margin', (tester) async {
+    final scene = _CinemaScene(style: TvHudStyle.dock);
+    await scene.pump(tester, textScale: 1.6);
+    await _press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(TvPlayerHud.menuButtonKey));
+    await tester.pumpAndSettle();
+    final menu = tester.getRect(find.byKey(TvPlayerHud.menuPanelKey));
+    expect(menu.right, 912);
+    expect(menu.width, 350);
+    await tester.tap(find.byKey(TvPlayerHud.menuEntryKey('speed')));
+    await tester.pumpAndSettle();
+    final options = tester.getRect(find.byKey(TvPlayerHud.optionListKey));
+    expect(options.right, menu.right);
+    expect(options.width, 450);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_focusOn(TvPlayerHud.optionItemKey(3)), isTrue);
+  });
+
   void checkControls(TvHudStyle style) {
-    testWidgets('选集 aligns the long selection beside 取消 at large text', (
+    testWidgets('选集 keeps long titles clear of 取消 at large text', (
       tester,
     ) async {
       final scene = _CinemaScene(style: style);
@@ -1192,14 +1274,22 @@ void main() {
       await tester.pumpAndSettle();
 
       final selected = find.textContaining('正在播放 · ');
-      final label = tester.widget<Text>(selected);
-      expect(label.maxLines, 1);
-      expect(label.overflow, TextOverflow.ellipsis);
-      expect(label.textAlign, TextAlign.right);
       final cancel = tester.getRect(find.text('取消'));
       expect(cancel.right, greaterThan(840));
-      expect(tester.getRect(selected).right, lessThan(cancel.left));
-      await _press(tester, LogicalKeyboardKey.arrowRight);
+      if (style.usesOptionGrid) {
+        final label = tester.widget<Text>(selected);
+        expect(label.maxLines, 1);
+        expect(label.overflow, TextOverflow.ellipsis);
+        expect(label.textAlign, TextAlign.right);
+        expect(tester.getRect(selected).right, lessThan(cancel.left));
+        await _press(tester, LogicalKeyboardKey.arrowRight);
+      } else {
+        expect(selected, findsNothing);
+        final first = find.byKey(TvPlayerHud.optionItemKey(0));
+        expect(tester.getTopLeft(first).dy, greaterThan(cancel.bottom));
+        expect(_focusOn(TvPlayerHud.optionItemKey(0)), isTrue);
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+      }
       await tester.pumpAndSettle();
       expect(_focusOn(TvPlayerHud.optionItemKey(1)), isTrue);
       await tester.binding.handlePopRoute();
@@ -1476,7 +1566,7 @@ void main() {
     );
   }
 
-  for (final style in [TvHudStyle.cinema, TvHudStyle.timeline, TvHudStyle.islands]) {
+  for (final style in [TvHudStyle.cinema, TvHudStyle.timeline, TvHudStyle.islands, TvHudStyle.dock]) {
     group('${style.name} controls', () => checkControls(style));
   }
 

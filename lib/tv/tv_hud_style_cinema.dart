@@ -775,6 +775,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
 
   bool get inlineTimes => false;
 
+  // The solid accent track uses contrasting ink and puts its seek time in the header.
+  bool get accentBar => false;
+
   @override
   Widget buildTimeBar(
     BuildContext context,
@@ -785,6 +788,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
     final bool seeking = seek != null;
     final bool activeBar = look.focused || seeking;
     const slotHeight = 20.0;
+    final inverted = accentBar && activeBar;
+    final textColor = inverted ? colors.onPrimary : Colors.white;
+    final progressColor = inverted ? colors.onPrimary : colors.primary;
     final double trackHeight = activeBar ? 8.0 : 3.0;
     final int durSec = seeking
         ? (seek.duration.inSeconds > 0
@@ -807,12 +813,12 @@ class _TvHudCinemaStyle extends TvHudStyle {
         ? _formatSeekDelta(seek.delta!)
         : '';
 
-    const TextStyle timeStyle = TextStyle(
-      color: Colors.white,
+    final timeStyle = TextStyle(
+      color: textColor,
       fontSize: 15.8,
       height: 1.25,
       fontWeight: FontWeight.w600,
-      fontFeatures: [FontFeature.tabularFigures()],
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
 
     final elapsed = Row(
@@ -821,7 +827,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
       children: [
         Icon(
           look.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-          color: Colors.white,
+          color: textColor,
           size: 18,
         ),
         Text(DurationUtils.formatDuration(look.position), style: timeStyle),
@@ -829,7 +835,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
     );
     final duration = Text(
       DurationUtils.formatDuration(durSec),
-      style: timeStyle.copyWith(color: const Color(0xBDFFFFFF)),
+      style: inverted
+          ? timeStyle
+          : timeStyle.copyWith(color: const Color(0xBDFFFFFF)),
     );
     final track = Column(
       mainAxisSize: MainAxisSize.min,
@@ -849,7 +857,10 @@ class _TvHudCinemaStyle extends TvHudStyle {
                     painter: _CinemaDmCurvePainter(
                       samples: dmTrend,
                       progress: ratio,
-                      color: colors.primary,
+                      color: progressColor,
+                      background: inverted
+                          ? progressColor.withValues(alpha: .2)
+                          : null,
                     ),
                   ),
                 ),
@@ -887,18 +898,24 @@ class _TvHudCinemaStyle extends TvHudStyle {
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  const ColoredBox(color: Color(0x42FFFFFF)),
+                                  ColoredBox(
+                                    color: inverted
+                                        ? colors.onPrimary.withValues(alpha: .3)
+                                        : const Color(0x42FFFFFF),
+                                  ),
                                   FractionallySizedBox(
                                     alignment: Alignment.centerLeft,
                                     widthFactor: bufRatio,
-                                    child: const ColoredBox(
-                                      color: Color(0x4DFFFFFF),
+                                    child: ColoredBox(
+                                      color: inverted
+                                          ? progressColor.withValues(alpha: .45)
+                                          : const Color(0x4DFFFFFF),
                                     ),
                                   ),
                                   FractionallySizedBox(
                                     alignment: Alignment.centerLeft,
                                     widthFactor: ratio,
-                                    child: ColoredBox(color: colors.primary),
+                                    child: ColoredBox(color: progressColor),
                                   ),
                                   // SponsorBlock segments drawn ON the bar.
                                   if (segmentList != null &&
@@ -924,12 +941,15 @@ class _TvHudCinemaStyle extends TvHudStyle {
                           if (activeBar)
                             Positioned(
                               left: knobLeft,
-                              child: const DecoratedBox(
+                              child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
+                                  color: textColor,
                                   shape: BoxShape.circle,
                                 ),
-                                child: SizedBox(width: 20.0, height: 20.0),
+                                child: const SizedBox(
+                                  width: 20.0,
+                                  height: 20.0,
+                                ),
                               ),
                             ),
                         ],
@@ -953,7 +973,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: colors.primary,
+                                    color: progressColor,
                                     fontSize: 14.2,
                                     height: 1.24,
                                     fontWeight: FontWeight.w500,
@@ -969,7 +989,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                 ),
                 // Floating white seek pill over target, clamped inside track
                 // (48 px screen side safe margins).
-                if (seeking)
+                if (seeking && !accentBar)
                   Positioned.fill(
                     child: IgnorePointer(
                       child: CustomSingleChildLayout(
@@ -982,7 +1002,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                           height: 52.0,
                           padding: const EdgeInsets.fromLTRB(15, 0, 20, 0),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: textColor,
                             borderRadius: BorderRadius.circular(26.0),
                           ),
                           child: Row(
