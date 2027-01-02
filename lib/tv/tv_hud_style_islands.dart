@@ -187,9 +187,10 @@ class _TvHudIslandsStyle extends _TvHudCinemaStyle {
 }
 
 class _IslandCaption extends StatelessWidget {
-  const _IslandCaption(this.name, this.value);
+  const _IslandCaption(this.name, this.value, {this.muted = false});
   final String name;
   final String? value;
+  final bool muted;
   @override
   Widget build(BuildContext context) {
     final colors = TvHudStyle.islands.colorsFor(context);

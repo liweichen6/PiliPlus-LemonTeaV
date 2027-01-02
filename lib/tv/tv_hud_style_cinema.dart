@@ -13,7 +13,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
   static const Color _onFocus = Color(0xFF0B0D12);
   static const Color _onFocusMuted = Color(0xFF33363F);
   static const Color _onFocusSub = Color(0xFF363B47);
-  static const Color _onFocusDelta = Color(0xFF454A57);
+  static const Color _onFocusDelta = Color(0xFF4A5060);
   static const Color _scrimBase = Color(0xFF04060A);
 
   static const double _sideInset = 48.0;
@@ -24,24 +24,41 @@ class _TvHudCinemaStyle extends TvHudStyle {
     begin: Alignment.bottomCenter,
     end: Alignment.topCenter,
     colors: [
-      Color(0xCC04060A), // 80% at bottom edge
-      Color(0xA804060A), // 66% behind time bar & buttons
-      Color(0x6604060A), // 40% behind title
-      Color(0x0004060A), // 0% completely clear above
+      Color(0xD904060A), // 85%
+      Color(0xBF04060A), // 75%
+      Color(0x9404060A), // 58%
+      Color(0x5204060A), // 32%
+      Color(0x1A04060A), // 10%
+      Color(0x0004060A), // 0%
     ],
-    stops: [0.0, 0.45, 0.75, 1.0],
+    stops: [0.0, 0.28, 0.54, 0.76, 0.90, 1.0],
   );
 
-  static const LinearGradient _menuScrimGradient = LinearGradient(
+  static const LinearGradient _menuPanelScrimGradient = LinearGradient(
     begin: Alignment.bottomCenter,
     end: Alignment.topCenter,
     colors: [
-      Color(0xEB04060A), // 92%
-      Color(0xDB04060A), // 86%
-      Color(0x7304060A), // 45%
-      Color(0x0004060A), // 0%
+      Color(0xF504060A),
+      Color(0xED04060A),
+      Color(0xDB04060A),
+      Color(0x8004060A),
+      Color(0x2604060A),
+      Color(0x0004060A),
     ],
-    stops: [0.0, 0.74, 0.90, 1.0],
+    stops: [0.0, 0.74, 0.88, 0.94, 0.975, 1.0],
+  );
+
+  static const LinearGradient _optionScrimGradient = LinearGradient(
+    begin: Alignment.bottomCenter,
+    end: Alignment.topCenter,
+    colors: [
+      Color(0xF504060A),
+      Color(0xEB04060A),
+      Color(0xBD04060A),
+      Color(0x4D04060A),
+      Color(0x0004060A),
+    ],
+    stops: [0.0, 0.56, 0.76, 0.90, 1.0],
   );
 
   static const LinearGradient _sideScrimGradient = LinearGradient(
@@ -96,8 +113,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
   double get topRightSpacing => 4.0;
 
   @override
-  double bottomRowSpacing({required bool showLabels}) =>
-      showLabels ? 6.0 : 11.0;
+  double bottomRowSpacing({required bool showLabels}) => id == 'cinema'
+      ? (showLabels ? 4.0 : 10.0)
+      : (showLabels ? 6.0 : 11.0);
 
   @override
   bool get usesOptionGrid => true;
@@ -112,10 +130,14 @@ class _TvHudCinemaStyle extends TvHudStyle {
   double get optionMaxListHeight => 440.0;
 
   @override
-  double optionFontSize({required bool info}) => info ? 15.0 : 15.8;
+  double optionFontSize({required bool info}) => id == 'timeline'
+      ? (info ? 15.0 : 15.8)
+      : (info ? 14.5 : 15.5);
 
   @override
-  double optionSubtitleFontSize({required bool info}) => info ? 15.0 : 12.9;
+  double optionSubtitleFontSize({required bool info}) => id == 'timeline'
+      ? (info ? 15.0 : 12.9)
+      : (info ? 14.5 : 12.8);
 
   @override
   double optionWidth({required bool wide, required bool info}) =>
@@ -145,21 +167,42 @@ class _TvHudCinemaStyle extends TvHudStyle {
   }
 
   @override
-  TextStyle titleStyle(TvHudColors colors) => const TextStyle(
-    color: Colors.white,
-    fontSize: 24.0,
-    height: 1.28,
-    fontWeight: FontWeight.w700,
-    letterSpacing: 0.2,
-  );
+  TextStyle titleStyle(TvHudColors colors) => id == 'cinema'
+      ? const TextStyle(
+          color: Color(0xFAFFFFFF),
+          fontSize: 23.0,
+          height: 1.26,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.15,
+        )
+      : const TextStyle(
+          color: Colors.white,
+          fontSize: 24.0,
+          height: 1.28,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
+        );
 
   @override
-  TextStyle subtitleStyle(TvHudColors colors) => TextStyle(
-    color: colors.primary,
-    fontSize: 15.0,
-    height: 1.33,
-    fontWeight: FontWeight.w500,
-  );
+  TextStyle subtitleStyle(TvHudColors colors) => id == 'cinema'
+      ? TextStyle(
+          color: colors.primary.withValues(alpha: 0.92),
+          fontSize: 14.5,
+          height: 1.30,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.1,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        )
+      : TextStyle(
+          color: colors.primary,
+          fontSize: 15.0,
+          height: 1.33,
+          fontWeight: FontWeight.w500,
+        );
+
+  @protected
+  double bottomRowLeftInset(bool showLabels) =>
+      id == 'cinema' ? (showLabels ? 32.0 : 38.0) : _sideInset;
 
   @override
   Widget buildHudOverlay(
@@ -179,7 +222,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
-            spacing: 2.0,
+            spacing: 3.0,
             children: [
               data.title,
               ?data.subtitle,
@@ -190,47 +233,65 @@ class _TvHudCinemaStyle extends TvHudStyle {
       ],
     );
 
-    final Widget headSection = seekListenable == null
-        ? head
-        : ValueListenableBuilder<TvHudSeekState?>(
-            valueListenable: seekListenable,
-            child: head,
-            builder: (_, TvHudSeekState? seek, Widget? child) {
-              final bool seeking = seek != null;
-              return AnimatedOpacity(
-                opacity: seeking ? 0.0 : 1.0,
-                duration: const Duration(milliseconds: 120),
-                child: IgnorePointer(ignoring: seeking, child: child),
-              );
-            },
-          );
-
-    final Widget bottomSection = seekListenable == null
-        ? data.bottomRow
-        : ValueListenableBuilder<TvHudSeekState?>(
-            valueListenable: seekListenable,
-            child: data.bottomRow,
-            builder: (_, TvHudSeekState? seek, Widget? child) =>
-                AnimatedOpacity(
-                  opacity: seek != null ? 0.5 : 1.0,
+    final Widget headSection = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: _sideInset),
+      child: seekListenable == null
+          ? head
+          : ValueListenableBuilder<TvHudSeekState?>(
+              valueListenable: seekListenable,
+              child: head,
+              builder: (_, TvHudSeekState? seek, Widget? child) {
+                final bool seeking = seek != null;
+                return AnimatedOpacity(
+                  opacity: seeking ? 0.0 : 1.0,
                   duration: const Duration(milliseconds: 120),
-                  child: child,
-                ),
+                  child: IgnorePointer(ignoring: seeking, child: child),
+                );
+              },
+            ),
+    );
+
+    final Widget bottomSection = Padding(
+      padding: EdgeInsets.only(
+        left: bottomRowLeftInset(data.showLabels),
+        right: _sideInset,
+      ),
+      child: seekListenable == null
+          ? data.bottomRow
+          : ValueListenableBuilder<TvHudSeekState?>(
+              valueListenable: seekListenable,
+              child: data.bottomRow,
+              builder: (_, TvHudSeekState? seek, Widget? child) =>
+                  AnimatedOpacity(
+                    opacity: seek != null ? 0.5 : 1.0,
+                    duration: const Duration(milliseconds: 120),
+                    child: child,
+                  ),
+            ),
+    );
+
+    final Widget? timeBarSection = data.timeBar == null
+        ? null
+        : id == 'cinema'
+        ? data.timeBar
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _sideInset),
+            child: data.timeBar,
           );
 
     // `按钮在进度条上方` flips bar and button row while keeping head on top.
     final List<Widget> lowerChildren = data.buttonsAboveBar
         ? [
             bottomSection,
-            if (data.timeBar != null) ...[
-              const SizedBox(height: 13.0),
-              data.timeBar!,
+            if (timeBarSection != null) ...[
+              const SizedBox(height: 12.0),
+              timeBarSection,
             ],
           ]
         : [
-            if (data.timeBar != null) ...[
-              data.timeBar!,
-              const SizedBox(height: 13.0),
+            if (timeBarSection != null) ...[
+              timeBarSection,
+              const SizedBox(height: 12.0),
             ],
             bottomSection,
           ];
@@ -249,11 +310,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
                 maxHeight: screenHeight,
               ),
               decoration: const BoxDecoration(gradient: _hudScrimGradient),
-              padding: EdgeInsets.fromLTRB(
-                _sideInset,
-                math.min(48.0, screenHeight * 0.09),
-                _sideInset,
-                _bottomInset,
+              padding: EdgeInsets.only(
+                top: math.min(48.0, screenHeight * 0.09),
+                bottom: _bottomInset,
               ),
               alignment: Alignment.bottomCenter,
               child: ConstrainedBox(
@@ -268,7 +327,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     headSection,
-                    SizedBox(height: data.isLive ? 16.0 : 13.0),
+                    SizedBox(height: data.isLive ? 16.0 : 14.0),
                     ...lowerChildren,
                   ],
                 ),
@@ -300,12 +359,14 @@ class _TvHudCinemaStyle extends TvHudStyle {
     final bool iconOnly = look.iconOnly && look.icon != null;
     if (iconOnly) {
       final double boxSize = look.compact ? 38.0 : 42.0;
-      final double iconSize = look.compact ? 22.0 : 22.0;
+      final double iconSize = look.compact ? 20.0 : 22.0;
       final Color iconColor = look.focused
           ? _onFocus
           : (look.dimmed
-                ? const Color(0x66FFFFFF)
-                : (look.active ? Colors.white : const Color(0xC7FFFFFF)));
+                ? const Color(0x52FFFFFF)
+                : (look.active
+                      ? const Color(0xFAFFFFFF)
+                      : const Color(0xB8FFFFFF)));
       final Widget iconWidget = switch (look.tripleProgress) {
         final double progress? => SizedBox(
           width: iconSize,
@@ -332,13 +393,13 @@ class _TvHudCinemaStyle extends TvHudStyle {
             iconWidget,
             if (look.active && !look.focused)
               Positioned(
-                bottom: 2.0,
+                bottom: 3.0,
                 child: Container(
-                  width: 12.0,
-                  height: 2.5,
+                  width: 10.0,
+                  height: 2.0,
                   decoration: BoxDecoration(
                     color: colors.primary,
-                    borderRadius: BorderRadius.circular(1.5),
+                    borderRadius: BorderRadius.circular(1.0),
                   ),
                 ),
               ),
@@ -347,16 +408,18 @@ class _TvHudCinemaStyle extends TvHudStyle {
       );
     }
 
-    final double iconSize = look.compact ? 18.0 : 21.0;
+    final double iconSize = look.compact ? 17.0 : 19.0;
     final Color iconColor = look.focused
         ? _onFocus
-        : (look.dimmed ? const Color(0x66FFFFFF) : Colors.white);
+        : (look.dimmed
+              ? const Color(0x52FFFFFF)
+              : (look.active ? colors.primary : const Color(0xCCFFFFFF)));
     final Color nameColor = look.focused
         ? _onFocusMuted
-        : (look.dimmed ? const Color(0x61FFFFFF) : const Color(0xB8FFFFFF));
+        : (look.dimmed ? const Color(0x52FFFFFF) : const Color(0x9EFFFFFF));
     final Color valueColor = look.focused
         ? _onFocus
-        : (look.dimmed ? const Color(0x66FFFFFF) : Colors.white);
+        : (look.dimmed ? const Color(0x52FFFFFF) : const Color(0xFAFFFFFF));
 
     final Widget? iconWidget = switch (look.tripleProgress) {
       final double progress? => SizedBox(
@@ -370,7 +433,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
       ),
       null when look.icon != null => SizedBox(
         width: iconSize,
-        height: iconSize + 6.0,
+        height: iconSize + 5.0,
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -379,11 +442,11 @@ class _TvHudCinemaStyle extends TvHudStyle {
               Positioned(
                 bottom: 0.0,
                 child: Container(
-                  width: 12.0,
-                  height: 2.5,
+                  width: 10.0,
+                  height: 2.0,
                   decoration: BoxDecoration(
                     color: colors.primary,
-                    borderRadius: BorderRadius.circular(1.5),
+                    borderRadius: BorderRadius.circular(1.0),
                   ),
                 ),
               ),
@@ -406,17 +469,18 @@ class _TvHudCinemaStyle extends TvHudStyle {
                   text: look.name,
                   style: TextStyle(
                     color: nameColor,
-                    fontSize: look.compact ? 13.5 : 15.5,
+                    fontSize: look.compact ? 13.0 : 14.5,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const TextSpan(text: ' '),
+                const WidgetSpan(child: SizedBox(width: 6.0)),
                 TextSpan(
                   text: look.value,
                   style: TextStyle(
                     color: valueColor,
-                    fontSize: look.compact ? 13.5 : 15.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: look.compact ? 13.5 : 15.0,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -430,26 +494,28 @@ class _TvHudCinemaStyle extends TvHudStyle {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: valueColor,
-              fontSize: look.compact ? 13.5 : 15.5,
-              fontWeight: look.focused ? FontWeight.w700 : FontWeight.w500,
+              fontSize: look.compact ? 13.5 : 15.0,
+              fontWeight: FontWeight.w600,
             ),
           );
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       alignment: look.alignment,
-      constraints: BoxConstraints(minHeight: look.compact ? 36.0 : 42.0),
-      padding: EdgeInsets.symmetric(
-        horizontal: look.compact ? 12.0 : 15.0,
-        vertical: 4.0,
+      constraints: BoxConstraints(minHeight: look.compact ? 36.0 : 40.0),
+      padding: EdgeInsets.fromLTRB(
+        look.compact ? 12.0 : 16.0,
+        5.0,
+        look.compact ? 14.0 : 18.0,
+        5.0,
       ),
       decoration: BoxDecoration(
         color: look.focused ? Colors.white : Colors.transparent,
-        borderRadius: BorderRadius.circular(look.compact ? 18.0 : 21.0),
+        borderRadius: BorderRadius.circular(look.compact ? 18.0 : 20.0),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        spacing: look.compact ? 6.0 : 8.0,
+        spacing: look.compact ? 6.0 : 7.0,
         children: [
           ?iconWidget,
           if (look.alignment != null)
@@ -465,11 +531,15 @@ class _TvHudCinemaStyle extends TvHudStyle {
     final Color fg = look.focused ? _onFocus : Colors.white;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
-      constraints: const BoxConstraints(minHeight: 40.0),
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+      constraints: const BoxConstraints(minHeight: 38.0),
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 5.0),
       decoration: BoxDecoration(
-        color: look.focused ? Colors.white : const Color(0x1AFFFFFF),
-        borderRadius: BorderRadius.circular(20.0),
+        color: look.focused ? Colors.white : const Color(0x14FFFFFF),
+        borderRadius: BorderRadius.circular(19.0),
+        border: Border.all(
+          color: look.focused ? Colors.transparent : const Color(0x2EFFFFFF),
+          width: 1.0,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -482,8 +552,8 @@ class _TvHudCinemaStyle extends TvHudStyle {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: fg,
-              fontSize: 14.2,
-              fontWeight: look.focused ? FontWeight.w700 : FontWeight.w500,
+              fontSize: 14.0,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
@@ -494,20 +564,20 @@ class _TvHudCinemaStyle extends TvHudStyle {
   Widget _buildMenuCell(TvHudColors colors, TvHudButtonLook look) {
     final Color fg = look.focused
         ? _onFocus
-        : (look.dimmed ? const Color(0x70FFFFFF) : const Color(0xEBFFFFFF));
+        : (look.dimmed ? const Color(0x66FFFFFF) : const Color(0xF0FFFFFF));
     final Color iconColor = look.focused
         ? _onFocus
         : (look.dimmed
-              ? const Color(0x61FFFFFF)
-              : (look.active ? Colors.white : const Color(0xB8FFFFFF)));
+              ? const Color(0x52FFFFFF)
+              : (look.active ? colors.primary : const Color(0xA6FFFFFF)));
     final String? valueText = (look.value != null && look.value!.isNotEmpty)
         ? look.value
         : (look.active ? '开' : null);
     final Color valueColor = look.focused
         ? _onFocusSub
         : (look.dimmed
-              ? const Color(0x55FFFFFF)
-              : (look.active ? colors.primary : const Color(0xA8FFFFFF)));
+              ? const Color(0x4DFFFFFF)
+              : (look.active ? colors.primary : const Color(0x8AFFFFFF)));
 
     final Widget iconWidget = switch (look.tripleProgress) {
       final double progress? => SizedBox(
@@ -528,11 +598,11 @@ class _TvHudCinemaStyle extends TvHudStyle {
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
-      constraints: const BoxConstraints(minHeight: 50.0),
-      padding: const EdgeInsets.fromLTRB(12.0, 6.0, 10.0, 6.0),
+      constraints: const BoxConstraints(minHeight: 54.0),
+      padding: const EdgeInsets.fromLTRB(14.0, 5.0, 12.0, 5.0),
       decoration: BoxDecoration(
         color: look.focused ? Colors.white : Colors.transparent,
-        borderRadius: BorderRadius.circular(16.0),
+        borderRadius: BorderRadius.circular(14.0),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -550,8 +620,8 @@ class _TvHudCinemaStyle extends TvHudStyle {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: fg,
-                    fontSize: 15.5,
-                    height: 1.2,
+                    fontSize: 15.0,
+                    height: 1.20,
                     fontWeight: look.focused
                         ? FontWeight.w700
                         : FontWeight.w500,
@@ -564,11 +634,12 @@ class _TvHudCinemaStyle extends TvHudStyle {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: valueColor,
-                      fontSize: 13.0,
-                      height: 1.22,
+                      fontSize: 12.5,
+                      height: 1.20,
                       fontWeight: look.focused
                           ? FontWeight.w600
                           : FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
               ],
@@ -588,10 +659,45 @@ class _TvHudCinemaStyle extends TvHudStyle {
         ? _onFocus
         : look.active
         ? colors.primary
-        : (look.dimmed ? const Color(0x80FFFFFF) : const Color(0xEBFFFFFF));
+        : (look.dimmed ? const Color(0x6BFFFFFF) : const Color(0xEBFFFFFF));
     final Color subColor = look.focused
         ? _onFocusSub
-        : (look.dimmed ? const Color(0x70FFFFFF) : const Color(0x8CFFFFFF));
+        : (look.dimmed ? const Color(0x5CFFFFFF) : const Color(0x8AFFFFFF));
+    final Color checkColor = look.focused ? _onFocus : colors.primary;
+
+    final Widget textCol = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: look.compact
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        Text(
+          look.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: fg,
+            fontSize: 15.5,
+            height: 1.22,
+            fontWeight: look.focused ? FontWeight.w700 : FontWeight.w500,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        if (look.subtitle case final String subtitle?)
+          Text(
+            subtitle,
+            maxLines: '\n'.allMatches(subtitle).length + 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: subColor,
+              fontSize: look.dimmed ? 12.0 : 12.8,
+              height: 1.30,
+              fontWeight: FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+      ],
+    );
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
@@ -599,77 +705,63 @@ class _TvHudCinemaStyle extends TvHudStyle {
         minHeight: look.subtitle != null ? 62.0 : 44.0,
       ),
       padding: EdgeInsets.symmetric(
-        horizontal: look.compact ? 4 : 15.0,
+        horizontal: look.compact ? 10.0 : 18.0,
         vertical: 6.0,
       ),
       decoration: BoxDecoration(
         color: look.focused ? Colors.white : Colors.transparent,
         borderRadius: BorderRadius.circular(22.0),
       ),
-      child: Row(
-        spacing: look.compact ? 0 : 10.0,
-        children: [
-          if (hasCustomIcon)
-            Icon(
-              look.icon,
-              size: 20.0,
-              color: look.focused ? _onFocus : const Color(0xB8FFFFFF),
-            ),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: look.compact
-                  ? CrossAxisAlignment.center
-                  : CrossAxisAlignment.start,
+      child: look.compact
+          ? Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 4.0,
               children: [
-                Text(
-                  look.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: fg,
-                    fontSize: 15.8,
-                    height: 1.22,
-                    fontWeight: look.focused
-                        ? FontWeight.w700
-                        : FontWeight.w500,
+                if (hasCustomIcon)
+                  Icon(
+                    look.icon,
+                    size: 18.0,
+                    color: look.focused ? _onFocus : const Color(0xB8FFFFFF),
                   ),
-                ),
-                if (look.subtitle case final String subtitle?)
-                  Text(
-                    subtitle,
-                    maxLines: '\n'.allMatches(subtitle).length + 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: subColor,
-                      fontSize: look.dimmed ? 12.1 : 12.9,
-                      height: 1.32,
-                      fontWeight: FontWeight.w500,
-                    ),
+                Flexible(child: textCol),
+                if (look.active)
+                  Icon(
+                    Icons.check_rounded,
+                    size: 15.0,
+                    color: checkColor,
+                  ),
+              ],
+            )
+          : Row(
+              spacing: 10.0,
+              children: [
+                if (hasCustomIcon)
+                  Icon(
+                    look.icon,
+                    size: 20.0,
+                    color: look.focused ? _onFocus : const Color(0xB8FFFFFF),
+                  ),
+                Expanded(child: textCol),
+                if (look.active)
+                  Icon(
+                    Icons.check_rounded,
+                    size: 20.0,
+                    color: checkColor,
                   ),
               ],
             ),
-          ),
-          if (look.active)
-            Icon(
-              Icons.check_rounded,
-              size: look.compact ? 14 : 20.0,
-              color: look.focused ? _onFocus : colors.primary,
-            ),
-        ],
-      ),
     );
   }
 
   Widget _buildInfoRow(TvHudColors colors, TvHudButtonLook look) {
     final Color labelColor = look.focused
         ? _onFocusSub
-        : const Color(0x9EFFFFFF);
+        : const Color(0x8CFFFFFF);
     final Color valueColor = look.focused ? _onFocus : Colors.white;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       constraints: const BoxConstraints(minHeight: 35.5),
-      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 3.0),
+      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 3.0),
       decoration: BoxDecoration(
         color: look.focused ? Colors.white : Colors.transparent,
         borderRadius: BorderRadius.circular(10.0),
@@ -678,14 +770,14 @@ class _TvHudCinemaStyle extends TvHudStyle {
         spacing: 16.0,
         children: [
           SizedBox(
-            width: 110.0,
+            width: 112.0,
             child: Text(
               look.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: labelColor,
-                fontSize: 15.0,
+                fontSize: 14.5,
                 height: 1.2,
                 fontWeight: FontWeight.w500,
               ),
@@ -698,9 +790,10 @@ class _TvHudCinemaStyle extends TvHudStyle {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: valueColor,
-                fontSize: 15.0,
+                fontSize: 14.5,
                 height: 1.2,
                 fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
@@ -716,18 +809,19 @@ class _TvHudCinemaStyle extends TvHudStyle {
     String label,
   ) => Container(
     key: TvPlayerHud.focusLabelKey,
-    padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
+    padding: const EdgeInsets.symmetric(horizontal: 11.0, vertical: 4.5),
     decoration: BoxDecoration(
       color: const Color(0xEB04060A),
-      borderRadius: BorderRadius.circular(8.0),
+      borderRadius: BorderRadius.circular(10.0),
+      border: Border.all(color: const Color(0x29FFFFFF), width: 1.0),
     ),
     child: Text(
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(
-        color: Colors.white,
-        fontSize: 14.2,
+        color: Color(0xFAFFFFFF),
+        fontSize: 13.8,
         fontWeight: FontWeight.w600,
         decoration: TextDecoration.none,
       ),
@@ -778,6 +872,143 @@ class _TvHudCinemaStyle extends TvHudStyle {
   // The solid accent track uses contrasting ink and puts its seek time in the header.
   bool get accentBar => false;
 
+  static Widget _cinemaPreviewFrame({
+    required TvHudSeekPreview preview,
+    required int targetSeconds,
+    double bottomSpacing = 8.0,
+  }) => ListenableBuilder(
+    listenable: preview,
+    builder: (BuildContext _, Widget? _) {
+      if (!preview.shouldReserveSpaceFor(targetSeconds)) {
+        return const SizedBox.shrink();
+      }
+      final Widget frame = DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xCC04060A),
+          borderRadius: BorderRadius.circular(11.0),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(1.0),
+          child: _TvSeekPreviewImage(
+            preview: preview,
+            targetSeconds: targetSeconds,
+            borderColor: const Color(0x66FFFFFF),
+            borderWidth: 1.0,
+            borderRadius: BorderRadius.circular(10.0),
+          ),
+        ),
+      );
+      return bottomSpacing > 0
+          ? Padding(
+              padding: EdgeInsets.only(bottom: bottomSpacing),
+              child: frame,
+            )
+          : frame;
+    },
+  );
+
+  @protected
+  Widget buildTimeBarKnob(TvHudColors colors, {required bool inverted}) {
+    if (inverted) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.onPrimary,
+          shape: BoxShape.circle,
+        ),
+        child: const SizedBox.square(dimension: 20.0),
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: const Color(0x9904060A),
+          width: 1.5,
+        ),
+      ),
+      child: const SizedBox.square(dimension: 18.0),
+    );
+  }
+
+  @protected
+  double barSeekGapAbove(TvHudBarLook look) => 10.0;
+
+  @protected
+  Widget buildBarSeekOverlay(
+    TvHudColors colors,
+    TvHudBarLook look, {
+    required int posSec,
+    required String deltaText,
+  }) {
+    final TvHudSeekState seek = look.seek!;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (look.seekPreview case final preview?)
+          _cinemaPreviewFrame(
+            preview: preview,
+            targetSeconds: posSec,
+            bottomSpacing: 8.0,
+          ),
+        Container(
+          key: TvPlayerHud.seekPreviewKey,
+          constraints: const BoxConstraints(minHeight: 44.0),
+          padding: const EdgeInsets.fromLTRB(16.0, 6.0, 18.0, 6.0),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22.0),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8.0,
+            children: [
+              Icon(
+                seek.forward
+                    ? Icons.fast_forward_rounded
+                    : Icons.fast_rewind_rounded,
+                color: _onFocus,
+                size: 22.0,
+              ),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: DurationUtils.formatDuration(posSec),
+                      style: TextStyle(
+                        color: _onFocus,
+                        fontSize: inlineTimes ? 28.0 : 23.0,
+                        height: 1.15,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                    if (deltaText.isNotEmpty) ...[
+                      const WidgetSpan(child: SizedBox(width: 8.0)),
+                      TextSpan(
+                        text: deltaText,
+                        style: const TextStyle(
+                          color: _onFocusDelta,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget buildTimeBar(
     BuildContext context,
@@ -791,7 +1022,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
     final inverted = accentBar && activeBar;
     final textColor = inverted ? colors.onPrimary : Colors.white;
     final progressColor = inverted ? colors.onPrimary : colors.primary;
-    final double trackHeight = activeBar ? 8.0 : 3.0;
+    final double trackHeight = activeBar ? (accentBar ? 8.0 : 6.0) : 3.0;
     final int durSec = seeking
         ? (seek.duration.inSeconds > 0
               ? seek.duration.inSeconds
@@ -813,31 +1044,55 @@ class _TvHudCinemaStyle extends TvHudStyle {
         ? _formatSeekDelta(seek.delta!)
         : '';
 
-    final timeStyle = TextStyle(
-      color: textColor,
-      fontSize: 15.8,
-      height: 1.25,
-      fontWeight: FontWeight.w600,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+    final Color elapsedColor = inlineTimes
+        ? textColor
+        : (seeking ? const Color(0x73FFFFFF) : const Color(0xEBFFFFFF));
+    final Color durationColor = inlineTimes
+        ? (inverted ? textColor : const Color(0xBDFFFFFF))
+        : (seeking ? const Color(0x52FFFFFF) : const Color(0x9EFFFFFF));
+
+    final TextStyle elapsedStyle = inlineTimes
+        ? TextStyle(
+            color: elapsedColor,
+            fontSize: 15.8,
+            height: 1.25,
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          )
+        : TextStyle(
+            color: elapsedColor,
+            fontSize: 15.0,
+            height: 1.25,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0.2,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          );
+
+    final TextStyle durationStyle = inlineTimes
+        ? elapsedStyle.copyWith(color: durationColor)
+        : TextStyle(
+            color: durationColor,
+            fontSize: 15.0,
+            height: 1.25,
+            fontWeight: FontWeight.w400,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          );
 
     final elapsed = Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: 6,
+      spacing: inlineTimes ? 6.0 : 5.0,
       children: [
         Icon(
           look.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-          color: textColor,
-          size: 18,
+          color: elapsedColor,
+          size: inlineTimes ? 18.0 : 16.0,
         ),
-        Text(DurationUtils.formatDuration(look.position), style: timeStyle),
+        Text(DurationUtils.formatDuration(look.position), style: elapsedStyle),
       ],
     );
     final duration = Text(
       DurationUtils.formatDuration(durSec),
-      style: inverted
-          ? timeStyle
-          : timeStyle.copyWith(color: const Color(0xBDFFFFFF)),
+      style: durationStyle,
     );
     final track = Column(
       mainAxisSize: MainAxisSize.min,
@@ -867,205 +1122,148 @@ class _TvHudCinemaStyle extends TvHudStyle {
               ),
             ),
           ),
-        LayoutBuilder(
-          builder: (BuildContext _, BoxConstraints constraints) {
-            final double width = constraints.maxWidth;
-            final double knobLeft = (ratio * width - 10.0).clamp(
-              0.0,
-              math.max(0.0, width - 20.0),
-            );
-            return Stack(
-              clipBehavior: Clip.none,
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Track slot: constant 20 px height so the 20 px knob
-                    // never shifts surrounding layout when focused.
-                    SizedBox(
-                      height: slotHeight,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          SizedBox(
-                            height: trackHeight,
-                            width: double.infinity,
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(
-                                trackHeight / 2,
+                // Track slot: constant 20 px height so the focused knob
+                // never shifts surrounding layout when focused.
+                SizedBox(
+                  height: slotHeight,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox(
+                        height: trackHeight,
+                        width: double.infinity,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            trackHeight / 2,
+                          ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ColoredBox(
+                                color: inverted
+                                    ? colors.onPrimary.withValues(alpha: .3)
+                                    : (accentBar
+                                          ? const Color(0x42FFFFFF)
+                                          : const Color(0x38FFFFFF)),
                               ),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  ColoredBox(
-                                    color: inverted
-                                        ? colors.onPrimary.withValues(alpha: .3)
-                                        : const Color(0x42FFFFFF),
-                                  ),
-                                  FractionallySizedBox(
-                                    alignment: Alignment.centerLeft,
-                                    widthFactor: bufRatio,
-                                    child: ColoredBox(
-                                      color: inverted
-                                          ? progressColor.withValues(alpha: .45)
-                                          : const Color(0x4DFFFFFF),
-                                    ),
-                                  ),
-                                  FractionallySizedBox(
-                                    alignment: Alignment.centerLeft,
-                                    widthFactor: ratio,
-                                    child: ColoredBox(color: progressColor),
-                                  ),
-                                  // SponsorBlock segments drawn ON the bar.
-                                  if (segmentList != null &&
-                                      segmentList.isNotEmpty)
-                                    _segmentMarks(segmentList, trackHeight),
-                                  // Chapter divider ticks drawn ON the bar.
-                                  if (chapterList != null &&
-                                      chapterList.isNotEmpty)
-                                    KeyedSubtree(
-                                      key: TvPlayerHud.chapterMarksKey,
-                                      child: RepaintBoundary(
-                                        child: CustomPaint(
-                                          painter: _CinemaChapterMarksPainter(
-                                            segments: chapterList,
-                                          ),
-                                        ),
+                              FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: bufRatio,
+                                child: ColoredBox(
+                                  color: inverted
+                                      ? progressColor.withValues(alpha: .45)
+                                      : (accentBar
+                                            ? const Color(0x4DFFFFFF)
+                                            : const Color(0x33FFFFFF)),
+                                ),
+                              ),
+                              FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: ratio,
+                                child: ColoredBox(color: progressColor),
+                              ),
+                              // SponsorBlock segments drawn ON the bar.
+                              if (segmentList != null && segmentList.isNotEmpty)
+                                _segmentMarks(segmentList, trackHeight),
+                              // Chapter divider ticks drawn ON the bar.
+                              if (chapterList != null && chapterList.isNotEmpty)
+                                KeyedSubtree(
+                                  key: TvPlayerHud.chapterMarksKey,
+                                  child: RepaintBoundary(
+                                    child: CustomPaint(
+                                      painter: _CinemaChapterMarksPainter(
+                                        segments: chapterList,
                                       ),
                                     ),
-                                ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (activeBar)
+                        Positioned.fill(
+                          child: CustomSingleChildLayout(
+                            delegate: _TimeBarKnobDelegate(fraction: ratio),
+                            child: buildTimeBarKnob(
+                              colors,
+                              inverted: inverted,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (!inlineTimes) ...[
+                  const SizedBox(height: 3.0),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      elapsed,
+                      if (activeChapter != null)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12.0,
+                            ),
+                            child: Text(
+                              activeChapter,
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: progressColor,
+                                fontSize: 14.0,
+                                height: 1.24,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
-                          if (activeBar)
-                            Positioned(
-                              left: knobLeft,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: textColor,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const SizedBox(
-                                  width: 20.0,
-                                  height: 20.0,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (!inlineTimes) ...[
-                      const SizedBox(height: 2.0),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          elapsed,
-                          if (activeChapter != null)
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12.0,
-                                ),
-                                child: Text(
-                                  activeChapter,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: progressColor,
-                                    fontSize: 14.2,
-                                    height: 1.24,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          duration,
-                        ],
-                      ),
+                        ),
+                      duration,
                     ],
-                  ],
-                ),
-                // Floating white seek pill over target, clamped inside track
-                // (48 px screen side safe margins).
-                if (seeking && !accentBar)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: CustomSingleChildLayout(
-                        delegate: _SeekPillPositionDelegate(
-                          fraction: ratio,
-                          gapAbove: 10.0,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            if (look.seekPreview case final preview?)
-                              _TvSeekPreviewImage(
-                                preview: preview,
-                                targetSeconds: posSec,
-                                borderColor: Colors.white,
-                                borderWidth: 2.0,
-                                borderRadius: BorderRadius.circular(12.0),
-                                bottomSpacing: 8.0,
-                              ),
-                            Container(
-                              key: TvPlayerHud.seekPreviewKey,
-                              height: 52.0,
-                              padding: const EdgeInsets.fromLTRB(15, 0, 20, 0),
-                              decoration: BoxDecoration(
-                                color: textColor,
-                                borderRadius: BorderRadius.circular(26.0),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 10.0,
-                                children: [
-                                  Icon(
-                                    seek.forward
-                                        ? Icons.fast_forward_rounded
-                                        : Icons.fast_rewind_rounded,
-                                    color: _onFocus,
-                                    size: 28.0,
-                                  ),
-                                  Text(
-                                    DurationUtils.formatDuration(posSec),
-                                    style: TextStyle(
-                                      color: _onFocus,
-                                      fontSize: inlineTimes ? 30 : 26.5,
-                                      fontWeight: FontWeight.w700,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                  if (deltaText.isNotEmpty)
-                                    Text(
-                                      deltaText,
-                                      style: const TextStyle(
-                                        color: _onFocusDelta,
-                                        fontSize: 14.2,
-                                        fontWeight: FontWeight.w600,
-                                        decoration: TextDecoration.none,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                  ),
+                ],
+              ],
+            ),
+            // Floating seek overlay over target, clamped inside track
+            // (48 px screen side safe margins).
+            if (seeking && !accentBar)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomSingleChildLayout(
+                    delegate: _SeekPillPositionDelegate(
+                      fraction: ratio,
+                      gapAbove: barSeekGapAbove(look),
+                    ),
+                    child: buildBarSeekOverlay(
+                      colors,
+                      look,
+                      posSec: posSec,
+                      deltaText: deltaText,
                     ),
                   ),
-              ],
-            );
-          },
+                ),
+              ),
+          ],
         ),
       ],
     );
-    if (!inlineTimes) return track;
+    if (!inlineTimes) {
+      return id == 'cinema'
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: _sideInset),
+              child: track,
+            )
+          : track;
+    }
     final top = dmTrend != null && dmTrend.isNotEmpty ? 30.0 : 0.0;
     return Row(
       spacing: 12,
@@ -1089,59 +1287,89 @@ class _TvHudCinemaStyle extends TvHudStyle {
     TvHudColors colors,
     TvHudSeekState seek, {
     TvHudSeekPreview? seekPreview,
-  }) => IgnorePointer(
-    child: Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (seekPreview case final preview?)
-            _TvSeekPreviewImage(
-              preview: preview,
-              targetSeconds: seek.target.inSeconds,
-              borderColor: Colors.white,
-              borderWidth: 2.0,
-              borderRadius: BorderRadius.circular(12.0),
-              bottomSpacing: 10.0,
-            ),
-          Container(
-            key: TvPlayerHud.seekPreviewKey,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 22.0,
-              vertical: 12.0,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(26.0),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 10.0,
+  }) {
+    final int slash = seek.text.indexOf(' / ');
+    final Widget textWidget = slash > 0
+        ? Text.rich(
+            TextSpan(
               children: [
-                Icon(
-                  seek.forward
-                      ? Icons.fast_forward_rounded
-                      : Icons.fast_rewind_rounded,
-                  color: _onFocus,
-                  size: 28.0,
-                ),
-                Text(
-                  seek.text,
+                TextSpan(
+                  text: seek.text.substring(0, slash),
                   style: const TextStyle(
                     color: _onFocus,
-                    fontSize: 22.0,
+                    fontSize: 21.0,
+                    height: 1.15,
                     fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+                TextSpan(
+                  text: seek.text.substring(slash),
+                  style: const TextStyle(
+                    color: _onFocusDelta,
+                    fontSize: 16.5,
+                    height: 1.15,
+                    fontWeight: FontWeight.w500,
                     fontFeatures: [FontFeature.tabularFigures()],
                     decoration: TextDecoration.none,
                   ),
                 ),
               ],
             ),
-          ),
-        ],
+          )
+        : Text(
+            seek.text,
+            style: const TextStyle(
+              color: _onFocus,
+              fontSize: 21.0,
+              height: 1.15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
+              fontFeatures: [FontFeature.tabularFigures()],
+              decoration: TextDecoration.none,
+            ),
+          );
+    return IgnorePointer(
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (seekPreview case final preview?)
+              _cinemaPreviewFrame(
+                preview: preview,
+                targetSeconds: seek.target.inSeconds,
+                bottomSpacing: 8.0,
+              ),
+            Container(
+              key: TvPlayerHud.seekPreviewKey,
+              padding: const EdgeInsets.fromLTRB(18.0, 9.0, 22.0, 9.0),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24.0),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8.0,
+                children: [
+                  Icon(
+                    seek.forward
+                        ? Icons.fast_forward_rounded
+                        : Icons.fast_rewind_rounded,
+                    color: _onFocus,
+                    size: 22.0,
+                  ),
+                  textWidget,
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   Widget buildQuickStrip(
@@ -1175,10 +1403,9 @@ class _TvHudCinemaStyle extends TvHudStyle {
     TvHudColors colors, {
     required List<({TvHudMenuGroup group, List<Widget> entries})> groups,
   }) {
-    // 480 px bottom scrim, 48 px side insets, 27 px bottom inset (453 px max
-    // content height). Five columns in a video, four in a live room when 互动
-    // is empty. Each column scrolls independently so 6-entry columns never
-    // scroll while a full 11-entry `播放` column scrolls smoothly via D-pad.
+    // 480 px bottom scrim, 48 px side insets, 54 px top feather cushion,
+    // 27 px bottom inset (399 px max content height). Five columns in a video,
+    // four in a live room when 互动 is empty.
     return _CinemaFadeIn(
       child: Align(
         alignment: Alignment.bottomCenter,
@@ -1188,18 +1415,18 @@ class _TvHudCinemaStyle extends TvHudStyle {
           child: Container(
             width: double.infinity,
             constraints: const BoxConstraints(maxHeight: 480.0),
-            decoration: const BoxDecoration(gradient: _menuScrimGradient),
+            decoration: const BoxDecoration(gradient: _menuPanelScrimGradient),
             padding: const EdgeInsets.fromLTRB(
               _sideInset,
-              27.0,
+              54.0,
               _sideInset,
               _bottomInset,
             ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 453.0 - 27.0),
+              constraints: const BoxConstraints(maxHeight: 399.0),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 6.0,
+                spacing: 8.0,
                 children: [
                   for (final (:group, :entries) in groups)
                     Expanded(
@@ -1209,7 +1436,7 @@ class _TvHudCinemaStyle extends TvHudStyle {
                         children: [
                           Padding(
                             padding: const EdgeInsets.fromLTRB(
-                              12.0,
+                              14.0,
                               0.0,
                               12.0,
                               7.0,
@@ -1220,11 +1447,22 @@ class _TvHudCinemaStyle extends TvHudStyle {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: colors.primary,
-                                fontSize: 14.2,
-                                height: 1.35,
+                                fontSize: 13.5,
+                                height: 1.25,
                                 fontWeight: FontWeight.w600,
+                                letterSpacing: 0.8,
                               ),
                             ),
+                          ),
+                          Container(
+                            margin: const EdgeInsets.fromLTRB(
+                              14.0,
+                              0.0,
+                              12.0,
+                              8.0,
+                            ),
+                            height: 1.0,
+                            color: const Color(0x1CFFFFFF),
                           ),
                           Flexible(
                             child: SingleChildScrollView(
@@ -1257,30 +1495,50 @@ class _TvHudCinemaStyle extends TvHudStyle {
     required Widget content,
     required List<Widget> actions,
   }) {
-    final header = Padding(
-      padding: EdgeInsets.only(left: info ? 10 : 15, bottom: 9),
-      child: Row(
-        spacing: 12,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * .45,
-            ),
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 21.7,
-                height: 1.25,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+    final header = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(
+            left: info ? 12.0 : 18.0,
+            bottom: info ? 8.0 : 12.0,
           ),
-          ...actions,
-        ],
-      ),
+          child: Row(
+            spacing: 12.0,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * .45,
+                ),
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFAFFFFFF),
+                    fontSize: 21.0,
+                    height: 1.24,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.15,
+                  ),
+                ),
+              ),
+              ...actions,
+            ],
+          ),
+        ),
+        Container(
+          margin: EdgeInsets.fromLTRB(
+            info ? 12.0 : 18.0,
+            0.0,
+            0.0,
+            info ? 6.0 : 10.0,
+          ),
+          height: 1.0,
+          color: const Color(0x1AFFFFFF),
+        ),
+      ],
     );
     if (!info) {
       return _CinemaFadeIn(
@@ -1290,10 +1548,10 @@ class _TvHudCinemaStyle extends TvHudStyle {
             key: TvPlayerHud.optionListKey,
             color: Colors.transparent,
             child: Container(
-              decoration: const BoxDecoration(gradient: _menuScrimGradient),
+              decoration: const BoxDecoration(gradient: _optionScrimGradient),
               padding: const EdgeInsets.fromLTRB(
                 _sideInset,
-                90,
+                84.0,
                 _sideInset,
                 _bottomInset,
               ),
@@ -1373,15 +1631,16 @@ class _TvHudCinemaStyle extends TvHudStyle {
   ) => Align(
     alignment: Alignment.bottomLeft,
     child: Padding(
-      padding: const EdgeInsets.only(left: 15.0, bottom: 6.0),
+      padding: const EdgeInsets.only(left: 18.0, bottom: 6.0),
       child: Text(
         title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: colors.primary,
-          fontSize: 13.5,
+          fontSize: 13.0,
           fontWeight: FontWeight.w600,
+          letterSpacing: 0.6,
         ),
       ),
     ),
@@ -1608,8 +1867,35 @@ class _SeekPillPositionDelegate extends SingleChildLayoutDelegate {
       oldDelegate.fraction != fraction || oldDelegate.gapAbove != gapAbove;
 }
 
+/// Centers a time-bar knob at [fraction] along the track width, clamped inside
+/// the track bounds and vertically centered in the slot.
+class _TimeBarKnobDelegate extends SingleChildLayoutDelegate {
+  const _TimeBarKnobDelegate({required this.fraction});
+
+  final double fraction;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(Size(constraints.maxWidth, double.infinity));
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final double left =
+        (size.width * fraction.clamp(0.0, 1.0) - childSize.width / 2).clamp(
+          0.0,
+          math.max(0.0, size.width - childSize.width),
+        );
+    return Offset(left, (size.height - childSize.height) / 2);
+  }
+
+  @override
+  bool shouldRelayout(_TimeBarKnobDelegate oldDelegate) =>
+      oldDelegate.fraction != fraction;
+}
+
 /// Draws the cinema-style 高能进度条 curve directly above the time bar:
-/// unplayed area in 16% white, played area in 42% accent with a 1.5 px stroke.
+/// unplayed area with a subtle hairline top stroke, played area with a
+/// vertical gradient fill and a 1.5 px accent stroke.
 class _CinemaDmCurvePainter extends CustomPainter {
   const _CinemaDmCurvePainter({
     required this.samples,
@@ -1653,24 +1939,45 @@ class _CinemaDmCurvePainter extends CustomPainter {
       ..lineTo(0.0, size.height)
       ..close();
 
-    // Unplayed area fill.
-    canvas.drawPath(
-      areaPath,
-      Paint()
-        ..color = background ?? const Color(0x29FFFFFF)
-        ..style = PaintingStyle.fill,
-    );
+    // Unplayed area fill + subtle 1 px top hairline.
+    canvas
+      ..drawPath(
+        areaPath,
+        Paint()
+          ..color = background ?? const Color(0x1FFFFFFF)
+          ..style = PaintingStyle.fill,
+      )
+      ..drawPath(
+        linePath,
+        Paint()
+          ..color = background != null
+              ? background!.withValues(alpha: 0.45)
+              : const Color(0x38FFFFFF)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
 
-    // Played area fill + crisp stroke, clipped at current progress.
+    // Played area vertical gradient fill + crisp 1.5 px stroke, clipped at
+    // current progress.
     final double clipW = size.width * progress.clamp(0.0, 1.0);
     if (clipW > 0.0) {
+      final Rect bounds = Offset.zero & size;
       canvas
         ..save()
         ..clipRect(Rect.fromLTWH(0.0, -2.0, clipW, size.height + 4.0))
         ..drawPath(
           areaPath,
           Paint()
-            ..color = color.withValues(alpha: 0.32)
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                color.withValues(alpha: 0.34),
+                color.withValues(alpha: 0.08),
+              ],
+            ).createShader(bounds)
             ..style = PaintingStyle.fill,
         )
         ..drawPath(
@@ -1678,7 +1985,9 @@ class _CinemaDmCurvePainter extends CustomPainter {
           Paint()
             ..color = color
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5,
+            ..strokeWidth = 1.5
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
         )
         ..restore();
     }

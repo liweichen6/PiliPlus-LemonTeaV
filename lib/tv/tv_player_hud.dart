@@ -1831,7 +1831,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       if (actions.isEmpty) return const SizedBox.shrink();
       final idle = iconOnly
           ? const SizedBox.shrink()
-          : const _IslandCaption('播放控制', null);
+          : const _IslandCaption('播放控制', null, muted: true);
       final vdc = _isVideo ? _videoDetailCtr : null;
       return _IslandControls(
         actions: actions,

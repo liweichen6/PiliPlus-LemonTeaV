@@ -409,6 +409,8 @@ class _TvHudMiniPainter extends CustomPainter {
 
   void _paintCinema(Canvas canvas) {
     const Rect scrimRect = Rect.fromLTWH(0, 0, 320, 180);
+    final Paint accentPaint = Paint()..color = accent;
+    final Paint topIconPaint = Paint()..color = const Color(0xB8FFFFFF);
     canvas
       ..drawRect(
         scrimRect,
@@ -416,67 +418,119 @@ class _TvHudMiniPainter extends CustomPainter {
           ..shader = const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            stops: [0.3, 0.75],
-            colors: [Color(0x0004060A), Color(0xF204060A)],
+            stops: [0.46, 0.68, 0.88, 1.0],
+            colors: [
+              Color(0x0004060A),
+              Color(0x6604060A),
+              Color(0xD904060A),
+              Color(0xEB04060A),
+            ],
           ).createShader(scrimRect),
       )
-      // Title placeholder.
+      // Title bar.
       ..drawRRect(
         RRect.fromRectAndRadius(
-          const Rect.fromLTWH(20, 92, 130, 10),
-          const Radius.circular(5),
+          const Rect.fromLTWH(20, 100, 126, 8),
+          const Radius.circular(4),
         ),
-        Paint()..color = Colors.white,
+        Paint()..color = const Color(0xFAFFFFFF),
       );
 
-    // Subtle energy curve over played portion.
-    final Path curve = Path()
-      ..moveTo(20, 120)
-      ..cubicTo(26, 104, 40, 106, 60, 109)
-      ..cubicTo(80, 111, 96, 115, 110, 120)
+    // Top-right icon dots with active accent underlines.
+    for (final double cx in const [248.0, 264.0, 280.0, 296.0]) {
+      canvas.drawCircle(Offset(cx, 104), 3.5, topIconPaint);
+    }
+    for (final double cx in const [248.0, 280.0]) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(cx - 3.0, 110, 6, 1.5),
+          const Radius.circular(0.75),
+        ),
+        accentPaint,
+      );
+    }
+
+    // Full-width energy curve with unplayed silhouette and played accent clip.
+    final Path curveLine = Path()
+      ..moveTo(20, 126)
+      ..cubicTo(32, 112, 46, 112, 62, 118)
+      ..cubicTo(78, 123, 94, 114, 112, 119)
+      ..cubicTo(136, 124, 158, 112, 182, 118)
+      ..cubicTo(208, 124, 236, 116, 262, 121)
+      ..cubicTo(278, 124, 290, 125, 300, 126);
+    final Path curveArea = Path.from(curveLine)
+      ..lineTo(300, 126)
+      ..lineTo(20, 126)
       ..close();
     canvas
+      ..drawPath(curveArea, Paint()..color = const Color(0x26FFFFFF))
+      ..save()
+      ..clipRect(const Rect.fromLTWH(20, 108, 92, 20))
+      ..drawPath(curveArea, Paint()..color = accent.withValues(alpha: 0.35))
       ..drawPath(
-        curve,
-        Paint()..color = accent.withValues(alpha: 0.6),
+        curveLine,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
       )
-      // Progress bar track and played segment.
+      ..restore()
+      // Progress bar track, played fill, and rimmed white focal knob.
       ..drawRRect(
         RRect.fromRectAndRadius(
-          const Rect.fromLTWH(20, 122, 280, 4),
-          const Radius.circular(2),
+          const Rect.fromLTWH(20, 127, 280, 3.5),
+          const Radius.circular(1.75),
         ),
-        Paint()..color = const Color(0xFF777777),
+        Paint()..color = const Color(0x45FFFFFF),
       )
       ..drawRRect(
         RRect.fromRectAndRadius(
-          const Rect.fromLTWH(20, 122, 90, 4),
-          const Radius.circular(2),
+          const Rect.fromLTWH(20, 127, 92, 3.5),
+          const Radius.circular(1.75),
         ),
-        Paint()..color = accent,
+        accentPaint,
       )
-      // Focused white pill + unfocused muted pills.
+      ..drawCircle(
+        const Offset(112, 128.75),
+        5.5,
+        Paint()..color = const Color(0xB804060A),
+      )
+      ..drawCircle(
+        const Offset(112, 128.75),
+        4.5,
+        Paint()..color = Colors.white,
+      )
+      // Bottom row: focused white pill with inner dark ink bar + 3 muted labels.
       ..drawRRect(
         RRect.fromRectAndRadius(
-          const Rect.fromLTWH(20, 142, 70, 18),
-          const Radius.circular(9),
+          const Rect.fromLTWH(20, 146, 62, 15),
+          const Radius.circular(7.5),
         ),
         Paint()..color = Colors.white,
       )
       ..drawRRect(
         RRect.fromRectAndRadius(
-          const Rect.fromLTWH(104, 148, 40, 6),
-          const Radius.circular(3),
+          const Rect.fromLTWH(30, 152, 42, 3),
+          const Radius.circular(1.5),
         ),
-        Paint()..color = const Color(0xFFBBBBBB),
-      )
-      ..drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(158, 148, 40, 6),
-          const Radius.circular(3),
-        ),
-        Paint()..color = const Color(0xFFBBBBBB),
+        Paint()..color = const Color(0xFF0B0D12),
       );
+    final Paint mutedLabelPaint = Paint()..color = const Color(0xB8FFFFFF);
+    for (final (double x, double w) in const [
+      (96.0, 44.0),
+      (154.0, 42.0),
+      (210.0, 40.0),
+    ]) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, 151, w, 5),
+          const Radius.circular(2.5),
+        ),
+        mutedLabelPaint,
+      );
+    }
   }
 
   void _paintClassic(Canvas canvas) {
