@@ -291,80 +291,11 @@ class _TvHudMiniPainter extends CustomPainter {
     } else if (styleId == 'timeline') {
       _paintTimeline(canvas);
     } else if (styleId == 'stickers') {
-      const ink = Color(0xFF10131C);
-      const paper = Color(0xFFDDD6C4);
-      final paint = Paint();
-      void sticker(Rect rect, Color fill) {
-        final shape = RRect.fromRectAndRadius(rect, const Radius.circular(5));
-        canvas
-          ..drawRRect(
-            shape.inflate(1).shift(const Offset(0, 1)),
-            paint..color = ink,
-          )
-          ..drawRRect(shape, paint..color = fill);
-      }
-
-      sticker(const Rect.fromLTWH(16, 10, 164, 15), paper);
-      canvas.drawRect(const Rect.fromLTWH(24, 16, 140, 3), paint..color = ink);
-      for (int i = 0; i < 4; i++) {
-        sticker(Rect.fromLTWH(242.0 + i * 17, 10, 12, 12), paper);
-        sticker(
-          Rect.fromLTWH(16.0 + i * 68, 153, 61, 16),
-          i == 1 ? accent : paper,
-        );
-      }
-      sticker(const Rect.fromLTWH(16, 138, 288, 5), paper);
-      sticker(const Rect.fromLTWH(16, 138, 116, 5), accent);
-      sticker(const Rect.fromLTWH(126, 135, 11, 11), accent);
+      _paintStickers(canvas);
     } else if (styleId == 'dock') {
-      final paint = Paint();
-      canvas
-        ..drawRRect(
-          RRect.fromLTRBR(16, 112, 304, 171, const Radius.circular(8)),
-          paint..color = const Color(0xFF191C26),
-        )
-        ..drawRect(
-          const Rect.fromLTWH(23, 119, 134, 6),
-          paint..color = Colors.white,
-        )
-        ..drawRect(
-          const Rect.fromLTWH(23, 134, 274, 3),
-          paint..color = Colors.white54,
-        )
-        ..drawRect(const Rect.fromLTWH(23, 134, 110, 3), paint..color = accent);
-      for (int i = 0; i < 4; i++) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(23.0 + i * 69, 146, 67, 17),
-            Radius.circular(i == 1 ? 9 : 2),
-          ),
-          paint..color = i == 1 ? accent : const Color(0xFF343A4B),
-        );
-      }
+      _paintDock(canvas);
     } else if (styleId == 'islands') {
-      final paint = Paint();
-      canvas
-        ..drawRect(
-          const Rect.fromLTWH(16, 111, 134, 6),
-          paint..color = Colors.white,
-        )
-        ..drawRect(
-          const Rect.fromLTWH(16, 128, 288, 2),
-          paint..color = Colors.white54,
-        )
-        ..drawRect(const Rect.fromLTWH(16, 128, 116, 2), paint..color = accent)
-        ..drawRRect(
-          RRect.fromLTRBR(72, 141, 248, 165, const Radius.circular(12)),
-          paint..color = const Color(0xFF14161E),
-        )
-        ..drawRect(const Rect.fromLTWH(84, 151, 42, 4), paint..color = accent);
-      for (int i = 0; i < 4; i++) {
-        canvas.drawCircle(
-          Offset(149.0 + i * 27, 153),
-          i == 1 ? 10 : 4,
-          paint..color = i == 1 ? accent : Colors.white,
-        );
-      }
+      _paintIslands(canvas);
     } else {
       _paintCinema(canvas);
     }
@@ -372,38 +303,476 @@ class _TvHudMiniPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _paintTimeline(Canvas canvas) {
-    final paint = Paint();
-    void box(double x, double y, double w, double h, Color color) =>
-        canvas.drawRect(Rect.fromLTWH(x, y, w, h), paint..color = color);
-    box(0, 119, 320, 61, const Color(0xFF0D1017));
-    canvas.drawPath(
-      Path()
-        ..moveTo(16, 119)
-        ..quadraticBezierTo(24, 88, 43, 108)
-        ..quadraticBezierTo(52, 115, 95, 119)
-        ..close(),
-      paint..color = accent.withValues(alpha: .36),
+  void _paintStickers(Canvas canvas) {
+    const ink = Color(0xFF10131C);
+    const paper = Color(0xFFDDD6C4);
+    const blue = Color(0xFF8FB0FF);
+    const sheet = Color(0xFF262C40);
+    final Paint fillPaint = Paint()..style = PaintingStyle.fill;
+    final Paint strokePaint = Paint()
+      ..color = ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeJoin = StrokeJoin.round;
+
+    void sticker(
+      Rect rect,
+      Color fill, {
+      double radius = 6.0,
+      Offset shadow = const Offset(2.5, 3.5),
+    }) {
+      final RRect shape = RRect.fromRectAndRadius(
+        rect,
+        Radius.circular(radius),
+      );
+      canvas
+        ..drawRRect(shape.shift(shadow), fillPaint..color = ink)
+        ..drawRRect(shape, fillPaint..color = fill)
+        ..drawRRect(shape, strokePaint);
+    }
+
+    // Title sticker.
+    sticker(const Rect.fromLTWH(16, 12, 166, 20), paper, radius: 6);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(24, 19, 134, 5),
+        const Radius.circular(2.5),
+      ),
+      fillPaint..color = ink,
     );
-    box(16, 119, 288, 3, const Color(0xFF444854));
-    box(16, 119, 80, 3, accent);
-    box(95, 98, 1, 24, Colors.white);
-    box(16, 125, 66, 2, accent);
-    box(267, 125, 37, 2, Colors.white);
-    box(16, 135, 160, 5, Colors.white);
+
+    // 4 top-right icon stickers flush to x = 304.
     for (int i = 0; i < 4; i++) {
-      final x = 16.0 + 72 * i;
-      canvas.drawRRect(
+      sticker(
+        Rect.fromLTWH(224.0 + i * 22.0, 14, 16, 16),
+        i == 0 || i == 2 ? blue : paper,
+        radius: 5,
+        shadow: const Offset(2.0, 2.5),
+      );
+    }
+
+    // Left and right paper time pills.
+    sticker(const Rect.fromLTWH(16, 124, 34, 16), paper, radius: 5);
+    sticker(const Rect.fromLTWH(270, 124, 34, 16), paper, radius: 5);
+
+    // Subtle energy peak path above rail.
+    final Path curveLine = Path()
+      ..moveTo(56, 127)
+      ..cubicTo(72, 114, 88, 115, 104, 122)
+      ..cubicTo(118, 126, 130, 119, 140, 127);
+    final Path curveArea = Path.from(curveLine)
+      ..lineTo(140, 127)
+      ..lineTo(56, 127)
+      ..close();
+    canvas
+      ..drawPath(curveArea, fillPaint..color = accent.withValues(alpha: 0.42))
+      ..drawPath(
+        curveLine,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+
+    // Dark rail + played accent fill + circular playhead badge.
+    const Rect railRect = Rect.fromLTWH(56, 128, 208, 8);
+    final RRect railShape = RRect.fromRectAndRadius(
+      railRect,
+      const Radius.circular(4),
+    );
+    canvas
+      ..drawRRect(
+        railShape.shift(const Offset(2.0, 2.5)),
+        fillPaint..color = ink,
+      )
+      ..drawRRect(railShape, fillPaint..color = sheet)
+      ..save()
+      ..clipRRect(railShape)
+      ..drawRect(const Rect.fromLTWH(56, 128, 86, 8), fillPaint..color = accent)
+      ..restore()
+      ..drawRRect(railShape, strokePaint)
+      ..drawCircle(
+        const Offset(144, 134.5),
+        7.5,
+        fillPaint..color = ink,
+      )
+      ..drawCircle(
+        const Offset(142, 132),
+        7.5,
+        fillPaint..color = accent,
+      )
+      ..drawCircle(
+        const Offset(142, 132),
+        7.5,
+        strokePaint,
+      );
+
+    // 4 bottom stickers spanning 16..304; i == 1 focused & tilted.
+    for (int i = 0; i < 4; i++) {
+      final Rect rect = Rect.fromLTWH(16.0 + i * 74.3, 150, 65, 18);
+      if (i == 1) {
+        final Offset c = rect.center;
+        canvas
+          ..save()
+          ..translate(c.dx, c.dy)
+          ..rotate(-0.06)
+          ..scale(1.06)
+          ..translate(-c.dx, -c.dy);
+        sticker(rect, accent, radius: 6);
+        canvas.restore();
+      } else {
+        sticker(rect, paper, radius: 6);
+      }
+    }
+  }
+
+  void _paintDock(Canvas canvas) {
+    final Paint paint = Paint();
+    final RRect card = RRect.fromLTRBR(16, 104, 304, 171, const Radius.circular(9));
+    canvas
+      // Card + specular rim.
+      ..drawRRect(card, paint..color = const Color(0xFF171B25))
+      ..drawRRect(
+        card,
+        Paint()
+          ..color = const Color(0x2EFFFFFF)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
+      )
+      // Header title capsule.
+      ..drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, 149, 70, 21),
+          const Rect.fromLTWH(23, 112, 126, 6),
+          const Radius.circular(3),
+        ),
+        paint..color = Colors.white,
+      );
+
+    // 3-tile connected top-right group.
+    for (int i = 0; i < 3; i++) {
+      final double x = 244.0 + i * 18.0;
+      final Radius left = Radius.circular(i == 0 ? 5.5 : 2.0);
+      final Radius right = Radius.circular(i == 2 ? 5.5 : 2.0);
+      canvas.drawRRect(
+        RRect.fromRectAndCorners(
+          Rect.fromLTWH(x, 110, 16, 11),
+          topLeft: left,
+          bottomLeft: left,
+          topRight: right,
+          bottomRight: right,
+        ),
+        paint
+          ..color = i == 0
+              ? accent.withValues(alpha: 0.45)
+              : const Color(0xFF242937),
+      );
+    }
+
+    // Recessed bar well + curve + track + knob.
+    final RRect well = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(23, 128, 274, 14),
+      const Radius.circular(7),
+    );
+    final Path curve = Path()
+      ..moveTo(31, 136)
+      ..cubicTo(48, 131, 66, 131, 86, 134)
+      ..cubicTo(104, 136, 120, 132, 136, 136)
+      ..close();
+    canvas
+      ..drawRRect(well, paint..color = const Color(0xFF10131B))
+      ..drawRRect(
+        well,
+        Paint()
+          ..color = const Color(0x1FFFFFFF)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8,
+      )
+      ..drawPath(curve, paint..color = accent.withValues(alpha: 0.35))
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(31, 136, 258, 2.5),
+          const Radius.circular(1.25),
+        ),
+        paint..color = const Color(0x42FFFFFF),
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(31, 136, 105, 2.5),
+          const Radius.circular(1.25),
+        ),
+        paint..color = accent,
+      )
+      ..drawCircle(const Offset(136, 137.25), 3.2, paint..color = accent);
+
+    // Connected 4-button bottom group.
+    for (int i = 0; i < 4; i++) {
+      final double x = 23.0 + i * 69.0;
+      final Radius left = Radius.circular(i == 0 || i == 1 ? 8.5 : 2.5);
+      final Radius right = Radius.circular(i == 1 || i == 3 ? 8.5 : 2.5);
+      canvas
+        ..drawRRect(
+          RRect.fromRectAndCorners(
+            Rect.fromLTWH(x, 147, 67, 17),
+            topLeft: left,
+            bottomLeft: left,
+            topRight: right,
+            bottomRight: right,
+          ),
+          paint..color = i == 1 ? accent : const Color(0xFF242937),
+        )
+        ..drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x + 16, 154, 35, 3),
+            const Radius.circular(1.5),
+          ),
+          paint
+            ..color = i == 1 ? const Color(0xFF122D5F) : Colors.white70,
+        );
+    }
+  }
+
+  void _paintIslands(Canvas canvas) {
+    final Paint paint = Paint();
+    const Rect scrimRect = Rect.fromLTWH(0, 0, 320, 180);
+    canvas
+      // Bottom cinema scrim.
+      ..drawRect(
+        scrimRect,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: [0.35, 1.0],
+            colors: [Color(0x0004060A), Color(0xCC04060A)],
+          ).createShader(scrimRect),
+      )
+      // Title bar.
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(16, 102, 128, 6),
+          const Radius.circular(3),
+        ),
+        paint..color = Colors.white,
+      );
+
+    // 3 top-right dark circular dots.
+    final Paint dotStroke = Paint()
+      ..color = const Color(0x38FFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    for (final double cx in const [278.0, 290.0, 302.0]) {
+      canvas
+        ..drawCircle(Offset(cx, 105), 4.0, paint..color = const Color(0xFF14161E))
+        ..drawCircle(Offset(cx, 105), 4.0, dotStroke);
+    }
+
+    // Energy curve + tiny time bars + rounded track + knob.
+    final Path curve = Path()
+      ..moveTo(34, 123)
+      ..cubicTo(52, 111, 70, 113, 90, 118)
+      ..cubicTo(108, 121, 122, 116, 136, 123)
+      ..close();
+    canvas
+      ..drawPath(curve, paint..color = accent.withValues(alpha: 0.45))
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(16, 123, 14, 3),
+          const Radius.circular(1.5),
+        ),
+        paint..color = const Color(0xCCFFFFFF),
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(290, 123, 14, 3),
+          const Radius.circular(1.5),
+        ),
+        paint..color = const Color(0xCCFFFFFF),
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(34, 123, 252, 3),
+          const Radius.circular(1.5),
+        ),
+        paint..color = const Color(0x55FFFFFF),
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(34, 123, 100, 3),
+          const Radius.circular(1.5),
+        ),
+        paint..color = accent,
+      )
+      ..drawCircle(const Offset(134, 124.5), 4.0, paint..color = Colors.white)
+      ..drawCircle(
+        const Offset(134, 124.5),
+        4.0,
+        Paint()
+          ..color = const Color(0xFF14161E)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
+      );
+
+    // Sculpted floating stadium pill.
+    final RRect pill = RRect.fromLTRBR(54, 139, 266, 167, const Radius.circular(14));
+    canvas
+      ..drawRRect(pill, paint..color = const Color(0xFF14161E))
+      ..drawRRect(
+        pill,
+        Paint()
+          ..color = const Color(0x3DFFFFFF)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      )
+      // Stacked 2-line caption + vertical hairline divider.
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(68, 147, 22, 3),
+          const Radius.circular(1.5),
+        ),
+        paint..color = accent,
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(68, 154, 42, 4.5),
           const Radius.circular(2),
         ),
-        paint..color = i == 1 ? accent : const Color(0xFF1C2230),
+        paint..color = Colors.white,
+      )
+      ..drawRect(
+        const Rect.fromLTWH(120, 146, 1, 14),
+        paint..color = const Color(0x2EFFFFFF),
       );
-      final ink = i == 1 ? Colors.black : Colors.white;
-      box(x + 5, 156, 7, 7, ink);
-      box(x + 16, 153, 16, 3, ink.withValues(alpha: .7));
-      box(x + 16, 161, 42, 4, ink);
+
+    // 4 circular keycaps (i == 1 focused orb with dark cutout ring).
+    final Paint wellStroke = Paint()
+      ..color = const Color(0x33FFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    for (int i = 0; i < 4; i++) {
+      final Offset c = Offset(144.0 + i * 30.0, 153.0);
+      if (i == 1) {
+        canvas
+          ..drawCircle(c, 12.0, paint..color = const Color(0xFF14161E))
+          ..drawCircle(c, 10.0, paint..color = accent)
+          ..drawCircle(c, 3.0, paint..color = const Color(0xFF122D5F));
+      } else {
+        canvas
+          ..drawCircle(c, 8.0, paint..color = const Color(0xFF222634))
+          ..drawCircle(c, 8.0, wellStroke)
+          ..drawCircle(c, 2.5, paint..color = Colors.white);
+      }
+    }
+  }
+
+  void _paintTimeline(Canvas canvas) {
+    final Paint paint = Paint();
+    void box(double x, double y, double w, double h, Color color) =>
+        canvas.drawRect(Rect.fromLTWH(x, y, w, h), paint..color = color);
+
+    // Deck base + top hairline.
+    box(0, 114, 320, 66, const Color(0xFF0D1017));
+    box(0, 114, 320, 1.5, const Color(0xFF2A3346));
+
+    // Full-width dual-peak waveform meeting y = 114.
+    final Path waveLine = Path()
+      ..moveTo(16, 114)
+      ..cubicTo(30, 88, 48, 92, 68, 104)
+      ..cubicTo(86, 111, 96, 98, 116, 106)
+      ..cubicTo(148, 114, 184, 92, 220, 104)
+      ..cubicTo(256, 113, 282, 106, 304, 114);
+    final Path waveArea = Path.from(waveLine)
+      ..lineTo(304, 114)
+      ..lineTo(16, 114)
+      ..close();
+    canvas
+      ..drawPath(waveArea, paint..color = const Color(0xB810141E))
+      ..drawPath(
+        waveLine,
+        Paint()
+          ..color = const Color(0x8098A6C0)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      )
+      ..save()
+      ..clipRect(const Rect.fromLTWH(16, 84, 88, 32))
+      ..drawPath(waveArea, paint..color = accent.withValues(alpha: 0.34))
+      ..drawPath(
+        waveLine,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      )
+      ..restore();
+
+    // Track: base, buffer, played.
+    box(16, 114, 288, 4, const Color(0xFF252C3B));
+    box(16, 114, 122, 4, const Color(0xFF566075));
+    box(16, 114, 88, 4, accent);
+
+    // Playhead at x = 104: dark flanking rails, 3 px white blade, 9x4 crown.
+    box(101.5, 94, 5, 26, const Color(0xFF0D1017));
+    box(102.5, 94, 3, 26, Colors.white);
+    box(99.5, 90, 9, 4, Colors.white);
+
+    // Telemetry + timecode strip + hairline.
+    box(16, 123, 24, 2.5, const Color(0xFFD6DCE8));
+    box(44, 123, 18, 2.5, accent);
+    box(66, 123, 28, 2.5, const Color(0xFFD6DCE8));
+    box(264, 123, 40, 2.5, Colors.white);
+    box(16, 130, 288, 1, const Color(0xFF202736));
+
+    // Header: title bar + 3 right compact keycap squares.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(16, 136, 146, 6),
+        const Radius.circular(1.5),
+      ),
+      paint..color = Colors.white,
+    );
+    final Paint cellStroke = Paint()
+      ..color = const Color(0xFF2A3346)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    for (int i = 0; i < 3; i++) {
+      final double x = 264.0 + i * 14.0;
+      final RRect keycap = RRect.fromRectAndRadius(
+        Rect.fromLTWH(x, 134, 11, 10),
+        const Radius.circular(2),
+      );
+      canvas
+        ..drawRRect(keycap, paint..color = const Color(0xFF151A25))
+        ..drawRRect(keycap, cellStroke);
+      if (i == 0) {
+        canvas.drawCircle(Offset(x + 5.5, 139), 2.0, paint..color = accent);
+      }
+    }
+
+    // Bottom 4 cells with clean 2-stroke interiors.
+    for (int i = 0; i < 4; i++) {
+      final double x = 16.0 + i * 73.0;
+      final bool focused = i == 1;
+      final RRect cell = RRect.fromRectAndRadius(
+        Rect.fromLTWH(x, 150, 69, 22),
+        const Radius.circular(2.5),
+      );
+      canvas.drawRRect(
+        cell,
+        paint..color = focused ? accent : const Color(0xFF151A25),
+      );
+      if (!focused) {
+        canvas.drawRRect(cell, cellStroke);
+      }
+      final Color ink = focused ? const Color(0xFF1A1403) : Colors.white;
+      box(x + 6, 158.5, 5, 5, focused ? ink : const Color(0xFFA3ACC0));
+      box(x + 15, 155, 18, 2.5, ink.withValues(alpha: 0.72));
+      box(x + 15, 161.5, 34, 3.5, ink);
     }
   }
 

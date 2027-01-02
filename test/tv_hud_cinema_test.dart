@@ -773,7 +773,10 @@ void main() {
       for (var i = 0; i < controls.evaluate().length; ++i) {
         final cell = tester.widget<Container>(controls.at(i));
         final decoration = cell.decoration! as BoxDecoration;
-        expect(decoration.border, isNull);
+        expect(
+          decoration.border,
+          Border.all(color: const Color(0xFF273042), width: 1.0),
+        );
         expect(decoration.borderRadius, isNotNull);
         if (i > 0) {
           expect(
