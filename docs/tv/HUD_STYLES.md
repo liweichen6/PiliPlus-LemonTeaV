@@ -113,7 +113,7 @@ Sizes are in logical px: half of what the drawings show. Font sizes are what goe
 | Buttons | Equal cells 58 px high on `#1C2230`, with 7 px corners and 6 px gaps; name 12.5 over value 17.5 bold |
 | Focus | The cell filled with `#FFD166`, text `#1A1403`; no change in size |
 | On | The icon in the accent |
-| Seeking | A yellow flag on the bar with the time, 22.5; chapter names under the bar. **No preview picture in this task**: that is its own (`M28.8`) |
+| Seeking | A yellow flag on the bar with the time, 22.5; chapter names under the bar. `M28.8` adds the seek-preview thumbnail flush above the `216 px` flag (controlled by `缩略图预览`, `SettingBoxKey.showSeekPreview`, across all six styles and hidden-HUD seek) |
 | Menu | Five columns of cells, 53 px each, 437 px high in all |
 | Choice list | Three columns of cells; a row that can't play spans all three |
 | 按钮在进度条上方 | The curve is about half as tall |
@@ -235,7 +235,7 @@ In shares of one week's Claude limit, from recent player tasks (about 8 % each, 
 | `M28.5` D 浮岛 | 16–20 % |
 | `M28.6` B 质感 | 10–14 % |
 | `M28.7` J 波普 | 12–16 % |
-| `M28.8` C's preview picture | about 8 %, only if the user wants it after its measurement |
+| `M28.8` Seek-preview thumbnail across all styles + `缩略图预览` toggle | `🔄 In code` 2027-01-02 (`SettingBoxKey.showSeekPreview`, 2-sheet LRU, `240 px` cell width cap) |
 | `M28.9` Assess `经典`, check all styles and update docs | 5–6 % |
 | **Original estimates excluding `M28.8`, `M28.11` and `M28.10`** | **about 90–115 %** |
 

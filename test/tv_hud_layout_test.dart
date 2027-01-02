@@ -649,7 +649,9 @@ void _recordedPaths() {
       (dpadDown, '播放信息'),
       (dpadDown, '更多选项'),
       (dpadDown, '播控样式: 经典'),
+      (dpadDown, '缩略图预览: 开'),
       (dpadDown, '编辑按钮'),
+      (dpadUp, '缩略图预览: 开'),
       (dpadUp, '播控样式: 经典'),
       (dpadUp, '更多选项'),
       (dpadBack, '更多'),
@@ -1577,12 +1579,12 @@ List<String> _drawn(WidgetTester tester, Key group) {
 void _layoutTests() {
   test('saved lists: unknown, unpinnable and repeated ids are skipped, the '
       'top right keeps its first 17, and an empty list stays empty', () {
-    // The 25 pinnable entries of a video, in menu order, with noise mixed in.
+    // The 26 pinnable entries of a video, in menu order, with noise mixed in.
     final List<String> all = [
       for (final TvHudActionId id in TvHudActionId.values)
         if (id.pinnable && id.scope.allows(live: false)) id.name,
     ];
-    expect(all, hasLength(25));
+    expect(all, hasLength(26));
     final TvHudGroups groups = TvHudGroups.fromSaved(
       topRight: ['gone', 'editButtons', all[0], all[0], ...all.skip(1)],
       bottom: [all[0], all[17], 42, all[24]],

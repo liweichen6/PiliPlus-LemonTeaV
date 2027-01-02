@@ -71,46 +71,83 @@ class _TvHudDockStyle extends _TvHudCinemaStyle {
       children: [data.title, ?data.subtitle],
     );
     final bottom = dim(data.bottomRow);
+    final preview = data.seekPreview;
     return _CinemaHudEntrance(
       child: Align(
         alignment: Alignment.bottomCenter,
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(48, 27, 48, 27),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-          decoration: BoxDecoration(
-            color: _card,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 10,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                spacing: 16,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              margin: const EdgeInsets.fromLTRB(48, 27, 48, 27),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+              decoration: BoxDecoration(
+                color: _card,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 10,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: listenable == null
-                        ? title
-                        : ValueListenableBuilder<TvHudSeekState?>(
-                            valueListenable: listenable,
-                            child: title,
-                            builder: (_, seek, child) => AnimatedSwitcher(
-                              duration: _motion,
-                              child: seek == null
-                                  ? child
-                                  : _seekTime(seek, colors),
-                            ),
-                          ),
+                  Row(
+                    spacing: 16,
+                    children: [
+                      Expanded(
+                        child: listenable == null
+                            ? title
+                            : ValueListenableBuilder<TvHudSeekState?>(
+                                valueListenable: listenable,
+                                child: title,
+                                builder: (_, seek, child) => AnimatedSwitcher(
+                                  duration: _motion,
+                                  child: seek == null
+                                      ? child
+                                      : _seekTime(seek, colors),
+                                ),
+                              ),
+                      ),
+                      dim(data.topRightGroup),
+                    ],
                   ),
-                  dim(data.topRightGroup),
+                  if (data.buttonsAboveBar) bottom,
+                  ?data.timeBar,
+                  if (!data.buttonsAboveBar) bottom,
                 ],
               ),
-              if (data.buttonsAboveBar) bottom,
-              ?data.timeBar,
-              if (!data.buttonsAboveBar) bottom,
-            ],
-          ),
+            ),
+            if (listenable != null && preview != null)
+              Positioned.fill(
+                left: 48,
+                right: 48,
+                top: 27,
+                child: IgnorePointer(
+                  child: ValueListenableBuilder<TvHudSeekState?>(
+                    valueListenable: listenable,
+                    builder: (_, seek, _) {
+                      if (seek == null) return const SizedBox.shrink();
+                      final duration = seek.duration.inMilliseconds;
+                      final progress = duration > 0
+                          ? seek.target.inMilliseconds / duration
+                          : 0.0;
+                      return CustomSingleChildLayout(
+                        delegate: _SeekPillPositionDelegate(
+                          fraction: progress,
+                          gapAbove: 10,
+                        ),
+                        child: _TvSeekPreviewImage(
+                          preview: preview,
+                          targetSeconds: seek.target.inSeconds,
+                          borderColor: colors.primary,
+                          borderWidth: 2.5,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

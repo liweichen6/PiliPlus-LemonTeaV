@@ -1,6 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/super_resolution_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
@@ -16,6 +21,7 @@ import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
+import 'package:PiliPlus/models_new/video/video_shot/data.dart';
 import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/choice.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
@@ -47,15 +53,18 @@ import 'package:PiliPlus/tv/tv_hud_color_tile.dart';
 import 'package:PiliPlus/tv/tv_navigation.dart' show TvOwnFocusHighlight;
 import 'package:PiliPlus/tv/tv_platform.dart';
 import 'package:PiliPlus/tv/tv_touch_player.dart';
+import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
 import 'package:PiliPlus/utils/duration_utils.dart';
+import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
@@ -69,6 +78,7 @@ part 'tv_hud_actions.dart';
 part 'tv_hud_exo.dart';
 part 'tv_hud_groups.dart';
 part 'tv_hud_menu.dart';
+part 'tv_hud_seek_preview.dart';
 part 'tv_hud_style.dart';
 part 'tv_hud_style_cinema.dart';
 part 'tv_hud_style_timeline.dart';
@@ -146,6 +156,9 @@ class TvPlayerHud extends StatefulWidget {
   static const Key quickPlayPauseKey = ValueKey<String>('tvHud:quickPlay');
   static const Key quickSuperChatKey = ValueKey<String>('tvHud:quickSC');
   static const Key seekPreviewKey = ValueKey<String>('tvHud:seekPreview');
+  static const Key seekPreviewImageKey = ValueKey<String>(
+    'tvHudSeekPreviewImage',
+  );
   static const Key focusLabelKey = ValueKey<String>('tvHud:focusLabel');
   static const Key editorKey = ValueKey<String>('tvHud:editor');
   static const Key editorShowLabelsKey = ValueKey<String>('tvHud:editLabels');
@@ -396,10 +409,65 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     return null;
   }
 
+  late final TvHudSeekPreview _seekPreview = TvHudSeekPreview()
+    ..onMetadataReady = _onSeekPreviewMetadataReady;
+
+  @override
+  bool get _seekPreviewEnabled => _seekPreview.enabled;
+
+  TvHudSeekPreview? get _activeSeekPreview =>
+      (!_pl.isLive && !_isFileSource && _seekPreview.enabled)
+      ? _seekPreview
+      : null;
+
+  void _onSeekPreviewMetadataReady() {
+    if (mounted && _hudVisible && !_pl.isLive && !_isFileSource) {
+      _seekPreview.warmAt(_pl.position.value);
+    }
+  }
+
+  ({String? bvid, int? cid}) _currentVideoIds() {
+    if (_pl.isLive || _isFileSource) return (bvid: null, cid: null);
+    String? bvid;
+    int? cid;
+    try {
+      final VideoDetailController? ctr = _videoDetailCtr;
+      if (ctr != null) {
+        try {
+          bvid = ctr.bvid;
+        } catch (_) {}
+        try {
+          cid = ctr.cid.value;
+        } catch (_) {}
+      }
+    } catch (_) {}
+    cid ??= _pl.cid;
+    return (bvid: bvid, cid: cid);
+  }
+
+  void _syncSeekPreviewVideo() {
+    final ids = _currentVideoIds();
+    _seekPreview.attachVideo(bvid: ids.bvid, cid: ids.cid);
+  }
+
+  @override
+  void _toggleSeekPreview() {
+    final bool next = !_seekPreview.enabled;
+    unawaited(TvHudSeekPreview.saveEnabled(next));
+    final ids = _currentVideoIds();
+    _seekPreview.setEnabled(next, bvid: ids.bvid, cid: ids.cid);
+    if (next && _hudVisible) {
+      _seekPreview.warmAt(_pl.position.value);
+    }
+    SmartDialog.showToast(next ? '已开启缩略图预览' : '已关闭缩略图预览');
+    if (mounted) setState(() {});
+  }
+
   /// `PlPlayerController.playerStatus` is a plain field that media_kit's
   /// `playing` stream updates after a toggle was requested, so the Play/Pause
   /// label can only be refreshed from this callback.
   void _onPlayerStatusChanged(PlayerStatus status) {
+    _syncSeekPreviewVideo();
     if (mounted) setState(() {});
   }
 
@@ -422,6 +490,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     TvExoPlayer.addHooks(_exoHooks);
     _bindFullScreenListener();
     _pl.addStatusLister(_onPlayerStatusChanged);
+    _syncSeekPreviewVideo();
     // Suppress upstream touch controls when fullscreen or TV HUD is active
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -445,6 +514,9 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       oldWidget.plPlayerController.removeStatusLister(_onPlayerStatusChanged);
       _pl.addStatusLister(_onPlayerStatusChanged);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncSeekPreviewVideo();
+    });
   }
 
   @override
@@ -462,6 +534,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     _virtualSeekTarget = null;
     _virtualSeekOrigin = null;
     _virtualSeekSource = null;
+    _seekPreview.dispose();
     _seekState.dispose();
     _surfaceFocusNode.dispose();
     _timeBarFocusNode.dispose();
@@ -566,6 +639,10 @@ class _TvPlayerHudState extends State<TvPlayerHud>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _hudVisible) _focusFirstControl();
       });
+    }
+    _syncSeekPreviewVideo();
+    if (_hudVisible && !_pl.isLive && !_isFileSource) {
+      _seekPreview.warmAt(_pl.position.value);
     }
     _resetAutoHideTimer();
   }
@@ -975,6 +1052,8 @@ class _TvPlayerHudState extends State<TvPlayerHud>
     final target = Duration(milliseconds: targetMs);
     _virtualSeekTarget = target;
     _virtualSeekSource = source;
+    _syncSeekPreviewVideo();
+    _seekPreview.onSeek(target.inSeconds);
 
     // Send the first seek immediately; repeats inside the 280 ms window only
     // update the preview and coalesce into the next tick or exit flush
@@ -1408,7 +1487,12 @@ class _TvPlayerHudState extends State<TvPlayerHud>
                 valueListenable: _seekState,
                 builder: (context, TvHudSeekState? seek, _) => seek == null
                     ? const SizedBox.shrink()
-                    : style.buildSeekDisplay(context, colors, seek),
+                    : style.buildSeekDisplay(
+                        context,
+                        colors,
+                        seek,
+                        seekPreview: _activeSeekPreview,
+                      ),
               ),
             // Full 10-foot TV HUD overlay
             if (_hudVisible) _buildFullHudOverlay(style, colors),
@@ -1792,6 +1876,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
             plPlayerController: _pl,
             videoDetailController: videoDetailCtr,
             seekListenable: _seekState,
+            seekPreview: _activeSeekPreview,
             isPlaying: _isPlaying,
             onKeyEvent: _handleTimeBarKey,
             onFocusLost: _cancelSelectHold,
@@ -1851,6 +1936,7 @@ class _TvPlayerHudState extends State<TvPlayerHud>
                   buttonsAboveBar: _groups.value.buttonsAboveBar,
                   isLive: _pl.isLive,
                   seekListenable: _seekState,
+                  seekPreview: _activeSeekPreview,
                 ),
               ),
             ),

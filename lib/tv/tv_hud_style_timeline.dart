@@ -176,18 +176,19 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                           ? seek.target.inMilliseconds / duration
                           : 0.0;
                       final pos = seek.target.inSeconds;
-                      return CustomSingleChildLayout(
-                        delegate: _SeekPillPositionDelegate(
-                          fraction: progress,
-                          gapAbove: 6,
+                      final preview = data.seekPreview;
+                      Widget buildFlag({required bool fixedWidth}) => Container(
+                        key: TvPlayerHud.seekPreviewKey,
+                        width: fixedWidth
+                            ? TvHudSeekPreview.maxPreviewWidth
+                            : null,
+                        color: colors.primary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 15,
+                          vertical: 5,
                         ),
-                        child: Container(
-                          key: TvPlayerHud.seekPreviewKey,
-                          color: colors.primary,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 15,
-                            vertical: 5,
-                          ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             spacing: 8,
@@ -216,6 +217,50 @@ class _TvHudTimelineStyle extends _TvHudCinemaStyle {
                             ],
                           ),
                         ),
+                      );
+                      return CustomSingleChildLayout(
+                        delegate: _SeekPillPositionDelegate(
+                          fraction: progress,
+                          gapAbove: 6,
+                        ),
+                        child: preview == null
+                            ? buildFlag(fixedWidth: false)
+                            : ListenableBuilder(
+                                listenable: preview,
+                                builder: (_, _) {
+                                  final bool showPreview =
+                                      preview.shouldReserveSpace;
+                                  return Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      if (showPreview)
+                                        _TvSeekPreviewImage(
+                                          preview: preview,
+                                          targetSeconds: pos,
+                                          fixedWidth:
+                                              TvHudSeekPreview.maxPreviewWidth,
+                                          borderOverride: Border(
+                                            top: BorderSide(
+                                              color: colors.primary,
+                                              width: 3,
+                                            ),
+                                            left: BorderSide(
+                                              color: colors.primary,
+                                              width: 3,
+                                            ),
+                                            right: BorderSide(
+                                              color: colors.primary,
+                                              width: 3,
+                                            ),
+                                          ),
+                                        ),
+                                      buildFlag(fixedWidth: showPreview),
+                                    ],
+                                  );
+                                },
+                              ),
                       );
                     },
                   ),

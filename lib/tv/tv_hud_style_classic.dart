@@ -362,45 +362,61 @@ class _TvHudClassicStyle extends TvHudStyle {
   Widget buildSeekDisplay(
     BuildContext context,
     TvHudColors colors,
-    TvHudSeekState seek,
-  ) => IgnorePointer(
+    TvHudSeekState seek, {
+    TvHudSeekPreview? seekPreview,
+  }) => IgnorePointer(
     child: Center(
-      child: Container(
-        key: TvPlayerHud.seekPreviewKey,
-        padding: const EdgeInsets.symmetric(
-          horizontal: 24,
-          vertical: 14,
-        ),
-        decoration: BoxDecoration(
-          color: const Color(0xCC000000),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: Colors.white24,
-            width: 1.5,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 10,
-          children: [
-            Icon(
-              seek.forward
-                  ? Icons.fast_forward_rounded
-                  : Icons.fast_rewind_rounded,
-              color: Colors.white,
-              size: 28,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (seekPreview case final preview?)
+            _TvSeekPreviewImage(
+              preview: preview,
+              targetSeconds: seek.target.inSeconds,
+              borderColor: Colors.white24,
+              borderWidth: 1.5,
+              borderRadius: BorderRadius.circular(12.0),
+              bottomSpacing: 10.0,
             ),
-            Text(
-              seek.text,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                decoration: TextDecoration.none,
+          Container(
+            key: TvPlayerHud.seekPreviewKey,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: 14,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xCC000000),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white24,
+                width: 1.5,
               ),
             ),
-          ],
-        ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 10,
+              children: [
+                Icon(
+                  seek.forward
+                      ? Icons.fast_forward_rounded
+                      : Icons.fast_rewind_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
+                Text(
+                  seek.text,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     ),
   );

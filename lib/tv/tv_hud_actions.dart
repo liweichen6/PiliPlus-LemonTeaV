@@ -229,6 +229,14 @@ enum TvHudActionId {
     Icons.style_rounded,
   ),
 
+  /// Toggles seek-preview thumbnails on the TV HUD (`M28.8`).
+  seekPreview(
+    TvHudMenuGroup.other,
+    '缩略图预览',
+    Icons.preview_outlined,
+    scope: TvHudScope.video,
+  ),
+
   /// Opens the button editor (M14.3).
   editButtons(
     TvHudMenuGroup.other,
@@ -506,6 +514,8 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
   LiveRoomController? get _liveRoomCtr;
   TvExoRecovery get _recovery;
   TvHudStyle get _style;
+  bool get _seekPreviewEnabled;
+  void _toggleSeekPreview();
   List<({String label, BaseEpisodeItem item, bool isCurrent})>
   _collectEpisodes();
   Future<T?> _showTvDialog<T>(Widget Function(BuildContext) builder, {bool options = true});
@@ -647,6 +657,7 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
       TvHudActionId.playerInfo => _playerInfoAction(),
       TvHudActionId.fullSettings => _fullSettingsAction(),
       TvHudActionId.hudStyle => _hudStyleAction(),
+      TvHudActionId.seekPreview => _seekPreviewAction(),
       TvHudActionId.editButtons => _editButtonsAction(),
     };
     if (id == TvHudActionId.episodes) return _episodeActions();
@@ -1619,6 +1630,20 @@ mixin _TvHudActionTable on State<TvPlayerHud>, HeaderMixin<TvPlayerHud>
     labelFormat: TvHudLabelFormat.colon,
     onPressed: _openStylePicker,
   );
+
+  TvHudAction? _seekPreviewAction() {
+    if (!_isVideo || _isFileSource) return null;
+    final bool enabled = _seekPreviewEnabled;
+    return _single(
+      TvHudActionId.seekPreview,
+      icon: Icons.preview_outlined,
+      name: '缩略图预览',
+      value: enabled ? '开' : '关',
+      labelFormat: TvHudLabelFormat.colon,
+      active: enabled,
+      onPressed: _toggleSeekPreview,
+    );
+  }
 
   TvHudAction _editButtonsAction() => _single(
     TvHudActionId.editButtons,

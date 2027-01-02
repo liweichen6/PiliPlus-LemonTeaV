@@ -997,49 +997,64 @@ class _TvHudCinemaStyle extends TvHudStyle {
                           fraction: ratio,
                           gapAbove: 10.0,
                         ),
-                        child: Container(
-                          key: TvPlayerHud.seekPreviewKey,
-                          height: 52.0,
-                          padding: const EdgeInsets.fromLTRB(15, 0, 20, 0),
-                          decoration: BoxDecoration(
-                            color: textColor,
-                            borderRadius: BorderRadius.circular(26.0),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 10.0,
-                            children: [
-                              Icon(
-                                seek.forward
-                                    ? Icons.fast_forward_rounded
-                                    : Icons.fast_rewind_rounded,
-                                color: _onFocus,
-                                size: 28.0,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            if (look.seekPreview case final preview?)
+                              _TvSeekPreviewImage(
+                                preview: preview,
+                                targetSeconds: posSec,
+                                borderColor: Colors.white,
+                                borderWidth: 2.0,
+                                borderRadius: BorderRadius.circular(12.0),
+                                bottomSpacing: 8.0,
                               ),
-                              Text(
-                                DurationUtils.formatDuration(posSec),
-                                style: TextStyle(
-                                  color: _onFocus,
-                                  fontSize: inlineTimes ? 30 : 26.5,
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                  decoration: TextDecoration.none,
-                                ),
+                            Container(
+                              key: TvPlayerHud.seekPreviewKey,
+                              height: 52.0,
+                              padding: const EdgeInsets.fromLTRB(15, 0, 20, 0),
+                              decoration: BoxDecoration(
+                                color: textColor,
+                                borderRadius: BorderRadius.circular(26.0),
                               ),
-                              if (deltaText.isNotEmpty)
-                                Text(
-                                  deltaText,
-                                  style: const TextStyle(
-                                    color: _onFocusDelta,
-                                    fontSize: 14.2,
-                                    fontWeight: FontWeight.w600,
-                                    decoration: TextDecoration.none,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 10.0,
+                                children: [
+                                  Icon(
+                                    seek.forward
+                                        ? Icons.fast_forward_rounded
+                                        : Icons.fast_rewind_rounded,
+                                    color: _onFocus,
+                                    size: 28.0,
                                   ),
-                                ),
-                            ],
-                          ),
+                                  Text(
+                                    DurationUtils.formatDuration(posSec),
+                                    style: TextStyle(
+                                      color: _onFocus,
+                                      fontSize: inlineTimes ? 30 : 26.5,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                  if (deltaText.isNotEmpty)
+                                    Text(
+                                      deltaText,
+                                      style: const TextStyle(
+                                        color: _onFocusDelta,
+                                        fontSize: 14.2,
+                                        fontWeight: FontWeight.w600,
+                                        decoration: TextDecoration.none,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1072,39 +1087,58 @@ class _TvHudCinemaStyle extends TvHudStyle {
   Widget buildSeekDisplay(
     BuildContext context,
     TvHudColors colors,
-    TvHudSeekState seek,
-  ) => IgnorePointer(
+    TvHudSeekState seek, {
+    TvHudSeekPreview? seekPreview,
+  }) => IgnorePointer(
     child: Center(
-      child: Container(
-        key: TvPlayerHud.seekPreviewKey,
-        padding: const EdgeInsets.symmetric(horizontal: 22.0, vertical: 12.0),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(26.0),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 10.0,
-          children: [
-            Icon(
-              seek.forward
-                  ? Icons.fast_forward_rounded
-                  : Icons.fast_rewind_rounded,
-              color: _onFocus,
-              size: 28.0,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (seekPreview case final preview?)
+            _TvSeekPreviewImage(
+              preview: preview,
+              targetSeconds: seek.target.inSeconds,
+              borderColor: Colors.white,
+              borderWidth: 2.0,
+              borderRadius: BorderRadius.circular(12.0),
+              bottomSpacing: 10.0,
             ),
-            Text(
-              seek.text,
-              style: const TextStyle(
-                color: _onFocus,
-                fontSize: 22.0,
-                fontWeight: FontWeight.w700,
-                fontFeatures: [FontFeature.tabularFigures()],
-                decoration: TextDecoration.none,
-              ),
+          Container(
+            key: TvPlayerHud.seekPreviewKey,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 22.0,
+              vertical: 12.0,
             ),
-          ],
-        ),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(26.0),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 10.0,
+              children: [
+                Icon(
+                  seek.forward
+                      ? Icons.fast_forward_rounded
+                      : Icons.fast_rewind_rounded,
+                  color: _onFocus,
+                  size: 28.0,
+                ),
+                Text(
+                  seek.text,
+                  style: const TextStyle(
+                    color: _onFocus,
+                    fontSize: 22.0,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     ),
   );

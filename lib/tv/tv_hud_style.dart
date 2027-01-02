@@ -157,10 +157,12 @@ class TvHudBarLook {
     this.chapterList,
     this.buttonsAboveBar = false,
     this.readout,
+    this.seekPreview,
   });
 
   final bool buttonsAboveBar;
   final Widget? readout;
+  final TvHudSeekPreview? seekPreview;
   final int position;
   final int duration;
   final int buffered;
@@ -208,6 +210,7 @@ class TvHudOverlayData {
     required this.buttonsAboveBar,
     required this.isLive,
     this.seekListenable,
+    this.seekPreview,
   });
 
   final Widget title;
@@ -222,6 +225,9 @@ class TvHudOverlayData {
   /// Observed independently by styles that hide the title or dim buttons
   /// while seeking (`HUD_STYLES.md` §3.3, §4).
   final ValueListenable<TvHudSeekState?>? seekListenable;
+
+  /// Seek-preview thumbnail loader when available and enabled (`M28.8`).
+  final TvHudSeekPreview? seekPreview;
 }
 
 /// One visual style for the TV player's HUD, its `⋮` menu, option lists,
@@ -393,8 +399,9 @@ abstract class TvHudStyle {
   Widget buildSeekDisplay(
     BuildContext context,
     TvHudColors colors,
-    TvHudSeekState seek,
-  );
+    TvHudSeekState seek, {
+    TvHudSeekPreview? seekPreview,
+  });
 
   /// Draws the split-screen quick control strip.
   Widget buildQuickStrip(
